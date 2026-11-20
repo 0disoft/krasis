@@ -71,10 +71,17 @@ func TestActiveSourceMovesDoNotDuplicateBoundaryTraffic(t *testing.T) {
 		if err := activateSourceSession(session); err != nil {
 			t.Fatal(err)
 		}
-		for _, code := range []uint32{0x1D, 0x38, 0x2A} {
+		rightAlt, err := wininput.EncodeScanCode(0x38, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, code := range []uint32{0x1D, 0x38, rightAlt, 0x2A} {
 			if err := q.Observe(control.InputAction{Kind: control.InputKeyDown, Code: code}, 0); err != nil {
 				t.Fatal(err)
 			}
+		}
+		if err := q.Observe(control.InputAction{Kind: control.InputKeyUp, Code: 0x38}, 0); err != nil {
+			t.Fatal(err)
 		}
 		if err := q.Observe(control.InputAction{Kind: control.InputKeyDown, Code: 0x58}, 0); !errors.Is(err, wininput.ErrEmergencyRelease) || session.Active() {
 			t.Fatal("active advisory suppression hid emergency release", err)

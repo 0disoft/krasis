@@ -18,11 +18,13 @@ const (
 )
 
 type EmergencyReleaseDetector struct {
-	mu         sync.Mutex
-	leftShift  bool
-	rightShift bool
-	control    bool
-	alt        bool
+	mu           sync.Mutex
+	leftShift    bool
+	rightShift   bool
+	leftControl  bool
+	rightControl bool
+	leftAlt      bool
+	rightAlt     bool
 }
 
 func (detector *EmergencyReleaseDetector) Observe(action control.InputAction) bool {
@@ -31,6 +33,7 @@ func (detector *EmergencyReleaseDetector) Observe(action control.InputAction) bo
 	}
 	pressed := action.Kind == control.InputKeyDown
 	scanCode := action.Code & scanCodeMask
+	extended := action.Code&extendedScanCodeFlag != 0
 	detector.mu.Lock()
 	defer detector.mu.Unlock()
 	switch scanCode {
@@ -39,11 +42,20 @@ func (detector *EmergencyReleaseDetector) Observe(action control.InputAction) bo
 	case scanCodeRightShift:
 		detector.rightShift = pressed
 	case scanCodeControl:
-		detector.control = pressed
+		if extended {
+			detector.rightControl = pressed
+		} else {
+			detector.leftControl = pressed
+		}
 	case scanCodeAlt:
-		detector.alt = pressed
+		if extended {
+			detector.rightAlt = pressed
+		} else {
+			detector.leftAlt = pressed
+		}
 	case scanCodeF12:
-		if pressed && detector.control && detector.alt && (detector.leftShift || detector.rightShift) {
+		if pressed && (detector.leftControl || detector.rightControl) &&
+			(detector.leftAlt || detector.rightAlt) && (detector.leftShift || detector.rightShift) {
 			detector.reset()
 			return true
 		}
@@ -54,8 +66,10 @@ func (detector *EmergencyReleaseDetector) Observe(action control.InputAction) bo
 func (detector *EmergencyReleaseDetector) reset() {
 	detector.leftShift = false
 	detector.rightShift = false
-	detector.control = false
-	detector.alt = false
+	detector.leftControl = false
+	detector.rightControl = false
+	detector.leftAlt = false
+	detector.rightAlt = false
 }
 
 type EmergencyBoundaryObserver struct {
