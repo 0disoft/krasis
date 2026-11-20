@@ -34,19 +34,75 @@ After local input is safe:
 
 If a private device identity may be exposed, revocation is mandatory and re-pairing uses a new identity. Renaming the peer or deleting a UI entry is not revocation.
 
-## Binary rollback
+## Recovery setup at generation N+1
 
-Rollback uses the exact previous signed candidate named in the release manifest. Verify its signature and SHA-256 digest before installation.
+The Windows setup rejects a generation older than the launch record or the app
+installation receipt. Setup can write the receipt before launch registration
+finishes, so the previous setup can be ineligible even when the last successful
+launch still reports the previous generation.
 
-Never replace binaries while an agent owns an active connection, suppression state, crash guard, or held-input journal. Uninstall or repair must first execute the safety shutdown and verify the process has stopped.
+1. Stop rollout. Set `N` to the highest generation already issued for the rollout
+   or installed or running on any affected PC. Read both
+   `%LOCALAPPDATA%\Krasis\app\installation.json` and
+   `%LOCALAPPDATA%\Krasis\launch\current.json` when present. Use the release or
+   deployment records to account for issued artifacts and reserve the unused
+   generation `N+1`. Preserve the receipts and launch records.
+2. Identify the last known-good full source commit from its verified build
+   manifest and test evidence. Confirm it can read the current persistent state
+   and retains the security fixes required for the affected devices. If either
+   condition fails, use a compatible forward fix. Check out the known-good commit
+   in a fresh worktree, set `AgentGeneration` in `internal/localapi/runtime.go`
+   to `N+1`, and commit the change there to give the rebuild its own revision.
+3. From that clean commit on Windows, use the Go toolchain selected by that
+   checkout and the packaging prerequisites in
+   [Krasis development](../../DEVELOPMENT.md). Make `llvm-rc.exe` and
+   `llvm-cvtres.exe` available through `KRASIS_LLVM_BIN` or the builder's
+   default tool directory. On a fresh checkout, the
+   [portable LLVM setup script](../../scripts/setup-race-toolchain.ps1) can
+   populate that default directory. Build the Workspace bundle and setup together.
 
-No runtime session, lease, epoch, sequence, liveness deadline, pressed-input journal, or cursor-entry snapshot is restored. Reconnect creates a new authenticated session and re-pairing is required when identity or schema compatibility is uncertain.
+   ```powershell
+   $ErrorActionPreference = 'Stop'
+   $PSNativeCommandUseErrorActionPreference = $true
+   $env:GOMODCACHE = Join-Path (Get-Location) '.cache/go-mod'
+   go mod download
+   npm.cmd --prefix frontend ci --no-audit --no-fund
+   ./scripts/build-workspace.ps1
+   node scripts/build-app-setup.mjs
+   ```
+
+   The Workspace builder compiles the management app, agent, CLI, and protected
+   input installer with its embedded agent and service. Keep them together from
+   that revision. Verify `dist/app-setup/g<N+1>/KrasisSetup-g<N+1>.exe` with
+   `--verify --json` and require exit code 0 and state `verified`. Check that the
+   Workspace and setup build records agree on generation and revision, and
+   compare the setup's SHA-256 against `SHA256SUMS.txt`. Record the rejected
+   generation, the known-good source revision, the new commit, and the new
+   artifact hash. Use the existing signing and release gates for signed
+   distribution. A local unsigned candidate is for local validation only.
+4. Perform the safety shutdown above and confirm the affected app and agent
+   processes have exited. Run the verified `N+1` setup on each affected PC
+   through the normal local install flow. On devices with protected input,
+   complete the normal local administrator confirmation to update it from the
+   same build. Stop if shutdown, installation, or protected service retirement
+   is unconfirmed. Preserve the existing install records and let the installer
+   own file replacement and service recovery.
+
+Reconnect only after both sides are ready. Start a new authenticated session
+with fresh lease and sequence state. Re-pair when identity compatibility is
+uncertain.
 
 ## Local-data compatibility
 
 Krasis has no product database. Rollback concerns product configuration, device identity, trust records, reports, and caches.
 
-A candidate that changes a persistent schema must declare whether the previous signed candidate can read it. When backward compatibility is not proven, the rollback plan revokes the affected identity, exports only a redacted diagnostic bundle, removes the incompatible product data through the documented deletion path, installs the previous candidate, and performs fresh pairing. It must not coerce a new schema into an older one.
+A candidate that changes a persistent schema must declare whether the
+known-good source can read it. If backward compatibility is unproven, use a
+higher-generation forward fix that supports the current schema. Any required
+product-data reset is a separate incident decision. Revoke the affected
+identity, export only redacted diagnostics, remove incompatible data through
+the documented deletion path, and pair again after installing the recovery
+build.
 
 Caches and generated output may be deleted. Private keys, trust records, and reports are never copied into build directories or an installer during rollback.
 
@@ -57,7 +113,10 @@ Rollback is complete only when:
 1. No Krasis process from the rejected candidate is running.
 2. No Krasis-owned startup entry or firewall rule for the rejected candidate remains.
 3. Both devices start in `LOCAL` with no suppression or held input.
-4. The installed binary and installer match the previous manifest and valid signature.
+4. Installation and launch records, the running UI and agent, and installed
+   protected input where applicable agree with the recovery build. Startup and
+   recovery registrations select the new image, saved settings are preserved,
+   and recorded hashes and required signatures match.
 5. A newly authenticated session starts with a new lease and sequence.
 6. Revoked or expired identities remain unable to connect.
 7. The incident record contains no raw input, credential material, addresses, usernames, or private paths.

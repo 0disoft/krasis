@@ -742,4 +742,8 @@ The existing matching 64-byte activation response carries three optional bounded
 
 The g510 160.287ms capture tail had a 156.487ms matching response wait, but only 10-100ms native buckets for queue and foreground work. These observations do not identify one blocking Windows call. g511 adds detail without bypassing live authority, ACK-before-input, foreground/wheel ownership or rollback. No claim of a measured A capture latency reduction is made by adding diagnostics.
 
-Rollback: retain the verified g510 setup/workspace artifacts. If g511 readiness, retirement or protocol validation fails, stop the affected shared session and reinstall the previous verified generation with the existing installer/recovery flow; do not bypass uncertain native retirement or edit protected files manually. Public release/remote push are separate from this local two-device update.
+If g511 readiness, retirement or protocol validation fails, stop the affected
+shared session. Use the verified g510 artifacts to identify the source commit
+and build it as a new [recovery setup](../ops/rollback.md#recovery-setup-at-generation-n1).
+Use g512 if g511 is the highest observed or issued generation. Confirm native
+retirement before installing through the normal flow.

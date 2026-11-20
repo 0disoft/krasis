@@ -12,7 +12,71 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/0disoft/krasis/internal/launchrecord"
 )
+
+func TestRecoverySetupAdvancesAfterInterruptedLaunchRegistration(t *testing.T) {
+	const failedGeneration = 549
+	base := t.TempDir()
+	previousRevision := strings.Repeat("a", 40)
+	previousUI := registrationImage(t)
+	if err := launchrecord.Register(base, previousUI, failedGeneration-1, previousRevision); err != nil {
+		t.Fatal(err)
+	}
+	dir, _, err := directory(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+
+	// Setup committed N's receipt before reaching launch registration.
+	failed := Receipt{Schema: Schema, Generation: failedGeneration, Revision: strings.Repeat("b", 40), Folders: []string{strings.Repeat("b", 32)}}
+	body, err := json.Marshal(failed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replace(dir, "installation.json", body); err != nil {
+		t.Fatal(err)
+	}
+
+	source := filepath.Join(t.TempDir(), "setup.exe")
+	if err := os.WriteFile(source, []byte("setup fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	older := Receipt{Schema: Schema, Generation: failedGeneration - 1, Revision: previousRevision, Folders: []string{strings.Repeat("a", 32)}}
+	if err := validateInstallHistory(base, older.Generation); err != nil {
+		t.Fatal("the launch record still points to the known-good generation", err)
+	}
+	if _, err := prepareInstallPlan(context.Background(), dir, source, older, nil, nil, nil); !errors.Is(err, ErrOlder) {
+		t.Fatal("the receipt must reject reinstalling the previous setup", err)
+	}
+
+	recovery := Receipt{Schema: Schema, Generation: failedGeneration + 1, Revision: strings.Repeat("c", 40), Folders: []string{strings.Repeat("c", 32)}}
+	if err := validateInstallHistory(base, recovery.Generation); err != nil {
+		t.Fatal("launch history rejected forward recovery", err)
+	}
+	plan, err := prepareInstallPlan(context.Background(), dir, source, recovery, nil, nil, nil)
+	if err != nil {
+		t.Fatal("installation receipt rejected forward recovery", err)
+	}
+	if len(plan.receipt.Folders) != 2 || plan.receipt.Folders[0] != recovery.Folders[0] || plan.receipt.Folders[1] != failed.Folders[0] {
+		t.Fatal("recovery did not retain installed folder ownership", plan.receipt.Folders)
+	}
+
+	recoveryUI := registrationImage(t)
+	noOSRegistration := func(string, bool) error { return nil }
+	if err := registerInstalledLaunch(base, recoveryUI, plan.receipt.Generation, plan.receipt.Revision, false, noOSRegistration, noOSRegistration); err != nil {
+		t.Fatal("could not register the recovery image", err)
+	}
+	current, err := launchrecord.Load(base)
+	if err != nil || current.Generation != recovery.Generation || current.Revision != recovery.Revision || current.Executable != recoveryUI {
+		t.Fatal("launch record did not advance to the recovery image", current, err)
+	}
+	if err := validateInstallHistory(base, failedGeneration); !errors.Is(err, ErrOlder) {
+		t.Fatal("the recovery launch record must reject the failed generation", err)
+	}
+}
 
 func TestInstallPreflightDoesNotCloseProductOnBadReceiptSourceOrCancellation(t *testing.T) {
 	for _, scenario := range []string{"malformed", "oversized", "newer", "folder_limit", "missing_source", "cancelled"} {

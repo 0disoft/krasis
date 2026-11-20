@@ -66,7 +66,11 @@ A candidate may enter beta only when all of these are true:
 
 The release manifest binds product version, Git commit, clean-tree state, workflow run, compiler version, target architecture, file size, SHA-256 digest, signing certificate identity and validity, SBOM digest, and installer digest.
 
-Rebuilding the same version with different bytes creates a new candidate identifier. An existing candidate is never overwritten. The previous accepted signed candidate and its manifest remain available for rollback until the new candidate exits beta.
+Rebuilding the same version with different bytes creates a new candidate
+identifier. An existing candidate is never overwritten. Retain the previous
+accepted signed candidate, source revision, and manifest until the new
+candidate exits beta. They identify the source for a new
+[recovery setup](rollback.md#recovery-setup-at-generation-n1).
 
 ## Rollout
 
