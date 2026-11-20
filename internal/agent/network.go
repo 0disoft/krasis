@@ -51,6 +51,13 @@ type listenResult struct {
 	err        error
 }
 
+// ListenAcceptError reports that the underlying Accept loop has stopped.
+// A new ListenSource is needed before another connection can be accepted.
+type ListenAcceptError struct{ Err error }
+
+func (err *ListenAcceptError) Error() string { return err.Err.Error() }
+func (err *ListenAcceptError) Unwrap() error { return err.Err }
+
 func NewListenSource(address string, tlsConfig *tls.Config, anchors ...*x509.Certificate) (*ListenSource, error) {
 	return NewListenSourceWithPolicy(
 		address,
@@ -253,12 +260,13 @@ func (source *ListenSource) acceptLoop() {
 				}
 			}
 			if source.shutdown.Err() == nil {
+				failure := &ListenAcceptError{Err: err}
 				source.roundMu.Lock()
-				source.acceptErr = err
+				source.acceptErr = failure
 				round := source.round
 				source.roundMu.Unlock()
 				if round != nil {
-					source.deliver(round, listenResult{err: err})
+					source.deliver(round, listenResult{err: failure})
 				}
 			}
 			return

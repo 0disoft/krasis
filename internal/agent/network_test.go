@@ -184,7 +184,8 @@ func TestListenSourceTerminalAcceptFailureRemainsExplicit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	for range 2 {
-		if _, err := source.Next(ctx); err == nil || err.Error() != "unused" {
+		var failure *ListenAcceptError
+		if _, err := source.Next(ctx); !errors.As(err, &failure) || failure.Unwrap().Error() != "unused" {
 			t.Fatalf("terminal error lost: %v", err)
 		}
 	}

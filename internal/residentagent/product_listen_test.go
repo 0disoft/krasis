@@ -5,12 +5,19 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
+	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
+	"github.com/0disoft/krasis/internal/control"
+	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peercredentials"
+	"github.com/0disoft/krasis/internal/transport"
 	"github.com/0disoft/krasis/internal/truststore"
+	"github.com/0disoft/krasis/internal/wininput"
 )
 
 func TestInterfaceRecoveryNeverWidensOrChoosesAmbiguousAddress(t *testing.T) {
@@ -56,13 +63,15 @@ func TestListenerRecoveryWakesAcceptAndKeepsSelectedBind(t *testing.T) {
 			var recoverable atomic.Bool
 			ctx, cancel := context.WithCancel(context.Background())
 			saved := 0
-			s := &productListen{listener: listener, address: p.Address, fingerprint: p.Fingerprint, tls: &tls.Config{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), load: func() (truststore.ConnectionProfile, error) { return p, nil }, save: func(before truststore.ConnectionProfile, address string) error {
+			s := &productListen{listener: listener, address: p.Address, fingerprint: p.Fingerprint, ctx: ctx, cancel: cancel, done: make(chan struct{}), load: func() (truststore.ConnectionProfile, error) { return p, nil }, save: func(before truststore.ConnectionProfile, address string) error {
 				if before.Address != p.Address {
 					t.Fatal("stale save")
 				}
 				p.Address = address
 				saved++
 				return nil
+			}, bind: func(address string) (agent.ConnectionSource, error) {
+				return agent.NewListenSource(address, &tls.Config{})
 			}, resolve: func(string, int) (string, error) {
 				if recoverable.Load() {
 					return desired, nil
@@ -91,4 +100,174 @@ func TestListenerRecoveryWakesAcceptAndKeepsSelectedBind(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProductListenerSupervisorRecovery(t *testing.T) {
+	serverTLS, clientTLS := productListenerTestTLS(t)
+	for _, test := range []struct {
+		name           string
+		terminalAccept bool
+		disconnect     bool
+	}{
+		{name: "initial_bind_failure"},
+		{name: "terminal_accept_on_same_address", terminalAccept: true},
+		{name: "manual_disconnect_after_bind_failure", disconnect: true},
+		{name: "manual_disconnect_after_terminal_accept", terminalAccept: true, disconnect: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			socket, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer socket.Close()
+			profile := truststore.ConnectionProfile{Fingerprint: "selected", ConnectionSettings: truststore.ConnectionSettings{
+				Address: socket.Addr().String(), Edge: "RIGHT",
+			}}
+			backoff := agent.DefaultBackoffPolicy()
+			retrying := make(chan time.Duration, 1)
+			resume := make(chan struct{})
+			acquired := make(chan error, 1)
+			var binds atomic.Int32
+			operations := testOperations(t, func(ctx context.Context, _ string, observer agent.SupervisorObserver) error {
+				source, err := newProductListen(ctx, profile, serverTLS, func() (truststore.ConnectionProfile, error) {
+					return profile, nil
+				}, func(truststore.ConnectionProfile, string) error {
+					return errors.New("same address should not be saved")
+				}, nil)
+				if err != nil {
+					return err
+				}
+				bind := source.bind
+				source.bind = func(address string) (agent.ConnectionSource, error) {
+					if address != profile.Address {
+						return nil, errors.New("bind changed the selected address")
+					}
+					if binds.Add(1) == 1 && test.terminalAccept {
+						return &terminalProductListener{close: sync.OnceValue(socket.Close)}, nil
+					}
+					return bind(address)
+				}
+				config := agent.SupervisorConfig{Backoff: backoff, Now: time.Now, Observer: observer,
+					Wait: func(ctx context.Context, delay time.Duration) error {
+						if binds.Load() != 1 {
+							return errors.New("listener acquisition failed after retry")
+						}
+						retrying <- delay
+						select {
+						case <-resume:
+							return nil
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					},
+				}
+				return agent.RunSupervisor(ctx, config, agent.SupervisorDependencies{
+					Source: source, Hook: lifecycleIdleHook{}, Input: wininput.NewInputAdapter(),
+					Effects: agent.RuntimeEffects{}, Authorizer: agent.AuthenticatedPeerAuthorizer{},
+					RunSession: func(ctx context.Context, _ agent.Config, deps agent.Dependencies) (agent.Result, error) {
+						_, err := deps.Connection.AuthenticatedPeer()
+						acquired <- err
+						<-ctx.Done()
+						return agent.Result{FinalState: control.StateLocal}, ctx.Err()
+					},
+				})
+			})
+			defer operations.SafeStop(context.Background())
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if result, err := operations.Connect(ctx, localapi.OperationRequest{PeerAlias: "peer"}); err != nil || result.Status != "COMPLETED" {
+				t.Fatalf("connect = %+v, %v", result, err)
+			}
+			select {
+			case delay := <-retrying:
+				if delay != backoff.Initial || binds.Load() != 1 {
+					t.Fatalf("first backoff = %v, bind attempts = %d", delay, binds.Load())
+				}
+			case <-ctx.Done():
+				t.Fatal("listener failure did not reach supervisor backoff")
+			}
+			wantBinds := int32(1)
+			if !test.disconnect {
+				if !test.terminalAccept {
+					if err := socket.Close(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				close(resume)
+				conn := dialRecoveredProductListener(t, ctx, profile.Address, clientTLS)
+				defer conn.Close()
+				select {
+				case err := <-acquired:
+					if err != nil {
+						t.Fatalf("recovered connection was not authenticated: %v", err)
+					}
+				case <-ctx.Done():
+					t.Fatal("supervisor did not acquire the recovered connection")
+				}
+				wantBinds = 2
+			}
+			if result, err := operations.Disconnect(ctx, localapi.OperationRequest{}); err != nil || result.Code != "disconnected" {
+				t.Fatalf("disconnect = %+v, %v", result, err)
+			}
+			if status, err := operations.Status(ctx); err != nil || status.State != "LOCAL" {
+				t.Fatalf("status after disconnect = %+v, %v", status, err)
+			}
+			if got := binds.Load(); got != wantBinds {
+				t.Fatalf("bind attempts = %d, want %d", got, wantBinds)
+			}
+		})
+	}
+}
+
+type terminalProductListener struct{ close func() error }
+
+func (*terminalProductListener) Next(context.Context) (agent.Connection, error) {
+	return nil, &agent.ListenAcceptError{Err: errors.New("terminal accept failure")}
+}
+
+func (listener *terminalProductListener) Close() error { return listener.close() }
+
+func dialRecoveredProductListener(t *testing.T, ctx context.Context, address string, config *tls.Config) agent.Connection {
+	t.Helper()
+	dialer, err := agent.NewDialSource(address, config, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		conn, err := dialer.Next(ctx)
+		if err == nil {
+			return conn
+		}
+		if agent.Wait(ctx, 10*time.Millisecond) != nil {
+			t.Fatalf("could not authenticate to the recovered address: %v", err)
+		}
+	}
+}
+
+func productListenerTestTLS(t *testing.T) (*tls.Config, *tls.Config) {
+	t.Helper()
+	directory := filepath.Join(t.TempDir(), "credentials")
+	if _, err := peercredentials.Generate(directory, "127.0.0.1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	load := func(role string) (*tls.Config, error) {
+		path := filepath.Join(directory, role)
+		identity, roots, err := peercredentials.Load(filepath.Join(path, "ca.pem"), filepath.Join(path, "identity.pem"), filepath.Join(path, "identity-key.pem"))
+		if err != nil {
+			return nil, err
+		}
+		if role == "listener" {
+			return transport.NewServerTLSConfig(identity, roots)
+		}
+		return transport.NewClientTLSConfig(identity, roots, "127.0.0.1")
+	}
+	server, err := load("listener")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := load("connector")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return server, client
 }

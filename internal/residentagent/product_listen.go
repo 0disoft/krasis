@@ -89,12 +89,11 @@ func resolveInterfaceAddress(address string, index int) (string, error) {
 
 type productListen struct {
 	mu                   sync.Mutex
-	listener             *agent.ListenSource
+	listener             agent.ConnectionSource
 	advertisement        io.Closer
 	address, fingerprint string
 	index                int
-	tls                  *tls.Config
-	anchors              []*x509.Certificate
+	bind                 func(string) (agent.ConnectionSource, error)
 	load                 func() (truststore.ConnectionProfile, error)
 	save                 func(truststore.ConnectionProfile, string) error
 	resolve              func(string, int) (string, error)
@@ -107,17 +106,21 @@ type productListen struct {
 }
 
 func newProductListen(ctx context.Context, p truststore.ConnectionProfile, config *tls.Config, load func() (truststore.ConnectionProfile, error), save func(truststore.ConnectionProfile, string) error, observe func(string), anchors ...*x509.Certificate) (*productListen, error) {
-	listener, err := agent.NewListenSource(p.Address, config, anchors...)
-	if err != nil {
+	if err := p.ConnectionSettings.Validate(); err != nil {
 		return nil, err
 	}
+	if config == nil {
+		return nil, errors.New("listener TLS config is required")
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	s := &productListen{listener: listener, address: p.Address, fingerprint: p.Fingerprint, index: interfaceForAddress(p.Address), tls: config, load: load, save: save, resolve: resolveInterfaceAddress, observe: observe, ctx: ctx, cancel: cancel, done: make(chan struct{})}
-	s.anchors = anchors
-	s.installObserver(listener)
-	s.advertisement, err = peerdiscovery.Advertise(ctx, p.Address)
-	if err != nil {
-		s.event("address_advertisement_unavailable")
+	s := &productListen{address: p.Address, fingerprint: p.Fingerprint, index: interfaceForAddress(p.Address), load: load, save: save, resolve: resolveInterfaceAddress, observe: observe, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	s.bind = func(address string) (agent.ConnectionSource, error) {
+		listener, err := agent.NewListenSource(address, config, anchors...)
+		if err != nil {
+			return nil, err
+		}
+		listener.SetAuthenticationFailureObserver(func(code string) { s.event("preauth_" + code) })
+		return listener, nil
 	}
 	go s.watch()
 	return s, nil
@@ -128,8 +131,21 @@ func (s *productListen) event(code string) {
 		s.observe(code)
 	}
 }
-func (s *productListen) installObserver(listener *agent.ListenSource) {
-	listener.SetAuthenticationFailureObserver(func(code string) { s.event("preauth_" + code) })
+
+// Wake a pending accept and retire the socket before the next bind. A watcher
+// or failed accept from an older listener must leave its replacement alone.
+func (s *productListen) invalidate(listener agent.ConnectionSource) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.listener != listener || s.invalidated {
+		return
+	}
+	s.invalidated = true
+	_ = listener.Close()
+	if s.advertisement != nil {
+		_ = s.advertisement.Close()
+		s.advertisement = nil
+	}
 }
 
 func (s *productListen) watch() {
@@ -144,36 +160,41 @@ func (s *productListen) watch() {
 			s.mu.Lock()
 			address, index, listener := s.address, s.index, s.listener
 			s.mu.Unlock()
+			if listener == nil {
+				continue
+			}
 			updated, err := s.resolve(address, index)
 			if err != nil || updated != address {
-				s.mu.Lock()
-				current := !s.closed && listener == s.listener
-				s.mu.Unlock()
-				if current {
-					s.mu.Lock()
-					if listener == s.listener {
-						s.invalidated = true
-					}
-					s.mu.Unlock()
-					_ = listener.Close()
-				} // Wake a pending accept; recovery happens only in Next.
+				s.invalidate(listener)
 			}
 		}
 	}
 }
 
 func (s *productListen) Next(ctx context.Context) (agent.Connection, error) {
+	listener, err := s.listenerForAttempt(ctx)
+	if err != nil {
+		return nil, err
+	}
+	connection, err := listener.Next(ctx)
+	var acceptErr *agent.ListenAcceptError
+	if errors.As(err, &acceptErr) {
+		s.invalidate(listener)
+	}
+	return connection, err
+}
+
+func (s *productListen) listenerForAttempt(ctx context.Context) (agent.ConnectionSource, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
 	if s.closed || s.ctx.Err() != nil {
-		s.mu.Unlock()
 		return nil, context.Canceled
 	}
 	p, err := s.load()
 	if err != nil || p.Fingerprint != s.fingerprint {
-		s.mu.Unlock()
 		return nil, errors.New("listener profile unavailable or peer changed")
 	}
 	index := s.index
@@ -182,43 +203,49 @@ func (s *productListen) Next(ctx context.Context) (agent.Connection, error) {
 	}
 	address, err := s.resolve(p.Address, index)
 	if err != nil {
-		s.mu.Unlock()
 		return nil, err
 	}
-	if address != s.address || s.invalidated {
-		if s.invalidated {
-			_ = s.listener.Close()
-		}
-		listener, err := agent.NewListenSource(address, s.tls, s.anchors...)
-		if err != nil {
-			s.mu.Unlock()
+	if s.listener != nil && !s.invalidated && address == s.address {
+		return s.listener, nil
+	}
+	if err := errors.Join(ctx.Err(), s.ctx.Err()); err != nil {
+		return nil, err
+	}
+	listener, err := s.bind(address)
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(ctx.Err(), s.ctx.Err()); err != nil {
+		return nil, errors.Join(err, listener.Close())
+	}
+	// The saved IP may have been missing when the runner was created.
+	if index == 0 {
+		index = interfaceForAddress(address)
+	}
+	if address != p.Address {
+		if err = s.save(p, address); err != nil {
+			_ = listener.Close()
+			s.event("address_save_failed")
 			return nil, err
 		}
-		s.installObserver(listener)
-		if address != p.Address {
-			if err = s.save(p, address); err != nil {
-				_ = listener.Close()
-				s.mu.Unlock()
-				s.event("address_save_failed")
-				return nil, err
-			}
+	}
+	old, invalidated := s.listener, s.invalidated
+	s.listener, s.address, s.index = listener, address, index
+	s.invalidated = false
+	if s.advertisement != nil {
+		_ = s.advertisement.Close()
+	}
+	s.advertisement, err = peerdiscovery.Advertise(s.ctx, address)
+	if err != nil {
+		s.event("address_advertisement_unavailable")
+	}
+	if old != nil {
+		if !invalidated {
+			_ = old.Close()
 		}
-		old, advertisement := s.listener, s.advertisement
-		s.listener, s.address, s.index = listener, address, index
-		s.invalidated = false
-		if advertisement != nil {
-			_ = advertisement.Close()
-		}
-		s.advertisement, err = peerdiscovery.Advertise(s.ctx, address)
-		if err != nil {
-			s.event("address_advertisement_unavailable")
-		}
-		_ = old.Close()
 		s.event("address_listener_rebound")
 	}
-	listener := s.listener
-	s.mu.Unlock()
-	return listener.Next(ctx)
+	return listener, nil
 }
 
 func (s *productListen) Close() error {
@@ -230,7 +257,10 @@ func (s *productListen) Close() error {
 		return nil
 	}
 	s.closed = true
-	err := s.listener.Close()
+	var err error
+	if s.listener != nil {
+		err = s.listener.Close()
+	}
 	if s.advertisement != nil {
 		err = errors.Join(err, s.advertisement.Close())
 	}
