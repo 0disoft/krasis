@@ -75,17 +75,11 @@ func newAlignedRawInputBuffer(size int) (alignedRawInputBuffer, error) {
 	return alignedRawInputBuffer{storage: storage, data: storage[offset : offset+size]}, nil
 }
 
-func (buffer alignedRawInputBuffer) pointer() uintptr {
-	if len(buffer.data) == 0 {
-		return 0
-	}
-	return uintptr(unsafe.Pointer(&buffer.data[0]))
-}
-
 type rawMouseReader struct {
 	current    alignedRawInputBuffer
 	batch      alignedRawInputBuffer
 	dataCall   rawInputDataCall
+	bufferCall func([]byte) (uint32, error)
 	busyPolicy rawInputBusyPolicy
 }
 
@@ -113,6 +107,17 @@ func getRawInputData(handle uintptr, data []byte, size *uint32) (uint32, error) 
 	}
 	result, _, err := procGetRawInputData.Call(handle, ridInput,
 		uintptr(pointer), uintptr(unsafe.Pointer(size)), unsafe.Sizeof(rawInputHeader{}))
+	runtime.KeepAlive(data)
+	return uint32(result), err
+}
+
+func getRawInputBuffer(data []byte) (uint32, error) {
+	provided := uint32(len(data))
+	result, _, err := procGetRawInputBuffer.Call(
+		uintptr(unsafe.Pointer(&data[0])),
+		uintptr(unsafe.Pointer(&provided)),
+		unsafe.Sizeof(rawInputHeader{}),
+	)
 	runtime.KeepAlive(data)
 	return uint32(result), err
 }
@@ -154,7 +159,10 @@ func newRawMouseReader() (*rawMouseReader, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &rawMouseReader{current: current, batch: batch, dataCall: getRawInputData, busyPolicy: rawInputBusyPolicy{now: time.Now, wait: waitRawInputBusy}}, nil
+	return &rawMouseReader{
+		current: current, batch: batch, dataCall: getRawInputData, bufferCall: getRawInputBuffer,
+		busyPolicy: rawInputBusyPolicy{now: time.Now, wait: waitRawInputBusy},
+	}, nil
 }
 
 func createRawInputMessageWindow(name string) (uintptr, error) {
@@ -223,10 +231,6 @@ func unregisterRawMouseInput() error {
 	return nil
 }
 
-func (reader *rawMouseReader) readCurrent(handle uintptr, visit func(rawInputHeader, rawMouse) error) error {
-	return reader.readCurrentContext(context.Background(), handle, visit)
-}
-
 func (reader *rawMouseReader) readCurrentContext(ctx context.Context, handle uintptr, visit func(rawInputHeader, rawMouse) error) error {
 	if reader == nil || len(reader.current.data) == 0 || reader.dataCall == nil || ctx == nil {
 		return fmt.Errorf("raw input reader is not initialized")
@@ -267,25 +271,24 @@ func (reader *rawMouseReader) readCurrentContext(ctx context.Context, handle uin
 	return visitRawInputBlocks(reader.current.data[:read], 1, visit)
 }
 
-func (reader *rawMouseReader) drainBuffered(visit func(rawInputHeader, rawMouse) error) error {
-	if reader == nil || len(reader.batch.data) == 0 {
+func (reader *rawMouseReader) drainBuffered(ctx context.Context, visit func(rawInputHeader, rawMouse) error) error {
+	if reader == nil || len(reader.batch.data) == 0 || reader.bufferCall == nil || ctx == nil {
 		return fmt.Errorf("raw input reader is not initialized")
 	}
 	if visit == nil {
 		return fmt.Errorf("raw input visitor is required")
 	}
-	headerSize := uint32(unsafe.Sizeof(rawInputHeader{}))
 	for {
-		provided := uint32(len(reader.batch.data))
-		result, _, callErr := procGetRawInputBuffer.Call(
-			reader.batch.pointer(),
-			uintptr(unsafe.Pointer(&provided)),
-			uintptr(headerSize),
-		)
-		if uint32(result) == ^uint32(0) {
-			return fmt.Errorf("GetRawInputBuffer failed: %w", callErr)
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		count := uint32(result)
+		count, err := reader.bufferCall(reader.batch.data)
+		if count == ^uint32(0) {
+			return fmt.Errorf("GetRawInputBuffer failed: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if count == 0 {
 			return nil
 		}

@@ -520,7 +520,7 @@ func runSourceRawMessageLoop(
 		if err := rawReader.readCurrentContext(ctx, msg.LParam, visitRawMouse); err != nil {
 			return sourceStage("raw-read", err)
 		}
-		return sourceStage("raw-buffer", rawReader.drainBuffered(visitRawMouse))
+		return sourceWorkerStage("raw-buffer", rawReader.drainBuffered(ctx, visitRawMouse))
 	})
 }
 

@@ -262,7 +262,7 @@ func pointerShadowOnDedicatedThread(
 		}
 	}()
 
-	loopErr := runPointerShadowMessageLoop(options.Ready, counters, rawReader)
+	loopErr := runPointerShadowMessageLoop(ctx, options.Ready, counters, rawReader)
 	close(stopMessageLoop)
 	<-stopDone
 	observation := counters.snapshot(time.Since(started))
@@ -272,7 +272,7 @@ func pointerShadowOnDedicatedThread(
 	return observation, ctx.Err()
 }
 
-func runPointerShadowMessageLoop(ready func(), counters *pointerShadowCounters, rawReader *rawMouseReader) error {
+func runPointerShadowMessageLoop(ctx context.Context, ready func(), counters *pointerShadowCounters, rawReader *rawMouseReader) error {
 	var msg message
 	visit := func(header rawInputHeader, mouse rawMouse) error {
 		counters.observeRaw(header, mouse)
@@ -294,10 +294,10 @@ func runPointerShadowMessageLoop(ready func(), counters *pointerShadowCounters, 
 			}
 			continue
 		case wmInput:
-			if err := rawReader.readCurrent(msg.LParam, visit); err != nil {
+			if err := rawReader.readCurrentContext(ctx, msg.LParam, visit); err != nil {
 				return err
 			}
-			if err := rawReader.drainBuffered(visit); err != nil {
+			if err := rawReader.drainBuffered(ctx, visit); err != nil {
 				return err
 			}
 		}
