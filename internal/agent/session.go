@@ -218,10 +218,10 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 		{name: "source-local-return", wait: hookReady, run: func() error {
 			return runSourceLocalReturns(runContext, source, outbound)
 		}},
-		{name: "source-session", run: func() error {
+		{role: componentSourceSession, name: "source-session", run: func() error {
 			return source.RunWithReady(runContext, func() { close(sourceReady) })
 		}},
-		{name: "source-hook", wait: sourceReady, run: func() error {
+		{role: componentSourceHook, name: "source-hook", wait: sourceReady, run: func() error {
 			return dependencies.Hook.RunWithBoundary(runContext, source, emergency, func() { close(hookReady) })
 		}},
 		{name: "boundary-orchestrator", wait: hookReady, run: func() error {
@@ -233,7 +233,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 		{name: "return-controller", run: func() error {
 			return returns.Run(runContext, dependencies.Input.ReturnIntents())
 		}},
-		{name: "peer-session", run: func() error {
+		{role: componentPeerSession, name: "peer-session", run: func() error {
 			return peer.RunSessionWithLifecycleObserved(runContext, connection, coordinator, runtime, responder, outbound, config.Now, peerTimeout, config.LivenessObserver)
 		}},
 	}
@@ -264,7 +264,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	}
 	if config.Liveness != nil {
 		policy := *config.Liveness
-		components = append(components, component{name: "lease-watchdog", run: func() error {
+		components = append(components, component{role: componentLeaseWatchdog, name: "lease-watchdog", run: func() error {
 			return runLeaseWatchdog(runContext, runtime.LeaseWatch, policy, func(cause error) {
 				source.Retire()
 				cancel(cause)
@@ -315,59 +315,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	if expired {
 		cause = errors.Join(cause, ErrRecoveryUnverified)
 	}
-	sourceHookRetired := false
-	// Wait establishes that every slot is final. Cancellation selects the first
-	// cause; it must not discard errors produced later by native/input cleanup.
-	for index, outcome := range outcomes {
-		if outcome != nil && config.TerminationObserver != nil {
-			config.TerminationObserver(describeSessionTermination(outcome, false))
-		}
-		if components[index].name == "lease-watchdog" && errors.Is(outcome, cause) {
-			continue
-		}
-		if outcome != nil && !expectedWorkerCancellation(outcome, runContext.Err()) {
-			// Completed source cleanup and peer read recovery carry independent
-			// evidence. Their different stop causes do not imply cleanup failed.
-			if (components[index].name == "source-session" || components[index].name == "peer-session" || components[index].name == "source-hook") &&
-				cleanupresult.Confirmed(outcome.(*sessionComponentError).cause) {
-				cause = errors.Join(cause, outcome)
-				if components[index].name == "source-hook" {
-					sourceHookRetired = true
-				}
-				continue
-			}
-			if components[index].name == "source-session" &&
-				errors.Is(cause, wininput.ErrSourceCaptureLostForeground) &&
-				foregroundLossCleanupOnly(outcome, false) {
-				// The source worker can report the same verified foreground
-				// loss after another component wins cancellation.
-				cause = errors.Join(cause, outcome)
-				continue
-			}
-			if components[index].name == "source-hook" &&
-				errors.Is(cause, wininput.ErrSourceCaptureLostForeground) &&
-				foregroundLossCleanupOnly(outcome, false) {
-				// The capture owner exited after foreground loss. Its joined
-				// cancellation is expected; keep the cause for reconnect telemetry.
-				cause = errors.Join(cause, outcome)
-				sourceHookRetired = true
-				continue
-			}
-			if components[index].name == "peer-session" &&
-				errors.Is(cause, wininput.ErrSourceCaptureLostForeground) &&
-				foregroundLossCleanupOnly(outcome, true) {
-				// The read ended because this source closed its own connection.
-				// Keep the diagnostic without treating that closure as a second fault.
-				cause = errors.Join(cause, outcome)
-				continue
-			}
-			if !errors.Is(cause, outcome) {
-				cause = errors.Join(cause, outcome, ErrRecoveryUnverified)
-			} else if components[index].name == "source-hook" {
-				cause = errors.Join(cause, ErrRecoveryUnverified)
-			}
-		}
-	}
+	cause, sourceHookRetired := classifySessionWorkerShutdown(cause, runContext.Err(), components, outcomes, config.TerminationObserver)
 	recovery := RecoveryReport{ForwardingStopped: RecoveryConfirmed, WorkersJoined: RecoveryConfirmed, DeadlineExceeded: expired}
 	// A timed-out cleanup helper may still own the runtime mutex. Do not try
 	// to turn an already-unverified recovery into another unbounded snapshot.
@@ -376,7 +324,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	}
 	snapshot := runtime.Snapshot()
 	for index, current := range components {
-		if current.name == "source-hook" && (sourceHookRetired || expectedWorkerCancellation(outcomes[index], runContext.Err())) {
+		if current.role == componentSourceHook && (sourceHookRetired || expectedWorkerCancellation(outcomes[index], runContext.Err())) {
 			recovery.NativeOwnersReleased = RecoveryConfirmed
 		}
 	}
@@ -391,6 +339,64 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 		return result, errors.Join(cause, ErrRecoveryUnverified)
 	}
 	return result, recoveredParentCancellation(ctx, firstCause, result, cause)
+}
+
+func classifySessionWorkerShutdown(cause, workerErr error, components []component, outcomes []error, observe func(SessionTermination)) (error, bool) {
+	sourceHookRetired := false
+	// Wait establishes that every slot is final. Cancellation selects the first
+	// cause; it must not discard errors produced later by native/input cleanup.
+	for index, outcome := range outcomes {
+		role := components[index].role
+		if outcome != nil && observe != nil {
+			observe(describeSessionTermination(outcome, false))
+		}
+		if role == componentLeaseWatchdog && errors.Is(outcome, cause) {
+			continue
+		}
+		if outcome != nil && !expectedWorkerCancellation(outcome, workerErr) {
+			// Completed source cleanup and peer read recovery carry independent
+			// evidence. Their different stop causes do not imply cleanup failed.
+			if (role == componentSourceSession || role == componentPeerSession || role == componentSourceHook) &&
+				cleanupresult.Confirmed(outcome.(*sessionComponentError).cause) {
+				cause = errors.Join(cause, outcome)
+				if role == componentSourceHook {
+					sourceHookRetired = true
+				}
+				continue
+			}
+			if role == componentSourceSession &&
+				errors.Is(cause, wininput.ErrSourceCaptureLostForeground) &&
+				foregroundLossCleanupOnly(outcome, false) {
+				// The source worker can report the same verified foreground
+				// loss after another component wins cancellation.
+				cause = errors.Join(cause, outcome)
+				continue
+			}
+			if role == componentSourceHook &&
+				errors.Is(cause, wininput.ErrSourceCaptureLostForeground) &&
+				foregroundLossCleanupOnly(outcome, false) {
+				// The capture owner exited after foreground loss. Its joined
+				// cancellation is expected; keep the cause for reconnect telemetry.
+				cause = errors.Join(cause, outcome)
+				sourceHookRetired = true
+				continue
+			}
+			if role == componentPeerSession &&
+				errors.Is(cause, wininput.ErrSourceCaptureLostForeground) &&
+				foregroundLossCleanupOnly(outcome, true) {
+				// The read ended because this source closed its own connection.
+				// Keep the diagnostic without treating that closure as a second fault.
+				cause = errors.Join(cause, outcome)
+				continue
+			}
+			if !errors.Is(cause, outcome) {
+				cause = errors.Join(cause, outcome, ErrRecoveryUnverified)
+			} else if role == componentSourceHook {
+				cause = errors.Join(cause, ErrRecoveryUnverified)
+			}
+		}
+	}
+	return cause, sourceHookRetired
 }
 
 // A foreground-loss owner exit may contain only its cause and cancellation.
@@ -621,7 +627,17 @@ func (sink *observedSourceSink) Fail(ctx context.Context, cause error) error {
 	return sink.delegate.Fail(ctx, cause)
 }
 
+type componentRole uint8
+
+const (
+	componentSourceSession componentRole = iota + 1
+	componentSourceHook
+	componentPeerSession
+	componentLeaseWatchdog
+)
+
 type component struct {
+	role componentRole
 	name string
 	wait <-chan struct{}
 	run  func() error
