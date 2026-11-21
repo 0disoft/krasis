@@ -634,6 +634,17 @@ func (a *productWindow) executeUpdate(ctx context.Context, action, peer string) 
 	if err != nil {
 		return view
 	}
+	if action == "update_apply" {
+		result, err := productpanel.ApplyPeerUpdate(ctx, a.ctx, client, peer, a.view.Update.Status.ID, func(r localapi.UpdateResult) error {
+			return productpanel.LaunchReceivedUpdate(r.Directory, r.Status.Revision, r.Alias)
+		})
+		if errors.Is(err, productpanel.ErrPeerUpdateLaunch) {
+			view.Notice = "새 버전을 실행하지 못했습니다. 기존 파일은 보존했습니다."
+			return view
+		}
+		view.ExitForUpdate = err == nil && result.Code == "apply_ready"
+		return updateActionView(view, result, err, peer)
+	}
 	request := localapi.UpdateRequest{Schema: localapi.UpdateSchema, Peer: peer}
 	switch action {
 	case "update_send":
@@ -647,30 +658,17 @@ func (a *productWindow) executeUpdate(ctx context.Context, action, peer string) 
 		request.Action = "ALLOW"
 	case "update_deny":
 		request.Action = "DENY"
-	case "update_apply":
-		request.Action = "APPLY"
-		request.ID = a.view.Update.Status.ID
 	}
 	result, err := client.Update(ctx, request)
+	return updateActionView(view, result, err, peer)
+}
+
+func updateActionView(view productpanel.View, result localapi.UpdateResult, err error, peer string) productpanel.View {
 	if err != nil {
-		if action == "update_apply" {
-			cleanup, cancel := context.WithTimeout(a.ctx, 5*time.Second)
-			defer cancel()
-			request.Action = "APPLY_FAILED"
-			_, _ = client.Update(cleanup, request)
-		}
 		view.Notice = "업데이트 요청 결과를 확인하지 못했습니다."
 		return view
 	}
-	if result.Code == "apply_ready" {
-		if err := productpanel.LaunchReceivedUpdate(result.Directory, result.Status.Revision, result.Alias); err != nil {
-			request.Action = "APPLY_FAILED"
-			_, _ = client.Update(ctx, request)
-			view.Notice = "새 버전을 실행하지 못했습니다. 기존 파일은 보존했습니다."
-			return view
-		}
-		view.ExitForUpdate = true
-	} else if result.Code == "queued" {
+	if result.Code == "queued" {
 		for alias, fp := range view.Fingerprints {
 			if fp == peer {
 				view.UpdateResume = alias

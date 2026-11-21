@@ -182,16 +182,14 @@ func (b *WorkspaceUpdateReceiver) Poll() bool {
 		return false
 	}
 	b.attempted = s.ID
-	request := localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "APPLY", Peer: s.Peer, ID: s.ID}
-	fail := func() {
-		cleanup, done := context.WithTimeout(b.ctx, 5*time.Second)
-		defer done()
-		request.Action = "APPLY_FAILED"
-		_, _ = c.Update(cleanup, request)
-	}
-	r, err = c.Update(ctx, request)
+	r, err = applyPeerUpdate(ctx, b.ctx, nil, c, s.Peer, s.ID, func(r localapi.UpdateResult) error {
+		after, err := c.Runtime(ctx)
+		if err != nil || after.Instance != before.Instance || r.Status.ID != s.ID || r.Status.Peer != s.Peer || r.Status.Revision != s.Revision || r.Status.Generation != s.Generation || r.Alias != alias || ctx.Err() != nil {
+			return errors.New("peer update claim could not be confirmed")
+		}
+		return b.launch(r.Directory, s.Revision, alias, s.Peer)
+	})
 	if err != nil {
-		fail()
 		return false
 	}
 	if r.Code != "apply_ready" {
@@ -206,18 +204,9 @@ func (b *WorkspaceUpdateReceiver) Poll() bool {
 				b.attempted = ""
 				b.retryAt = time.Now().Add(5 * time.Second)
 			} else {
-				fail()
+				reportPeerUpdateApplyFailure(b.ctx, nil, c, s.Peer, s.ID)
 			}
 		}
-		return false
-	}
-	after, err := c.Runtime(ctx)
-	if err != nil || after.Instance != before.Instance || r.Status.ID != s.ID || r.Status.Peer != s.Peer || r.Status.Revision != s.Revision || r.Status.Generation != s.Generation || r.Alias != alias || ctx.Err() != nil {
-		fail()
-		return false
-	}
-	if err := b.launch(r.Directory, s.Revision, alias, s.Peer); err != nil {
-		fail()
 		return false
 	}
 	return true
