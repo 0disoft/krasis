@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
-	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 func TestWorkspaceUpdateArguments(t *testing.T) {
@@ -28,7 +27,7 @@ func TestWorkspaceUpdateArguments(t *testing.T) {
 
 type receiverClient struct {
 	*settingsClient
-	status                     peerupdate.Status
+	status                     localapi.UpdateStatus
 	applied, failed, connected int
 	mismatch, transport        bool
 	busy                       bool
@@ -65,7 +64,7 @@ func (c *receiverClient) Connect(context.Context, string) (localapi.OperationRes
 func newReceiverClient() *receiverClient {
 	c, peer := newSettingsTestClient()
 	c.peers[0].Alias = "B"
-	return &receiverClient{settingsClient: c, status: peerupdate.Status{State: "READY", Peer: peer, ID: strings.Repeat("d", 32), Allowed: []string{peer}, Revision: strings.Repeat("c", 40), Generation: 35}}
+	return &receiverClient{settingsClient: c, status: localapi.UpdateStatus{State: "READY", Peer: peer, ID: strings.Repeat("d", 32), Allowed: []string{peer}, Revision: strings.Repeat("c", 40), Generation: 35}}
 }
 func TestWorkspaceReceiverClaimsOnceAndReportsLaunchFailure(t *testing.T) {
 	for _, mode := range []string{"ok", "failed", "mismatch", "transport", "changed", "denied", "revoked", "staged"} {

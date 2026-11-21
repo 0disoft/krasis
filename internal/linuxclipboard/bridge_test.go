@@ -49,7 +49,7 @@ type fakeAPI struct {
 }
 
 func (f *fakeAPI) Update(ctx context.Context, _ localapi.UpdateRequest) (localapi.UpdateResult, error) {
-	return localapi.UpdateResult{Code: "ok", Status: peerupdate.Status{ClipboardPeer: f.peer}}, ctx.Err()
+	return localapi.UpdateResult{Code: "ok", Status: localapi.UpdateStatus{ClipboardPeer: f.peer}}, ctx.Err()
 }
 func (f *fakeAPI) Clipboard(ctx context.Context, r localapi.ClipboardRequest) (localapi.ClipboardResult, error) {
 	if err := ctx.Err(); err != nil {

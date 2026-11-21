@@ -20,11 +20,11 @@ func updateFixture(peer string, generation int) *stubClient {
 		updateFn: func(r localapi.UpdateRequest) (localapi.UpdateResult, error) {
 			switch r.Action {
 			case "STATUS":
-				return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: peerupdate.Status{State: "IDLE", Allowed: []string{peer}}}, nil
+				return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: localapi.UpdateStatus{State: "IDLE", Allowed: []string{peer}}}, nil
 			case "INSPECT":
 				return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "peer_status", PeerInfo: &peerupdate.PeerInspection{Peer: peer, State: "ONLINE", Generation: generation, Revision: strings.Repeat("a", 40), Allowed: true}}, nil
 			case "SEND":
-				return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "queued", Status: peerupdate.Status{State: "QUEUED", Peer: peer, ID: strings.Repeat("c", 32)}}, nil
+				return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "queued", Status: localapi.UpdateStatus{State: "QUEUED", Peer: peer, ID: strings.Repeat("c", 32)}}, nil
 			}
 			return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "rejected"}, nil
 		},
@@ -57,7 +57,7 @@ func TestUpdatePermissionChangesOnlyLocalReceiveConsent(t *testing.T) {
 			allowed := test.initial
 			client := updateFixture(peer, 80)
 			client.updateFn = func(r localapi.UpdateRequest) (localapi.UpdateResult, error) {
-				status := peerupdate.Status{State: "IDLE"}
+				status := localapi.UpdateStatus{State: "IDLE"}
 				if r.Action == "ALLOW" || r.Action == "DENY" {
 					if r.Peer != peer {
 						t.Fatalf("changed wrong peer: %+v", r)

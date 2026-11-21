@@ -2,15 +2,16 @@ package productpanel
 
 import (
 	"fmt"
-	"github.com/0disoft/krasis/internal/peerupdate"
+
+	"github.com/0disoft/krasis/internal/localapi"
 )
 
 // Delivery acknowledges stored bytes, not a running replacement agent.
-func CanResumeAfterUpdate(localState string, status peerupdate.Status) bool {
+func CanResumeAfterUpdate(localState string, status localapi.UpdateStatus) bool {
 	return localState == "LOCAL" && status.State == "UPDATED"
 }
 
-func UpdateStatusNotice(status peerupdate.Status) string {
+func UpdateStatusNotice(status localapi.UpdateStatus) string {
 	text := UpdateNotice(status.State)
 	if text == "" {
 		return ""

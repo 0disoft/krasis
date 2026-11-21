@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/0disoft/krasis/internal/localapi"
-	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 type diagnosticClient struct {
@@ -91,7 +90,7 @@ func TestDiagnosticsRechecksTrustAndPreservesLocalEvidence(t *testing.T) {
 
 func TestDiagnosticsStatusRedactsPathsAndUnknownValues(t *testing.T) {
 	for _, state := range []string{"", "QUEUED", "SENT", "EXPIRED", "UNSUPPORTED", "REJECTED", "secret-token"} {
-		c := &diagnosticClient{status: localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Directory: "private", Status: peerupdate.Status{Diagnostic: state, ReceivedDiagnostic: "secret-path", Peer: "secret-key"}}}
+		c := &diagnosticClient{status: localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Directory: "private", Status: localapi.UpdateStatus{Diagnostic: state, ReceivedDiagnostic: "secret-path", Peer: "secret-key"}}}
 		b := NewDiagnosticsBridge(context.Background(), func() (DiagnosticClient, error) { return c, nil }, func() error { return nil }, func() (bool, bool, error) { return true, true, nil }, func() error { return nil })
 		v := b.Status()
 		raw, _ := json.Marshal(v)

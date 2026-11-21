@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/0disoft/krasis/internal/localapi"
-	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 func TestDiagnosticSendQueuesOnceWithoutLeakingAgentPath(t *testing.T) {
@@ -43,7 +42,7 @@ func TestDiagnosticSendRejectsUnknownOrBusyPeerWithoutQueueing(t *testing.T) {
 		{"unknown", "peer_not_found", func(c *stubClient) { c.trust.Peers = nil }},
 		{"busy", "already_queued", func(c *stubClient) {
 			c.updateFn = func(localapi.UpdateRequest) (localapi.UpdateResult, error) {
-				return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: peerupdate.Status{Diagnostic: "QUEUED"}}, nil
+				return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: localapi.UpdateStatus{Diagnostic: "QUEUED"}}, nil
 			}
 		}},
 	} {
@@ -82,7 +81,7 @@ func TestDiagnosticStatusIsGlobalAndReadOnly(t *testing.T) {
 		if r.Action != "STATUS" {
 			t.Fatalf("unexpected action: %s", r.Action)
 		}
-		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: peerupdate.Status{Diagnostic: "SENT"}}, nil
+		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: localapi.UpdateStatus{Diagnostic: "SENT"}}, nil
 	}}
 	var stdout, stderr bytes.Buffer
 	if code := run(context.Background(), []string{"diagnostics", "status", "--json"}, &stdout, &stderr, testDependencies(client)); code != ExitOK || !strings.Contains(stdout.String(), `"transfer":"SENT"`) || strings.Contains(stdout.String(), "peerAlias") || stderr.Len() != 0 {

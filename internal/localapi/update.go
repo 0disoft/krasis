@@ -22,9 +22,37 @@ type UpdateResult struct {
 	PeerInfo  *peerupdate.PeerInspection `json:"peerInfo,omitempty"`
 	Schema    string                     `json:"schema"`
 	Code      string                     `json:"code"`
-	Status    peerupdate.Status          `json:"status"`
+	Status    UpdateStatus               `json:"status"`
 	Directory string                     `json:"directory,omitempty"`
 	Alias     string                     `json:"alias,omitempty"`
+}
+
+// UpdateStatus is the /v1/update response contract for update, clipboard and
+// diagnostic consumers. Keep wire changes independent of the manager state.
+type UpdateStatus struct {
+	ClipboardTransfer  ClipboardTransferStatus `json:"clipboardTransfer"`
+	ClipboardPeer      string                  `json:"clipboardPeer,omitempty"`
+	Diagnostic         string                  `json:"diagnostic,omitempty"`
+	ReceivedDiagnostic string                  `json:"receivedDiagnostic,omitempty"`
+	PeerGeneration     int                     `json:"peerGeneration,omitempty"`
+	PeerRevision       string                  `json:"peerRevision,omitempty"`
+	Bytes              int64                   `json:"bytes,omitempty"`
+	Total              int64                   `json:"total,omitempty"`
+	State              string                  `json:"state"`
+	Allowed            []string                `json:"allowed"`
+	ID                 string                  `json:"id,omitempty"`
+	Revision           string                  `json:"revision,omitempty"`
+	Generation         int                     `json:"generation,omitempty"`
+	Peer               string                  `json:"peer,omitempty"`
+}
+
+type ClipboardTransferStatus struct {
+	State     string `json:"state"`
+	Format    string `json:"format,omitempty"`
+	Direction string `json:"direction,omitempty"`
+	Code      string `json:"code,omitempty"`
+	Bytes     int64  `json:"bytes,omitempty"`
+	Total     int64  `json:"total,omitempty"`
 }
 
 func (r UpdateRequest) Valid() bool {

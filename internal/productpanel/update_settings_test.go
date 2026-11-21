@@ -37,7 +37,7 @@ func (c *settingsClient) Runtime(context.Context) (localapi.RuntimeInfo, error) 
 }
 func (c *settingsClient) Update(_ context.Context, r localapi.UpdateRequest) (localapi.UpdateResult, error) {
 	c.actions = append(c.actions, r)
-	v := localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: peerupdate.Status{Allowed: c.allowed, Peer: "other", PeerRevision: "private", ReceivedDiagnostic: "private/path"}}
+	v := localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: localapi.UpdateStatus{Allowed: c.allowed, Peer: "other", PeerRevision: "private", ReceivedDiagnostic: "private/path"}}
 	switch r.Action {
 	case "INSPECT":
 		v.Code = "peer_status"

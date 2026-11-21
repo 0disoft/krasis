@@ -231,7 +231,7 @@ func updateCall(ctx context.Context, client apiClient, request localapi.UpdateRe
 	return result, ExitUnsafeState, nil
 }
 
-func projectUpdateStatus(alias, peer string, runtime localapi.RuntimeInfo, status peerupdate.Status, remote peerupdate.PeerInspection) updateStatusResult {
+func projectUpdateStatus(alias, peer string, runtime localapi.RuntimeInfo, status localapi.UpdateStatus, remote peerupdate.PeerInspection) updateStatusResult {
 	v := updateStatusResult{SchemaVersion: updateStatusSchema, PeerAlias: alias, LocalGeneration: runtime.Generation, LocalBuild: runtime.Build, PeerState: remote.State, TransferState: status.State, TransferBytes: status.Bytes, TransferTotal: status.Total}
 	if remote.State == "ONLINE" {
 		v.PeerGeneration, v.PeerBuild, v.PeerAllowsUpdate = remote.Generation, remote.Revision, remote.Allowed

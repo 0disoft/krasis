@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
-	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 type contextAwareWaitClient struct{ apiClient }
@@ -83,7 +82,7 @@ func TestUpdateWaitRequiresExactApplication(t *testing.T) {
 					t.Fatalf("wait changed state: %s", r.Action)
 				}
 				states := []string{"QUEUED", "SENDING", "DELIVERED", "TRANSFER_UNKNOWN", "RESTART_UNCONFIRMED", test.final}
-				s := peerupdate.Status{State: states[polls], Peer: peer, ID: id, Generation: 120, Revision: revision, PeerGeneration: 120, PeerRevision: revision}
+				s := localapi.UpdateStatus{State: states[polls], Peer: peer, ID: id, Generation: 120, Revision: revision, PeerGeneration: 120, PeerRevision: revision}
 				polls++
 				switch s.State {
 				case "REPLACED":
@@ -110,7 +109,7 @@ func TestUpdateWaitTimeoutNeverResends(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	client.updateFn = func(r localapi.UpdateRequest) (localapi.UpdateResult, error) {
 		cancel()
-		return localapi.UpdateResult{Code: "ok", Status: peerupdate.Status{State: "DELIVERED", Peer: peer, ID: id}}, nil
+		return localapi.UpdateResult{Code: "ok", Status: localapi.UpdateStatus{State: "DELIVERED", Peer: peer, ID: id}}, nil
 	}
 	v, exit, err := waitUpdate(ctx, client, "B", peer, id, time.Hour)
 	if err != nil || exit != ExitUnsafeState || v.Code != "canceled" || len(client.requests) != 1 {
@@ -131,7 +130,7 @@ func TestUpdateWaitDoesNotCertifyApplicationAfterCancellation(t *testing.T) {
 	defer cancel()
 	client.updateFn = func(r localapi.UpdateRequest) (localapi.UpdateResult, error) {
 		cancel() // A completed read can still arrive after cancellation.
-		return localapi.UpdateResult{Code: "ok", Status: peerupdate.Status{
+		return localapi.UpdateResult{Code: "ok", Status: localapi.UpdateStatus{
 			State: "UPDATED", Peer: peer, ID: id, Generation: 120, Revision: revision,
 			PeerGeneration: 120, PeerRevision: revision,
 		}}, nil
@@ -157,7 +156,7 @@ func TestUpdateWaitDeadlineFencesEveryReadAtExactBoundary(t *testing.T) {
 					if stage == "status" {
 						now = deadline.Add(offset)
 					}
-					return localapi.UpdateResult{Code: "ok", Status: peerupdate.Status{
+					return localapi.UpdateResult{Code: "ok", Status: localapi.UpdateStatus{
 						State: "UPDATED", Peer: peer, ID: id, Generation: 120, Revision: revision,
 						PeerGeneration: 120, PeerRevision: revision,
 					}}, nil
@@ -207,7 +206,7 @@ func TestUpdateWaitAbortBeforeReadAndDuringFinalRead(t *testing.T) {
 			}
 			client := updateFixture(peer, 119)
 			client.updateFn = func(localapi.UpdateRequest) (localapi.UpdateResult, error) {
-				return localapi.UpdateResult{Code: "ok", Status: peerupdate.Status{
+				return localapi.UpdateResult{Code: "ok", Status: localapi.UpdateStatus{
 					State: "UPDATED", Peer: peer, ID: id, Generation: 120, Revision: revision,
 					PeerGeneration: 120, PeerRevision: revision,
 				}}, nil
@@ -247,7 +246,7 @@ func TestUpdateWaitInjectedPauseAndReadFailuresNeverReplay(t *testing.T) {
 				if stage == "status" {
 					return localapi.UpdateResult{}, fault
 				}
-				return localapi.UpdateResult{Code: "ok", Status: peerupdate.Status{State: "DELIVERED", Peer: peer, ID: id}}, nil
+				return localapi.UpdateResult{Code: "ok", Status: localapi.UpdateStatus{State: "DELIVERED", Peer: peer, ID: id}}, nil
 			}
 			observed := updateWaitReadClient{client, func(context.Context) (localapi.RuntimeInfo, error) {
 				reads++
@@ -311,7 +310,7 @@ func TestUpdateWaitTimeoutThroughCLI(t *testing.T) {
 			if r.Action != "STATUS" {
 				t.Fatalf("wait changed state: %s", r.Action)
 			}
-			return localapi.UpdateResult{Code: "ok", Status: peerupdate.Status{
+			return localapi.UpdateResult{Code: "ok", Status: localapi.UpdateStatus{
 				State: "UPDATED", Peer: peer, ID: id, Generation: 120, Revision: revision,
 				PeerGeneration: 120, PeerRevision: revision,
 			}}, nil

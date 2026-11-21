@@ -70,7 +70,7 @@ func TestUpdateSettingsFlowPreservesCallsAndResponses(t *testing.T) {
 			c.reply = &localapi.UpdateResult{Code: "permission_saved"}
 		}},
 		{"deny acknowledgment mismatch", "DENY", "outcome_unknown", "UNKNOWN", "TRUST RUNTIME DENY RUNTIME", func(c *settingsFlowClient) {
-			c.reply = &localapi.UpdateResult{Code: "permission_saved", Status: peerupdate.Status{Allowed: []string{c.peers[0].Fingerprint}}}
+			c.reply = &localapi.UpdateResult{Code: "permission_saved", Status: localapi.UpdateStatus{Allowed: []string{c.peers[0].Fingerprint}}}
 		}},
 		{"replacement before acknowledgment mismatch", "ALLOW", "agent_changed", "UNKNOWN", "TRUST RUNTIME ALLOW RUNTIME", func(c *settingsFlowClient) {
 			c.changed = true
@@ -129,7 +129,7 @@ func TestUpdateSettingsProjectionsLeaveInputsUnchanged(t *testing.T) {
 	}
 	backing := []string{peer, "caller-owned-sentinel"}
 	backingBefore := slices.Clone(backing)
-	result := localapi.UpdateResult{Code: "permission_saved", Status: peerupdate.Status{Allowed: backing[:1]}}
+	result := localapi.UpdateResult{Code: "permission_saved", Status: localapi.UpdateStatus{Allowed: backing[:1]}}
 	reply, accepted := projectUpdateSettingsReply(input, "ALLOW", result, nil)
 	ack := projectUpdatePermissionAck(reply, "DENY")
 	if !accepted || reply.Code != "permission_saved" || reply.Permission != "ALLOWED" || ack.Code != "outcome_unknown" || ack.Permission != "UNKNOWN" {

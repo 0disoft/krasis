@@ -17,13 +17,12 @@ import (
 
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peercredentials"
-	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/updatebundle"
 )
 
 type transferClient struct {
 	*settingsClient
-	status     peerupdate.Status
+	status     localapi.UpdateStatus
 	sent       int
 	sentDir    string
 	failSend   bool
@@ -60,7 +59,7 @@ func (c *transferClient) Update(ctx context.Context, r localapi.UpdateRequest) (
 		if c.sendReply != nil {
 			return *c.sendReply, nil
 		}
-		c.status = peerupdate.Status{Peer: r.Peer, ID: strings.Repeat("d", 32), State: "QUEUED", Generation: 34, Revision: strings.Repeat("c", 40), Total: 100}
+		c.status = localapi.UpdateStatus{Peer: r.Peer, ID: strings.Repeat("d", 32), State: "QUEUED", Generation: 34, Revision: strings.Repeat("c", 40), Total: 100}
 		return localapi.UpdateResult{Code: "queued", Status: c.status}, nil
 	}
 	if r.Action == "STATUS" {
@@ -71,7 +70,7 @@ func (c *transferClient) Update(ctx context.Context, r localapi.UpdateRequest) (
 func transferTestBridge() (*UpdateSettingsBridge, *transferClient, string) {
 	c, peer := newSettingsTestClient()
 	c.runtime.Generation = localapi.AgentGeneration
-	f := &transferClient{settingsClient: c, status: peerupdate.Status{State: "IDLE"}}
+	f := &transferClient{settingsClient: c, status: localapi.UpdateStatus{State: "IDLE"}}
 	return NewUpdateTransferBridge(context.Background(), func() (UpdateSettingsClient, error) { return f, nil }, "native/bundle", "native/transition", "native/probe-transition", "native/installer-transition"), f, peer
 }
 
@@ -96,13 +95,13 @@ func TestTransferSendPreservesCallOrderAndState(t *testing.T) {
 		{"lost reply", "TRANSFER_UNKNOWN", "TRUST RUNTIME STATUS INSPECT SEND", "TRANSFER_UNKNOWN", func(b *UpdateSettingsBridge, c *transferClient, peer string) { c.failSend = true }},
 		{"rejected", "REJECTED", "TRUST RUNTIME STATUS INSPECT SEND", "REJECTED", func(b *UpdateSettingsBridge, c *transferClient, peer string) { c.rejectSend = true }},
 		{"invalid job", "TRANSFER_UNKNOWN", "TRUST RUNTIME STATUS INSPECT SEND", "TRANSFER_UNKNOWN", func(b *UpdateSettingsBridge, c *transferClient, peer string) {
-			c.sendReply = &localapi.UpdateResult{Code: "queued", Status: peerupdate.Status{Peer: peer, ID: "bad"}}
+			c.sendReply = &localapi.UpdateResult{Code: "queued", Status: localapi.UpdateStatus{Peer: peer, ID: "bad"}}
 		}},
 		{"own bundle failure", "INVALID_BUNDLE", "TRUST RUNTIME STATUS INSPECT SEND", "INVALID_BUNDLE", func(b *UpdateSettingsBridge, c *transferClient, peer string) {
-			c.sendReply = &localapi.UpdateResult{Code: "bundle_failed", Status: peerupdate.Status{Peer: peer, State: "INVALID_BUNDLE"}}
+			c.sendReply = &localapi.UpdateResult{Code: "bundle_failed", Status: localapi.UpdateStatus{Peer: peer, State: "INVALID_BUNDLE"}}
 		}},
 		{"foreign bundle failure", "REJECTED", "TRUST RUNTIME STATUS INSPECT SEND", "REJECTED", func(b *UpdateSettingsBridge, c *transferClient, peer string) {
-			c.sendReply = &localapi.UpdateResult{Code: "bundle_failed", Status: peerupdate.Status{Peer: "other", State: "INVALID_BUNDLE"}}
+			c.sendReply = &localapi.UpdateResult{Code: "bundle_failed", Status: localapi.UpdateStatus{Peer: "other", State: "INVALID_BUNDLE"}}
 		}},
 		{"agent replaced", "AGENT_CHANGED", "TRUST RUNTIME STATUS INSPECT SEND RUNTIME", "QUEUED", func(b *UpdateSettingsBridge, c *transferClient, peer string) { c.changed = true }},
 		{"queued", "QUEUED", "TRUST RUNTIME STATUS INSPECT SEND RUNTIME", "QUEUED", func(b *UpdateSettingsBridge, c *transferClient, peer string) {}},
@@ -129,7 +128,7 @@ func TestTransferSendPreservesCallOrderAndState(t *testing.T) {
 
 func TestTransferSendProjectionPreservesInput(t *testing.T) {
 	peer := strings.Repeat("a", 64)
-	result := localapi.UpdateResult{Code: "queued", Status: peerupdate.Status{
+	result := localapi.UpdateResult{Code: "queued", Status: localapi.UpdateStatus{
 		Peer: peer, ID: strings.Repeat("d", 32), State: "QUEUED", Allowed: []string{peer},
 	}}
 	before := result
@@ -278,7 +277,7 @@ func TestUnknownTransferResolvesOnlyFromLiveExactPeerBuild(t *testing.T) {
 func TestUpdateTransferRejectionDoesNotAdoptPreviousJob(t *testing.T) {
 	b, c, peer := transferTestBridge()
 	c.rejectSend = true
-	c.status = peerupdate.Status{Peer: strings.Repeat("b", 64), ID: strings.Repeat("e", 32), State: "UPDATED", Generation: 999, Revision: strings.Repeat("c", 40)}
+	c.status = localapi.UpdateStatus{Peer: strings.Repeat("b", 64), ID: strings.Repeat("e", 32), State: "UPDATED", Generation: 999, Revision: strings.Repeat("c", 40)}
 	v := b.Send(peer)
 	if v.State != "REJECTED" || v.ID != "" || v.Generation != 0 || v.Build != "" {
 		t.Fatal(v)
@@ -308,7 +307,7 @@ func TestUpdateTransferRejectsRevokedAndDoesNotRetryUnknown(t *testing.T) {
 	}
 }
 func TestUpdateTransferProjectionRejectsPrivateAndInvalidData(t *testing.T) {
-	v := projectTransfer("peer", peerupdate.Status{ID: "private", Bytes: 200, Total: 100, Generation: -1, Revision: "private"}, "private/path")
+	v := projectTransfer("peer", localapi.UpdateStatus{ID: "private", Bytes: 200, Total: 100, Generation: -1, Revision: "private"}, "private/path")
 	if v.State != "TRANSFER_UNKNOWN" || v.ID != "" || v.Bytes != 0 || v.Total != 0 || v.Build != "" {
 		t.Fatal(v)
 	}

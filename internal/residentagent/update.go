@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/truststore"
 )
 
@@ -30,7 +31,7 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 	}
 	if r.Action == "STATUS" {
 		result.Code = "ok"
-		result.Status = o.updates.Status()
+		result.Status = projectUpdateStatus(o.updates.Status())
 		return result, nil
 	}
 	p, ok := o.updatePeer(r.Peer)
@@ -48,7 +49,7 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 			o.mu.Lock()
 			o.recordLocked("peer_update_apply_preflight_failed")
 			o.mu.Unlock()
-			result.Code, result.Status = "apply_preflight_failed", o.updates.Status()
+			result.Code, result.Status = "apply_preflight_failed", projectUpdateStatus(o.updates.Status())
 		}
 		return result, nil
 	}
@@ -86,14 +87,14 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 		if o.updateApplying {
 			o.recordLocked("peer_update_apply_busy")
 			o.mu.Unlock()
-			result.Code, result.Status = "apply_busy", o.updates.Status()
+			result.Code, result.Status = "apply_busy", projectUpdateStatus(o.updates.Status())
 			return result, nil
 		}
 		if o.root.Err() != nil || (o.sessionDone != nil && o.peerAlias != p.Alias) {
 			o.recordLocked("peer_update_apply_session_changed")
 			o.updates.RejectReady(r.ID, r.Peer)
 			o.mu.Unlock()
-			result.Code, result.Status = "apply_session_changed", o.updates.Status()
+			result.Code, result.Status = "apply_session_changed", projectUpdateStatus(o.updates.Status())
 			return result, nil
 		}
 		directory, revision, err := o.updates.Claim(r.ID, r.Peer)
@@ -101,7 +102,7 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 			o.recordLocked("peer_update_apply_claim_failed")
 			o.updates.RejectReady(r.ID, r.Peer)
 			o.mu.Unlock()
-			result.Code, result.Status = "apply_claim_failed", o.updates.Status()
+			result.Code, result.Status = "apply_claim_failed", projectUpdateStatus(o.updates.Status())
 			return result, nil
 		}
 		o.updateApplying = true
@@ -133,8 +134,22 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 		result.Directory = directory
 		result.Alias = p.Alias
 	}
-	result.Status = o.updates.Status()
+	result.Status = projectUpdateStatus(o.updates.Status())
 	return result, nil
+}
+
+func projectUpdateStatus(s peerupdate.Status) localapi.UpdateStatus {
+	clip := s.ClipboardTransfer
+	return localapi.UpdateStatus{
+		ClipboardTransfer: localapi.ClipboardTransferStatus{
+			State: clip.State, Format: clip.Format, Direction: clip.Direction,
+			Code: clip.Code, Bytes: clip.Bytes, Total: clip.Total,
+		},
+		ClipboardPeer: s.ClipboardPeer, Diagnostic: s.Diagnostic, ReceivedDiagnostic: s.ReceivedDiagnostic,
+		PeerGeneration: s.PeerGeneration, PeerRevision: s.PeerRevision,
+		Bytes: s.Bytes, Total: s.Total, State: s.State, Allowed: s.Allowed,
+		ID: s.ID, Revision: s.Revision, Generation: s.Generation, Peer: s.Peer,
+	}
 }
 
 func (o *Operations) finishPeerUpdatePreparation(claim *releaseClaimLifetime, ready bool) bool {

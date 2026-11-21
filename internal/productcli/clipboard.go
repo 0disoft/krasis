@@ -4,18 +4,17 @@ import (
 	"context"
 
 	"github.com/0disoft/krasis/internal/localapi"
-	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 const clipboardSchema = "krasis.cli.clipboard/v1"
 
 type clipboardState struct {
-	Transfer        peerupdate.ClipboardTransfer `json:"transfer"`
-	SchemaVersion   string                       `json:"schemaVersion"`
-	PeerAlias       string                       `json:"peerAlias"`
-	Code            string                       `json:"code"`
-	Enabled         bool                         `json:"enabled"`
-	OtherPeerActive bool                         `json:"otherPeerActive"`
+	Transfer        localapi.ClipboardTransferStatus `json:"transfer"`
+	SchemaVersion   string                           `json:"schemaVersion"`
+	PeerAlias       string                           `json:"peerAlias"`
+	Code            string                           `json:"code"`
+	Enabled         bool                             `json:"enabled"`
+	OtherPeerActive bool                             `json:"otherPeerActive"`
 }
 
 func dispatchClipboard(ctx context.Context, client apiClient, args []string) (any, int, error) {

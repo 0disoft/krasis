@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
-	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/updatebundle"
 )
 
@@ -138,7 +137,7 @@ func (b *UpdateSettingsBridge) transferWithClient(ctx context.Context, c UpdateS
 	return b.pollTransfer(ctx, c, peer, runtime, result.Status)
 }
 
-func (b *UpdateSettingsBridge) pollTransfer(ctx context.Context, c UpdateSettingsClient, peer string, runtime localapi.RuntimeInfo, status peerupdate.Status) UpdateTransferSnapshot {
+func (b *UpdateSettingsBridge) pollTransfer(ctx context.Context, c UpdateSettingsClient, peer string, runtime localapi.RuntimeInfo, status localapi.UpdateStatus) UpdateTransferSnapshot {
 	if b.transfer.ID == "" {
 		inspection, err := c.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "INSPECT", Peer: peer})
 		if err == nil && transferInspectionMatches(inspection, peer) && peerBuildResult(runtime, inspection.PeerInfo.Generation, inspection.PeerInfo.Revision) == "SAME_VERSION" {
@@ -153,7 +152,7 @@ func (b *UpdateSettingsBridge) pollTransfer(ctx context.Context, c UpdateSetting
 	return b.confirmTransferRuntime(ctx, c, peer, runtime.Instance)
 }
 
-func (b *UpdateSettingsBridge) prepareTransferSend(ctx context.Context, c UpdateSettingsClient, peer string, runtime localapi.RuntimeInfo, status peerupdate.Status) (string, string) {
+func (b *UpdateSettingsBridge) prepareTransferSend(ctx context.Context, c UpdateSettingsClient, peer string, runtime localapi.RuntimeInfo, status localapi.UpdateStatus) (string, string) {
 	if b.bundleDirectory == "" {
 		return "", "BUNDLE_MISSING"
 	}
@@ -174,7 +173,7 @@ func (b *UpdateSettingsBridge) prepareTransferSend(ctx context.Context, c Update
 	return directory, ""
 }
 
-func (b *UpdateSettingsBridge) sendTransfer(ctx context.Context, c UpdateSettingsClient, peer string, runtime localapi.RuntimeInfo, status peerupdate.Status) UpdateTransferSnapshot {
+func (b *UpdateSettingsBridge) sendTransfer(ctx context.Context, c UpdateSettingsClient, peer string, runtime localapi.RuntimeInfo, status localapi.UpdateStatus) UpdateTransferSnapshot {
 	directory, state := b.prepareTransferSend(ctx, c, peer, runtime, status)
 	if state != "" {
 		return transferSnapshot(peer, state)
@@ -254,7 +253,7 @@ func validTransferID(id string) bool {
 	_, err := hex.DecodeString(id)
 	return err == nil
 }
-func projectTransfer(peer string, s peerupdate.Status, state string) UpdateTransferSnapshot {
+func projectTransfer(peer string, s localapi.UpdateStatus, state string) UpdateTransferSnapshot {
 	v := transferSnapshot(peer, "TRANSFER_UNKNOWN")
 	switch state {
 	case "PREPARING", "QUEUED", "SENDING", "VERIFYING", "DELIVERED", "UPDATED", "RESTART_UNCONFIRMED", "SAME_VERSION", "PEER_NEWER", "GENERATION_CONFLICT", "PEER_BUSY", "PEER_UNREACHABLE", "PEER_UNSUPPORTED", "PEER_NOT_ALLOWED", "INVALID_BUNDLE", "BUNDLE_MISSING", "TRANSITION_REQUIRED", "HASH_MISMATCH", "STORAGE_FAILED", "TRANSFER_INTERRUPTED", "PEER_APPLY_FAILED", "EXPIRED", "PEER_REJECTED", "TRANSFER_UNKNOWN", "REJECTED", "AGENT_MISMATCH":

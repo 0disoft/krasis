@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/0disoft/krasis/internal/localapi"
-	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 func TestClipboardSwitchUsesAgentAcknowledgmentAndReadback(t *testing.T) {
@@ -15,7 +14,7 @@ func TestClipboardSwitchUsesAgentAcknowledgmentAndReadback(t *testing.T) {
 	current := ""
 	client := updateFixture(peer, 77)
 	client.updateFn = func(r localapi.UpdateRequest) (localapi.UpdateResult, error) {
-		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: peerupdate.Status{State: "IDLE", ClipboardPeer: current}}, nil
+		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: localapi.UpdateStatus{State: "IDLE", ClipboardPeer: current}}, nil
 	}
 	var writes []localapi.ClipboardRequest
 	client.clipboardFn = func(r localapi.ClipboardRequest) (localapi.ClipboardResult, error) {
@@ -51,7 +50,7 @@ func TestClipboardOffDoesNotDisableAnotherPeer(t *testing.T) {
 	peer := strings.Repeat("b", 64)
 	client := updateFixture(peer, 77)
 	client.updateFn = func(localapi.UpdateRequest) (localapi.UpdateResult, error) {
-		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: peerupdate.Status{State: "IDLE", ClipboardPeer: strings.Repeat("c", 64)}}, nil
+		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: localapi.UpdateStatus{State: "IDLE", ClipboardPeer: strings.Repeat("c", 64)}}, nil
 	}
 	client.clipboardFn = func(localapi.ClipboardRequest) (localapi.ClipboardResult, error) {
 		t.Fatal("clipboard mutation should not reach agent")
