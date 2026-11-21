@@ -91,6 +91,11 @@ before transporting content on `/v1/clipboard`. Random change IDs bind requests,
 receipts and duplicate suppression. One outgoing and one incoming value are kept
 in memory with 15-second and 10-second deadlines for text and images, or
 75-second and 60-second deadlines for files. There is no offline replay.
+Local clients opt in to binary image and file responses using the clipboard
+media type in Accept. Binary uploads use the authenticated
+`/v1/clipboard/binary` route with the same request validation and format limits.
+Frames carry bounded JSON metadata followed by raw bytes. Clients use the
+existing JSON upload when an older agent rejects the binary route with 404.
 Concurrent local copies win over pending remote copies; simultaneous conflicting
 copies may require copying again rather than silently choosing a device winner.
 Image and file metadata is advertised only to peers that support each format;

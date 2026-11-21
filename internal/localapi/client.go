@@ -151,33 +151,56 @@ func (client *Client) requestHeadersLimit(ctx context.Context, method, path stri
 		}
 		reader = bytes.NewReader(encoded)
 	}
-	request, err := http.NewRequestWithContext(ctx, method, "http://"+client.credentials.Endpoint.Address+path, reader)
+	request, err := client.newRequest(ctx, method, path, reader)
 	if err != nil {
-		return &requestError{ErrProtocol, "create request", err}
+		return err
 	}
-	request.Header.Set("Authorization", "Bearer "+client.credentials.Token)
 	for key, value := range headers {
 		request.Header.Set(key, value)
 	}
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	response, err := client.http.Do(request)
+	response, err := client.sendRequest(request)
 	if err != nil {
-		return &requestError{ErrUnavailable, "request failed", err}
+		return err
 	}
 	defer response.Body.Close()
 	if !strings.HasPrefix(response.Header.Get("Content-Type"), "application/json") {
 		return fmt.Errorf("%w: unexpected content type", ErrProtocol)
 	}
-	if response.StatusCode == http.StatusUnauthorized {
-		return ErrAuthentication
-	}
-	if response.StatusCode == http.StatusNotFound {
-		return ErrNotFound
-	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("%w: HTTP status %d", ErrProtocol, response.StatusCode)
+	if err := responseStatus(response.StatusCode); err != nil {
+		return err
 	}
 	return decodeResponse(response.Body, target, responseLimit)
+}
+
+func (client *Client) newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, method, "http://"+client.credentials.Endpoint.Address+path, body)
+	if err != nil {
+		return nil, &requestError{ErrProtocol, "create request", err}
+	}
+	request.Header.Set("Authorization", "Bearer "+client.credentials.Token)
+	return request, nil
+}
+
+func (client *Client) sendRequest(request *http.Request) (*http.Response, error) {
+	response, err := client.http.Do(request)
+	if err != nil {
+		return nil, &requestError{ErrUnavailable, "request failed", err}
+	}
+	return response, nil
+}
+
+func responseStatus(status int) error {
+	if status == http.StatusUnauthorized {
+		return ErrAuthentication
+	}
+	if status == http.StatusNotFound {
+		return ErrNotFound
+	}
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("%w: HTTP status %d", ErrProtocol, status)
+	}
+	return nil
 }

@@ -221,7 +221,7 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		handler.uiReady(response, request)
 	case "/v1/clipboard/wait":
 		handler.clipboardWait(response, request)
-	case "/v1/clipboard":
+	case clipboardPath, clipboardBinaryPath:
 		handler.clipboard(response, request)
 	case "/v1/diagnostic-transfer":
 		handler.diagnosticTransfer(response, request)

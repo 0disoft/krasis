@@ -1,17 +1,23 @@
 package localapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/0disoft/krasis/internal/peerupdate"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 const maxClipboardJSONBytes = ((peerupdate.MaxClipboardFileBytes + 2) / 3 * 4) + 4096
 const clipboardRequestTimeout = 60 * time.Second
+const clipboardPath = "/v1/clipboard"
+const clipboardBinaryPath = "/v1/clipboard/binary"
 
 type ClipboardRequest struct {
 	LocalChanged bool    `json:"localChanged,omitempty"`
@@ -59,16 +65,78 @@ func (r ClipboardRequest) Valid() bool {
 	return r.Text == nil && peerupdate.ValidClipboardPayload(r.Format, r.Data)
 }
 func (c *Client) Clipboard(ctx context.Context, r ClipboardRequest) (ClipboardResult, error) {
-	var v ClipboardResult
-	if c == nil || c.http == nil {
-		return v, ErrUnavailable
+	if c == nil || c.http == nil || c.credentials.Token == "" {
+		return ClipboardResult{}, ErrUnavailable
 	}
 	client := *c
 	client.http = new(http.Client)
 	*client.http = *c.http
 	client.http.Timeout = clipboardRequestTimeout
-	err := client.requestHeadersLimit(ctx, http.MethodPost, "/v1/clipboard", r, &v, nil, maxClipboardJSONBytes)
-	return v, err
+
+	if r.Action == "SYNC" && len(r.Data) != 0 && r.Text == nil && len(r.Data) <= clipboardBinaryLimit(r.Format) {
+		metadata := r
+		metadata.Data = nil
+		header, err := encodeClipboardBinaryHeader(metadata)
+		if err != nil {
+			return ClipboardResult{}, &requestError{ErrProtocol, "encode clipboard request", err}
+		}
+		result, err := client.clipboardRequest(ctx, clipboardBinaryPath, clipboardBinaryType,
+			io.MultiReader(bytes.NewReader(header), bytes.NewReader(r.Data)), int64(len(header)+len(r.Data)))
+		// Only an older agent's unknown-route response permits a retry. An
+		// ambiguous failure might already have changed clipboard state.
+		if !errors.Is(err, ErrNotFound) {
+			return result, err
+		}
+	}
+	body, err := json.Marshal(r)
+	if err != nil {
+		return ClipboardResult{}, &requestError{ErrProtocol, "encode clipboard request", err}
+	}
+	return client.clipboardRequest(ctx, clipboardPath, "application/json", bytes.NewReader(body), int64(len(body)))
+}
+
+func (c *Client) clipboardRequest(ctx context.Context, path, contentType string, body io.Reader, length int64) (ClipboardResult, error) {
+	var result ClipboardResult
+	request, err := c.newRequest(ctx, http.MethodPost, path, body)
+	if err != nil {
+		return result, err
+	}
+	request.ContentLength = length
+	request.Header.Set("Content-Type", contentType)
+	request.Header.Set("Accept", clipboardAccept)
+	if path == clipboardBinaryPath {
+		request.Header.Set("Expect", "100-continue")
+	}
+	response, err := c.sendRequest(request)
+	if err != nil {
+		return result, err
+	}
+	defer response.Body.Close()
+	responseType := response.Header.Get("Content-Type")
+	if responseType != clipboardBinaryType && !strings.HasPrefix(responseType, "application/json") {
+		return result, fmt.Errorf("%w: unexpected content type", ErrProtocol)
+	}
+	if err := responseStatus(response.StatusCode); err != nil {
+		return result, err
+	}
+	if responseType != clipboardBinaryType {
+		err := decodeResponse(response.Body, &result, maxClipboardJSONBytes)
+		return result, err
+	}
+	bodyReader := &responseReadObserver{source: response.Body}
+	result.Value.Data, err = decodeClipboardBinary(bodyReader, response.ContentLength, &result, func() string {
+		if result.Value.Text != "" || len(result.Value.Data) != 0 {
+			return ""
+		}
+		return result.Value.Format
+	})
+	if bodyReader.err != nil {
+		return ClipboardResult{}, &requestError{ErrTransport, "read clipboard response", bodyReader.err}
+	}
+	if err != nil {
+		return ClipboardResult{}, &requestError{ErrProtocol, "decode clipboard response", err}
+	}
+	return result, nil
 }
 func (h *handler) clipboard(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -80,7 +148,22 @@ func (h *handler) clipboard(w http.ResponseWriter, r *http.Request) {
 	_ = controller.SetReadDeadline(deadline)
 	_ = controller.SetWriteDeadline(deadline)
 	var req ClipboardRequest
-	if decodeClipboardRequest(r.Body, &req) != nil || !req.Valid() {
+	var err error
+	if r.URL.Path == clipboardBinaryPath {
+		if r.Header.Get("Content-Type") != clipboardBinaryType {
+			writeJSON(w, 400, ClipboardResult{Code: "invalid_request"})
+			return
+		}
+		req.Data, err = decodeClipboardBinary(r.Body, r.ContentLength, &req, func() string {
+			if req.Action != "SYNC" || req.Text != nil || len(req.Data) != 0 {
+				return ""
+			}
+			return req.Format
+		})
+	} else {
+		err = decodeClipboardRequest(r.Body, &req)
+	}
+	if err != nil || !req.Valid() {
 		writeJSON(w, 400, ClipboardResult{Code: "invalid_request"})
 		return
 	}
@@ -94,6 +177,18 @@ func (h *handler) clipboard(w http.ResponseWriter, r *http.Request) {
 	result, err := op.Clipboard(r.Context(), req)
 	if err != nil {
 		writeInternalFailure(w)
+		return
+	}
+	if r.Header.Get("Accept") == clipboardAccept &&
+		result.Value.Text == "" && len(result.Value.Data) != 0 && len(result.Value.Data) <= clipboardBinaryLimit(result.Value.Format) {
+		data := result.Value.Data
+		result.Value.Data = nil
+		header, err := encodeClipboardBinaryHeader(result)
+		if err != nil {
+			writeInternalFailure(w)
+			return
+		}
+		writeClipboardBinary(w, header, data)
 		return
 	}
 	writeJSON(w, 200, result)
