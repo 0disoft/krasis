@@ -6,6 +6,7 @@ import { verifyExecutableIcon } from './check-windows-icon.mjs';
 import { signExecutable, signingEnabled } from './authenticode.mjs';
 import { offlineGo } from './offline-go.mjs';
 import { tryRetainArtifacts } from './run-artifact-retention.mjs';
+import { workspaceIncludesInstaller } from './workspace-installer-policy.mjs';
 
 // The experimental probe is an optional, atomic pair. A normal product update
 // must not require new test-signing evidence for a probe that is not deployed.
@@ -42,7 +43,7 @@ fs.writeFileSync(path.join(directory,'BUILD.json'),JSON.stringify({revision,gene
 const names=['krasis.exe','krasis-agent.exe','krasis-cli.exe','START-HERE.md','BUILD.json','THIRD-PARTY-NOTICES.txt'];
 // g105 is an installer-free compatibility bridge. Newer bundles carry the
 // installer, but neither the builder nor update receipt elevates or runs it.
-if (generation >= 106) {
+if (workspaceIncludesInstaller(generation)) {
   const installerRoot = path.resolve('dist/input-installer', revision);
   if (!fs.existsSync(path.join(installerRoot, 'BUILD.json'))) {
     execFileSync('node', ['scripts/build-input-installer.mjs'], { stdio: 'inherit' });

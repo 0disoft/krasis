@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { verifyExecutableIcon } from './check-windows-icon.mjs';
+import { workspaceIncludesInstaller } from './workspace-installer-policy.mjs';
 
 const directory=process.argv[2];
 assert.ok(directory,'Expected distribution directory');
@@ -10,8 +11,9 @@ const generation = Number(path.basename(directory).match(/^g(\d+)$/u)?.[1]);
 assert.ok(Number.isSafeInteger(generation),'Expected generation-scoped distribution');
 const expected=['BUILD.json','SHA256SUMS.txt','START-HERE.md','THIRD-PARTY-NOTICES.txt','krasis-agent.exe','krasis-cli.exe','krasis.exe'];
 const actual=fs.readdirSync(directory).sort();
-assert.equal(actual.includes('krasis-install.exe'),generation>=106,'g105 must remain installer-free; g106+ must carry the installer');
-if (generation>=106) {
+const includeInstaller = workspaceIncludesInstaller(generation);
+assert.equal(actual.includes('krasis-install.exe'),includeInstaller,`Unexpected installer presence for generation ${generation}`);
+if (includeInstaller) {
   expected.push('krasis-install.exe');
   verifyExecutableIcon(fs.readFileSync(path.join(directory,'krasis-install.exe')));
 }
