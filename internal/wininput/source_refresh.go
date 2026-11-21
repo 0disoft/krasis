@@ -20,6 +20,7 @@ func (session *SourceSession) UseExternalPhysicalCapture() bool {
 		return false
 	}
 	session.physicalCheck = nil
+	session.rawActivation = nil
 	session.advancePhysicalRevision()
 	return true
 }

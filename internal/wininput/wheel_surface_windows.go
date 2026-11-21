@@ -322,7 +322,7 @@ func runWheelSurfaceRawThread(ctx context.Context, counters *wheelSurfaceCounter
 		counters.observeRaw(header, mouse)
 		return nil
 	}
-	loopErr := runSourceRawMessageLoop(ctx, ready, rawReader, visit)
+	loopErr := runSourceRawMessageLoop(ctx, ready, rawReader, visit, nil)
 	rawInputErr := cleanupRawInput()
 	if loopErr != nil && !errors.Is(loopErr, context.Canceled) {
 		return errors.Join(loopErr, rawInputErr)

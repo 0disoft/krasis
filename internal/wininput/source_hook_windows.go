@@ -145,12 +145,14 @@ func (hook *SourceHook) runWithBoundary(ctx context.Context, session *SourceSess
 	hook.returnCursor.report = observations.presentationReporter()
 	progress := &sourceHookProgress{origin: time.Now(), next: timing}
 	pointerState.progress = progress
-	session.physicalMu.Lock()
-	session.physicalCheck = sourceAnyInputPressed
-	session.advancePhysicalRevision()
-	session.physicalMu.Unlock()
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	rawActivation := &sourceRawActivation{ctx: runCtx}
+	session.physicalMu.Lock()
+	session.physicalCheck = sourceAnyInputPressed
+	session.rawActivation = rawActivation.activate
+	session.advancePhysicalRevision()
+	session.physicalMu.Unlock()
 	readySignals := make(chan struct{}, 3)
 	results := make(chan sourceInputThreadResult, 3)
 	startSourceInputThread(results, "low-level-hook", func() error {
@@ -162,7 +164,7 @@ func (hook *SourceHook) runWithBoundary(ctx context.Context, session *SourceSess
 	})
 	startSourceInputThread(results, "raw-mouse", func() error {
 		return hook.onDesktop(runCtx, func(owned context.Context) error {
-			return runSourceRawMouseThread(owned, session, boundary, pointerState, progress, func() {
+			return runSourceRawMouseThread(owned, session, boundary, pointerState, progress, rawActivation, func() {
 				readySignals <- struct{}{}
 			})
 		})
@@ -439,6 +441,7 @@ func runSourceRawMouseThread(
 	boundary BoundaryObserver,
 	pointerState *sourcePointerState,
 	timing HookTimingObserver,
+	activation *sourceRawActivation,
 	ready func(),
 ) (resultErr error) {
 	threadID, _, _ := procGetCurrentThreadID.Call()
@@ -470,6 +473,8 @@ func runSourceRawMouseThread(
 	if err := postSourceReady(threadID); err != nil {
 		return sourceStage("raw-ready", err)
 	}
+	activation.threadID.Store(threadID)
+	defer activation.threadID.Store(0)
 	visitRawMouse := func(header rawInputHeader, mouse rawMouse) error {
 		if err := sourceLoginDesktopCheck(ctx); err != nil {
 			return sourceWorkerStage("raw-desktop", err)
@@ -484,7 +489,7 @@ func runSourceRawMouseThread(
 		}
 		return sourceStage("raw-route", routeRawMouse(session, boundary, pointerState, header, mouse))
 	}
-	loopErr := runSourceRawMessageLoop(ctx, ready, rawReader, visitRawMouse)
+	loopErr := runSourceRawMessageLoop(ctx, ready, rawReader, visitRawMouse, activation)
 	rawInputErr := cleanupRawInput()
 	if loopErr != nil {
 		return errors.Join(loopErr, rawInputErr)
@@ -512,15 +517,23 @@ func runSourceRawMessageLoop(
 	ready func(),
 	rawReader *rawMouseReader,
 	visitRawMouse func(rawInputHeader, rawMouse) error,
+	activation *sourceRawActivation,
 ) error {
+	var yield func() bool
+	if activation != nil {
+		yield = func() bool { return activation.pending.Load() != nil }
+	}
 	return runSourceThreadMessageLoop(ctx, ready, func(msg message) error {
+		if msg.Message == wmSourceRawActivate && activation != nil {
+			return activation.handle(rawReader, visitRawMouse)
+		}
 		if msg.Message != wmInput {
 			return nil
 		}
 		if err := rawReader.readCurrentContext(ctx, msg.LParam, visitRawMouse); err != nil {
 			return sourceStage("raw-read", err)
 		}
-		return sourceWorkerStage("raw-buffer", rawReader.drainBuffered(ctx, visitRawMouse))
+		return sourceWorkerStage("raw-buffer", rawReader.drainBufferedUntil(ctx, visitRawMouse, yield))
 	})
 }
 

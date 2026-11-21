@@ -159,10 +159,11 @@ type SourceSession struct {
 	physicalMu       sync.Mutex
 	physicalHeld     map[physicalPress]struct{}
 	physicalCheck    func() bool
-	physicalRevision uint64        // physicalMu; invalidates native inspection across local input/owner changes.
-	capturePaused    bool          // physicalMu; native owner replacement fences new grants.
-	active           atomic.Bool   // Published inside stateMu transactions; hook reads never wait.
-	generation       atomic.Uint64 // Lease state only; never a native desktop/authority cache.
+	rawActivation    func(func(context.Context) error) error // physicalMu; Windows native queue owner.
+	physicalRevision uint64                                  // physicalMu; invalidates native inspection across local input/owner changes.
+	capturePaused    bool                                    // physicalMu; native owner replacement fences new grants.
+	active           atomic.Bool                             // Published inside stateMu transactions; hook reads never wait.
+	generation       atomic.Uint64                           // Lease state only; never a native desktop/authority cache.
 	faultSent        atomic.Bool
 }
 
@@ -206,7 +207,7 @@ func (session *SourceSession) Activate() error {
 		session.physicalMu.Unlock()
 		return errors.New("physical input is held during source activation")
 	}
-	check, revision := session.physicalCheck, session.physicalRevision
+	check, revision, rawActivation := session.physicalCheck, session.physicalRevision, session.rawActivation
 	session.physicalMu.Unlock()
 	// Native queries may yield. Never make the low-level hook wait for them.
 	// The final ledger/revision check rejects even a complete local down/up or
@@ -214,6 +215,18 @@ func (session *SourceSession) Activate() error {
 	if check != nil && check() {
 		return errors.New("physical input is held during source activation")
 	}
+	if rawActivation != nil {
+		if session.active.Load() {
+			return errors.New("source session is already active")
+		}
+		return rawActivation(func(ctx context.Context) error {
+			return session.commitActivation(ctx, revision)
+		})
+	}
+	return session.commitActivation(context.Background(), revision)
+}
+
+func (session *SourceSession) commitActivation(ctx context.Context, revision uint64) error {
 	// Wait for state before entering the physical callback gate. All operations
 	// needing both locks use stateMu -> physicalMu, with no native work inside.
 	session.stateMu.Lock()
@@ -232,6 +245,9 @@ func (session *SourceSession) Activate() error {
 	}
 	if session.active.Load() {
 		return errors.New("source session is already active")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	session.generation.Add(1)
 	session.active.Store(true)

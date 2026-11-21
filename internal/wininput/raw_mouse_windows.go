@@ -272,6 +272,10 @@ func (reader *rawMouseReader) readCurrentContext(ctx context.Context, handle uin
 }
 
 func (reader *rawMouseReader) drainBuffered(ctx context.Context, visit func(rawInputHeader, rawMouse) error) error {
+	return reader.drainBufferedUntil(ctx, visit, nil)
+}
+
+func (reader *rawMouseReader) drainBufferedUntil(ctx context.Context, visit func(rawInputHeader, rawMouse) error, yield func() bool) error {
 	if reader == nil || len(reader.batch.data) == 0 || reader.bufferCall == nil || ctx == nil {
 		return fmt.Errorf("raw input reader is not initialized")
 	}
@@ -294,6 +298,9 @@ func (reader *rawMouseReader) drainBuffered(ctx context.Context, visit func(rawI
 		}
 		if err := visitRawInputBlocks(reader.batch.data, count, visit); err != nil {
 			return err
+		}
+		if yield != nil && yield() {
+			return nil
 		}
 	}
 }
