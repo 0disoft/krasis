@@ -166,11 +166,26 @@ func Remove(ctx context.Context, base string) error {
 	if err := launchrecord.RemoveRecordsInDirectories(base, imageDirectories); err != nil {
 		return err
 	}
-	if err = dir.Remove("krasis-setup.exe"); err != nil {
+	return finishRemoval(dir, data, func() error { return removeUninstall(path) },
+		func() error { return registerUninstall(path, r.Generation) })
+}
+
+func finishRemoval(dir *securefs.Directory, receipt []byte, unregister, register func() error) error {
+	// Windows Settings still points to the installed setup until unregister
+	// succeeds. Preserve it and the receipt if registry deletion fails.
+	if err := unregister(); err != nil {
 		return err
 	}
-	if err = removeUninstall(path); err != nil {
-		return err
+	if err := dir.Remove("installation.json"); err != nil {
+		return errors.Join(err, register())
 	}
-	return dir.Remove("installation.json")
+	if err := dir.Remove("krasis-setup.exe"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		// A blocked setup deletion leaves the same executable available for
+		// retry. Restore its receipt before publishing the entry again.
+		if restore := replace(dir, "installation.json", receipt); restore != nil {
+			return errors.Join(err, restore)
+		}
+		return errors.Join(err, register())
+	}
+	return nil
 }
