@@ -20,7 +20,13 @@ func ObserveInstallation() (*Installation, error) {
 	if err != nil {
 		return nil, ErrAuthority
 	}
-	return observeInstallation(filepath.Join(root, "Krasis"), LoadInstallation)
+	return observeInstalledInput(filepath.Join(root, "Krasis"))
+}
+
+func observeInstalledInput(root string) (*Installation, error) {
+	return observeInstallation(root, func() (*Installation, error) {
+		return loadInstallationDirectory(root, filepath.Join(root, "Input"))
+	})
 }
 
 func observeInstallation(root string, load func() (*Installation, error)) (*Installation, error) {

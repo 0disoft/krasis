@@ -52,36 +52,29 @@ func newInputRefresh(base, revision string) *inputRefresh {
 		} else if running {
 			return observe("PENDING", "transaction", nil)
 		}
-		data, err := os.ReadFile(filepath.Join(base, "krasis-agent.exe"))
+		root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+		if err != nil {
+			return observe("UNKNOWN", "installation", err)
+		}
+		if _, err := os.Lstat(filepath.Join(root, "Krasis", "Input")); errors.Is(err, os.ErrNotExist) {
+			return observe("NOT_INSTALLED", "installation", err)
+		} else if err != nil {
+			return observe("UNKNOWN", "installation", err)
+		}
+		file, err := os.Open(filepath.Join(base, "krasis-agent.exe"))
 		if err != nil {
 			return observe("UNKNOWN", "bundle_read", err)
 		}
-		expected := sha256.Sum256(data)
-		match, err := inputworker.InstallationMatchesAgent(expected)
+		expected, hashErr := hashStartupBundleImage(file)
+		if err := errors.Join(hashErr, file.Close()); err != nil {
+			return observe("UNKNOWN", "bundle_read", err)
+		}
+		match, err := inputworker.InspectInstallationHealth(expected)
 		if err != nil {
-			root, folderErr := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
-			if folderErr == nil {
-				if _, statErr := os.Lstat(filepath.Join(root, "Krasis", "Input")); errors.Is(statErr, os.ErrNotExist) {
-					return observe("NOT_INSTALLED", "installation", err)
-				}
-			}
-			return observe("UNKNOWN", "installation", err)
+			return serviceFailure(err)
 		}
 		if match {
-			launch, err := inputworker.OpenAgentLaunch(expected)
-			if err == nil {
-				closeErr := launch.Close()
-				if closeErr == nil {
-					return observe("READY", "complete", nil)
-				}
-				return observe("UNKNOWN", "installation_close", closeErr)
-			}
-			// A stopped/unknown service on an otherwise matching installation is
-			// a diagnostic condition, not permission for an automatic repair.
-			return serviceFailure(err)
-		}
-		if err := inputworker.InstallationServiceHealth(); err != nil {
-			return serviceFailure(err)
+			return observe("READY", "complete", nil)
 		}
 		return observe("UPDATE_REQUIRED", "installation", nil)
 	}

@@ -55,54 +55,45 @@ func installationRefreshRunning(path string) (bool, error) {
 	return false, nil
 }
 
-// Read-only identity comparison. This does not grant a lease or require service
-// readiness. Close every image pin before executing the elevated installer.
-func InstallationMatchesAgent(expected [sha256.Size]byte) (bool, error) {
-	installation, err := ObserveInstallation()
+// InspectInstallationHealth compares the bundle agent and checks service
+// readiness against one pinned installation. It grants no launch or lease.
+func InspectInstallationHealth(expected [sha256.Size]byte) (bool, error) {
+	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 	if err != nil {
-		return false, err
+		return false, &InstallationHealthError{Stage: "installation", Cause: err}
 	}
-	agent, _, err := installation.digests()
-	closeErr := installation.Close()
+	root = filepath.Join(root, "Krasis")
+	return inspectInstallationHealth(expected, func() (*Installation, error) {
+		return observeInstalledInput(root)
+	}, func(service [sha256.Size]byte) error {
+		return installedServiceLaunchErrorWithin(root, service, 0)
+	})
+}
+
+func inspectInstallationHealth(expected [sha256.Size]byte, observe func() (*Installation, error), serviceHealth func([sha256.Size]byte) error) (match bool, err error) {
+	installation, err := observe()
 	if err != nil {
-		return false, err
+		return false, &InstallationHealthError{Stage: "installation", Cause: err}
 	}
-	if closeErr != nil {
-		return false, closeErr
+	defer func() {
+		if closeErr := installation.Close(); closeErr != nil {
+			match = false
+			err = errors.Join(err, &InstallationHealthError{Stage: "installation_close", Cause: closeErr})
+		}
+	}()
+	agent, service, err := installation.digests()
+	if err != nil {
+		return false, &InstallationHealthError{Stage: "installation", Cause: err}
+	}
+	if err := serviceHealth(service); err != nil {
+		return false, err
 	}
 	return expected != ([sha256.Size]byte{}) && agent == expected, nil
 }
 
-// Inspect the currently installed service even when a newer portable bundle
-// differs. This is a read-only observation, never permission to run old code.
-func InstallationServiceHealth() error {
-	installation, err := ObserveInstallation()
-	if err != nil {
-		return err
-	}
-	_, digest, err := installation.digests()
-	if err == nil {
-		root, rootErr := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
-		if rootErr != nil {
-			err = rootErr
-		} else {
-			err = installedServiceLaunchErrorWithin(filepath.Join(root, "Krasis"), digest, 0)
-		}
-	}
-	return errors.Join(err, installation.Close())
-}
-
-func OpenAgentLaunch(expected [sha256.Size]byte) (*AgentLaunch, error) {
-	return openAgentLaunch(expected, 0)
-}
-
-// Only startup waits for the already-starting service. Health reads stay cheap;
-// neither path starts a service or changes its installed configuration.
+// Startup can wait for an already-starting service. It does not start the
+// service or change its installed configuration.
 func OpenAgentLaunchForStartup(expected [sha256.Size]byte) (*AgentLaunch, error) {
-	return openAgentLaunch(expected, 5*time.Second)
-}
-
-func openAgentLaunch(expected [sha256.Size]byte, wait time.Duration) (*AgentLaunch, error) {
 	if expected == ([sha256.Size]byte{}) {
 		return nil, ErrAuthority
 	}
@@ -123,7 +114,7 @@ func openAgentLaunch(expected [sha256.Size]byte, wait time.Duration) (*AgentLaun
 		_ = installation.Close()
 		return nil, ErrAuthority
 	}
-	if err := installedServiceLaunchErrorWithin(filepath.Join(root, "Krasis"), service, wait); err != nil {
+	if err := installedServiceLaunchErrorWithin(filepath.Join(root, "Krasis"), service, 5*time.Second); err != nil {
 		_ = installation.Close()
 		return nil, err
 	}

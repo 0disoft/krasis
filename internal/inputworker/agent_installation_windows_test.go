@@ -12,7 +12,7 @@ import (
 )
 
 func TestAgentLaunchRejectsMissingDigest(t *testing.T) {
-	launch, err := OpenAgentLaunch([sha256.Size]byte{})
+	launch, err := OpenAgentLaunchForStartup([sha256.Size]byte{})
 	if launch != nil || err != ErrAuthority {
 		t.Fatal("unbound installed agent accepted")
 	}

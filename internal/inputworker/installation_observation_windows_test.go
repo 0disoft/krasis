@@ -70,6 +70,79 @@ func TestInstallationObservationExcludesWriterUntilAllImagePinsClose(t *testing.
 	}
 }
 
+func TestInspectInstallationHealthUsesOnePinnedObservation(t *testing.T) {
+	stopped := &InstallationHealthError{Stage: "service_state", Stopped: true, Cause: ErrAuthority}
+	recovery := &InstallationHealthError{Stage: "service_recovery", RecoveryRequired: true, Cause: ErrRecovery}
+	for _, test := range []struct {
+		name          string
+		bundleDiffers bool
+		serviceError  error
+		wantMatch     bool
+	}{
+		{name: "matching", wantMatch: true},
+		{name: "different_bundle", bundleDiffers: true},
+		{name: "stopped_matching", serviceError: stopped},
+		{name: "recovery_required_different", bundleDiffers: true, serviceError: recovery},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			lock := filepath.Join(root, "INPUT-TRANSACTION.lock")
+			if err := os.WriteFile(lock, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			pinned := imagePinFixture(t)
+			pinned.agentDigest, pinned.serviceDigest = pinned.images[0].digest, pinned.images[1].digest
+			expected := pinned.agentDigest
+			if test.bundleDiffers {
+				expected[0] ^= 1
+			}
+
+			loads, checks := 0, 0
+			match, err := inspectInstallationHealth(expected, func() (*Installation, error) {
+				return observeInstallation(root, func() (*Installation, error) {
+					loads++
+					return pinned, nil
+				})
+			}, func(service [sha256.Size]byte) error {
+				checks++
+				if service != pinned.serviceDigest {
+					t.Fatal("service check did not use the observed digest")
+				}
+				handle, err := openObservationTestWriter(lock)
+				if err == nil {
+					_ = windows.CloseHandle(handle)
+				}
+				if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+					t.Fatal("service check ran without a transaction fence", err)
+				}
+				for _, image := range pinned.images {
+					file, err := os.OpenFile(image.path, os.O_WRONLY, 0)
+					if err == nil {
+						_ = file.Close()
+					}
+					if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+						t.Fatal("service check ran without an image pin", err)
+					}
+				}
+				return test.serviceError
+			})
+			if match != test.wantMatch || !errors.Is(err, test.serviceError) || loads != 1 || checks != 1 {
+				t.Fatalf("match=%t err=%v image observations=%d service checks=%d", match, err, loads, checks)
+			}
+			handle, err := openObservationTestWriter(lock)
+			if err != nil {
+				t.Fatal("health check retained the transaction fence", err)
+			}
+			_ = windows.CloseHandle(handle)
+			for _, image := range pinned.images {
+				if err := os.WriteFile(image.path, []byte("replacement"), 0600); err != nil {
+					t.Fatal("health check retained an image pin", err)
+				}
+			}
+		})
+	}
+}
+
 func TestInstallationObservationRejectsWriterAndReleasesFailedLoad(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "INPUT-TRANSACTION.lock")
