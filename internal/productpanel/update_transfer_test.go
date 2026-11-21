@@ -378,7 +378,7 @@ func TestWorkspaceUpdatePackage(t *testing.T) {
 		file.Close()
 	}
 	called := false
-	err = launchReceivedUpdate(filepath.Join(parent, id), bundle.Metadata().Revision, "A", 34, func(cmd *exec.Cmd) error {
+	err = launchReceivedUpdate(filepath.Join(parent, id), bundle.Metadata().Revision, "A", 34, nil, func(cmd *exec.Cmd) error {
 		called = true
 		if filepath.Base(cmd.Path) != "krasis.exe" {
 			t.Fatal("wrong receiver")

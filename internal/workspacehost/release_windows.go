@@ -277,12 +277,12 @@ func (s *WorkspaceService) runReleaseUpdater() {
 				continue
 			}
 			applied = s.managed.ApplyReleaseUpdate(generation, revision, func() error {
-				ready, m, err := releaseupdate.RestoreReady(base, releaseupdate.PublicKey, localapi.AgentGeneration)
+				ready, m, bundle, err := releaseupdate.ReadReadyForLaunch(base, releaseupdate.PublicKey, localapi.AgentGeneration)
 				if err != nil || ready != directory || m.Revision != revision || m.Generation != generation {
 					launchFailed = true
 					return releaseupdate.ErrInvalid
 				}
-				err = productpanel.LaunchReleaseWorkspaceUpdate(directory, revision)
+				err = productpanel.LaunchReleaseWorkspaceUpdate(directory, revision, bundle)
 				launchFailed = err != nil
 				return err
 			})

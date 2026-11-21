@@ -50,6 +50,11 @@ func TestReadyCacheRejectsUnsignedAndChangedArchive(t *testing.T) {
 	if _, _, err = RestoreReady(base, otherKey, 1); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
+	for _, rejectedKey := range []string{key, otherKey} {
+		if _, _, bundle, err := ReadReadyForLaunch(base, rejectedKey, 1); !errors.Is(err, ErrInvalid) || bundle != nil {
+			t.Fatal("invalid cached release reached launch validation", err)
+		}
+	}
 }
 
 func TestReadyPruneKeepsTwoPublicStagesAndIgnoresPeerStages(t *testing.T) {
@@ -157,6 +162,13 @@ func TestReadyCacheRoundTripWithPackagedProduct(t *testing.T) {
 	second, _, err := RestoreReady(base, key, m.Generation-1)
 	if err != nil || first != second {
 		t.Fatal("ready not restored", err)
+	}
+	directory, got, launchBundle, err := ReadReadyForLaunch(base, key, m.Generation-1)
+	if err != nil || directory != first || got != m || launchBundle == nil {
+		t.Fatal("launch did not receive authenticated archive", err)
+	}
+	if _, _, bundle, err := ReadReadyForLaunch(base, key, m.Generation); !errors.Is(err, os.ErrNotExist) || bundle != nil {
+		t.Fatal("superseded archive reached launch", err)
 	}
 	third, _, err := SaveReady(base, envelope, archive, key)
 	if err != nil || first != third {

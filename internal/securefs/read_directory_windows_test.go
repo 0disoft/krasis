@@ -6,10 +6,42 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
 )
+
+func TestPinnedReadExecutableAllowsProcessCreation(t *testing.T) {
+	path := t.TempDir()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(path, "pinned-test.exe")
+	if err := os.WriteFile(executable, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	directory, err := OpenPinnedReadDirectory(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer directory.Close()
+	file, err := directory.OpenPinnedFile("pinned-test.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	command := exec.Command(executable, "-test.run=^$")
+	command.Dir = path
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("pinned executable could not start: %v, %s", err, output)
+	}
+}
 
 func TestReadDirectoryWorksWithoutDeleteSharing(t *testing.T) {
 	path := t.TempDir()

@@ -111,17 +111,22 @@ type Directory struct {
 }
 
 func OpenDirectory(path string) (*Directory, error) {
-	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess|deleteAccess|writeDAC)
+	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess|deleteAccess|writeDAC, fileShareRead|fileShareWrite|fileShareDelete)
 }
 
 // OpenReadDirectory opens a verified directory without requesting DELETE or
 // WRITE_DAC. Read-only inspections remain compatible with a live process's
 // working-directory handle, which need not allow delete sharing.
 func OpenReadDirectory(path string) (*Directory, error) {
-	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess)
+	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess, fileShareRead|fileShareWrite|fileShareDelete)
 }
 
-func openDirectory(path string, access uint32) (*Directory, error) {
+// OpenPinnedReadDirectory keeps the checked directory name stable until Close.
+func OpenPinnedReadDirectory(path string) (*Directory, error) {
+	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess, fileShareRead|fileShareWrite)
+}
+
+func openDirectory(path string, access, share uint32) (*Directory, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -129,12 +134,13 @@ func openDirectory(path string, access uint32) (*Directory, error) {
 	if filepath.VolumeName(absolute) == "" || strings.HasPrefix(absolute, `\\`) {
 		return nil, ErrUnsafePath
 	}
-	handle, err := ntCreate(
+	handle, err := ntCreateWithShare(
 		syscall.InvalidHandle,
 		`\??\`+absolute,
 		access,
 		fileOpen,
 		fileDirectoryFile|fileOpenForBackupIntent|fileOpenReparsePoint|fileSynchronousNonAlert,
+		share,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("open secure directory: %w", err)
@@ -178,6 +184,11 @@ func (directory *Directory) Handle() uintptr {
 
 func (directory *Directory) Open(name string) (*os.File, error) {
 	return directory.OpenObserved(name, nil)
+}
+
+// OpenPinnedFile denies writes and deletion for the lifetime of the file.
+func (directory *Directory) OpenPinnedFile(name string) (*os.File, error) {
+	return directory.openExistingWithShare(name, fileGenericRead, fileShareRead, nil)
 }
 
 // OpenObserved reports fixed operation names before the synchronous open,

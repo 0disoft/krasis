@@ -14,6 +14,7 @@ import (
 	"github.com/0disoft/krasis/internal/peercredentials"
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/securefs"
+	"github.com/0disoft/krasis/internal/updatebundle"
 )
 
 type readyReceipt struct {
@@ -200,40 +201,10 @@ func mergeReady(id string, envelope []byte, old readyReceipt, loadErr error) (re
 func RestoreReady(base, key string, current int) (string, Manifest, error) {
 	readyGate.Lock()
 	defer readyGate.Unlock()
-	dir, err := productidentity.PrepareLaunch(base)
-	if err != nil {
-		return "", Manifest{}, err
-	}
-	defer dir.Close()
-	r, err := loadReady(dir)
-	if err != nil {
-		return "", Manifest{}, err
-	}
-	m, err := Verify(r.Envelope, key)
+	directory, m, b, err := readReadyArchive(base, key, current)
 	if err != nil {
 		return "", m, err
 	}
-	if m.Generation <= current {
-		return "", m, os.ErrNotExist
-	}
-	if r.Folders[0] != m.SHA256[:32] {
-		return "", m, ErrInvalid
-	}
-	archive, err := readCache(dir, archiveName(m), m.Size)
-	// Read pre-migration caches only when the digest-named archive is absent.
-	// A corrupt or inaccessible new archive must never fall back silently.
-	if errors.Is(err, os.ErrNotExist) {
-		archive, err = readCache(dir, "release-ready.zip", m.Size)
-	}
-	if err != nil {
-		return "", m, err
-	}
-	b, err := verifyArchive(archive, m)
-	if err != nil {
-		return "", m, err
-	}
-	paths, _ := productidentity.ResolveWindowsPaths(base)
-	directory := filepath.Join(paths.Root, "updates", r.Folders[0])
 	guard, err := securefs.OpenReadDirectory(directory)
 	if err != nil {
 		return "", m, err
@@ -243,6 +214,52 @@ func RestoreReady(base, key string, current int) (string, Manifest, error) {
 		return "", m, err
 	}
 	return directory, m, nil
+}
+
+// ReadReadyForLaunch authenticates the original archive. The launcher must
+// match the staged files to this bundle while holding its process-start pins.
+func ReadReadyForLaunch(base, key string, current int) (string, Manifest, *updatebundle.Bundle, error) {
+	readyGate.Lock()
+	defer readyGate.Unlock()
+	return readReadyArchive(base, key, current)
+}
+
+func readReadyArchive(base, key string, current int) (string, Manifest, *updatebundle.Bundle, error) {
+	dir, err := productidentity.PrepareLaunch(base)
+	if err != nil {
+		return "", Manifest{}, nil, err
+	}
+	defer dir.Close()
+	r, err := loadReady(dir)
+	if err != nil {
+		return "", Manifest{}, nil, err
+	}
+	m, err := Verify(r.Envelope, key)
+	if err != nil {
+		return "", m, nil, err
+	}
+	if m.Generation <= current {
+		return "", m, nil, os.ErrNotExist
+	}
+	if r.Folders[0] != m.SHA256[:32] {
+		return "", m, nil, ErrInvalid
+	}
+	archive, err := readCache(dir, archiveName(m), m.Size)
+	// Read pre-migration caches only when the digest-named archive is absent.
+	// A corrupt or inaccessible new archive must never fall back silently.
+	if errors.Is(err, os.ErrNotExist) {
+		archive, err = readCache(dir, "release-ready.zip", m.Size)
+	}
+	if err != nil {
+		return "", m, nil, err
+	}
+	b, err := verifyArchive(archive, m)
+	if err != nil {
+		return "", m, nil, err
+	}
+	paths, _ := productidentity.ResolveWindowsPaths(base)
+	directory := filepath.Join(paths.Root, "updates", r.Folders[0])
+	return directory, m, b, nil
 }
 
 // PruneReady removes only recorded public-release stages. Keep the two newest,

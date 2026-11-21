@@ -3,12 +3,12 @@
 package productpanel
 
 import (
-	"bytes"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/0disoft/krasis/internal/launchrecord"
@@ -19,14 +19,21 @@ import (
 )
 
 func LaunchReceivedWorkspaceUpdate(directory, revision, alias string) error {
-	return launchReceivedUpdate(directory, revision, alias, localapi.AgentGeneration, func(command *exec.Cmd) error {
+	return launchReceivedUpdate(directory, revision, alias, localapi.AgentGeneration, nil, func(command *exec.Cmd) error {
 		command.Args = append(command.Args, "--wait-pid", strconv.Itoa(os.Getpid()))
 		return launchrecord.StartIndependent(command)
 	})
 }
 
-func LaunchReleaseWorkspaceUpdate(directory, revision string) error {
-	return launchReceivedUpdate(directory, revision, "", localapi.AgentGeneration, func(command *exec.Cmd) error {
+func LaunchReleaseWorkspaceUpdate(directory, revision string, authenticated *updatebundle.Bundle) error {
+	if authenticated == nil {
+		return updatebundle.ErrInvalid
+	}
+	return launchWorkspaceReplacement(directory, revision, authenticated)
+}
+
+func launchWorkspaceReplacement(directory, revision string, authenticated *updatebundle.Bundle) error {
+	return launchReceivedUpdate(directory, revision, "", localapi.AgentGeneration, authenticated, func(command *exec.Cmd) error {
 		command.Args = []string{command.Path, "--release-build", revision, "--wait-pid", strconv.Itoa(os.Getpid())}
 		return launchrecord.StartIndependent(command)
 	})
@@ -34,9 +41,9 @@ func LaunchReleaseWorkspaceUpdate(directory, revision string) error {
 
 func LaunchRequestedWorkspaceUpdate(directory, revision, alias, fingerprint string) error {
 	if alias == "" {
-		return LaunchReleaseWorkspaceUpdate(directory, revision)
+		return launchWorkspaceReplacement(directory, revision, nil)
 	}
-	return launchReceivedUpdate(directory, revision, alias, localapi.AgentGeneration, func(command *exec.Cmd) error {
+	return launchReceivedUpdate(directory, revision, alias, localapi.AgentGeneration, nil, func(command *exec.Cmd) error {
 		command.Args = append(command.Args, "--wait-pid", strconv.Itoa(os.Getpid()), "--peer-fingerprint", fingerprint)
 		if _, err := ParseWorkspaceUpdateLaunch(command.Args[1:]); err != nil {
 			return err
@@ -46,42 +53,59 @@ func LaunchRequestedWorkspaceUpdate(directory, revision, alias, fingerprint stri
 }
 
 func LaunchReceivedUpdate(directory, revision, alias string) error {
-	return launchReceivedUpdate(directory, revision, alias, localapi.AgentGeneration, func(command *exec.Cmd) error {
+	return launchReceivedUpdate(directory, revision, alias, localapi.AgentGeneration, nil, func(command *exec.Cmd) error {
 		return launchrecord.StartIndependent(command)
 	})
 }
 
-func launchReceivedUpdate(directory, revision, alias string, generation int, start func(*exec.Cmd) error) error {
+func launchReceivedUpdate(directory, revision, alias string, generation int, authenticated *updatebundle.Bundle, start func(*exec.Cmd) error) error {
 	parent := filepath.Join(os.Getenv("LOCALAPPDATA"), "Krasis", "updates")
 	absolute, err := filepath.Abs(directory)
 	if err != nil {
 		return err
 	}
-	if filepath.Dir(absolute) != parent || len(filepath.Base(absolute)) != 32 {
+	id := filepath.Base(absolute)
+	if filepath.Dir(absolute) != parent || len(id) != 32 || strings.Trim(id, "0123456789abcdef") != "" {
 		return errors.New("invalid staged update path")
 	}
-	if _, err := peercredentials.ValidateSecurityDirectory(parent); err != nil {
+	product, err := securefs.OpenPinnedReadDirectory(filepath.Dir(parent))
+	if err != nil {
 		return err
 	}
-	guard, err := securefs.OpenDirectory(absolute)
+	defer product.Close()
+	updates, err := securefs.OpenPinnedReadDirectory(parent)
+	if err != nil {
+		return err
+	}
+	defer updates.Close()
+	if err := peercredentials.ValidateSecurityDirectoryHandle(updates.Handle()); err != nil {
+		return err
+	}
+	guard, err := securefs.OpenPinnedReadDirectory(absolute)
 	if err != nil {
 		return err
 	}
 	defer guard.Close()
-	// Reuse the no-reparse directory handle. Opening an os.Root alongside this
-	// DELETE-capable handle fails Windows sharing checks before validation.
-	data, err := updatebundle.Pack(guard)
+	var pins []*os.File
+	defer func() {
+		for _, file := range pins {
+			_ = file.Close()
+		}
+	}()
+	bundle, err := updatebundle.VerifyDirectory(func(name string) (*os.File, error) {
+		file, err := guard.OpenPinnedFile(name)
+		if err == nil {
+			pins = append(pins, file)
+		}
+		return file, err
+	}, authenticated)
 	if err != nil {
 		return err
 	}
-	bundle, err := updatebundle.Read(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return err
-	}
-	if bundle.Metadata().Revision != revision || bundle.Metadata().Generation <= generation {
+	if bundle.Revision != revision || bundle.Generation <= generation {
 		return errors.New("stale update")
 	}
-	command := exec.Command(filepath.Join(absolute, bundle.UIExecutable()), "--updated-peer", alias, "--expected-build", revision)
+	command := exec.Command(filepath.Join(absolute, bundle.UIExecutable), "--updated-peer", alias, "--expected-build", revision)
 	command.Dir = absolute
 	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
 	for _, key := range []string{"SystemRoot", "WINDIR", "LOCALAPPDATA", "TEMP", "TMP", "USERPROFILE"} {
