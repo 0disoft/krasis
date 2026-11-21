@@ -243,10 +243,12 @@ type clipboardPump struct {
 }
 
 func (a *productWindow) syncClipboard(ctx context.Context) {
-	a.clipPump.sync(ctx, a.hwnd, a.control, a.view.Update.Status.ClipboardPeer, a.view.Fingerprints)
+	a.clipPump.sync(ctx, a.hwnd, a.view.Update.Status.ClipboardPeer, a.view.Fingerprints, func() (*localapi.Client, error) {
+		return localapi.OpenClient(a.control)
+	})
 }
 
-func (p *clipboardPump) sync(ctx context.Context, hwnd uintptr, control, peer string, fingerprints map[string]string) {
+func (p *clipboardPump) sync(ctx context.Context, hwnd uintptr, peer string, fingerprints map[string]string, openClient func() (*localapi.Client, error)) {
 	if peer == "" {
 		*p = clipboardPump{}
 		return
@@ -272,7 +274,7 @@ func (p *clipboardPump) sync(ctx context.Context, hwnd uintptr, control, peer st
 		*p = clipboardPump{peer: peer, sequence: current}
 	}
 	previousSequence := p.sequence
-	client, err := localapi.OpenClient(control)
+	client, err := openClient()
 	if err != nil {
 		return
 	}

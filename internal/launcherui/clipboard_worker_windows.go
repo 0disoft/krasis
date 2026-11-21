@@ -128,5 +128,7 @@ func clipboardWorkerTick(ctx context.Context, control string, hwnd uintptr, pump
 			fingerprints[p.Fingerprint] = p.Fingerprint
 		}
 	}
-	pump.sync(ctx, hwnd, control, peer, fingerprints)
+	pump.sync(ctx, hwnd, peer, fingerprints, func() (*localapi.Client, error) {
+		return client, nil
+	})
 }

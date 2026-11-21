@@ -8,14 +8,19 @@ import (
 	"sync/atomic"
 	"testing"
 	"unsafe"
+
+	"github.com/0disoft/krasis/internal/localapi"
 )
 
 func TestSharedClipboardPumpResetsWithoutConsentOrTrust(t *testing.T) {
 	for _, peer := range []string{"", "untrusted"} {
 		p := clipboardPump{peer: "old", sequence: 42}
-		// Invalid owner/control are deliberate: these cases must return before any
+		// The invalid owner is deliberate: these cases must return before any
 		// native clipboard access or local-agent request.
-		p.sync(context.Background(), 0, "invalid-control", peer, nil)
+		p.sync(context.Background(), 0, peer, nil, func() (*localapi.Client, error) {
+			t.Fatal("opened a client without consent or trust")
+			return nil, nil
+		})
 		if p.peer != "" || p.sequence != 0 {
 			t.Fatal(p)
 		}
