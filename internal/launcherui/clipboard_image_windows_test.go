@@ -10,10 +10,37 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"runtime"
 	"testing"
+	"unsafe"
 
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
+
+func dibFromPNG(encoded []byte) ([]byte, error) {
+	handle, err := clipboardPNGGlobalDIB(encoded)
+	if err != nil {
+		return nil, err
+	}
+	defer clipFree.Call(handle)
+	size, _, _ := clipSize.Call(handle)
+	if size < 40 {
+		return nil, errClipboardUnavailable
+	}
+	pointer, _, _ := clipLock.Call(handle)
+	if pointer == 0 {
+		return nil, errClipboardUnavailable
+	}
+	defer clipUnlock.Call(handle)
+	dib := make([]byte, int(size))
+	clipCopy.Call(uintptr(unsafe.Pointer(&dib[0])), pointer, size)
+	runtime.KeepAlive(dib)
+	bytesWritten := 40 + int(binary.LittleEndian.Uint32(dib[20:24]))
+	if bytesWritten > len(dib) {
+		return nil, errClipboardUnavailable
+	}
+	return dib[:bytesWritten], nil
+}
 
 func TestPNGToClipboardDIB(t *testing.T) {
 	bitmap := image.NewRGBA(image.Rect(0, 0, 2, 1))

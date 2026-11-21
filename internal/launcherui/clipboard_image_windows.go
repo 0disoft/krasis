@@ -7,7 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
-	"image/draw"
+	"image/color"
 	"image/png"
 	"runtime"
 	"unsafe"
@@ -94,38 +94,83 @@ func readClipboardGlobalBytes(format uintptr) ([]byte, error) {
 	return data, nil
 }
 
-func dibFromPNG(encoded []byte) ([]byte, error) {
+func clipboardPNGGlobalDIB(encoded []byte) (uintptr, error) {
 	decoded, err := png.Decode(bytes.NewReader(encoded))
 	if err != nil {
-		return nil, errClipboardUnavailable
+		return 0, errClipboardUnavailable
 	}
 	bounds := decoded.Bounds()
 	width, height := bounds.Dx(), bounds.Dy()
 	if width <= 0 || height <= 0 || int64(width)*int64(height)*4+40 > peerupdate.MaxClipboardImageBytes {
-		return nil, errClipboardUnavailable
+		return 0, errClipboardUnavailable
 	}
-	dib := make([]byte, 40+width*height*4)
-	// Draw into the final pixel buffer so conversion needs no second RGBA image.
-	rgba := &image.RGBA{Pix: dib[40:], Stride: width * 4, Rect: image.Rect(0, 0, width, height)}
-	draw.Draw(rgba, rgba.Bounds(), decoded, bounds.Min, draw.Src)
+	size := width * height * 4
+	handle, _, _ := clipAlloc.Call(gmemMoveable, uintptr(40+size))
+	if handle == 0 {
+		return 0, errClipboardUnavailable
+	}
+	pointer, _, _ := clipLock.Call(handle)
+	if pointer == 0 {
+		clipFree.Call(handle)
+		return 0, errClipboardUnavailable
+	}
+	defer clipUnlock.Call(handle)
+	var dib [40]byte
 	binary.LittleEndian.PutUint32(dib[:4], 40)
 	binary.LittleEndian.PutUint32(dib[4:8], uint32(width))
 	binary.LittleEndian.PutUint32(dib[8:12], uint32(height))
 	binary.LittleEndian.PutUint16(dib[12:14], 1)
 	binary.LittleEndian.PutUint16(dib[14:16], 32)
-	binary.LittleEndian.PutUint32(dib[20:24], uint32(width*height*4))
-	// Convert RGBA to bottom-up BGRA in place. Save the top pixel before either
-	// write so the middle row of an odd-height image is converted only once.
-	for y := 0; y < (height+1)/2; y++ {
-		for x := 0; x < width; x++ {
-			top := 40 + (y*width+x)*4
-			bottom := 40 + ((height-1-y)*width+x)*4
-			r, g, b, a := dib[top], dib[top+1], dib[top+2], dib[top+3]
-			dib[top], dib[top+1], dib[top+2], dib[top+3] = dib[bottom+2], dib[bottom+1], dib[bottom], dib[bottom+3]
-			dib[bottom], dib[bottom+1], dib[bottom+2], dib[bottom+3] = b, g, r, a
-		}
+	binary.LittleEndian.PutUint32(dib[20:24], uint32(size))
+	copyClipboardDIBBytes(pointer, dib[:])
+	writeDIBPixels(pointer+40, decoded, bounds)
+	return handle, nil
+}
+
+func writeDIBPixels(destination uintptr, src image.Image, bounds image.Rectangle) {
+	// Batch consecutive DIB rows to amortize the native copy call without
+	// allocating an entire second image on the Go heap.
+	const blockBytes = 256 << 10
+	stride := bounds.Dx() * 4
+	rowsPerBlock := min(bounds.Dy(), max(1, blockBytes/stride))
+	block := make([]byte, rowsPerBlock*stride)
+	rgba, _ := src.(*image.RGBA)
+	// RGBA64At preserves the same premultiplication and rounding as drawing
+	// to image.RGBA, without boxing the individual pixels.
+	rgbaAt := func(x, y int) color.RGBA64 {
+		r, g, b, a := src.At(x, y).RGBA()
+		return color.RGBA64{R: uint16(r), G: uint16(g), B: uint16(b), A: uint16(a)}
 	}
-	return dib, nil
+	if rgba64, ok := src.(image.RGBA64Image); ok {
+		rgbaAt = rgba64.RGBA64At
+	}
+	for base := 0; base < bounds.Dy(); base += rowsPerBlock {
+		rows := min(rowsPerBlock, bounds.Dy()-base)
+		for rowIndex := 0; rowIndex < rows; rowIndex++ {
+			y := bounds.Max.Y - 1 - base - rowIndex
+			row := block[rowIndex*stride : (rowIndex+1)*stride]
+			if rgba != nil {
+				start := (y - bounds.Min.Y) * rgba.Stride
+				source := rgba.Pix[start : start+stride]
+				for i := 0; i < stride; i += 4 {
+					in, out := source[i:i+4:i+4], row[i:i+4:i+4]
+					out[0], out[1], out[2], out[3] = in[2], in[1], in[0], in[3]
+				}
+			} else {
+				for i := 0; i < stride; i += 4 {
+					c := rgbaAt(bounds.Min.X+i/4, y)
+					out := row[i : i+4 : i+4]
+					out[0], out[1], out[2], out[3] = byte(c.B>>8), byte(c.G>>8), byte(c.R>>8), byte(c.A>>8)
+				}
+			}
+		}
+		copyClipboardDIBBytes(destination+uintptr(base*stride), block[:rows*stride])
+	}
+}
+
+func copyClipboardDIBBytes(destination uintptr, data []byte) {
+	clipCopy.Call(destination, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)))
+	runtime.KeepAlive(data)
 }
 
 func clipboardGlobalBytes(data []byte) (uintptr, error) {
@@ -138,8 +183,7 @@ func clipboardGlobalBytes(data []byte) (uintptr, error) {
 		clipFree.Call(handle)
 		return 0, errClipboardUnavailable
 	}
-	clipCopy.Call(pointer, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)))
-	runtime.KeepAlive(data)
+	copyClipboardDIBBytes(pointer, data)
 	clipUnlock.Call(handle)
 	return handle, nil
 }
@@ -148,16 +192,8 @@ func writeRemoteClipboardImage(hwnd, expected uintptr, format string, data []byt
 	if !clipboardDesktopAvailable() || !peerupdate.ValidClipboardImage(format, data) {
 		return 0, errClipboardUnavailable
 	}
-	dib := data
-	if format == "png" {
-		var err error
-		dib, err = dibFromPNG(data)
-		if err != nil {
-			return 0, err
-		}
-	}
 	dibFormat := uintptr(cfDIB)
-	if binary.LittleEndian.Uint32(dib[:4]) == 124 {
+	if format == "dib" && binary.LittleEndian.Uint32(data[:4]) == 124 {
 		dibFormat = cfDIBV5
 	}
 	type offered struct {
@@ -181,7 +217,12 @@ func writeRemoteClipboardImage(hwnd, expected uintptr, format string, data []byt
 		return 0, err
 	}
 	handles = append(handles, offered{markerFormat, marker})
-	imageHandle, err := clipboardGlobalBytes(dib)
+	var imageHandle uintptr
+	if format == "png" {
+		imageHandle, err = clipboardPNGGlobalDIB(data)
+	} else {
+		imageHandle, err = clipboardGlobalBytes(data)
+	}
 	if err != nil {
 		return 0, err
 	}

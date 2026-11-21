@@ -23,9 +23,10 @@ func BenchmarkDIBFromPNG1080p(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		dib, err := dibFromPNG(encoded.Bytes())
-		if err != nil || len(dib) != 40+1920*1080*4 {
+		handle, err := clipboardPNGGlobalDIB(encoded.Bytes())
+		if err != nil {
 			b.Fatal("DIB conversion failed", err)
 		}
+		clipFree.Call(handle)
 	}
 }
