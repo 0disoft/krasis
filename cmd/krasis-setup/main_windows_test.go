@@ -9,9 +9,80 @@ import (
 	"github.com/0disoft/krasis/internal/appinstall"
 	"golang.org/x/sys/windows"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestRemovalStageCleanedAfterLaunchFailure(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("TMP", temp)
+	t.Setenv("TEMP", temp)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("worker launch failed")
+	var stage string
+	err = spawnRemoval(self, true, func(cmd *exec.Cmd) error {
+		stage = filepath.Dir(cmd.Path)
+		if _, err := os.Stat(cmd.Path); err != nil {
+			t.Fatal(err)
+		}
+		return failed
+	})
+	if !errors.Is(err, failed) || stage == "" {
+		t.Fatalf("spawnRemoval = %v, stage = %q", err, stage)
+	}
+	if _, err := os.Stat(stage); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed launch left staged worker: %v", err)
+	}
+}
+
+func TestRemovalWorkerCleansItsStageAfterExit(t *testing.T) {
+	const child = "KRASIS_TEST_REMOVE_WORKER_CLEANUP"
+	if os.Getenv(child) == "1" {
+		// The generic setup rejects its payload, exercising an early worker
+		// exit without touching any real installation.
+		var out bytes.Buffer
+		if code := run([]string{"--remove-worker", "--parent-pid=1", "--json"}, &out); code != 1 {
+			t.Fatalf("run = %d, %s", code, out.String())
+		}
+		return
+	}
+	temp := t.TempDir()
+	t.Setenv("TMP", temp)
+	t.Setenv("TEMP", temp)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = spawnRemoval(self, true, func(worker *exec.Cmd) error {
+		cmd := exec.Command(worker.Path, "-test.run=^TestRemovalWorkerCleansItsStageAfterExit$")
+		cmd.Dir = worker.Dir
+		cmd.Env = append(os.Environ(), child+"=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("worker: %v, %s", err, output)
+		}
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			_, err := os.Stat(filepath.Dir(worker.Path))
+			if errors.Is(err, os.ErrNotExist) {
+				break
+			}
+			if err != nil || time.Now().After(deadline) {
+				t.Fatalf("worker stage remains after exit: %v", err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestGenericSetupCannotInstallOrAcceptCustomPaths(t *testing.T) {
 	for _, args := range [][]string{{"--install", "C:\\Windows"}, {"--remove", "--root"}, {"--verify"}} {

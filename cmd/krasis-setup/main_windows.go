@@ -56,6 +56,9 @@ func run(args []string, out io.Writer) int {
 	if parent != 0 && action != "--remove-worker" {
 		return 2
 	}
+	if parent != 0 {
+		defer cleanupRunningRemovalWorker()
+	}
 	data, err := payload()
 	if err != nil {
 		return result(out, quiet, "invalid_package", err)
@@ -80,7 +83,7 @@ func run(args []string, out io.Writer) int {
 		}
 		// The uninstall worker runs outside the installed directory so the
 		// registered uninstaller can itself be removed when its parent exits.
-		if err = spawnRemoval(self, quiet); err != nil {
+		if err = spawnRemoval(self, quiet, launchrecord.StartIndependent); err != nil {
 			return result(out, quiet, "remove_failed", err)
 		}
 		return result(out, quiet, "removal_requested", nil)
@@ -157,11 +160,16 @@ func result(out io.Writer, quiet bool, state string, err error) int {
 	return code
 }
 
-func spawnRemoval(self string, quiet bool) error {
-	dir, err := os.MkdirTemp("", "Krasis-uninstall-")
+func spawnRemoval(self string, quiet bool, start func(*exec.Cmd) error) (err error) {
+	dir, err := os.MkdirTemp("", removalStagePrefix)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, cleanupRemovalStage(dir))
+		}
+	}()
 	data, err := os.ReadFile(self)
 	if err != nil {
 		return err
@@ -179,8 +187,9 @@ func spawnRemoval(self string, quiet bool) error {
 		args = append(args, "--json")
 	}
 	command := exec.Command(path, args...)
-	command.Dir = dir
+	// A process's working directory can deny delete sharing.
+	command.Dir = filepath.Dir(dir)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	// WMI/terminal independence is the same as ordinary Krasis launches.
-	return launchrecord.StartIndependent(command)
+	return start(command)
 }
