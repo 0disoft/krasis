@@ -10,7 +10,9 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/productlog"
 	"github.com/0disoft/krasis/internal/productpanel"
 	"golang.org/x/sys/windows"
 )
@@ -27,7 +29,7 @@ func updateBundleDirectory(self string) string {
 	return filepath.Join(filepath.Dir(self), "peer-update")
 }
 
-func prepareUpdatedWorkspace(ctx context.Context, control string, startup productpanel.Startup, launch productpanel.WorkspaceUpdateLaunch) error {
+func prepareUpdatedWorkspace(ctx context.Context, base, control string, startup productpanel.Startup, launch productpanel.WorkspaceUpdateLaunch) error {
 	revision := ""
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, s := range info.Settings {
@@ -36,14 +38,24 @@ func prepareUpdatedWorkspace(ctx context.Context, control string, startup produc
 			}
 		}
 	}
-	return prepareUpdatedWorkspaceWithRevision(ctx, control, startup, launch, revision)
+	return prepareUpdatedWorkspaceWithRevision(ctx, base, control, startup, launch, revision)
 }
 
-func prepareUpdatedWorkspaceWithRevision(ctx context.Context, control string, startup productpanel.Startup, launch productpanel.WorkspaceUpdateLaunch, revision string) error {
+func prepareUpdatedWorkspaceWithRevision(ctx context.Context, base, control string, startup productpanel.Startup, launch productpanel.WorkspaceUpdateLaunch, revision string) error {
 	if revision == "" || revision != launch.Revision {
 		return errors.New("unexpected Workspace build")
 	}
 	if err := waitUpdateParent(launch.WaitPID); err != nil {
+		reportFailedWorkspaceUpdate(ctx, control, launch)
+		return err
+	}
+	// The launcher can still hold a read pin on the product root. This write
+	// needs delete sharing on that directory, so wait for the launcher first.
+	if err := appsettings.PauseRecovery(base, false); err != nil {
+		if log, logErr := productlog.Open(base, "control"); logErr == nil {
+			log.Event("workspace_update_recovery_settings_failed")
+			log.Close()
+		}
 		reportFailedWorkspaceUpdate(ctx, control, launch)
 		return err
 	}

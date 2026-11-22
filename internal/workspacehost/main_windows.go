@@ -159,7 +159,7 @@ func Run() {
 		if startupErr != nil {
 			os.Exit(1)
 		}
-		if !startAtLogin {
+		if !startAtLogin && updated.Revision == "" {
 			if err := appsettings.PauseRecovery(os.Getenv("LOCALAPPDATA"), false); err != nil {
 				return
 			}
@@ -170,7 +170,7 @@ func Run() {
 		service.inputRecheck = startup.InputRecheck
 		if updated.Revision != "" {
 			updateCtx, done := context.WithTimeout(ctx, 3*time.Minute)
-			err = prepareUpdatedWorkspace(updateCtx, paths.Control, startup, updated)
+			err = prepareUpdatedWorkspace(updateCtx, os.Getenv("LOCALAPPDATA"), paths.Control, startup, updated)
 			done()
 			if err != nil {
 				os.Exit(1)
