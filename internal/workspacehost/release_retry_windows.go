@@ -13,6 +13,6 @@ func releaseCheckDelay(failures int) time.Duration {
 	case 3:
 		return 15 * time.Minute
 	default:
-		return 6 * time.Hour
+		return time.Hour
 	}
 }
