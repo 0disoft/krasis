@@ -6,21 +6,19 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/updatebundle"
 )
 
 const UpdateTransferSchema = "krasis.update-transfer/v1"
 
 const (
-	transferCallTimeout         = 15 * time.Second
-	transferPeerHexLength       = 64
-	transferIDHexLength         = 32
-	transferBuildHexLength      = 40
-	transferMinGeneration       = 21
-	transferMaxGeneration       = 1000000
-	transferLegacyGeneration    = 75
-	transferProbeGeneration     = 90
-	transferProbeSendGeneration = 91
+	transferCallTimeout    = 15 * time.Second
+	transferPeerHexLength  = 64
+	transferIDHexLength    = 32
+	transferBuildHexLength = 40
+	transferMinGeneration  = 21
+	transferMaxGeneration  = 1000000
 )
 
 type UpdateTransferSnapshot struct {
@@ -35,12 +33,9 @@ type UpdateTransferSnapshot struct {
 }
 
 // The directory comes from the native executable location, never the renderer.
-func NewUpdateTransferBridge(ctx context.Context, open func() (UpdateSettingsClient, error), directory, transitionDirectory, probeTransitionDirectory, installerTransitionDirectory string) *UpdateSettingsBridge {
+func NewUpdateTransferBridge(ctx context.Context, open func() (UpdateSettingsClient, error), directory string) *UpdateSettingsBridge {
 	b := NewUpdateSettingsBridge(ctx, open)
 	b.bundleDirectory = directory
-	b.transitionDirectory = transitionDirectory
-	b.probeTransitionDirectory = probeTransitionDirectory
-	b.installerTransitionDirectory = installerTransitionDirectory
 	return b
 }
 
@@ -163,14 +158,13 @@ func (b *UpdateSettingsBridge) prepareTransferSend(ctx context.Context, c Update
 	if err != nil || !transferInspectionMatches(inspection, peer) || inspection.PeerInfo.Generation < transferMinGeneration || inspection.PeerInfo.Generation > transferMaxGeneration {
 		return "", "PEER_UNREACHABLE"
 	}
+	if inspection.PeerInfo.Generation < peerupdate.MinPeerUpdateGeneration {
+		return "", "PEER_UNSUPPORTED"
+	}
 	if state := peerBuildResult(runtime, inspection.PeerInfo.Generation, inspection.PeerInfo.Revision); state != "" {
 		return "", state
 	}
-	directory := b.transferDirectory(runtime.Generation, inspection.PeerInfo.Generation)
-	if directory == "" {
-		return "", "TRANSITION_REQUIRED"
-	}
-	return directory, ""
+	return b.bundleDirectory, ""
 }
 
 func (b *UpdateSettingsBridge) sendTransfer(ctx context.Context, c UpdateSettingsClient, peer string, runtime localapi.RuntimeInfo, status localapi.UpdateStatus) UpdateTransferSnapshot {
@@ -219,19 +213,6 @@ func projectTransferSend(peer string, result localapi.UpdateResult) (next Update
 	return projectTransfer(peer, result.Status, result.Status.State), true
 }
 
-func (b *UpdateSettingsBridge) transferDirectory(localGeneration, peerGeneration int) string {
-	if peerGeneration < transferLegacyGeneration {
-		return b.transitionDirectory
-	}
-	if peerGeneration < transferProbeGeneration && localGeneration >= transferProbeSendGeneration {
-		return b.probeTransitionDirectory
-	}
-	if peerGeneration < updatebundle.InstallerLayoutGeneration && localGeneration >= updatebundle.InstallerBundleGeneration {
-		return b.installerTransitionDirectory
-	}
-	return b.bundleDirectory
-}
-
 func peerBuildResult(local localapi.RuntimeInfo, generation int, revision string) string {
 	if generation > local.Generation {
 		return "PEER_NEWER"
@@ -256,7 +237,7 @@ func validTransferID(id string) bool {
 func projectTransfer(peer string, s localapi.UpdateStatus, state string) UpdateTransferSnapshot {
 	v := transferSnapshot(peer, "TRANSFER_UNKNOWN")
 	switch state {
-	case "PREPARING", "QUEUED", "SENDING", "VERIFYING", "DELIVERED", "UPDATED", "RESTART_UNCONFIRMED", "SAME_VERSION", "PEER_NEWER", "GENERATION_CONFLICT", "PEER_BUSY", "PEER_UNREACHABLE", "PEER_UNSUPPORTED", "PEER_NOT_ALLOWED", "INVALID_BUNDLE", "BUNDLE_MISSING", "TRANSITION_REQUIRED", "HASH_MISMATCH", "STORAGE_FAILED", "TRANSFER_INTERRUPTED", "PEER_APPLY_FAILED", "EXPIRED", "PEER_REJECTED", "TRANSFER_UNKNOWN", "REJECTED", "AGENT_MISMATCH":
+	case "PREPARING", "QUEUED", "SENDING", "VERIFYING", "DELIVERED", "UPDATED", "RESTART_UNCONFIRMED", "SAME_VERSION", "PEER_NEWER", "GENERATION_CONFLICT", "PEER_BUSY", "PEER_UNREACHABLE", "PEER_UNSUPPORTED", "PEER_NOT_ALLOWED", "INVALID_BUNDLE", "BUNDLE_MISSING", "HASH_MISMATCH", "STORAGE_FAILED", "TRANSFER_INTERRUPTED", "PEER_APPLY_FAILED", "EXPIRED", "PEER_REJECTED", "TRANSFER_UNKNOWN", "REJECTED", "AGENT_MISMATCH":
 		v.State = state
 	}
 	if validTransferID(s.ID) {

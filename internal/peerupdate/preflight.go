@@ -109,7 +109,9 @@ func (m *Manager) observePeer(peer string, info PeerInfo) {
 		return
 	}
 	var reason string
-	if !info.Allowed {
+	if info.Generation < MinPeerUpdateGeneration {
+		reason = "PEER_UNSUPPORTED"
+	} else if !info.Allowed {
 		reason = "PEER_NOT_ALLOWED"
 	} else if err := compareVersion(info.Generation, info.Revision, m.status.Generation, m.status.Revision); err != nil {
 		reason = FailureCode(err)

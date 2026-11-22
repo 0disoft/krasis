@@ -17,17 +17,18 @@ func TestPeerPreflightOutcomes(t *testing.T) {
 		allowed    bool
 		want       string
 	}{
-		{"same", 24, strings.Repeat("c", 40), true, "SAME_VERSION"},
-		{"newer", 25, strings.Repeat("d", 40), true, "PEER_NEWER"},
-		{"different", 24, strings.Repeat("d", 40), true, "GENERATION_CONFLICT"},
-		{"denied", 23, "", false, "PEER_NOT_ALLOWED"},
-		{"older", 23, "", true, "QUEUED"},
+		{"same", 106, strings.Repeat("c", 40), true, "SAME_VERSION"},
+		{"newer", 107, strings.Repeat("d", 40), true, "PEER_NEWER"},
+		{"different", 106, strings.Repeat("d", 40), true, "GENERATION_CONFLICT"},
+		{"denied", 105, "", false, "PEER_NOT_ALLOWED"},
+		{"older", 105, "", true, "QUEUED"},
+		{"unsupported", 104, "", true, "PEER_UNSUPPORTED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := testManager(t)
 			peer := strings.Repeat("a", 64)
 			m.out = &offer{peer: peer}
-			m.status = Status{State: "QUEUED", Peer: peer, Generation: 24, Revision: strings.Repeat("c", 40)}
+			m.status = Status{State: "QUEUED", Peer: peer, Generation: 106, Revision: strings.Repeat("c", 40)}
 			m.observePeer(peer, PeerInfo{Protocol: 2, Generation: tc.generation, Revision: tc.revision, Allowed: tc.allowed})
 			if m.status.State != tc.want {
 				t.Fatalf("got %s", m.status.State)

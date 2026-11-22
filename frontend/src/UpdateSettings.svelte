@@ -108,8 +108,6 @@
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     <p role="status">{#if current.peerState === 'ONLINE'}{t('upd_comparison_' + current.comparison)}{:else}{t('upd_' + current.peerState.toLowerCase())} {t('upd_receiver_required')}{/if}</p>
     {#if current.peerState === 'ONLINE' && current.remotePermission !== 'ALLOWED'}<p class="upd-blocked" role="status">{t(current.remotePermission === 'DENIED' ? 'upd_remote_denied' : 'upd_remote_unknown')}</p>{/if}
-    {#if current.peerState === 'ONLINE' && current.peerGeneration < 75}<p>{t('upd_transition_first')}</p>{/if}
-    {#if current.peerState === 'ONLINE' && current.peerGeneration === 75}<p>{t('upd_transition_next')}</p>{/if}
     {#if !confirmingSend}
       <div class="upd-send-row">
         <button bind:this={sendTrigger} class="primary" disabled={!canSend || confirmingAllow} onclick={requestSend}>{t(current.peerState === 'ONLINE' && current.comparison === 'SAME_BUILD' ? 'upd_current' : 'upd_send')}</button>
@@ -118,7 +116,7 @@
     {#if confirmingSend}
       <section class="upd-confirm" aria-labelledby="send-update-title" bind:this={sendConfirmation}>
         <h3 id="send-update-title">{t('upd_send_confirm_title')}</h3>
-        <p>{selectedName}</p><p>{t(current.peerGeneration < 75 ? 'upd_send_transition_confirm' : 'upd_send_confirm')}</p>
+        <p>{selectedName}</p><p>{t('upd_send_confirm')}</p>
         <div class="pair-actions"><button onclick={cancelSend}>{t('cancel')}</button><button class="primary" disabled={!canSend || sendPeer !== selected} onclick={confirmSend}>{t('upd_send_confirm_action')}</button></div>
       </section>
     {/if}

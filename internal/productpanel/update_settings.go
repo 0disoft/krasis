@@ -45,15 +45,12 @@ type UpdateSettingsClient interface {
 }
 
 type UpdateSettingsBridge struct {
-	ctx                          context.Context
-	open                         func() (UpdateSettingsClient, error)
-	mu                           sync.Mutex
-	bundleDirectory              string
-	transitionDirectory          string
-	probeTransitionDirectory     string
-	installerTransitionDirectory string
-	transfer                     UpdateTransferSnapshot
-	transferInstance             string
+	ctx              context.Context
+	open             func() (UpdateSettingsClient, error)
+	mu               sync.Mutex
+	bundleDirectory  string
+	transfer         UpdateTransferSnapshot
+	transferInstance string
 }
 
 func NewUpdateSettingsBridge(ctx context.Context, open func() (UpdateSettingsClient, error)) *UpdateSettingsBridge {
@@ -245,6 +242,10 @@ func projectUpdateInspection(v UpdateSettingsSnapshot, p peerupdate.PeerInspecti
 	v.RemotePermission = "DENIED"
 	if p.Allowed {
 		v.RemotePermission = "ALLOWED"
+	}
+	if p.Generation < peerupdate.MinPeerUpdateGeneration {
+		v.Comparison = "PEER_UNSUPPORTED"
+		return v
 	}
 	if v.LocalGeneration == 0 {
 		return v

@@ -21,11 +21,40 @@ type bundleFlushResponse struct {
 
 func (w bundleFlushResponse) FlushError() error { return w.flush() }
 
+func TestOldPeerStillExchangesStatusButCannotTransferBundles(t *testing.T) {
+	m := testManager(t)
+	peer := strings.Repeat("a", 64)
+	if err := m.Permit(peer, true); err != nil {
+		t.Fatal(err)
+	}
+	h := m.handler(peer, func() bool { return true })
+	status := httptest.NewRequest(http.MethodPost, "/v2/status", strings.NewReader(`{"protocol":2,"generation":104,"allowed":true}`))
+	status.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, status)
+	if w.Code != http.StatusOK {
+		t.Fatalf("management status blocked: %d", w.Code)
+	}
+	if err := m.Prepare(peer, t.TempDir()); !errors.Is(err, ErrUnsupportedPeer) || m.Status().State != "PEER_UNSUPPORTED" {
+		t.Fatalf("prepared update for old peer: %v, %+v", err, m.Status())
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/bundle", panicReader{})
+	req.Header.Set("Content-Type", "application/zip")
+	req.Header.Set("X-Krasis-ID", strings.Repeat("b", 32))
+	req.Header.Set("X-Krasis-SHA256", strings.Repeat("c", 64))
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusUnprocessableEntity || w.Header().Get("X-Krasis-Result") != "PEER_UNSUPPORTED" {
+		t.Fatalf("old upload not rejected: %d, %v", w.Code, w.Header())
+	}
+}
+
 func TestReceiveBundleRequiresFlushAndLiveTrust(t *testing.T) {
 	for _, revoke := range []bool{false, true} {
 		t.Run(fmt.Sprintf("revoke-on-flush=%t", revoke), func(t *testing.T) {
 			m := testManager(t)
 			peer, id := strings.Repeat("a", 64), strings.Repeat("b", 32)
+			m.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration})
 			if err := m.Permit(peer, true); err != nil {
 				t.Fatal(err)
 			}

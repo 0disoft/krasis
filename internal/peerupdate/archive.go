@@ -106,7 +106,7 @@ func (m *Manager) armOfferExpiryLocked(archive *offer) {
 func (m *Manager) offered(peer string) *offerLease {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || m.out == nil || m.out.peer != peer {
+	if m.closed || m.out == nil || m.out.peer != peer || m.peers[peer].info.Generation < MinPeerUpdateGeneration {
 		return nil
 	}
 	if time.Now().After(m.out.expires) {

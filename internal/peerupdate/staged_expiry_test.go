@@ -16,6 +16,7 @@ func TestExpiredReceiveDoesNotBlockNewBundleWithoutLocalPolling(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%t", state, expired), func(t *testing.T) {
 				m := testManager(t)
 				peer, id := strings.Repeat("a", 64), strings.Repeat("b", 32)
+				m.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration})
 				m.allowed[peer] = true
 				m.status = Status{State: state, ID: strings.Repeat("c", 32), Peer: peer}
 				m.stagedUntil = time.Now().Add(time.Minute)
@@ -42,6 +43,7 @@ func TestExpiredReceiveDoesNotBlockNewBundleWithoutLocalPolling(t *testing.T) {
 func TestIncomingExpiryNeverClearsActiveClaimAndIsObservableOnce(t *testing.T) {
 	m := testManager(t)
 	peer := strings.Repeat("a", 64)
+	m.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration})
 	m.allowed[peer] = true
 	m.status = Status{State: "APPLYING", ID: strings.Repeat("b", 32), Peer: peer}
 	m.stagedUntil = time.Now().Add(-time.Minute)

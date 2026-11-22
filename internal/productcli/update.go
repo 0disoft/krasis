@@ -142,7 +142,10 @@ func dispatchUpdate(ctx context.Context, client apiClient, args []string, execut
 	if inspection.PeerInfo.State != "ONLINE" {
 		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "peer_unreachable"}, ExitUnsafeState, nil
 	}
-	directory := currentBundleDirectory(executable, inspection.PeerInfo.Generation)
+	if inspection.PeerInfo.Generation < peerupdate.MinPeerUpdateGeneration {
+		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "peer_unsupported"}, ExitUnsafeState, nil
+	}
+	directory := currentBundleDirectory(executable)
 	if directory == "" {
 		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "bundle_missing"}, ExitUnsafeState, nil
 	}
@@ -244,23 +247,9 @@ func projectUpdateStatus(alias, peer string, runtime localapi.RuntimeInfo, statu
 	return v
 }
 
-func currentBundleDirectory(executable string, peerGeneration int) string {
+func currentBundleDirectory(executable string) string {
 	directory := filepath.Dir(executable)
 	if filepath.Base(executable) != "krasis-cli.exe" || !bundleManifestExists(directory) {
-		return ""
-	}
-	if peerGeneration < 90 {
-		root := filepath.Dir(directory)
-		if filepath.Base(directory) == "peer-update" {
-			root = filepath.Dir(root)
-		}
-		if peerGeneration < 75 {
-			directory = filepath.Join(root, "g75", "peer-update")
-		} else {
-			directory = filepath.Join(root, "g90")
-		}
-	}
-	if !bundleManifestExists(directory) {
 		return ""
 	}
 	return directory

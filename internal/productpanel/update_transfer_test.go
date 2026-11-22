@@ -70,8 +70,9 @@ func (c *transferClient) Update(ctx context.Context, r localapi.UpdateRequest) (
 func transferTestBridge() (*UpdateSettingsBridge, *transferClient, string) {
 	c, peer := newSettingsTestClient()
 	c.runtime.Generation = localapi.AgentGeneration
+	c.info.Generation = localapi.AgentGeneration - 1
 	f := &transferClient{settingsClient: c, status: localapi.UpdateStatus{State: "IDLE"}}
-	return NewUpdateTransferBridge(context.Background(), func() (UpdateSettingsClient, error) { return f, nil }, "native/bundle", "native/transition", "native/probe-transition", "native/installer-transition"), f, peer
+	return NewUpdateTransferBridge(context.Background(), func() (UpdateSettingsClient, error) { return f, nil }, "native/bundle"), f, peer
 }
 
 func TestTransferSendPreservesCallOrderAndState(t *testing.T) {
@@ -91,7 +92,6 @@ func TestTransferSendPreservesCallOrderAndState(t *testing.T) {
 		{"same build", "SAME_VERSION", "TRUST RUNTIME STATUS INSPECT", "", func(b *UpdateSettingsBridge, c *transferClient, peer string) {
 			c.info.Generation = c.runtime.Generation
 		}},
-		{"transition missing", "TRANSITION_REQUIRED", "TRUST RUNTIME STATUS INSPECT", "", func(b *UpdateSettingsBridge, c *transferClient, peer string) { b.transitionDirectory = "" }},
 		{"lost reply", "TRANSFER_UNKNOWN", "TRUST RUNTIME STATUS INSPECT SEND", "TRANSFER_UNKNOWN", func(b *UpdateSettingsBridge, c *transferClient, peer string) { c.failSend = true }},
 		{"rejected", "REJECTED", "TRUST RUNTIME STATUS INSPECT SEND", "REJECTED", func(b *UpdateSettingsBridge, c *transferClient, peer string) { c.rejectSend = true }},
 		{"invalid job", "TRANSFER_UNKNOWN", "TRUST RUNTIME STATUS INSPECT SEND", "TRANSFER_UNKNOWN", func(b *UpdateSettingsBridge, c *transferClient, peer string) {
@@ -151,7 +151,7 @@ func TestUpdateTransferTracksExactJobAndRuntime(t *testing.T) {
 	if b.TransferStatus(peer).State != "IDLE" || c.sent != 0 {
 		t.Fatal("poll sent update")
 	}
-	if b.Send(peer).State != "QUEUED" || c.sent != 1 || c.sentDir != "native/transition" {
+	if b.Send(peer).State != "QUEUED" || c.sent != 1 || c.sentDir != "native/bundle" {
 		t.Fatal("send failed")
 	}
 	if b.Send(peer).State != "PEER_BUSY" || c.sent != 1 {
@@ -175,66 +175,25 @@ func TestUpdateTransferTracksExactJobAndRuntime(t *testing.T) {
 	}
 }
 
-func TestUpdateTransferChoosesTransitionBundleForOlderReceivers(t *testing.T) {
-	modernDirectory := "native/bundle"
-	if localapi.AgentGeneration >= updatebundle.InstallerBundleGeneration {
-		modernDirectory = "native/installer-transition"
-	}
+func TestUpdateTransferGenerationCutoff(t *testing.T) {
 	for _, tc := range []struct {
 		generation int
 		state      string
-		wantDir    string
+		sent       int
 	}{
-		{60, "ONLINE", "native/transition"},
-		{61, "ONLINE", "native/transition"},
-		{74, "ONLINE", "native/transition"},
-		{75, "ONLINE", "native/probe-transition"},
-		{89, "ONLINE", "native/probe-transition"},
-		{90, "ONLINE", modernDirectory},
-		{60, "STALE", ""},
+		{74, "PEER_UNSUPPORTED", 0},
+		{104, "PEER_UNSUPPORTED", 0},
+		{105, "QUEUED", 1},
+		{localapi.AgentGeneration - 1, "QUEUED", 1},
 	} {
 		b, c, peer := transferTestBridge()
 		c.info.Generation = tc.generation
-		c.info.State = tc.state
-		got := b.Send(peer)
-		if tc.wantDir == "" {
-			if got.State != "PEER_UNREACHABLE" || c.sent != 0 {
-				t.Fatalf("stale peer sent update: %+v", got)
-			}
-		} else if got.State != "QUEUED" || c.sentDir != tc.wantDir {
-			t.Fatalf("wrong update bundle: %+v, %q", got, c.sentDir)
+		if got := b.Send(peer); got.State != tc.state || c.sent != tc.sent {
+			t.Fatalf("generation %d: state=%s, sends=%d", tc.generation, got.State, c.sent)
 		}
-	}
-	b, c, peer := transferTestBridge()
-	b.transitionDirectory = ""
-	c.info.Generation = 60
-	if got := b.Send(peer); got.State != "TRANSITION_REQUIRED" || c.sent != 0 {
-		t.Fatalf("missing legacy bundle sent update: %+v", got)
-	}
-	b, c, peer = transferTestBridge()
-	b.probeTransitionDirectory = ""
-	c.info.Generation = 89
-	if got := b.Send(peer); got.State != "TRANSITION_REQUIRED" || c.sent != 0 {
-		t.Fatalf("missing g90 bundle sent update: %+v", got)
-	}
-}
-func TestInstallerTransitionRoutingPreservesOlderBridges(t *testing.T) {
-	b, _, _ := transferTestBridge()
-	for _, test := range []struct {
-		local, peer int
-		directory   string
-	}{
-		{105, 104, "native/bundle"}, {106, 104, "native/installer-transition"},
-		{106, 105, "native/bundle"}, {106, 90, "native/installer-transition"},
-		{106, 89, "native/probe-transition"}, {106, 74, "native/transition"},
-	} {
-		if got := b.transferDirectory(test.local, test.peer); got != test.directory {
-			t.Fatal("incompatible bundle selected", test, got)
+		if tc.sent != 0 && c.sentDir != "native/bundle" {
+			t.Fatalf("generation %d: wrong directory %q", tc.generation, c.sentDir)
 		}
-	}
-	b.installerTransitionDirectory = ""
-	if b.transferDirectory(106, 104) != "" {
-		t.Fatal("missing g105 bridge fell back to incompatible installer bundle")
 	}
 }
 

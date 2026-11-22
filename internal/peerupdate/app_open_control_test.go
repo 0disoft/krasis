@@ -23,6 +23,7 @@ func (w *stalledTransferWriter) Write(p []byte) (int, error) {
 func TestAppOpenControlDoesNotWaitForBulkResponse(t *testing.T) {
 	peer, id := strings.Repeat("a", 64), strings.Repeat("b", 32)
 	m := testManager(t)
+	m.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration, Allowed: true})
 	m.OpenUI = func(string) string { return "launch_requested" }
 	name := archiveNameFor(id)
 	file, err := m.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)

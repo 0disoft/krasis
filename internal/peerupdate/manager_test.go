@@ -96,6 +96,7 @@ func TestUpdateReceiveDeniesBeforeReadingBody(t *testing.T) {
 	if err := m.Permit(peer, true); err != nil {
 		t.Fatal(err)
 	}
+	m.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration})
 	if err := m.receive(peer, strings.Repeat("b", 32), strings.Repeat("c", 64), strings.NewReader("corrupt"), func() bool { return true }); err == nil {
 		t.Fatal("corrupt archive accepted")
 	}
@@ -142,6 +143,7 @@ func TestReceiveRechecksPermissionAndGenerationBeforeStaging(t *testing.T) {
 			if err := m.Permit(peer, true); err != nil {
 				t.Fatal(err)
 			}
+			m.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration})
 			b := &fakeBundle{generation: 22}
 			connected := true
 			m.validate = func(io.ReaderAt, int64) (stagedBundle, error) {
@@ -182,6 +184,7 @@ func TestUploadOnlyBecomesReadyAfterResponseFlush(t *testing.T) {
 	if err := m.Permit(peer, true); err != nil {
 		t.Fatal(err)
 	}
+	m.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration})
 	b := &fakeBundle{generation: 22}
 	m.validate = func(io.ReaderAt, int64) (stagedBundle, error) { return b, nil }
 	data := []byte("bounded fixture")

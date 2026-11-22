@@ -19,6 +19,7 @@ import (
 
 func queuedFileOffer(t *testing.T, m *Manager, peer string) *offer {
 	t.Helper()
+	m.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration, Allowed: true})
 	id := randomID()
 	name := archiveNameFor(id)
 	file, err := m.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
@@ -116,6 +117,7 @@ func TestReceiveStreamsToFileAndAlwaysRemovesTemporaryArchive(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			m := testManager(t)
 			peer := strings.Repeat("a", 64)
+			m.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration, Allowed: true})
 			m.allowed[peer] = true
 			size := int64(16 << 20)
 			if scenario == "limit" {
@@ -231,6 +233,8 @@ func TestFileBackedWorkspaceUpdatePackage(t *testing.T) {
 		t.Run(direction, func(t *testing.T) {
 			sender, receiver := testManager(t), testManager(t)
 			peer := strings.Repeat("a", 64)
+			sender.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration, Allowed: true})
+			receiver.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration + 1, Allowed: true})
 			receiver.allowed[peer] = true
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)

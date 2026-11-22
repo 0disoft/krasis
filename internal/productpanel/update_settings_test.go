@@ -68,6 +68,7 @@ func settingsBridge(c *settingsClient) *UpdateSettingsBridge {
 
 func TestUpdateSettingsSeparatesPermissionDirectionsAndRedactsMetadata(t *testing.T) {
 	c, peer := newSettingsTestClient()
+	c.runtime.Generation, c.info.Generation = 106, 106
 	c.allowed = []string{peer}
 	v := settingsBridge(c).Status(peer)
 	raw, _ := json.Marshal(v)
@@ -138,8 +139,9 @@ func TestUpdateSettingsComparisonsDoNotInventNewestBuild(t *testing.T) {
 	for _, tc := range []struct {
 		gen         int
 		build, want string
-	}{{32, strings.Repeat("d", 40), "LOCAL_NEWER"}, {34, strings.Repeat("d", 40), "PEER_NEWER"}, {33, strings.Repeat("d", 40), "DIFFERENT_BUILD"}, {33, "secret/path", "UNKNOWN"}, {33, "", "UNKNOWN"}} {
+	}{{104, "", "PEER_UNSUPPORTED"}, {105, strings.Repeat("d", 40), "LOCAL_NEWER"}, {107, strings.Repeat("d", 40), "PEER_NEWER"}, {106, strings.Repeat("d", 40), "DIFFERENT_BUILD"}, {106, "secret/path", "UNKNOWN"}, {106, "", "UNKNOWN"}} {
 		c, peer := newSettingsTestClient()
+		c.runtime.Generation = 106
 		c.info.Generation = tc.gen
 		c.info.Revision = tc.build
 		v := settingsBridge(c).Status(peer)

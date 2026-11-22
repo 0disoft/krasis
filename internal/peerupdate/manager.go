@@ -343,6 +343,11 @@ func (m *Manager) Prepare(peer, directory string) error {
 		m.mu.Unlock()
 		return ErrBusy
 	}
+	if observation, known := m.peers[peer]; known && observation.info.Generation < MinPeerUpdateGeneration {
+		m.status = Status{State: "PEER_UNSUPPORTED", Peer: peer}
+		m.mu.Unlock()
+		return ErrUnsupportedPeer
+	}
 	m.packing = true
 	m.workers.Add(1)
 	m.status = Status{State: "PREPARING", Peer: peer}
@@ -385,6 +390,10 @@ func (m *Manager) receive(peer, id, expected string, reader io.Reader, authorize
 	if m.closed || !m.allowed[peer] {
 		m.mu.Unlock()
 		return ErrDenied
+	}
+	if m.peers[peer].info.Generation < MinPeerUpdateGeneration {
+		m.mu.Unlock()
+		return ErrUnsupportedPeer
 	}
 	m.expireStagedLocked(time.Now())
 	if m.status.ID == id && m.status.Peer == peer && (m.status.State == "READY" || m.status.State == "STAGED") {

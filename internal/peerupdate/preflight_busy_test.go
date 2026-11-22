@@ -16,7 +16,7 @@ func TestStatusThrottlePreservesQueuedArchiveUntilFreshPreflight(t *testing.T) {
 	m := testManager(t)
 	peer := strings.Repeat("a", 64)
 	current := queuedFileOffer(t, m, peer)
-	m.status.Generation, m.status.Revision = 24, strings.Repeat("b", 40)
+	m.status.Generation, m.status.Revision = 106, strings.Repeat("b", 40)
 	expires := current.expires
 	var calls atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -24,7 +24,7 @@ func TestStatusThrottlePreservesQueuedArchiveUntilFreshPreflight(t *testing.T) {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(PeerInfo{Protocol: 2, Generation: 23, Allowed: true})
+		_ = json.NewEncoder(w).Encode(PeerInfo{Protocol: 2, Generation: MinPeerUpdateGeneration, Allowed: true})
 	}))
 	defer server.Close()
 	exchange := func() bool {
@@ -53,7 +53,7 @@ func TestStatusThrottlePreservesQueuedArchiveUntilFreshPreflight(t *testing.T) {
 	}
 	reader.Close()
 	// A later negative permission verdict must still retire the retained offer.
-	m.observePeer(peer, PeerInfo{Protocol: 2, Generation: 23, Allowed: false})
+	m.observePeer(peer, PeerInfo{Protocol: 2, Generation: MinPeerUpdateGeneration, Allowed: false})
 	if m.out != nil || m.Status().State != "PEER_NOT_ALLOWED" {
 		t.Fatal("revoked permission did not retire the queued archive")
 	}

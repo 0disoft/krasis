@@ -470,11 +470,10 @@ g105부터 current UI·agent·CLI 묶음에 `krasis-install.exe`가 선택적으
 허용하지 않습니다. Pack→Read→Stage는 같은 파일 목록을 사용하며 UI 실행 대상은 계속
 `krasis.exe`입니다. installer 수신은 설치·상승·실행 승인이 아닙니다.
 
-g104 이하의 기존 수신기는 새 파일을 거부하므로 g105 배포 폴더에는 설치기를 넣지
-않습니다. g106 이상을 보내는 UI는 상대가 g90–g104이면 먼저 고정 g105 폴더를 선택하고,
-그 폴더가 없으면 TRANSITION_REQUIRED로 중단합니다. 더 오래된 기기는 기존 g75/g90
-전환을 우선합니다. g105 탐색은 제한된 BUILD.json을 읽는 routing hint이고 실제 전송은
-기존 trust·version·bundle 재검증을 거칩니다. 자동 재전송은 추가하지 않습니다.
+현재 피어 업데이트는 g105 이상 기기만 지원합니다. g104 이하 기기는 최신 setup으로
+직접 올려야 합니다. 최신 Workspace와 CLI는 실행 위치의 현재 번들을 사용하며,
+g75/g90/g105 전환 번들은 검색하거나 전송하지 않습니다. 이 제한은 피어 업데이트
+전용이며 로컬 설치의 세대 검사와 N+1 복구 절차에는 적용되지 않습니다.
 
 g106 이상 builder는 현재 revision의 설치기를 만들거나 같은 revision 산출물만 사용합니다.
 내장 agent가 일반 업데이트 agent와 동일하도록 GUI linker flags를 맞추고 SHA-256을

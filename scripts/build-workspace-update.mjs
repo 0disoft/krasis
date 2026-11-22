@@ -41,7 +41,7 @@ fs.copyFileSync('frontend/README.md',path.join(directory,'START-HERE.md'));
 fs.copyFileSync(path.join(bundleRoot,'THIRD-PARTY-NOTICES.txt'),path.join(directory,'THIRD-PARTY-NOTICES.txt'));
 fs.writeFileSync(path.join(directory,'BUILD.json'),JSON.stringify({revision,generation,platform:'windows/amd64',cgo:false,purpose:signingEnabled()?'windows-release':'manual-two-pc-smoke',signed:signingEnabled()},null,2)+'\n');
 const names=['krasis.exe','krasis-agent.exe','krasis-cli.exe','START-HERE.md','BUILD.json','THIRD-PARTY-NOTICES.txt'];
-// g105 is an installer-free compatibility bridge. Newer bundles carry the
+// From g106, bundles carry the
 // installer, but neither the builder nor update receipt elevates or runs it.
 if (workspaceIncludesInstaller(generation)) {
   const installerRoot = path.resolve('dist/input-installer', revision);

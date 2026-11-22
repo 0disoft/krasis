@@ -36,6 +36,7 @@ func TestReceiveStagePreparationDoesNotHoldManagerLock(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			m := testManager(t)
 			peer := strings.Repeat("a", 64)
+			m.observePeer(peer, PeerInfo{Generation: MinPeerUpdateGeneration})
 			if err := m.Permit(peer, true); err != nil {
 				t.Fatal(err)
 			}

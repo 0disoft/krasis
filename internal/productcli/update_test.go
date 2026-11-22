@@ -150,79 +150,42 @@ func TestUpdateVerifyWorksWithoutAgentAndRejectsIncompleteBundle(t *testing.T) {
 	}
 }
 
-func TestUpdateSendSelectsCurrentOrTransitionBundle(t *testing.T) {
+func TestUpdateSendRejectsOldPeersAndUsesCurrentBundle(t *testing.T) {
 	root := t.TempDir()
-	for _, generation := range []int{75, 77, 90} {
-		bundle := filepath.Join(root, fmt.Sprintf("g%d", generation), "peer-update")
-		if generation == 90 {
-			bundle = filepath.Join(root, "g90")
-		}
-		if err := os.MkdirAll(bundle, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(bundle, "BUILD.json"), []byte("{}"), 0600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(root, "BUILD.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	executable := filepath.Join(root, "g77", "peer-update", "krasis-cli.exe")
-	peer := strings.Repeat("b", 64)
-	for _, test := range []struct {
-		generation int
-		want       string
-	}{
-		{74, filepath.Join(root, "g75", "peer-update")},
-		{76, filepath.Join(root, "g90")},
-	} {
-		client := updateFixture(peer, test.generation)
-		deps := testDependencies(client)
-		deps.executable = executable
-		var out, errs bytes.Buffer
-		if code := run(context.Background(), []string{"update", "send", "B", "--json"}, &out, &errs, deps); code != ExitOK || !strings.Contains(out.String(), `"code":"queued"`) || errs.Len() != 0 {
-			t.Fatalf("send generation=%d code=%d out=%q err=%q", test.generation, code, out.String(), errs.String())
-		}
-		if got := client.requests[len(client.requests)-1]; got.Action != "SEND" || got.Directory != test.want || got.Peer != peer {
-			t.Fatalf("wrong bundle generation=%d request=%+v", test.generation, got)
-		}
-	}
-}
-
-func TestUpdateSendUsesCurrentFlatPackageLayout(t *testing.T) {
-	root := t.TempDir()
-	current := filepath.Join(root, "g94")
-	legacy := filepath.Join(root, "g75", "peer-update")
-	probeTransition := filepath.Join(root, "g90")
-	for _, directory := range []string{current, legacy, probeTransition} {
-		if err := os.MkdirAll(directory, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(directory, "BUILD.json"), []byte("{}"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	executable := filepath.Join(current, "krasis-cli.exe")
 	peer := strings.Repeat("b", 64)
 	for _, tc := range []struct {
 		generation int
-		want       string
+		exit       int
+		code       string
 	}{
-		{74, legacy}, {89, probeTransition}, {90, current},
+		{74, ExitUnsafeState, "peer_unsupported"},
+		{104, ExitUnsafeState, "peer_unsupported"},
+		{105, ExitOK, "queued"},
+		{localapi.AgentGeneration - 1, ExitOK, "queued"},
 	} {
 		client := updateFixture(peer, tc.generation)
 		deps := testDependencies(client)
-		deps.executable = executable
+		deps.executable = filepath.Join(root, "krasis-cli.exe")
 		var out, errs bytes.Buffer
-		if code := run(context.Background(), []string{"update", "send", "B", "--json"}, &out, &errs, deps); code != ExitOK || errs.Len() != 0 {
-			t.Fatalf("send generation=%d code=%d out=%q err=%q", tc.generation, code, out.String(), errs.String())
+		exit := run(context.Background(), []string{"update", "send", "B", "--json"}, &out, &errs, deps)
+		if exit != tc.exit || !strings.Contains(out.String(), `"code":"`+tc.code+`"`) || errs.Len() != 0 {
+			t.Fatalf("generation %d: code=%d out=%q err=%q", tc.generation, exit, out.String(), errs.String())
 		}
-		if got := client.requests[len(client.requests)-1]; got.Action != "SEND" || got.Directory != tc.want {
-			t.Fatalf("wrong bundle generation=%d request=%+v", tc.generation, got)
+		sent := 0
+		for _, r := range client.requests {
+			if r.Action == "SEND" {
+				sent++
+				if r.Directory != root || r.Peer != peer {
+					t.Fatalf("wrong bundle request: %+v", r)
+				}
+			}
 		}
-	}
-	if err := os.Remove(filepath.Join(probeTransition, "BUILD.json")); err != nil {
-		t.Fatal(err)
-	}
-	if got := currentBundleDirectory(executable, 89); got != "" {
-		t.Fatal("missing g90 transition accepted", got)
+		if (sent == 1) != (tc.exit == ExitOK) || sent > 1 {
+			t.Fatalf("generation %d: sent %d updates", tc.generation, sent)
+		}
 	}
 }
 
@@ -235,7 +198,7 @@ func TestUpdateSendNeverSendsMissingBundleOrUnknownPeer(t *testing.T) {
 		{"missing bundle", []string{"update", "send", "B"}},
 		{"unknown peer", []string{"update", "send", "other"}},
 	} {
-		client := updateFixture(peer, 76)
+		client := updateFixture(peer, 105)
 		deps := testDependencies(client)
 		deps.executable = filepath.Join(t.TempDir(), "krasis-cli.exe")
 		var out, errs bytes.Buffer

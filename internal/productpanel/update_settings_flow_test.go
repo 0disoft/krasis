@@ -117,11 +117,11 @@ func TestUpdateSettingsProjectionsLeaveInputsUnchanged(t *testing.T) {
 	peer := strings.Repeat("a", 64)
 	input := updateSettingsFailure(peer, "unavailable")
 	before := input
-	local := withLocalUpdateVersion(input, localapi.RuntimeInfo{Generation: 33, Build: strings.Repeat("C", 40)})
-	if input != before || local.LocalGeneration != 33 || local.LocalBuild != strings.Repeat("c", 40) {
+	local := withLocalUpdateVersion(input, localapi.RuntimeInfo{Generation: 106, Build: strings.Repeat("C", 40)})
+	if input != before || local.LocalGeneration != 106 || local.LocalBuild != strings.Repeat("c", 40) {
 		t.Fatal("local version projection changed its input or lost normalized build")
 	}
-	info := peerupdate.PeerInspection{Peer: peer, State: "ONLINE", Generation: 33, Revision: strings.Repeat("c", 40), Allowed: true}
+	info := peerupdate.PeerInspection{Peer: peer, State: "ONLINE", Generation: 106, Revision: strings.Repeat("c", 40), Allowed: true}
 	infoBefore := info
 	inspected := projectUpdateInspection(local, info)
 	if local.PeerState != "UNKNOWN" || info != infoBefore || inspected.Comparison != "SAME_BUILD" || inspected.RemotePermission != "ALLOWED" {

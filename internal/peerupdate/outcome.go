@@ -6,7 +6,12 @@ import (
 	"runtime/debug"
 )
 
+// MinPeerUpdateGeneration is independent of the shared management protocol.
+// Older peers can still use the other features of that protocol.
+const MinPeerUpdateGeneration = 105
+
 var (
+	ErrUnsupportedPeer    = errors.New("peer generation does not support updates")
 	ErrSameVersion        = errors.New("same update build")
 	ErrNewerVersion       = errors.New("receiver is newer")
 	ErrGenerationConflict = errors.New("same generation with different build")
@@ -23,6 +28,8 @@ func FailureCode(err error) string {
 		return "PEER_NEWER"
 	case errors.Is(err, ErrGenerationConflict):
 		return "GENERATION_CONFLICT"
+	case errors.Is(err, ErrUnsupportedPeer):
+		return "PEER_UNSUPPORTED"
 	case errors.Is(err, ErrDenied):
 		return "PEER_NOT_ALLOWED"
 	case errors.Is(err, ErrBusy):
@@ -42,7 +49,7 @@ func FailureCode(err error) string {
 
 func wireResult(code string) string {
 	switch code {
-	case "DELIVERED", "PEER_REJECTED", "SAME_VERSION", "PEER_NEWER", "GENERATION_CONFLICT", "PEER_NOT_ALLOWED", "PEER_BUSY", "HASH_MISMATCH", "STORAGE_FAILED", "TRANSFER_INTERRUPTED", "INVALID_BUNDLE":
+	case "DELIVERED", "PEER_REJECTED", "SAME_VERSION", "PEER_NEWER", "GENERATION_CONFLICT", "PEER_NOT_ALLOWED", "PEER_UNSUPPORTED", "PEER_BUSY", "HASH_MISMATCH", "STORAGE_FAILED", "TRANSFER_INTERRUPTED", "INVALID_BUNDLE":
 		return code
 	}
 	return "PEER_REJECTED"
