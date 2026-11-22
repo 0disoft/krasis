@@ -224,7 +224,7 @@ func (s *WorkspaceService) runReleaseUpdater() {
 	if err := releaseupdate.PruneReady(base, releaseupdate.PublicKey); err != nil && !errors.Is(err, os.ErrNotExist) {
 		s.log.Event("release_cache_cleanup_failed")
 	}
-	check := time.NewTimer(time.Minute)
+	check := time.NewTimer(0)
 	failures := 0
 	defer check.Stop()
 	tick := time.NewTicker(2 * time.Second)
