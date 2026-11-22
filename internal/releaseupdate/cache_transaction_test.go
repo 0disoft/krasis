@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -169,5 +170,45 @@ func TestReadyPublicationFailurePreservesPreviousProduct(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestSaveReadyRetriesIncompleteUnpublishedStage(t *testing.T) {
+	archive := packagedReadyArchive(t)
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := base64.StdEncoding.EncodeToString(pub)
+	envelope, meta := readyEnvelope(t, archive, priv)
+	base := t.TempDir()
+	interrupted := errors.New("interrupted publication")
+	write := func(*securefs.Directory, string, []byte) error { return interrupted }
+	if _, _, err = saveReady(base, envelope, archive, key, write); !errors.Is(err, interrupted) {
+		t.Fatalf("failed to leave an unpublished stage: %v", err)
+	}
+	paths, err := productidentity.ResolveWindowsPaths(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(paths.Root, "updates", meta.SHA256[:32])
+	if err = os.Remove(filepath.Join(directory, "START-HERE.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = RestoreReady(base, key, meta.Generation-1); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unpublished stage should be unavailable: %v", err)
+	}
+	staged, _, err := SaveReady(base, envelope, archive, key)
+	if err != nil || staged != directory {
+		t.Fatalf("could not stage the same release again: %q, %v", staged, err)
+	}
+	if restored, _, err := RestoreReady(base, key, meta.Generation-1); err != nil || restored != directory {
+		t.Fatalf("replacement stage is not ready: %q, %v", restored, err)
+	}
+	if err = os.Remove(filepath.Join(directory, "START-HERE.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = SaveReady(base, envelope, archive, key); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("published stage must be preserved: %v", err)
 	}
 }

@@ -1,6 +1,8 @@
 package releaseupdate
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -166,7 +168,18 @@ func saveReady(base string, envelope, archive []byte, key string, write func(*se
 			return "", m, e
 		}
 		err = b.MatchDirectory(guard)
-		guard.Close()
+		if closeErr := guard.Close(); closeErr != nil {
+			return "", m, errors.Join(err, closeErr)
+		}
+		if !slices.Contains(old.Folders, id) && (errors.Is(err, os.ErrNotExist) || errors.Is(err, updatebundle.ErrInvalid)) {
+			// An interrupted Stage can leave its final directory before any
+			// receipt is published. Preserve it under an unreferenced stage ID
+			// so the existing retention policy can remove it later.
+			if moveErr := moveUnpublishedStage(base, directory); moveErr != nil {
+				return "", m, errors.Join(err, moveErr)
+			}
+			directory, err = stage(base, b, id)
+		}
 	}
 	if err != nil {
 		return "", m, err
@@ -179,6 +192,35 @@ func saveReady(base string, envelope, archive []byte, key string, write func(*se
 		return "", m, err
 	}
 	return directory, m, nil
+}
+
+func moveUnpublishedStage(base, directory string) error {
+	live, err := launchrecord.LiveDirectories()
+	if err != nil {
+		return err
+	}
+	recovery, err := launchrecord.RecoveryDirectories(base)
+	if err != nil {
+		return err
+	}
+	matches := func(path string) bool { return strings.EqualFold(path, directory) }
+	if slices.ContainsFunc(live, matches) || slices.ContainsFunc(recovery, matches) {
+		return ErrInvalid
+	}
+	root, err := os.OpenRoot(filepath.Dir(directory))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	id := hex.EncodeToString(nonce[:])
+	if _, err := root.Lstat(id); !errors.Is(err, os.ErrNotExist) {
+		return errors.Join(ErrInvalid, err)
+	}
+	return root.Rename(filepath.Base(directory), id)
 }
 
 func mergeReady(id string, envelope []byte, old readyReceipt, loadErr error) (readyReceipt, error) {
