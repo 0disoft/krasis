@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/0disoft/krasis/internal/launchrecord"
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/securefs"
 	"github.com/0disoft/krasis/internal/updatebundle"
@@ -210,5 +211,43 @@ func TestSaveReadyRetriesIncompleteUnpublishedStage(t *testing.T) {
 	}
 	if _, _, err = SaveReady(base, envelope, archive, key); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("published stage must be preserved: %v", err)
+	}
+}
+
+func TestMoveUnpublishedStagePreservesPreviousLaunchImage(t *testing.T) {
+	base := t.TempDir()
+	launch, err := productidentity.PrepareLaunch(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := launch.Close(); err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(base, "Krasis", "updates")
+	previous := filepath.Join(parent, strings.Repeat("a", 32))
+	current := t.TempDir()
+	image := []byte("MZ-test")
+	for i, directory := range []string{previous, current} {
+		if err := os.MkdirAll(directory, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"krasis.exe", "krasis-cli.exe"} {
+			if err := os.WriteFile(filepath.Join(directory, name), image, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := launchrecord.Register(base, filepath.Join(directory, "krasis.exe"), i+1, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := moveUnpublishedStage(base, previous); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("moving the previous launch image returned %v, want %v", err, ErrInvalid)
+	}
+	if got, err := os.ReadFile(filepath.Join(previous, "krasis.exe")); err != nil || !bytes.Equal(got, image) {
+		t.Fatalf("previous launch image was changed: %q, %v", got, err)
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(previous) {
+		t.Fatalf("rejected move changed the staging directory: %v, %v", entries, err)
 	}
 }
