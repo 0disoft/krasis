@@ -6,8 +6,6 @@ import (
 	"errors"
 	"io"
 	"os"
-
-	"github.com/0disoft/krasis/internal/ziplimit"
 )
 
 type diskDigest struct {
@@ -45,12 +43,12 @@ func ReadStaged(source io.ReaderAt, size int64, parent *os.Root, directory strin
 }
 
 func readStaged(source io.ReaderAt, size int64, parent *os.Root, directory string, executable func(string, io.ReaderAt, string) error) (bundle *DiskBundle, err error) {
-	if source == nil || size <= 0 || size > MaxArchiveBytes || parent == nil || !validHex(directory, 32) {
+	if parent == nil || !validHex(directory, 32) {
 		return nil, ErrInvalid
 	}
-	archive, err := ziplimit.NewReader(source, size, len(installerNames)+len(probeNames)+len(uiAccessProbeNames))
-	if err != nil || len(archive.File) < len(legacyNames) || len(archive.File) > len(installerNames)+len(probeNames)+len(uiAccessProbeNames) || !archiveWithinExpandedLimit(archive.File) {
-		return nil, ErrInvalid
+	archive, err := openBundleArchive(source, size)
+	if err != nil {
+		return nil, err
 	}
 	if err = parent.Mkdir(directory, 0700); err != nil {
 		return nil, err
@@ -70,8 +68,8 @@ func readStaged(source io.ReaderAt, size int64, parent *os.Root, directory strin
 	digests := map[string]diskDigest{}
 	var total int64
 	for _, entry := range archive.File {
-		limit := fileLimit(entry.Name)
-		if limit == 0 || entry.Mode()&os.ModeType != 0 || entry.Flags&1 != 0 || entry.UncompressedSize64 > uint64(limit) || index[entry.Name] != nil {
+		limit := bundleEntryLimit(entry, index[entry.Name] != nil)
+		if limit == 0 {
 			return nil, ErrInvalid
 		}
 		stream, err := entry.Open()

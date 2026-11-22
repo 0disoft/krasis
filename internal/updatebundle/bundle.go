@@ -125,18 +125,15 @@ func Read(source io.ReaderAt, size int64) (*Bundle, error) {
 }
 
 func read(source io.ReaderAt, size int64, executable func(string, []byte, string) error) (*Bundle, error) {
-	if source == nil || size <= 0 || size > MaxArchiveBytes {
-		return nil, ErrInvalid
-	}
-	r, err := ziplimit.NewReader(source, size, len(installerNames)+len(probeNames)+len(uiAccessProbeNames))
-	if err != nil || len(r.File) < len(legacyNames) || len(r.File) > len(installerNames)+len(probeNames)+len(uiAccessProbeNames) || !archiveWithinExpandedLimit(r.File) {
-		return nil, ErrInvalid
+	archive, err := openBundleArchive(source, size)
+	if err != nil {
+		return nil, err
 	}
 	files := make(map[string][]byte, len(legacyNames))
 	var total int64
-	for _, entry := range r.File {
-		limit := fileLimit(entry.Name)
-		if limit == 0 || entry.Mode()&os.ModeType != 0 || entry.Flags&1 != 0 || entry.UncompressedSize64 > uint64(limit) || files[entry.Name] != nil {
+	for _, entry := range archive.File {
+		limit := bundleEntryLimit(entry, files[entry.Name] != nil)
+		if limit == 0 {
 			return nil, ErrInvalid
 		}
 		stream, err := entry.Open()
@@ -155,6 +152,26 @@ func read(source io.ReaderAt, size int64, executable func(string, []byte, string
 		hash := sha256.Sum256(files[name])
 		return hex.EncodeToString(hash[:])
 	}, executable)
+}
+
+func openBundleArchive(source io.ReaderAt, size int64) (*zip.Reader, error) {
+	if source == nil || size <= 0 || size > MaxArchiveBytes {
+		return nil, ErrInvalid
+	}
+	maxEntries := len(installerNames) + len(probeNames) + len(uiAccessProbeNames)
+	archive, err := ziplimit.NewReader(source, size, maxEntries)
+	if err != nil || len(archive.File) < len(legacyNames) || len(archive.File) > maxEntries || !archiveWithinExpandedLimit(archive.File) {
+		return nil, ErrInvalid
+	}
+	return archive, nil
+}
+
+func bundleEntryLimit(entry *zip.File, alreadyRead bool) int64 {
+	limit := fileLimit(entry.Name)
+	if limit == 0 || entry.Mode()&os.ModeType != 0 || entry.Flags&1 != 0 || entry.UncompressedSize64 > uint64(limit) || alreadyRead {
+		return 0
+	}
+	return limit
 }
 
 // Reject an impossible expansion budget before opening any entry. The actual
