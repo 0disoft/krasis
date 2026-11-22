@@ -71,21 +71,23 @@ func fetchArchive(ctx context.Context, c *http.Client, url string, size int64) (
 	if size <= 0 || size > updatebundle.MaxArchiveBytes {
 		return nil, ErrInvalid
 	}
-	return fetchBody(ctx, c, url, size, func(body io.Reader, size int64) ([]byte, error) {
-		data := make([]byte, int(size)+1)
-		n := 0
-		for n < len(data) {
-			read, err := body.Read(data[n:])
-			n += read
-			if err != nil {
-				if err != io.EOF {
-					return nil, err
-				}
-				return data[:n], nil
+	return fetchBody(ctx, c, url, size, readArchiveBody)
+}
+
+func readArchiveBody(body io.Reader, size int64) ([]byte, error) {
+	data := make([]byte, int(size)+1)
+	n := 0
+	for n < len(data) {
+		read, err := body.Read(data[n:])
+		n += read
+		if err != nil {
+			if err != io.EOF {
+				return nil, err
 			}
+			return data[:n], nil
 		}
-		return nil, ErrInvalid
-	})
+	}
+	return nil, ErrInvalid
 }
 func Check(ctx context.Context, c *http.Client, key string) (Manifest, error) {
 	m, _, err := CheckSigned(ctx, c, key)

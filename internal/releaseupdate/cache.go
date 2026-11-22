@@ -71,17 +71,39 @@ func CachedDirectories(base string) ([]string, error) {
 	return folders, nil
 }
 
-func readCache(dir *securefs.Directory, name string, limit int64) ([]byte, error) {
+func openCacheFile(dir *securefs.Directory, name string) (*os.File, error) {
 	f, err := dir.Open(name)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
 	if err = peercredentials.ValidateSecurityFileHandle(f); err != nil {
+		f.Close()
 		return nil, err
 	}
+	return f, nil
+}
+
+func readCache(dir *securefs.Directory, name string, limit int64) ([]byte, error) {
+	f, err := openCacheFile(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil || int64(len(data)) > limit {
+		return nil, ErrInvalid
+	}
+	return data, nil
+}
+
+func readCachedArchive(dir *securefs.Directory, name string, size int64) ([]byte, error) {
+	f, err := openCacheFile(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := readArchiveBody(f, size)
+	if err != nil || int64(len(data)) != size {
 		return nil, ErrInvalid
 	}
 	return data, nil
@@ -286,11 +308,11 @@ func readReadyArchive(base, key string, current int) (string, Manifest, *updateb
 	if r.Folders[0] != m.SHA256[:32] {
 		return "", m, nil, ErrInvalid
 	}
-	archive, err := readCache(dir, archiveName(m), m.Size)
+	archive, err := readCachedArchive(dir, archiveName(m), m.Size)
 	// Read pre-migration caches only when the digest-named archive is absent.
 	// A corrupt or inaccessible new archive must never fall back silently.
 	if errors.Is(err, os.ErrNotExist) {
-		archive, err = readCache(dir, "release-ready.zip", m.Size)
+		archive, err = readCachedArchive(dir, "release-ready.zip", m.Size)
 	}
 	if err != nil {
 		return "", m, nil, err

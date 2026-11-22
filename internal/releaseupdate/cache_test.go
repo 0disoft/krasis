@@ -24,6 +24,49 @@ import (
 	"github.com/0disoft/krasis/internal/updatebundle"
 )
 
+func BenchmarkReadCachedArchive32MiB(b *testing.B) {
+	dir, err := productidentity.PrepareLaunch(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer dir.Close()
+	const size = 32 << 20
+	const name = "release-ready.zip"
+	if err := writeCache(dir, name, make([]byte, size)); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.SetBytes(size)
+	for b.Loop() {
+		data, err := readCachedArchive(dir, name, size)
+		if err != nil || len(data) != size {
+			b.Fatalf("read %d bytes: %v", len(data), err)
+		}
+	}
+}
+
+func TestReadCachedArchiveRequiresExactSize(t *testing.T) {
+	dir, err := productidentity.PrepareLaunch(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	const name = "release-ready.zip"
+	for _, data := range []string{"", "123", "1234", "12345"} {
+		if err := writeCache(dir, name, []byte(data)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := readCachedArchive(dir, name, 4)
+		if len(data) == 4 {
+			if err != nil || string(got) != data {
+				t.Fatalf("exact archive: got %q, error %v", got, err)
+			}
+		} else if !errors.Is(err, ErrInvalid) || got != nil {
+			t.Fatalf("archive of %d bytes: got %q, error %v", len(data), got, err)
+		}
+	}
+}
+
 func TestReadyCacheRejectsUnsignedAndChangedArchive(t *testing.T) {
 	base := t.TempDir()
 	m := manifest()
