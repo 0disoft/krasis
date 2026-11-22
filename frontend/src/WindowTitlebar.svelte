@@ -7,7 +7,10 @@
 
 <header class="window-titlebar" class:inactive={!focused}>
   <div class="drag-region" ondblclick={() => ready && action('maximise')} role="presentation">
-    <span class="window-brand" title={version ? `Krasis · ${version}` : 'Krasis'}><img src={logo} alt="" draggable="false" />Krasis</span>
+    <span class="window-brand">
+      <img src={logo} alt="" draggable="false" />Krasis
+      {#if version}<span class="window-version">{version}</span>{/if}
+    </span>
   </div>
   <div class="window-controls">
     <button data-window-control type="button" disabled={!ready} aria-label={t('window_minimise')} title={t('window_minimise')} onclick={() => action('minimise')}>
@@ -29,6 +32,7 @@
   .drag-region { display:flex; align-items:center; align-self:stretch; flex:1; min-width:0; gap:12px; padding-inline-start:20px; --wails-draggable:drag; }
   .window-brand { display:flex; align-items:center; gap:9px; flex-shrink:0; font-size:16px; font-weight:600; letter-spacing:-.3px; color:#eeeef5; }
   .window-brand img { width:23px; height:23px; }
+  .window-version { color:var(--muted); font-size:12px; font-weight:400; letter-spacing:0; }
   .window-controls { display:flex; align-self:stretch; flex-shrink:0; --wails-draggable:no-drag; }
   .window-controls button { width:46px; padding:0; border:0; border-radius:0; background:transparent; color:#d9dbe6; --wails-draggable:no-drag; }
   .window-controls button:hover:not(:disabled) { background:#353944; }
