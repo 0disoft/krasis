@@ -12,7 +12,7 @@ import (
 	"github.com/0disoft/krasis/internal/releaseupdate"
 )
 
-func TestReleaseUpdaterChecksAtStartupWhenEnabled(t *testing.T) {
+func TestReleaseUpdaterChecksAtStartupAndHourlyWhenEnabled(t *testing.T) {
 	// An unconfigured key lets the worker reach a terminal check state without a network request.
 	key := releaseupdate.PublicKey
 	releaseupdate.PublicKey = ""
@@ -42,6 +42,20 @@ func TestReleaseUpdaterChecksAtStartupWhenEnabled(t *testing.T) {
 				synctest.Wait()
 				if got := s.ReleaseStatus().State; got != test.want {
 					t.Fatalf("startup state = %s, want %s", got, test.want)
+				}
+				for hour := 1; hour <= 2; hour++ {
+					// Make the next check observable even though it returns the same result.
+					s.setRelease("IDLE", 0)
+					time.Sleep(time.Hour - time.Nanosecond)
+					synctest.Wait()
+					if got := s.ReleaseStatus().State; got != "IDLE" {
+						t.Fatalf("before hour %d: state = %s, want IDLE", hour, got)
+					}
+					time.Sleep(time.Nanosecond)
+					synctest.Wait()
+					if got := s.ReleaseStatus().State; got != test.want {
+						t.Fatalf("at hour %d: state = %s, want %s", hour, got, test.want)
+					}
 				}
 			})
 		})
