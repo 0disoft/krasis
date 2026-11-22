@@ -315,59 +315,67 @@ func (service *networkPairing) run(ctx context.Context, job *pairJob, listener n
 }
 
 func (service *networkPairing) exchange(ctx context.Context, job *pairJob, listener net.Listener, address string, identity tls.Certificate, role transport.AuthenticatedPeerRole) error {
-	var raw net.Conn
-	var err error
 	if listener != nil {
 		defer listener.Close()
 		stop := context.AfterFunc(ctx, func() { listener.Close() })
 		defer stop()
-		raw, err = listener.Accept()
-	} else {
-		raw, err = (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address)
-	}
-	if err != nil {
-		return err
-	}
-	defer raw.Close()
-	stop := context.AfterFunc(ctx, func() { raw.Close() })
-	defer stop()
-	deadline, _ := ctx.Deadline()
-	if err := raw.SetDeadline(deadline); err != nil {
-		return err
 	}
 	alpn := pairingALPN
 	if job.pinMode {
 		alpn = "krasis-pin/1"
 	}
 	config := &tls.Config{Certificates: []tls.Certificate{identity}, MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13, NextProtos: []string{alpn}, SessionTicketsDisabled: true}
-	var connection *tls.Conn
 	if role == transport.AuthenticatedPeerListener {
 		config.ClientAuth = tls.RequireAnyClientCert
-		connection = tls.Server(raw, config)
 	} else {
 		// Bootstrap channel only: the transcript's user-confirmed SAS authenticates
 		// the exact TLS certificate below. This config never carries input frames.
 		config.InsecureSkipVerify = true
-		connection = tls.Client(raw, config)
 	}
-	handshake, cancel := context.WithTimeout(ctx, 5*time.Second)
-	err = connection.HandshakeContext(handshake)
-	cancel()
-	if err != nil {
-		return err
+	var raw net.Conn
+	var connection *tls.Conn
+	var state tls.ConnectionState
+	var peer transport.AuthenticatedPeerContext
+	deadline, _ := ctx.Deadline()
+	for {
+		var err error
+		if listener != nil {
+			raw, err = listener.Accept()
+		} else {
+			raw, err = (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address)
+		}
+		if err != nil {
+			return err
+		}
+		if err := raw.SetDeadline(deadline); err != nil {
+			raw.Close()
+			return err
+		}
+		if role == transport.AuthenticatedPeerListener {
+			connection = tls.Server(raw, config)
+		} else {
+			connection = tls.Client(raw, config)
+		}
+		handshake, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err = connection.HandshakeContext(handshake)
+		cancel()
+		if err == nil {
+			state = connection.ConnectionState()
+			peer, err = pairingTLSPeer(state, alpn, role)
+		}
+		if err == nil {
+			break
+		}
+		raw.Close()
+		if listener == nil || !job.pinMode || ctx.Err() != nil {
+			return err
+		}
+		// Keep the invitation open only for failures before the PIN exchange.
 	}
-	state := connection.ConnectionState()
-	if state.NegotiatedProtocol != alpn || len(state.PeerCertificates) != 1 {
-		return errors.New("invalid pairing TLS peer")
-	}
+	defer raw.Close()
+	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	defer stop()
 	leaf := state.PeerCertificates[0]
-	peer, err := transport.AuthenticatedPeerFromCertificate(leaf)
-	if err != nil || peer.Role == role || leaf.IsCA || time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) || leaf.KeyUsage != x509.KeyUsageDigitalSignature {
-		return errors.New("invalid pairing certificate")
-	}
-	if err := leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature); err != nil {
-		return err
-	}
 	if job.pinMode {
 		remoteHost, _, _ := net.SplitHostPort(raw.RemoteAddr().String())
 		ip := net.ParseIP(remoteHost)
@@ -378,7 +386,7 @@ func (service *networkPairing) exchange(ctx context.Context, job *pairJob, liste
 		if err != nil {
 			return err
 		}
-		if err = pinauth.Exchange(connection, job.pin, binding, listener != nil); err != nil {
+		if err := pinauth.Exchange(connection, job.pin, binding, listener != nil); err != nil {
 			return err
 		}
 	}
@@ -502,4 +510,19 @@ func (service *networkPairing) exchange(ctx context.Context, job *pairJob, liste
 		}
 	}
 	return err
+}
+
+func pairingTLSPeer(state tls.ConnectionState, alpn string, role transport.AuthenticatedPeerRole) (transport.AuthenticatedPeerContext, error) {
+	if state.NegotiatedProtocol != alpn || len(state.PeerCertificates) != 1 {
+		return transport.AuthenticatedPeerContext{}, errors.New("invalid pairing TLS peer")
+	}
+	leaf := state.PeerCertificates[0]
+	peer, err := transport.AuthenticatedPeerFromCertificate(leaf)
+	if err != nil || peer.Role == role || leaf.IsCA || time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) || leaf.KeyUsage != x509.KeyUsageDigitalSignature {
+		return transport.AuthenticatedPeerContext{}, errors.New("invalid pairing certificate")
+	}
+	if err := leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature); err != nil {
+		return transport.AuthenticatedPeerContext{}, err
+	}
+	return peer, nil
 }
