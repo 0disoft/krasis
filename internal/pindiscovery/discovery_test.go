@@ -4,10 +4,39 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestDiscoveryListsAnInvitationOnlyOnceAcrossAddresses(t *testing.T) {
+	nonce := strings.Repeat("a", 32)
+	first, second := strings.Repeat("b", 32), strings.Repeat("c", 32)
+	replies := []struct {
+		ip string
+		id string
+	}{
+		{ip: "192.168.1.7", id: first},
+		{ip: "192.168.2.7", id: first},
+		{ip: "192.168.1.9", id: second},
+	}
+	got, err := readCandidates(context.Background(), nonce, func(buf []byte) (int, *net.UDPAddr, error) {
+		if len(replies) == 0 {
+			return 0, nil, os.ErrDeadlineExceeded
+		}
+		reply := replies[0]
+		replies = replies[1:]
+		data, err := json.Marshal(announcement{Nonce: nonce, ID: reply.id, Port: 45871})
+		return copy(buf, data), &net.UDPAddr{IP: net.ParseIP(reply.ip)}, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != (Candidate{Address: "192.168.1.7:45871", ID: first}) || got[1].ID != second {
+		t.Fatalf("discovery candidates = %+v", got)
+	}
+}
 
 func TestDiscoveryNeverTreatsRepliesAsAuthority(t *testing.T) {
 	nonce := strings.Repeat("a", 32)

@@ -110,11 +110,16 @@ func Discover(ctx context.Context) ([]Candidate, error) {
 		broadcast := net.IPv4(ip[0]|^mask[0], ip[1]|^mask[1], ip[2]|^mask[2], ip[3]|^mask[3])
 		conn.WriteToUDP([]byte(prefix+nonce), &net.UDPAddr{IP: broadcast, Port: port})
 	}
+	return readCandidates(ctx, nonce, conn.ReadFromUDP)
+}
+
+func readCandidates(ctx context.Context, nonce string, read func([]byte) (int, *net.UDPAddr, error)) ([]Candidate, error) {
 	var result []Candidate
-	seen := map[string]bool{}
+	seenAddresses := map[string]bool{}
+	seenIDs := map[string]bool{}
 	var buf [512]byte
 	for len(result) < 8 {
-		n, peer, err := conn.ReadFromUDP(buf[:])
+		n, peer, err := read(buf[:])
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -125,10 +130,11 @@ func Discover(ctx context.Context) ([]Candidate, error) {
 			return nil, err
 		}
 		candidate, ok := decode(buf[:n], nonce, peer.IP)
-		if !ok || seen[candidate.Address] {
+		if !ok || seenAddresses[candidate.Address] || seenIDs[candidate.ID] {
 			continue
 		}
-		seen[candidate.Address] = true
+		seenAddresses[candidate.Address] = true
+		seenIDs[candidate.ID] = true
 		result = append(result, candidate)
 	}
 	return result, nil
