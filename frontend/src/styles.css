@@ -1,5 +1,5 @@
 :root {
-  font-family: 'Segoe UI', 'Malgun Gothic', sans-serif;
+  font-family: 'Geist Variable', 'Noto Sans KR Variable', 'Segoe UI', 'Malgun Gothic', sans-serif;
   color: #eeeef5;
   background: #181b21;
   font-synthesis: none;
@@ -12,6 +12,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 360px; }
 button, select { font: inherit; color: inherit; }
+input { font-family: inherit; }
 button {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
   border: 1px solid #484d59; border-radius: 7px; background: #292d36;
