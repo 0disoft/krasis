@@ -174,28 +174,42 @@ func TestWorkspaceReceiverRollsBackExactClaimAfterApplyTimeout(t *testing.T) {
 }
 
 func TestWorkspaceReceiverRetriesOnlyExplicitBusyWithinBudget(t *testing.T) {
-	for _, recover := range []bool{true, false} {
-		c := newReceiverClient()
-		c.busy = true
-		launches := 0
-		b := NewWorkspaceUpdateReceiver(context.Background(), func() (UpdateSettingsClient, error) { return c, nil }, func(string, string, string, string) error { launches++; return nil })
-		if b.Poll() || b.Poll() || c.applied != 1 {
-			t.Fatal("busy claim launched or retried without backoff")
-		}
-		b.retryAt = time.Time{}
-		c.busy = !recover
-		if b.Poll() != recover {
-			t.Fatal("recovered ready job was not launched")
-		}
-		if !recover {
-			b.retryAt = time.Time{}
-			if b.Poll() || c.applied != 3 || c.failed != 1 {
-				t.Fatal("busy retry budget did not report failure")
-			}
-		}
-		if b.Poll() || (recover && (c.applied != 2 || launches != 1 || c.failed != 0)) {
-			t.Fatal("claim repeated after completion")
-		}
+	for _, tc := range []struct {
+		name                        string
+		recover                     bool
+		attempts, launches, reports int
+	}{
+		{"agent becomes available", true, 2, 1, 0},
+		{"agent stays busy", false, 3, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := newReceiverClient()
+				c.busy = true
+				launches := 0
+				b := NewWorkspaceUpdateReceiver(t.Context(), func() (UpdateSettingsClient, error) { return c, nil }, func(string, string, string, string) error { launches++; return nil })
+				if b.Poll() || b.Poll() || c.applied != 1 {
+					t.Fatal("busy claim launched or retried without backoff")
+				}
+				for attempt := 2; attempt <= tc.attempts; attempt++ {
+					c.busy = !tc.recover
+					time.Sleep(5*time.Second - time.Nanosecond)
+					if b.Poll() || c.applied != attempt-1 {
+						t.Fatalf("attempt %d ran before its backoff elapsed", attempt)
+					}
+					time.Sleep(time.Nanosecond)
+					if b.Poll() != tc.recover || c.applied != attempt {
+						t.Fatalf("attempt %d did not run at the backoff boundary", attempt)
+					}
+				}
+				// Even a READY response from an available agent must not restart this job.
+				c.busy = false
+				time.Sleep(5 * time.Second)
+				if b.Poll() || c.applied != tc.attempts || launches != tc.launches || c.failed != tc.reports {
+					t.Fatalf("unexpected terminal state: apply calls=%d, launches=%d, failure reports=%d", c.applied, launches, c.failed)
+				}
+			})
+		})
 	}
 }
 func TestUpdatedWorkspaceReconnectRequiresExactBuildAndTrust(t *testing.T) {
