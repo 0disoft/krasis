@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLayoutBridge } from './layout-bridge.js';
-import { createLayoutController } from './layout-controller.js';
+import { createLayoutController, hasSavedLayout } from './layout-controller.js';
 import { createOperationGate } from './operation-gate.js';
 
 const peer = 'a'.repeat(64), other = 'b'.repeat(64);
@@ -83,4 +83,33 @@ test('a queued layout edit rechecks whether the agent connected meanwhile', asyn
   await read; await edit;
   assert.deepEqual(f.calls,['read']);
   assert.deepEqual(f.applied,[value('RIGHT')]);
+});
+
+test('an unconfigured peer cannot save edge or rearm changes until its profile exists', async () => {
+  let status = {code:'unconfigured'}, layout, layoutPeer;
+  const writes = [];
+  const bridge = createLayoutBridge({
+    LayoutStatus: async () => status,
+    LayoutSet: async (id, edge) => { writes.push(['edge', id]); return value(edge); },
+    LayoutRearm: async (id, rearm) => { writes.push(['rearm', id]); return {...value('LEFT'), rearm}; },
+  });
+  const controller = createLayoutController(bridge, createOperationGate(() => {}), {
+    currentPeer: () => peer,
+    canChange: () => hasSavedLayout(layout, layoutPeer, peer),
+    apply: (next, id) => { layout = next; layoutPeer = id; },
+  });
+
+  await controller.status(peer);
+  assert.equal(layout.code, 'unconfigured');
+  await controller.set(peer, 'LEFT');
+  await controller.rearm(peer, 64);
+  assert.deepEqual(writes, []);
+
+  status = value('RIGHT');
+  await controller.status(peer);
+  assert.equal(hasSavedLayout(layout, layoutPeer, other), false);
+  await controller.set(peer, 'LEFT');
+  await controller.rearm(peer, 64);
+  assert.deepEqual(writes, [['edge', peer], ['rearm', peer]]);
+  assert.deepEqual(layout, {edge:'LEFT', rearm:64, code:'ok'});
 });

@@ -16,7 +16,7 @@
   import { createClipboardBridge, clipboardTransferLabelKey } from './clipboard-bridge.js';
   import { createPairingBridge } from './pairing-bridge.js';
   import { createLayoutBridge } from './layout-bridge.js';
-  import { createLayoutController } from './layout-controller.js';
+  import { createLayoutController, hasSavedLayout } from './layout-controller.js';
   import { createDiagnosticsBridge } from './diagnostics-bridge.js';
   import { resolveLocale } from './i18n.js';
   import { nativeText } from './native-i18n.js';
@@ -148,7 +148,7 @@
 	const fileTransferLabel = $derived(fileTransfer ? t(clipboardTransferLabelKey(fileTransfer)) : '');
   const canDisconnect = $derived(['CONNECTING','CONNECTED','RECONNECTING'].includes(snapshot.state));
   const shownEdge = $derived(layoutPeer && layoutPeer === selected ? layout.edge : null);
-  const canPlace = $derived(snapshot.state === 'LOCAL' && !!selectedPeer && layoutPeer === selected && ['ok','unconfigured'].includes(layout.code) && !pairing.job && !busy);
+  const canPlace = $derived(snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !busy);
   const canPair = $derived(snapshot.state === 'LOCAL' && !pairing.job && !busy && !pairBusy);
   async function runDiagnostics(action, background = false) {
     if (!diagnosticsBridge || diagBusy || disposed) return;
@@ -305,7 +305,7 @@
         });
         layoutController=createLayoutController(layoutBridge, workspaceOperation, {
           currentPeer: () => disposed ? '' : selected,
-          canChange: () => snapshot.state === 'LOCAL' && layoutPeer === selected && ['ok','unconfigured'].includes(layout.code) && !pairing.job && !inputBusy,
+          canChange: () => snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !inputBusy,
           apply: (value, peer) => { layout = value; layoutPeer = peer; },
         });
         diagnosticsBridge=createDiagnosticsBridge({
@@ -415,7 +415,8 @@
         <button disabled={!canPlace} onclick={swap}><Icon name="arrows-left-right" size={18} />{t('swap')}</button>
         <label class="rearm-field">{t('rearm')}<select disabled={!canPlace} value={layoutPeer === selected ? layout.rearm ?? '' : ''} onchange={e => setRearm(Number(e.currentTarget.value))}><option value="" disabled>—</option>{#each [32,64,128] as value}<option {value}>{value}px</option>{/each}</select></label>
       </div>
-      {#if snapshot.state !== 'LOCAL'}<p>{t('placementLocked')}</p>{/if}
+      {#if snapshot.state !== 'LOCAL'}<p>{t('placementLocked')}</p>
+      {:else if selectedPeer && layoutPeer === selected && layout.code === 'unconfigured'}<p>{t('unconfigured')}</p>{/if}
     </section>
     <section class="settings-section"><KeyboardPanel peer={selected} {locale} active={settingsOpen} /></section>
     <section class="settings-section"><h3>{t('app_settings')}</h3><AppSettings {locale} active={settingsOpen} onStatus={(code, state, preferences, readyGeneration) => { appSettingsCode = code; releaseState = state; releasePreferences = preferences; readyReleaseGeneration = readyGeneration; }} /></section>

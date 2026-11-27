@@ -1,3 +1,7 @@
+export function hasSavedLayout(layout, layoutPeer, peer) {
+  return !!peer && layoutPeer === peer && layout.code === 'ok';
+}
+
 // Native layout reads and writes share the workspace gate. Only the selected
 // peer may update the view; queued edits recheck connection state before writing.
 export function createLayoutController(bridge, operation, { currentPeer, canChange, apply }) {
