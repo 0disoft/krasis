@@ -14,6 +14,11 @@ import (
 	"github.com/0disoft/krasis/internal/truststore"
 )
 
+const (
+	savedAddressTCPTimeout = 5 * time.Second
+	savedAddressTimeout    = 7 * time.Second
+)
+
 type boundedProductDial struct {
 	observeDial   func(netobserve.DialAttempt)
 	load          func() (truststore.ConnectionProfile, error)
@@ -110,7 +115,7 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		}
 		return connection, err
 	}
-	connection, original := dial(profile.Address, 5*time.Second)
+	connection, original := dial(profile.Address, savedAddressTimeout)
 	if stopped := check(bounded); stopped != nil {
 		if connection != nil {
 			stopped = errors.Join(stopped, connection.Close())
@@ -209,6 +214,7 @@ func (source *boundedProductDial) dialAddress(ctx context.Context, address strin
 		return nil, err
 	}
 	d.ObserveDial = source.observeDial
+	d.TCPTimeout = savedAddressTCPTimeout
 	return d.Next(ctx)
 }
 

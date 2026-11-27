@@ -6,7 +6,8 @@ g122부터 연결 시도에 실패한 connector는 private IPv4 LAN에서 상대
 - UDP `45874`는 16바이트 임의 nonce에 입력 TCP port만 응답한다. fingerprint, alias,
   기기명, 인증서, PIN은 광고하지 않는다. 응답은 신뢰하지 않는 routing hint다.
 - 검색은 1.5초·최대 8개 후보이며 실패 시 최대 15초에 한 번 수행한다. 전체 획득 시도는
-  12초, 기존 주소는 5초, 후보별 TLS 연결은 1초로 제한한다.
+  12초로 제한한다. 기존 주소는 TCP 연결에 최대 5초, TLS 인증까지 합쳐 최대 7초를
+  허용한다. 후보별 시도는 TCP와 TLS를 합쳐 최대 1초다.
 - 저장된 TCP port와 private/loopback 주소만 후보로 사용한다. 기존 mTLS 인증서 pin,
   TLS 역할, 만료·현재 trust 검사를 통과해야 한다. 다른 identity에 입력을 보내지 않는다.
 - 검증된 새 주소만 동일 fingerprint와 이전 주소를 비교해 저장한다. 경계·재진입 거리와

@@ -130,7 +130,7 @@ func TestProductDialAttemptDeadlineBoundaries(t *testing.T) {
 					if candidate && f.dials == 1 {
 						return nil, errors.New("unreachable")
 					}
-					want := 5 * time.Second
+					want := 7 * time.Second
 					if candidate {
 						want = time.Second
 					}
@@ -151,6 +151,24 @@ func TestProductDialAttemptDeadlineBoundaries(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestProductDialAllowsAuthenticationAfterSlowTCPConnect(t *testing.T) {
+	f := newProductDialFixture()
+	f.options.dial = func(_ context.Context, address string, _ time.Duration) (agent.Connection, error) {
+		f.dials++
+		if address != "127.0.0.1:4242" {
+			t.Fatal("dial should complete using the saved address", address)
+		}
+		// A TCP connect at 4.4 seconds leaves less than one second under
+		// the old shared budget. Let TLS complete one second after TCP.
+		f.now = f.start.Add(5400 * time.Millisecond)
+		return f.connection, nil
+	}
+	connection, err := f.source.next(context.Background(), f.options)
+	if err != nil || connection != f.connection || f.dials != 1 || f.discovers != 0 || f.connection.closes != 0 {
+		t.Fatalf("saved address did not recover in one attempt: connection=%v err=%v dials=%d discoveries=%d closes=%d", connection, err, f.dials, f.discovers, f.connection.closes)
 	}
 }
 
