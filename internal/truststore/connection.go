@@ -38,6 +38,8 @@ func (settings ConnectionSettings) Rearm() int32 {
 
 func ValidRearm(distance int32) bool { return distance == 32 || distance == 64 || distance == 128 }
 
+func ValidEdge(edge string) bool { return edge == "LEFT" || edge == "RIGHT" }
+
 type ConnectionProfile struct {
 	SchemaVersion string `json:"schemaVersion"`
 	Fingerprint   string `json:"fingerprint"`
@@ -66,7 +68,7 @@ func (settings ConnectionSettings) Validate() error {
 	if (!ip.IsPrivate() && !ip.IsLoopback()) || ip.IsUnspecified() || ip.IsMulticast() {
 		return errors.New("connection address must be private or loopback")
 	}
-	if settings.Edge != "LEFT" && settings.Edge != "RIGHT" {
+	if !ValidEdge(settings.Edge) {
 		return errors.New("connection edge must be LEFT or RIGHT")
 	}
 	return nil
@@ -90,7 +92,7 @@ func (store *Store) SetConnectionAddress(alias, fingerprint, expectedAddress, ad
 // SetConnectionEdge binds the edit to a device and preserves its address under
 // the same store lock as alias resolution and publication.
 func (store *Store) SetConnectionEdge(alias, fingerprint, edge string) (ConnectionProfile, error) {
-	if validateFingerprint(fingerprint) != nil || (edge != "LEFT" && edge != "RIGHT") {
+	if validateFingerprint(fingerprint) != nil || !ValidEdge(edge) {
 		return ConnectionProfile{}, errors.New("invalid edge selection")
 	}
 	return store.setConnection(alias, fingerprint, ConnectionSettings{Edge: edge}, true, "")

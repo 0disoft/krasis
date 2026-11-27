@@ -45,7 +45,7 @@ func (request ConnectionRequest) Valid() bool {
 	case "SET":
 		return request.Fingerprint == "" && (truststore.ConnectionSettings{Address: request.Address, Edge: request.Edge}).Validate() == nil
 	case "SET_EDGE":
-		return request.Address == "" && validFingerprint(request.Fingerprint) && (request.Edge == "LEFT" || request.Edge == "RIGHT")
+		return request.Address == "" && validFingerprint(request.Fingerprint) && truststore.ValidEdge(request.Edge)
 	default:
 		return false
 	}

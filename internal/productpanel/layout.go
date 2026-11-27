@@ -2,7 +2,9 @@ package productpanel
 
 import (
 	"context"
+
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/truststore"
 )
 
 // SetLayout changes only this PC's exit edge, without re-pairing or replacing an address.
@@ -21,14 +23,8 @@ func setBoundary(ctx context.Context, open func() (Client, error), fingerprint, 
 	}
 	current := func() (Client, error) { return c, nil }
 	view := Execute(ctx, current, "refresh", "")
-	alias := ""
-	for name, id := range view.Fingerprints {
-		if id == fingerprint && len(id) == 64 {
-			alias = name
-		}
-	}
-	valid := (distance == 0 && (edge == "LEFT" || edge == "RIGHT")) || (edge == "" && (distance == 32 || distance == 64 || distance == 128))
-	if view.State != "LOCAL" || alias == "" || !valid {
+	request, valid := layoutEditRequest(view, fingerprint, edge, distance)
+	if view.State != "LOCAL" || !valid {
 		view.Notice = "연결 해제 후 기기를 다시 선택하세요."
 		return view
 	}
@@ -38,11 +34,6 @@ func setBoundary(ctx context.Context, open func() (Client, error), fingerprint, 
 	if !ok {
 		view.Notice = "새로고침으로 에이전트를 업데이트하세요."
 		return view
-	}
-	request := localapi.ConnectionRequest{Action: "SET_EDGE", PeerAlias: alias, Fingerprint: fingerprint, Edge: edge}
-	if distance != 0 {
-		request.Action = "SET_REARM"
-		request.RearmDistance = distance
 	}
 	result, err := editor.Connection(ctx, request)
 	if err != nil || result.Status != "COMPLETED" || result.Code != "connection_saved" {
@@ -54,6 +45,36 @@ func setBoundary(ctx context.Context, open func() (Client, error), fingerprint, 
 		view.Notice = "이 PC의 경계 재진입 여유를 저장했습니다. 다음 연결부터 적용됩니다."
 	}
 	return view
+}
+
+func layoutEditRequest(view View, fingerprint, edge string, distance int32) (localapi.ConnectionRequest, bool) {
+	alias := layoutPeerAlias(view, fingerprint)
+	if alias == "" {
+		return localapi.ConnectionRequest{}, false
+	}
+	request := localapi.ConnectionRequest{PeerAlias: alias, Fingerprint: fingerprint}
+	switch {
+	case distance == 0 && truststore.ValidEdge(edge):
+		request.Action, request.Edge = "SET_EDGE", edge
+	case edge == "" && truststore.ValidRearm(distance):
+		request.Action, request.RearmDistance = "SET_REARM", distance
+	default:
+		return localapi.ConnectionRequest{}, false
+	}
+	return request, true
+}
+
+func layoutPeerAlias(view View, fingerprint string) string {
+	if len(fingerprint) != 64 {
+		return ""
+	}
+	alias := ""
+	for name, id := range view.Fingerprints {
+		if id == fingerprint {
+			alias = name
+		}
+	}
+	return alias
 }
 
 type LayoutSnapshot struct {
@@ -75,12 +96,7 @@ func LayoutStatus(ctx context.Context, open func() (Client, error), fingerprint 
 		return layoutFailure("unavailable")
 	}
 	view := Execute(ctx, func() (Client, error) { return c, nil }, "refresh", "")
-	alias := ""
-	for name, id := range view.Fingerprints {
-		if id == fingerprint {
-			alias = name
-		}
-	}
+	alias := layoutPeerAlias(view, fingerprint)
 	if alias == "" {
 		return layoutFailure("invalid_peer")
 	}
@@ -97,7 +113,7 @@ func LayoutStatus(ctx context.Context, open func() (Client, error), fingerprint 
 	if got.Code == "connection_not_configured" {
 		return layoutFailure("unconfigured")
 	}
-	if got.Status != "COMPLETED" || got.Profile == nil || (got.Profile.Edge != "LEFT" && got.Profile.Edge != "RIGHT") {
+	if got.Status != "COMPLETED" || got.Profile == nil || !truststore.ValidEdge(got.Profile.Edge) {
 		return layoutFailure("rejected")
 	}
 	if got.Profile.Fingerprint != fingerprint {
@@ -120,14 +136,8 @@ func writeLayout(ctx context.Context, open func() (Client, error), fingerprint, 
 		return layoutFailure("unavailable")
 	}
 	view := Execute(ctx, func() (Client, error) { return c, nil }, "refresh", "")
-	alias := ""
-	for name, id := range view.Fingerprints {
-		if id == fingerprint && len(id) == 64 {
-			alias = name
-		}
-	}
-	valid := (distance == 0 && (edge == "LEFT" || edge == "RIGHT")) || (edge == "" && (distance == 32 || distance == 64 || distance == 128))
-	if alias == "" || !valid {
+	request, valid := layoutEditRequest(view, fingerprint, edge, distance)
+	if !valid {
 		return layoutFailure("invalid_peer")
 	}
 	if view.State != "LOCAL" {
@@ -140,11 +150,6 @@ func writeLayout(ctx context.Context, open func() (Client, error), fingerprint, 
 	})
 	if !ok {
 		return layoutFailure("unavailable")
-	}
-	request := localapi.ConnectionRequest{Action: "SET_EDGE", PeerAlias: alias, Fingerprint: fingerprint, Edge: edge}
-	if distance != 0 {
-		request.Action = "SET_REARM"
-		request.RearmDistance = distance
 	}
 	got, err := editor.Connection(ctx, request)
 	if err != nil {
