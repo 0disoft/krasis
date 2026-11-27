@@ -10,6 +10,11 @@ func NewRolling(emit func(Summary)) *Collector {
 	return &Collector{emit: emit, rolling: true}
 }
 
+// ObserveSlowServiceACK installs a nonblocking trace request before collection starts.
+func (c *Collector) ObserveSlowServiceACK(request func()) {
+	c.slowServiceACK = request
+}
+
 // Caller holds mu. Freeze every old attempt before reusing any slot; callbacks
 // carrying old contexts can never append to or retire a later window's attempt.
 func (c *Collector) advanceWindowLocked(now time.Time) []func() {

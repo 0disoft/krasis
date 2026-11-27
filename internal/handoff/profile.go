@@ -193,6 +193,7 @@ func validOutcome(s string) bool { return s == "ok" || s == "error" || s == "inc
 type Collector struct {
 	mu                    sync.Mutex
 	emit                  func(Summary)
+	slowServiceACK        func()
 	rolling               bool
 	started               time.Time
 	count                 uint8

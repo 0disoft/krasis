@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"runtime/trace"
 	"sync/atomic"
 	"time"
 
@@ -297,9 +298,16 @@ func (client *Client) performResponseChecked(ctx context.Context, command reques
 	if client.ackReader == nil {
 		client.ackReader = newACKReader(stream)
 	}
+	var ackRegion *trace.Region
+	if ackRead != nil && trace.IsEnabled() {
+		ackRegion = trace.StartRegion(ctx, "krasis.input.service_ack_read")
+	}
 	var ackTicks [2]uint64
 	ack, err := readResponseObserved(client.ackReader, ackRead, &ackTicks)
 	elapsed3 := time.Since(start)
+	if ackRegion != nil {
+		ackRegion.End()
+	}
 	sample[3] = timingBucket(elapsed3)
 	if command.op != opHeartbeat {
 		handoff.Record(ctx, handoff.ClientResponse, elapsed3)

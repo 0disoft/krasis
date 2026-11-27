@@ -702,6 +702,15 @@ while event elapsedMicros uses Logger.started: these origins must not be
 subtracted directly. GCTrail.TriggerObservedAt/TriggerMicros provide a local
 wall/relative anchor; use a single trace clock for precise scheduling analysis.
 
+The receiver also marks profiled protected-input ACK reads as
+`krasis.input.service_ack_read` while tracing is active. A matching ACK whose
+native service write submission to first positive agent read takes at least
+50ms requests the existing optional latency snapshot at the end of that read.
+This retains the scheduling evidence even when remote control continues past
+the recorder's lookback window. The span includes kernel I/O and resumption on
+the agent. Use the trace to distinguish its syscall and runnable intervals.
+The snapshot shares the existing sample budget and contains no input data.
+
 g541 also gives only the authenticated capture child's process a best-effort
 NORMAL to ABOVE_NORMAL priority-class scope. Previously a critical authority
 query was marked scheduled before creating a goroutine; that goroutine had to

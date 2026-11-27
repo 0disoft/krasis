@@ -129,7 +129,11 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			return err
 		}
 		dependencies.pairing = &networkPairing{root: lifecycle.Context(), identity: identity, identities: identities, trust: trust}
-		dependencies.runner = productRunnerWithTrace(identities, trust, dependencies.log, traceRecorder.Request, traceRecorder.RequestSample)
+		var captureTrace, sampleTrace func()
+		if traceRecorder != nil {
+			captureTrace, sampleTrace = traceRecorder.Request, traceRecorder.RequestSample
+		}
+		dependencies.runner = productRunnerWithTrace(identities, trust, dependencies.log, captureTrace, sampleTrace)
 	}
 	operations, err := New(lifecycle.Context(), identity.Public(), dependencies.runner, dependencies.pairing, trust)
 	if err != nil {

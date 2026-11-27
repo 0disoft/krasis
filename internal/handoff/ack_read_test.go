@@ -1,9 +1,51 @@
 package handoff
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
+
+func TestSlowServiceACKRequestsTraceBeforeHandoffEnds(t *testing.T) {
+	for _, test := range []struct {
+		micros  uint32
+		native  bool
+		matched bool
+		want    int
+	}{
+		{70813, true, true, 1},
+		{50000, true, true, 1},
+		{49999, true, true, 0},
+		{70813, false, true, 0},
+		{70813, true, false, 0},
+	} {
+		t.Run(fmt.Sprintf("%d/native=%t/matched=%t", test.micros, test.native, test.matched), func(t *testing.T) {
+			c, ctx, out := collected(t)
+			requests := 0
+			c.ObserveSlowServiceACK(func() { requests++ })
+			handoff := Begin(ctx, "receiver", "s", "e", time.Now())
+			Backend(handoff, "installed")
+			input, done := Input(ctx, "receiver")
+			if !WantWorkerApply(input) {
+				t.Fatal("missing selected ACK probe")
+			}
+			Record(input, ClientResponse, 78*time.Millisecond)
+			profile := ACKReadProfile{Measured: 7, Progress: ACKReadComplete, Micros: [3]uint32{77394}}
+			if test.matched {
+				profile.Progress = ACKReadMatched
+				profile.ServiceIPC = &NativeIPCProfile{Micros: [6]uint32{0, 394, 6440, 8, test.micros, 10}}
+				profile.ServiceNativeWrite = test.native
+			}
+			RecordACKRead(input, &profile)
+			RecordACKRead(input, &profile)
+			if requests != test.want || len(*out) != 0 {
+				t.Fatalf("trace requests before handoff ended = %d, want %d; summaries = %d", requests, test.want, len(*out))
+			}
+			done(nil)
+			Finish(handoff, "ok")
+		})
+	}
+}
 
 func TestServiceIPCRequiresMatchedACKAndOwnsItsSnapshot(t *testing.T) {
 	service := &NativeIPCProfile{Micros: [6]uint32{0, 10, 20, 30, 40, 50}}

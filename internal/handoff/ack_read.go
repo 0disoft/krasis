@@ -13,6 +13,8 @@ const (
 	ACKReadMatched
 )
 
+const slowServiceACKMicros = 50_000
+
 // ACKReadProfile contains three disjoint client-local spans: start to the first
 // positive Read return, then header decode, then suffix decode. It measures
 // observation by the client, not kernel byte arrival or worker scheduling.
@@ -99,5 +101,12 @@ func RecordACKRead(ctx context.Context, p *ACKReadProfile) {
 			copy.ServiceIPC = &service
 		}
 		v.vector.ACKRead = &copy
+		// Ask while the response is still in the flight recorder window. A
+		// summary emitted on return may arrive long after this input completed.
+		if copy.ServiceNativeWrite && copy.ServiceIPC.Micros[4] >= slowServiceACKMicros {
+			if s := getSession(ctx); s != nil && s.collector.slowServiceACK != nil {
+				s.collector.slowServiceACK()
+			}
+		}
 	}
 }

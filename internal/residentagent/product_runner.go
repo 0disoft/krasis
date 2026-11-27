@@ -103,6 +103,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			sampleTrace()
 		}
 	})
+	profiles.ObserveSlowServiceACK(sampleTrace)
 	return func(parent context.Context, alias string, observer agent.SupervisorObserver) (err error) {
 		prepared, err := prepareProductConnection(identities, trust, alias, localapi.PeerFingerprint(parent))
 		if err != nil {
