@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/trace"
 	"time"
 
 	"github.com/0disoft/krasis/internal/application"
@@ -295,7 +296,9 @@ func (responder *LeaseResponder) HandleLeaseRequest(
 		handoff.Activate(ctx)
 		started := time.Now()
 		stage = "authorize"
+		authorizeRegion := trace.StartRegion(ctx, "krasis.peer.receiver_authorize")
 		leaseID, accepted, err := responder.Authorizer.AuthorizeLease(ctx, responder.Peer, command.SessionID, command.Epoch, observedAt)
+		authorizeRegion.End()
 		handoff.Record(ctx, handoff.AuthorizeTotal, time.Since(started))
 		if err != nil {
 			return err
@@ -378,7 +381,9 @@ func (responder *LeaseResponder) HandleLeaseRequest(
 		})
 		started = time.Now()
 		if err == nil {
+			grantRegion := trace.StartRegion(ctx, "krasis.peer.grant_write")
 			err = writer.WriteFrameContext(ctx, transport.Frame{Kind: transport.MessageControl, Payload: payload})
+			grantRegion.End()
 		}
 		writtenAt := time.Now()
 		handoff.Record(ctx, handoff.GrantWrite, writtenAt.Sub(started))

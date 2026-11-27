@@ -12,7 +12,7 @@ import (
 
 const RuntimeSchemaVersion = "krasis.agent.runtime/v1"
 const AgentProtocol = 1
-const AgentGeneration = 559
+const AgentGeneration = 560
 
 type RuntimeInfo struct {
 	SchemaVersion string `json:"schemaVersion"`

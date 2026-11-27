@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"io"
+	"runtime/trace"
 	"time"
 
 	"github.com/0disoft/krasis/internal/handoff"
@@ -53,7 +54,9 @@ func connectInstalledLease(ctx context.Context, serviceDigest [sha256.Size]byte,
 		return nil, connectionFailed("lease_write", err)
 	}
 	started = time.Now()
+	readyRegion := trace.StartRegion(ctx, "krasis.input.lease_ready_wait")
 	profile, readyErr := readInputLeaseReady(channel.stream)
+	readyRegion.End()
 	handoff.Record(ctx, handoff.ReadyWait, time.Since(started))
 	if err := readyErr; err != nil {
 		return nil, connectionFailed("worker_ready", err)

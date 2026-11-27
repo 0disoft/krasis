@@ -45,3 +45,18 @@ func TestHandoffTracePreservesNetworkTriggerWithoutAddingNestedSpans(t *testing.
 		t.Fatal("unmeasured exchange or sum of separate transitions requested a trace")
 	}
 }
+
+func TestHandoffTraceSamplesCompletedReceiverGrant(t *testing.T) {
+	s := handoff.Summary{Role: "receiver", End: "ok"}
+	if handoffNeedsTrace(s) {
+		t.Fatal("receiver summary without a grant requested a trace")
+	}
+	s.Preparation.Measured = uint64(1) << handoff.GrantWrite
+	if !handoffNeedsTrace(s) {
+		t.Fatal("completed receiver grant did not request a trace")
+	}
+	s.End = "error"
+	if handoffNeedsTrace(s) {
+		t.Fatal("failed receiver grant consumed the optional sample")
+	}
+}
