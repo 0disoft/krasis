@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkspacePoll, pollStatus } from './workspace-poll.js';
+import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
 import { createOperationGate } from './operation-gate.js';
 import { createBridge } from './bridge.js';
 
@@ -10,6 +10,19 @@ function deferred() {
   return {promise, resolve, reject};
 }
 const snapshot = (state, revision) => ({schema:'krasis.desktop/v1', state, revision, peerAlias:'', peers:[], code:'ok', notice:''});
+
+test('a connection started outside the workspace selects the actual session peer', () => {
+  const first = {alias:'A', fingerprint:'a'.repeat(64)};
+  const second = {alias:'B', fingerprint:'b'.repeat(64)};
+  const local = {...snapshot('LOCAL', 1), peers:[first, second]};
+
+  assert.equal(workspacePeerSelection(local, second.fingerprint), second.fingerprint);
+  for (const state of ['CONNECTING', 'CONNECTED', 'RECONNECTING']) {
+    const active = {...local, state, peerAlias:first.alias};
+    assert.equal(workspacePeerSelection(active, second.fingerprint), first.fingerprint);
+    assert.equal(workspacePeerSelection({...active, peers:[second]}, second.fingerprint), '');
+  }
+});
 
 test('disconnect starts during a delayed workspace read and its result stays visible', async () => {
   const query = deferred(), calls = [], applied = [];

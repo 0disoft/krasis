@@ -22,7 +22,7 @@
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
   import { createPairingController } from './pairing-controller.js';
-  import { createWorkspacePoll, pollStatus } from './workspace-poll.js';
+  import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
   import { createTrayLocaleSync } from './tray-locale.js';
   let saved;
   try { saved = localStorage.getItem('krasis.workspace.locale'); } catch {}
@@ -219,9 +219,7 @@
     // Keep the selection and show the refusal without replaying the action.
     if (value.code === 'busy') { error = 'busy'; return; }
     snapshot = value;
-    if (!value.peers.some(p => p.fingerprint === selected)) {
-      selected = (value.peers.find(p => p.alias === value.peerAlias) ?? value.peers[0])?.fingerprint ?? '';
-    }
+    selected = workspacePeerSelection(value, selected);
     error = value.code === 'ok' || value.code.startsWith('input_refresh_') ? '' : value.code;
     if (action === 'input' && (value.code === value.inputRefreshCode || value.code === value.reconnectCode)) error = '';
   }

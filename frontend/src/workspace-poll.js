@@ -1,3 +1,11 @@
+export function workspacePeerSelection(snapshot, selected) {
+  const { state, peers, peerAlias } = snapshot;
+  const sessionPeer = peers.find(peer => peer.alias === peerAlias);
+  if (state !== 'LOCAL' && peerAlias) return sessionPeer?.fingerprint ?? '';
+  if (peers.some(peer => peer.fingerprint === selected)) return selected;
+  return (sessionPeer ?? peers[0])?.fingerprint ?? '';
+}
+
 // Cached workspace reads never occupy the mutation queue. An action invalidates
 // both successful and failed reads started before it, including unversioned errors.
 export function createWorkspacePoll({ read, ready, apply, failed }) {
