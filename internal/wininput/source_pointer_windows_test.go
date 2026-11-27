@@ -131,13 +131,13 @@ func TestObservedHookMouseWheelCountsPhysicalAndMappedStages(t *testing.T) {
 	}
 }
 
-func TestSourceWindowWheelOwnershipPassesPhysicalAndSuppressesTaggedInput(t *testing.T) {
+func TestSourceWindowWheelOwnershipLeavesPhysicalToHookAndSuppressesTaggedInput(t *testing.T) {
 	inactive := &stubSourceActivation{}
 	if owned, suppress := sourceWindowOwnsHookWheel(inactive, mouseHookData{}); owned || suppress {
 		t.Fatalf("inactive ownership = %t/%t", owned, suppress)
 	}
 	active := &stubSourceActivation{active: true, ownsWheel: true}
-	if owned, suppress := sourceWindowOwnsHookWheel(active, mouseHookData{}); !owned || suppress {
+	if owned, suppress := sourceWindowOwnsHookWheel(active, mouseHookData{}); owned || suppress {
 		t.Fatalf("physical ownership = %t/%t", owned, suppress)
 	}
 	if owned, suppress := sourceWindowOwnsHookWheel(active, mouseHookData{Flags: llmhfInjected}); !owned || suppress {
@@ -147,7 +147,7 @@ func TestSourceWindowWheelOwnershipPassesPhysicalAndSuppressesTaggedInput(t *tes
 		t.Fatalf("tagged ownership = %t/%t", owned, suppress)
 	}
 	active.ownsWheel = false
-	if owned, suppress := sourceWindowOwnsHookWheel(active, mouseHookData{}); owned || suppress {
+	if owned, suppress := sourceWindowOwnsHookWheel(active, mouseHookData{Flags: llmhfInjected}); owned || suppress {
 		t.Fatalf("foreground-lost ownership = %t/%t", owned, suppress)
 	}
 }

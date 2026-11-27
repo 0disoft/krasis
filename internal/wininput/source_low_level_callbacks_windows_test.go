@@ -9,6 +9,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/0disoft/krasis/internal/control"
 	"golang.org/x/sys/windows"
 )
 
@@ -104,6 +105,62 @@ func TestSourceCallbacksKeepPhysicalGuardAndSynthesizedWheelRouting(t *testing.T
 	key.Flags = llkhfInjected
 	if callbacks.keyboard(hcAction, wmKeyDown, nativeHookPayload(t, key)) != 42 || checked != 3 || boundary.calls != 2 {
 		t.Fatal("unmapped injected keyboard performed physical work")
+	}
+}
+
+func TestSourceWheelHandoffRoutesEachEventOnce(t *testing.T) {
+	session := activatedOfferSession(t)
+	capture := &stubSourceActivation{active: true, ownsWheel: true}
+	window := &sourceWheelCaptureRun{session: session}
+	localScrolls := 0
+	callbacks := newSourceLowLevelCallbacks(session, nil, nil, capture, nil, nil, nil,
+		func() error { return nil },
+		func(_ int, message, payload uintptr) uintptr {
+			data := *(*mouseHookData)(unsafe.Pointer(payload))
+			if capture.Active() && data.Flags&llmhfInjected != 0 {
+				window.routeWheel(uint32(message), uintptr(data.MouseData))
+			} else {
+				// Windows can route to the browser under the parked cursor.
+				localScrolls++
+			}
+			return 42
+		})
+	for _, test := range []struct {
+		message uintptr
+		delta   int16
+		want    control.InputAction
+	}{
+		{wmMouseWheel, -120, control.InputAction{Kind: control.InputWheel, DeltaY: -120}},
+		{wmMouseHWheel, 120, control.InputAction{Kind: control.InputWheel, DeltaX: 120}},
+	} {
+		physical := mouseHookData{MouseData: uint32(uint16(test.delta)) << 16}
+		if result := callbacks.mouse(hcAction, test.message, nativeHookPayload(t, physical)); result != 1 || localScrolls != 0 || len(session.queue) != 1 {
+			t.Fatalf("physical wheel %#x: hook=%d, local=%d, remote=%d", test.message, result, localScrolls, len(session.queue))
+		}
+		if got := <-session.queue; got.action != test.want {
+			t.Fatalf("physical wheel: got %+v, want %+v", got.action, test.want)
+		}
+
+		synthesized := physical
+		synthesized.Flags = llmhfInjected
+		if result := callbacks.mouse(hcAction, test.message, nativeHookPayload(t, synthesized)); result != 42 || localScrolls != 0 || len(session.queue) != 1 {
+			t.Fatalf("touchpad wheel %#x: hook=%d, local=%d, remote=%d", test.message, result, localScrolls, len(session.queue))
+		}
+		if got := <-session.queue; got.action != test.want {
+			t.Fatalf("touchpad wheel: got %+v, want %+v", got.action, test.want)
+		}
+	}
+
+	session.Deactivate()
+	capture.Deactivate()
+	for _, flags := range []uint32{0, llmhfInjected} {
+		wheel := mouseHookData{Flags: flags, MouseData: uint32(120) << 16}
+		if result := callbacks.mouse(hcAction, wmMouseWheel, nativeHookPayload(t, wheel)); result != 42 || len(session.queue) != 0 {
+			t.Fatalf("returned wheel flags %#x: hook=%d, remote=%d", flags, result, len(session.queue))
+		}
+	}
+	if localScrolls != 2 {
+		t.Fatalf("local wheel deliveries after return = %d, want 2", localScrolls)
 	}
 }
 

@@ -35,9 +35,10 @@ Windows 11은 touchpad-capable window가 두 손가락 gesture의 `WM_POINTER`�
 - active window의 touchpad `WM_POINTER`는 항상 `DefWindowProc`에 넘긴다. 결과로 받은
   `WM_MOUSEWHEEL`과 `WM_MOUSEHWHEEL`의 signed delta만 normalized wheel action으로 만들어 source
   queue에 non-blocking offer한다.
-- active capture 동안 physical 또는 untagged synthesized low-level hook wheel은 관찰만 하고
-  hook chain으로 통과시킨다. capture window가 최종 wheel mapper이므로 외장 mouse도 같은 message를
-  두 번 enqueue하지 않는다.
+- active outbound에서 low-level hook이 관찰한 비주입 휠은 기존 송신 큐에 직접 넣고, 로컬 창으로의
+  전달을 억제한다. Windows가 정지한 커서 아래의 앱으로 같은 입력을 라우팅하는 것을 방지한다.
+- capture window가 휠을 소유하는 동안 untagged synthesized low-level hook wheel은 관찰만 하고
+  hook chain으로 통과시킨다. 터치패드의 window 메시지는 기존 경로에서 한 번 enqueue한다.
 - Krasis/self-test tag wheel은 low-level hook에서 삼켜 capture window와 원격 queue로 다시 들어가지
   못하게 한다.
 - local return, peer revoke와 session failure는 capture window를 먼저 비활성화한 뒤 source session을
@@ -86,8 +87,8 @@ v16 local menu admission은 ADR 0025가 소유하며 wheel owner와 focus 복원
 
 ## 결과
 
-touchpad와 외장 mouse wheel은 active outbound에서 같은 window-owned queue ingress를 사용한다.
-low-level hook은 외장 mouse wheel을 보더라도 window owner가 active면 payload를 만들지 않는다.
+최초 구현에서는 touchpad와 외장 mouse wheel이 active outbound에서 같은 window-owned queue
+ingress를 사용했다. 현재 비주입 훅 휠은 직접 enqueue한 뒤 로컬 스크롤을 억제한다.
 
 2026-07-16 S-B source와 S-A destination의 실제 `agent-session/v13`에서 destination scroll이 동작했다.
 source의 `windowObserved`, `queueAccepted`, `sent`와 destination `wheels`가 모두 `601`로 이어졌고 capture
@@ -148,8 +149,8 @@ failure. The outstanding clear is retained for the next transition.
 - Raw pointer update로 직접 pan delta 계산: system gesture 설정과 inertia를 다시 구현해야 하므로 기각한다.
 - Interaction Context로 직접 gesture 인식: 장기 제품 후보지만 현재 확인된 `DefWindowProc` legacy 변환보다
   구현·검증 범위가 크므로 보류한다.
-- low-level hook과 window가 모두 wheel payload 생성: 외장 mouse 한 notch가 두 번 전달될 수 있어
-  기각한다.
+- 같은 이벤트에 대해 low-level hook과 window가 각각 wheel payload 생성: 외장 mouse 한 notch가
+  두 번 전달될 수 있어 기각한다.
 - foreground 전환 실패를 무시하고 session 유지: touchpad scroll이 local application에 남는 기존 결함을
   성공으로 가장하므로 기각한다.
 - `AttachThreadInput`으로 강제 foreground 탈취: thread input queue 결합과 복원 실패 위험이 커 Phase 0에
@@ -164,8 +165,8 @@ failure. The outstanding clear is retained for the next transition.
 - source report에서 `captureActivations>=1`, `captureActivations=captureDeactivations`, focus 결과 합계가
   deactivation과 같아야 한다. restore failure가 있으면 post-hide outcome으로 모두 분류되고
   capture-retained와 thread detach failure가 없어야 한다.
-- touchpad 또는 mouse wheel 구간에서 `windowObserved`, `mapped`, `queueAccepted`, `sent`가 모두 양수이고
-  destination `wheels`도 양수여야 한다.
+- touchpad window 경로는 `windowObserved`, 비주입 mouse hook 경로는 `hookObserved`가 양수여야 한다.
+  양쪽 모두 `mapped`, `queueAccepted`, `sent`와 destination `wheels`가 양수여야 한다.
 - return 뒤 이전 source focus가 복원·skipped되거나 post-hide release로 degraded 분류되고 capture surface가 사라져야 한다.
 - active 중 다른 창으로 전환하면 session이 source-hook failure로 종료되고 양쪽이 `LOCAL`로 수렴해야 한다.
 - 강제 종료와 peer disconnect 뒤 capture window, touchpad registration과 suppression이 남지 않아야 한다.

@@ -161,7 +161,9 @@ func observeHookMouseWheel(observer SourcePipelineObserver, data mouseHookData) 
 }
 
 func sourceWindowOwnsHookWheel(capture SourceActivation, data mouseHookData) (owned bool, suppress bool) {
-	if capture == nil || !capture.Active() {
+	// Physical wheels use the hook so Windows cannot route them to a local
+	// app under the parked cursor. The window still handles touchpad wheels.
+	if !isInjectedMouse(data) || capture == nil || !capture.Active() {
 		return false, false
 	}
 	if ownership, ok := capture.(SourceWheelOwnership); ok && !ownership.OwnsWheel() {

@@ -52,8 +52,8 @@ func newSourceLowLevelCallbacks(session *SourceSession, boundary BoundaryObserve
 				pointerState.progress.observeMouse()
 			}
 			message := uint32(wParam)
-			// Wheels retain existing foreground ownership/suppression. Untagged
-			// synthesized wheels can also come from precision touchpads.
+			// Tagged wheels still participate in capture-window suppression.
+			// Untagged synthesized wheels can come from precision touchpads.
 			if isTaggedMouseInput(data) && message != wmMouseWheel && message != wmMouseHWheel {
 				if err := shield.beforeIgnoredMouseInput(message, data.Point, check); err != nil {
 					session.Abort(err)
