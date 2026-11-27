@@ -106,6 +106,34 @@ func TestLatencySamplePreservesOneFinalFailureSnapshot(t *testing.T) {
 	}
 }
 
+func TestGrantSampleCanReplaceLatencySampleAndPreservesFailureSnapshot(t *testing.T) {
+	events := make(chan string, 4)
+	r := start(context.Background(), &fakeSource{}, func(traceSource) error { return nil }, func(code string) { events <- code }, time.Minute)
+	defer r.Close()
+	expect := func(want string) {
+		t.Helper()
+		select {
+		case got := <-events:
+			if got != want {
+				t.Fatalf("event = %s, want %s", got, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("missing event %s", want)
+		}
+	}
+	expect("runtime_trace_enabled")
+	r.RequestSample()
+	expect("runtime_trace_sample_saved")
+	for range 16 {
+		r.RequestGrantSample()
+	}
+	expect("runtime_trace_grant_saved")
+	r.RequestSample()
+	r.Request()
+	expect("runtime_trace_saved")
+	<-r.done
+}
+
 func TestFailedOrOversizedSnapshotPreservesPreviousAndNeverExports(t *testing.T) {
 	base := t.TempDir()
 	if err := save(base, &fakeSource{payload: "private-runtime-record"}); err != nil {

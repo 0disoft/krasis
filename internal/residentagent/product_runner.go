@@ -91,10 +91,10 @@ func prepareProductConnection(identities *productidentity.Store, trust *truststo
 }
 
 func productRunner(identities *productidentity.Store, trust *truststore.Store, log *productlog.Logger, auxiliary ...func(context.Context, string, productConnection)) SessionRunner {
-	return productRunnerWithTrace(identities, trust, log, nil, nil, auxiliary...)
+	return productRunnerWithTrace(identities, trust, log, nil, nil, nil, auxiliary...)
 }
 
-func productRunnerWithTrace(identities *productidentity.Store, trust *truststore.Store, log *productlog.Logger, captureTrace, sampleTrace func(), auxiliary ...func(context.Context, string, productConnection)) SessionRunner {
+func productRunnerWithTrace(identities *productidentity.Store, trust *truststore.Store, log *productlog.Logger, captureTrace, sampleTrace, sampleGrantTrace func(), auxiliary ...func(context.Context, string, productConnection)) SessionRunner {
 	profiles := handoff.NewRolling(func(s handoff.Summary) {
 		log.Handoff(s)
 		// Summary emission follows return/cleanup, outside the active input
@@ -272,6 +272,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		config.SourceObserver = boundary
 		if flow, ok := observer.(peer.ControlFlowObserver); ok {
 			config.ControlObserver = flow
+		}
+		if sampleGrantTrace != nil {
+			config.ControlObserver = grantTraceObserver{next: config.ControlObserver, sample: sampleGrantTrace}
 		}
 		config.HandoffProfiles = profiles
 		progress := newRuntimeDiagnostics()

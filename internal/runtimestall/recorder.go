@@ -20,12 +20,21 @@ type traceSource interface {
 	WriteTo(io.Writer) (int64, error)
 }
 
+type snapshotKind uint8
+
+const (
+	latencySample snapshotKind = iota
+	grantSample
+	terminalSnapshot
+)
+
 type Recorder struct {
-	request   chan bool // true: terminal failure; false: optional latency sample.
-	done      chan struct{}
-	cancel    context.CancelFunc
-	requested atomic.Bool
-	sampled   atomic.Bool
+	request      chan snapshotKind
+	done         chan struct{}
+	cancel       context.CancelFunc
+	requested    atomic.Bool
+	sampled      atomic.Bool
+	grantSampled atomic.Bool
 }
 
 // Start is opt-in for this process only; ordinary and service launches stay off.
@@ -43,7 +52,7 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 		return nil
 	}
 	ctx, cancel := context.WithCancel(parent)
-	r := &Recorder{request: make(chan bool, 2), done: make(chan struct{}), cancel: cancel}
+	r := &Recorder{request: make(chan snapshotKind, 3), done: make(chan struct{}), cancel: cancel}
 	event("runtime_trace_enabled")
 	go func() {
 		defer cancel()
@@ -51,11 +60,13 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 		defer source.Stop()
 		timer := time.NewTimer(ttl)
 		defer timer.Stop()
-		writeSnapshot := func(terminal bool) {
+		writeSnapshot := func(kind snapshotKind) {
 			if err := save(source); err != nil {
 				event(saveFailureCode(err))
-			} else if terminal {
+			} else if kind == terminalSnapshot {
 				event("runtime_trace_saved")
+			} else if kind == grantSample {
+				event("runtime_trace_grant_saved")
 			} else {
 				event("runtime_trace_sample_saved")
 			}
@@ -66,22 +77,25 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 				// Normal teardown joins failure producers before Close. Preserve their
 				// terminal request even when cancellation wins the select.
 				if r.requested.Load() {
-					writeSnapshot(true)
+					writeSnapshot(terminalSnapshot)
 				}
 				return
 			case <-timer.C:
 				if r.requested.Load() {
-					writeSnapshot(true)
+					writeSnapshot(terminalSnapshot)
 				} else {
 					event("runtime_trace_expired")
 				}
 				return
-			case terminal := <-r.request:
-				if !terminal && r.requested.Load() {
+			case kind := <-r.request:
+				if kind != terminalSnapshot && r.requested.Load() {
 					continue // A queued sample cannot precede a requested failure.
 				}
-				writeSnapshot(terminal)
-				if terminal {
+				if kind == latencySample && r.grantSampled.Load() {
+					continue // Keep the grant sample in the existing trace slot.
+				}
+				writeSnapshot(kind)
+				if kind == terminalSnapshot {
 					return
 				}
 			}
@@ -96,7 +110,7 @@ func (r *Recorder) Request() {
 		return
 	}
 	select {
-	case r.request <- true:
+	case r.request <- terminalSnapshot:
 	default:
 	}
 }
@@ -105,11 +119,23 @@ func (r *Recorder) Request() {
 // snapshot. Both requests are nonblocking and use the same bounded recorder and
 // existing output slots; the final failure replaces the earlier sample.
 func (r *Recorder) RequestSample() {
-	if r == nil || r.requested.Load() || !r.sampled.CompareAndSwap(false, true) {
+	if r == nil || r.requested.Load() || r.grantSampled.Load() || !r.sampled.CompareAndSwap(false, true) {
 		return
 	}
 	select {
-	case r.request <- false:
+	case r.request <- latencySample:
+	default:
+	}
+}
+
+// RequestGrantSample captures the first successful inbound grant even if an
+// earlier latency sample used its slot. Only a terminal failure can replace it.
+func (r *Recorder) RequestGrantSample() {
+	if r == nil || r.requested.Load() || !r.grantSampled.CompareAndSwap(false, true) {
+		return
+	}
+	select {
+	case r.request <- grantSample:
 	default:
 	}
 }

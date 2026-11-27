@@ -1,9 +1,11 @@
 package residentagent
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/0disoft/krasis/internal/handoff"
+	"github.com/0disoft/krasis/internal/peer"
 )
 
 func TestHandoffTraceIncludesObservedLocalCaptureDelay(t *testing.T) {
@@ -48,15 +50,27 @@ func TestHandoffTracePreservesNetworkTriggerWithoutAddingNestedSpans(t *testing.
 
 func TestHandoffTraceSamplesCompletedReceiverGrant(t *testing.T) {
 	s := handoff.Summary{Role: "receiver", End: "ok"}
-	if handoffNeedsTrace(s) {
-		t.Fatal("receiver summary without a grant requested a trace")
-	}
 	s.Preparation.Measured = uint64(1) << handoff.GrantWrite
-	if !handoffNeedsTrace(s) {
-		t.Fatal("completed receiver grant did not request a trace")
-	}
-	s.End = "error"
 	if handoffNeedsTrace(s) {
-		t.Fatal("failed receiver grant consumed the optional sample")
+		t.Fatal("receiver summary requested a late trace")
+	}
+	var calls []peer.ControlFlowEvent
+	var samples int
+	observer := grantTraceObserver{next: traceFlow(func(event peer.ControlFlowEvent) {
+		if event == peer.ControlFlowGrantWriteCompleted && samples != 1 {
+			t.Error("sample was not requested at grant completion")
+		}
+		calls = append(calls, event)
+	}), sample: func() { samples++ }}
+	events := []peer.ControlFlowEvent{peer.ControlFlowGrantWriteOutcomeUnknown, peer.ControlFlowGrantWriteCompleted, peer.ControlFlowEntryCommitted}
+	for _, event := range events {
+		observer.ObserveControlFlow(event)
+	}
+	if samples != 1 || !slices.Equal(calls, events) {
+		t.Fatalf("samples=%d forwarded=%v", samples, calls)
 	}
 }
+
+type traceFlow func(peer.ControlFlowEvent)
+
+func (f traceFlow) ObserveControlFlow(event peer.ControlFlowEvent) { f(event) }

@@ -1,16 +1,28 @@
 package residentagent
 
-import "github.com/0disoft/krasis/internal/handoff"
+import (
+	"github.com/0disoft/krasis/internal/handoff"
+	"github.com/0disoft/krasis/internal/peer"
+)
+
+type grantTraceObserver struct {
+	next   peer.ControlFlowObserver
+	sample func()
+}
+
+func (o grantTraceObserver) ObserveControlFlow(event peer.ControlFlowEvent) {
+	if event == peer.ControlFlowGrantWriteCompleted {
+		o.sample()
+	}
+	if o.next != nil {
+		o.next.ObserveControlFlow(event)
+	}
+}
 
 // Called after the handoff summary is emitted, outside active input/cleanup.
 // A fast network exchange can still contain a slow local capture transition.
 // Only measured spans qualify; they are nested and must never be added.
 func handoffNeedsTrace(s handoff.Summary) bool {
-	// The opt-in recorder keeps one sample. Retain the first completed
-	// inbound grant even when the peer's delay is outside this process.
-	if s.Role == "receiver" {
-		return s.End == "ok" && s.Preparation.Measured&(uint64(1)<<handoff.GrantWrite) != 0
-	}
 	if s.Role != "source" {
 		return false
 	}
