@@ -371,10 +371,10 @@ func (m *Manager) Prepare(peer, directory string) error {
 	m.event("peer_update_queued")
 	return nil
 }
-func (m *Manager) sent(id, state string) {
+func (m *Manager) sent(peer, id, state string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.out != nil && m.out.id == id {
+	if m.out != nil && m.out.peer == peer && m.out.id == id {
 		m.retireOfferLocked(state)
 		if state == "DELIVERED" {
 			m.deliveredUntil = time.Now().Add(3 * time.Minute)
@@ -521,11 +521,11 @@ func (m *Manager) event(code string) {
 		m.Observe(code)
 	}
 }
-func (m *Manager) ready(id string) {
+func (m *Manager) ready(peer, id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.expireStagedLocked(time.Now())
-	if m.status.ID == id && m.status.State == "STAGED" && m.allowed[m.status.Peer] {
+	if m.status.Peer == peer && m.status.ID == id && m.status.State == "STAGED" && m.allowed[peer] {
 		m.status.State = "READY"
 		m.event("peer_update_ready")
 	}

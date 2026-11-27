@@ -168,7 +168,7 @@ func TestReceiveRechecksPermissionAndGenerationBeforeStaging(t *testing.T) {
 				if m.Status().State != "STAGED" {
 					t.Fatal("applied before receipt")
 				}
-				m.ready(id)
+				m.ready(peer, id)
 				if m.Status().State != "READY" {
 					t.Fatal("missing ready state")
 				}
@@ -214,5 +214,38 @@ func TestDownloadReceiptOnlyCompletesExactQueuedOffer(t *testing.T) {
 		if (m.Status().State == "DELIVERED") != (ack == id) {
 			t.Fatal("receipt changed wrong offer")
 		}
+	}
+}
+
+func TestUpdateCompletionRequiresTransferOwner(t *testing.T) {
+	m := testManager(t)
+	owner, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	id := strings.Repeat("c", 32)
+	if err := m.Permit(owner, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Permit(other, true); err != nil {
+		t.Fatal(err)
+	}
+	m.out = &offer{id: id, peer: owner, expires: time.Now().Add(time.Minute)}
+	m.status = Status{State: "QUEUED", ID: id, Peer: owner}
+	m.sent(other, id, "DELIVERED")
+	if m.out == nil || m.Status().State != "QUEUED" {
+		t.Fatal("another peer completed the queued transfer")
+	}
+	m.sent(owner, id, "DELIVERED")
+	if m.out != nil || m.Status().State != "DELIVERED" {
+		t.Fatal("owner could not complete the queued transfer")
+	}
+
+	m.status = Status{State: "STAGED", ID: id, Peer: owner}
+	m.stagedUntil = time.Now().Add(time.Minute)
+	m.ready(other, id)
+	if m.Status().State != "STAGED" {
+		t.Fatal("another peer advanced the staged transfer")
+	}
+	m.ready(owner, id)
+	if m.Status().State != "READY" {
+		t.Fatal("owner could not advance the staged transfer")
 	}
 }

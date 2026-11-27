@@ -52,7 +52,7 @@ func TestRetiredOfferWaitsForLastIndependentReaderAndCannotReviveProgress(t *tes
 	if err != nil || string(all) != "independent file-backed readers" {
 		t.Fatal("shared read offset", err)
 	}
-	m.sent(current.id, "DELIVERED")
+	m.sent(peer, current.id, "DELIVERED")
 	m.progress(peer, current.id, "SENDING", 1, current.size)
 	if m.Status().State != "DELIVERED" {
 		t.Fatal("late progress revived retired transfer")
@@ -266,7 +266,7 @@ func TestFileBackedWorkspaceUpdatePackage(t *testing.T) {
 				if response.StatusCode != 200 {
 					t.Fatal("upload failed", response.StatusCode, response.Header.Get("X-Krasis-Result"))
 				}
-				sender.sent(id, "DELIVERED")
+				sender.sent(peer, id, "DELIVERED")
 			} else {
 				server := httptest.NewServer(sender.handler(peer, func() bool { return true }))
 				defer server.Close()
@@ -283,8 +283,8 @@ func TestFileBackedWorkspaceUpdatePackage(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				sender.sent(id, "DELIVERED")
-				receiver.ready(id)
+				sender.sent(peer, id, "DELIVERED")
+				receiver.ready(peer, id)
 			}
 			if receiver.Status().State != "READY" || sender.Status().State != "DELIVERED" {
 				t.Fatal(sender.Status(), receiver.Status())

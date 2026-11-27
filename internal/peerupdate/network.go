@@ -118,7 +118,7 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 					}
 					resp.Body.Close()
 				}
-				m.sent(offer.id, state)
+				m.sent(peer, offer.id, state)
 				continue
 			}
 			if !m.permitted(peer) {
@@ -130,7 +130,7 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 				ack.Header.Set("X-Krasis-Result", "DELIVERED")
 				if response, e := client.Do(ack); e == nil {
 					if response.StatusCode == http.StatusOK && authorized() {
-						m.ready(status.ID)
+						m.ready(peer, status.ID)
 					}
 					response.Body.Close()
 				}
@@ -160,7 +160,7 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 			}
 			if r, e := client.Do(ack); e == nil {
 				if r.StatusCode == http.StatusOK && err == nil && authorized() {
-					m.ready(id)
+					m.ready(peer, id)
 				}
 				r.Body.Close()
 			}
@@ -275,7 +275,7 @@ func (m *Manager) serveAuxiliaryRequest(w http.ResponseWriter, r *http.Request, 
 	case r.URL.Path == "/v1/bundle" && r.Method == http.MethodPost:
 		m.receiveBundleHTTP(w, r, peer, authorized)
 	case r.URL.Path == "/v1/receipt" && r.Method == http.MethodPost:
-		m.receiptHTTP(w, r)
+		m.receiptHTTP(w, r, peer)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -341,11 +341,11 @@ func (m *Manager) receiveBundleHTTP(w http.ResponseWriter, r *http.Request, peer
 	}
 	w.WriteHeader(http.StatusOK)
 	if http.NewResponseController(w).Flush() == nil && authorized() {
-		m.ready(r.Header.Get("X-Krasis-ID"))
+		m.ready(peer, r.Header.Get("X-Krasis-ID"))
 	}
 }
 
-func (m *Manager) receiptHTTP(w http.ResponseWriter, r *http.Request) {
+func (m *Manager) receiptHTTP(w http.ResponseWriter, r *http.Request, peer string) {
 	if r.ContentLength != 0 {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -355,6 +355,6 @@ func (m *Manager) receiptHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	m.sent(r.Header.Get("X-Krasis-ID"), result)
+	m.sent(peer, r.Header.Get("X-Krasis-ID"), result)
 	w.WriteHeader(http.StatusOK)
 }
