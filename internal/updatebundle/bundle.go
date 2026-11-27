@@ -67,6 +67,37 @@ func layout(files map[string][]byte) ([]string, error) {
 	return legacyNames, nil
 }
 
+func selectLayout(files map[string][]byte) (base, selected []string, err error) {
+	base, err = layout(files)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, name := range base {
+		if _, ok := files[name]; !ok {
+			return nil, nil, ErrInvalid
+		}
+	}
+	_, withProbe := files[probeNames[0]]
+	_, withCertificate := files[probeNames[1]]
+	if withProbe != withCertificate {
+		return nil, nil, ErrInvalid
+	}
+	uiAccessCount := 0
+	for _, name := range uiAccessProbeNames {
+		if _, ok := files[name]; ok {
+			uiAccessCount++
+		}
+	}
+	if uiAccessCount != 0 && uiAccessCount != len(uiAccessProbeNames) {
+		return nil, nil, ErrInvalid
+	}
+	selected = selectedNames(base, withProbe, uiAccessCount != 0)
+	if len(files) != len(selected) {
+		return nil, nil, ErrInvalid
+	}
+	return base, selected, nil
+}
+
 type Metadata struct {
 	Revision   string `json:"revision"`
 	Platform   string `json:"platform"`
@@ -84,8 +115,10 @@ type Bundle struct {
 
 func (b *Bundle) Metadata() Metadata      { return b.metadata }
 func (b *Bundle) HasInputInstaller() bool { return b != nil && b.files[installerName] != nil }
-func (b *Bundle) UIExecutable() string {
-	if b.files["krasis-cli.exe"] != nil {
+func (b *Bundle) UIExecutable() string    { return uiExecutable(b.files) }
+
+func uiExecutable(files map[string][]byte) string {
+	if _, current := files["krasis-cli.exe"]; current {
 		return "krasis.exe"
 	}
 	return "krasis-control.exe"
@@ -148,10 +181,16 @@ func read(source io.ReaderAt, size int64, executable func(string, []byte, string
 		}
 		files[entry.Name] = data
 	}
-	return validateFiles(files, func(name string) string {
+	metadata, err := validateFiles(files, func(name string) string {
 		hash := sha256.Sum256(files[name])
 		return hex.EncodeToString(hash[:])
-	}, executable)
+	}, func(name, revision string) error {
+		return executable(name, files[name], revision)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Bundle{metadata: metadata, files: files}, nil
 }
 
 func openBundleArchive(source io.ReaderAt, size int64) (*zip.Reader, error) {
@@ -187,74 +226,53 @@ func archiveWithinExpandedLimit(entries []*zip.File) bool {
 	return true
 }
 
-// Disk-backed validation supplies only presence markers and small metadata
-// documents here. Both paths use identical layout, digest and executable rules.
-func validateFiles(files map[string][]byte, digest func(string) string, executable func(string, []byte, string) error) (*Bundle, error) {
-	base, err := layout(files)
+// Validation uses map keys for file presence and reads only the two metadata
+// documents from map values. Each caller retains ownership of its file contents.
+func validateFiles(files map[string][]byte, digest func(string) string, executable func(name, revision string) error) (Metadata, error) {
+	base, selected, err := selectLayout(files)
 	if err != nil {
-		return nil, err
-	}
-	for _, name := range base {
-		if _, ok := files[name]; !ok {
-			return nil, ErrInvalid
-		}
-	}
-	if (files[probeNames[0]] == nil) != (files[probeNames[1]] == nil) {
-		return nil, ErrInvalid
-	}
-	uiAccessCount := 0
-	for _, name := range uiAccessProbeNames {
-		if files[name] != nil {
-			uiAccessCount++
-		}
-	}
-	if uiAccessCount != 0 && uiAccessCount != len(uiAccessProbeNames) {
-		return nil, ErrInvalid
-	}
-	selected := selectedNames(base, files[probeNames[0]] != nil, uiAccessCount != 0)
-	if len(files) != len(selected) {
-		return nil, ErrInvalid
+		return Metadata{}, err
 	}
 	checksums := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSuffix(string(files["SHA256SUMS.txt"]), "\n"), "\n") {
 		parts := strings.SplitN(strings.TrimSuffix(line, "\r"), "  ", 2)
 		if len(parts) != 2 || !validHex(parts[0], 64) || fileLimit(parts[1]) == 0 || parts[1] == "SHA256SUMS.txt" || checksums[parts[1]] != "" {
-			return nil, ErrInvalid
+			return Metadata{}, ErrInvalid
 		}
 		checksums[parts[1]] = parts[0]
 	}
 	if len(checksums) != len(selected)-1 {
-		return nil, ErrInvalid
+		return Metadata{}, ErrInvalid
 	}
 	for _, name := range selected[:len(selected)-1] {
 		expected, ok := checksums[name]
 		if !ok {
-			return nil, ErrInvalid
+			return Metadata{}, ErrInvalid
 		}
 		if digest(name) != expected {
-			return nil, ErrInvalid
+			return Metadata{}, ErrInvalid
 		}
 	}
 	var metadata Metadata
 	decoder := json.NewDecoder(bytes.NewReader(files["BUILD.json"]))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&metadata) != nil || decoder.Decode(new(any)) != io.EOF || !validHex(metadata.Revision, 40) || metadata.Platform != "windows/amd64" || metadata.CGO || !(metadata.Purpose == "manual-two-pc-smoke" && !metadata.Signed || metadata.Purpose == "windows-release" && metadata.Signed) || metadata.Generation < 21 {
-		return nil, ErrInvalid
+		return Metadata{}, ErrInvalid
 	}
 	for _, name := range base[:3] {
-		if err := executable(name, files[name], metadata.Revision); err != nil {
-			return nil, errors.Join(ErrInvalid, err)
+		if err := executable(name, metadata.Revision); err != nil {
+			return Metadata{}, errors.Join(ErrInvalid, err)
 		}
 	}
-	if files[installerName] != nil {
+	if _, hasInstaller := files[installerName]; hasInstaller {
 		if metadata.Generation < InstallerLayoutGeneration {
-			return nil, ErrInvalid
+			return Metadata{}, ErrInvalid
 		}
-		if err := executable(installerName, files[installerName], metadata.Revision); err != nil {
-			return nil, errors.Join(ErrInvalid, err)
+		if err := executable(installerName, metadata.Revision); err != nil {
+			return Metadata{}, errors.Join(ErrInvalid, err)
 		}
 	}
-	return &Bundle{metadata: metadata, files: files}, nil
+	return metadata, nil
 }
 
 func fileLimit(name string) int64 {
@@ -342,22 +360,9 @@ func (b *Bundle) Stage(parent *os.Root, directory string) (err error) {
 	if b == nil || !validHex(directory, 32) {
 		return ErrInvalid
 	}
-	base, err := layout(b.files)
+	_, selected, err := selectLayout(b.files)
 	if err != nil {
 		return err
-	}
-	uiAccessCount := 0
-	for _, name := range uiAccessProbeNames {
-		if b.files[name] != nil {
-			uiAccessCount++
-		}
-	}
-	if (b.files[probeNames[0]] == nil) != (b.files[probeNames[1]] == nil) || (uiAccessCount != 0 && uiAccessCount != len(uiAccessProbeNames)) {
-		return ErrInvalid
-	}
-	selected := selectedNames(base, b.files[probeNames[0]] != nil, uiAccessCount != 0)
-	if len(b.files) != len(selected) {
-		return ErrInvalid
 	}
 	if err = parent.Mkdir(directory, 0700); err != nil {
 		return err

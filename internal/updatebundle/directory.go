@@ -41,7 +41,7 @@ func verifyDirectory(open func(string) (*os.File, error), authenticated *Bundle,
 			return DirectoryMetadata{}, errors.Join(ErrInvalid, err)
 		}
 		total += info.Size()
-		data := []byte{} // Presence marker for files whose bytes stay on disk.
+		var data []byte
 		reader := io.LimitReader(file, info.Size()+1)
 		hash := sha256.New()
 		var n int64
@@ -68,11 +68,11 @@ func verifyDirectory(open func(string) (*os.File, error), authenticated *Bundle,
 	if authenticated != nil && len(files) != len(authenticated.files) {
 		return DirectoryMetadata{}, ErrInvalid
 	}
-	bundle, err := validateFiles(files, func(name string) string { return digests[name] }, func(name string, _ []byte, revision string) error {
+	metadata, err := validateFiles(files, func(name string) string { return digests[name] }, func(name, revision string) error {
 		return executable(name, opened[name], revision)
 	})
 	if err != nil {
 		return DirectoryMetadata{}, err
 	}
-	return DirectoryMetadata{Metadata: bundle.Metadata(), UIExecutable: bundle.UIExecutable()}, nil
+	return DirectoryMetadata{Metadata: metadata, UIExecutable: uiExecutable(files)}, nil
 }

@@ -68,7 +68,8 @@ func readStaged(source io.ReaderAt, size int64, parent *os.Root, directory strin
 	digests := map[string]diskDigest{}
 	var total int64
 	for _, entry := range archive.File {
-		limit := bundleEntryLimit(entry, index[entry.Name] != nil)
+		_, alreadyRead := index[entry.Name]
+		limit := bundleEntryLimit(entry, alreadyRead)
 		if limit == 0 {
 			return nil, ErrInvalid
 		}
@@ -87,7 +88,7 @@ func readStaged(source io.ReaderAt, size int64, parent *os.Root, directory strin
 		if copyErr != nil || n > limit || total > MaxExpandedBytes || uint64(n) != entry.UncompressedSize64 {
 			return nil, errors.Join(ErrInvalid, copyErr)
 		}
-		index[entry.Name] = []byte{} // Presence marker; executable data stays on disk.
+		index[entry.Name] = nil
 		digests[entry.Name] = diskDigest{size: n, hash: hex.EncodeToString(hash.Sum(nil))}
 		if entry.Name == "BUILD.json" || entry.Name == "SHA256SUMS.txt" {
 			metadata, openErr := root.Open(entry.Name)
@@ -105,7 +106,7 @@ func readStaged(source io.ReaderAt, size int64, parent *os.Root, directory strin
 			}
 		}
 	}
-	verified, err := validateFiles(index, func(name string) string { return digests[name].hash }, func(name string, _ []byte, revision string) error {
+	metadata, err := validateFiles(index, func(name string) string { return digests[name].hash }, func(name, revision string) error {
 		file, err := root.Open(name)
 		if err != nil {
 			return err
@@ -115,7 +116,7 @@ func readStaged(source io.ReaderAt, size int64, parent *os.Root, directory strin
 	if err != nil {
 		return nil, err
 	}
-	return &DiskBundle{parent: parent, directory: directory, metadata: verified.Metadata(), files: digests}, nil
+	return &DiskBundle{parent: parent, directory: directory, metadata: metadata, files: digests}, nil
 }
 
 // Stage rechecks the disk contents before publishing. Caller authorization must
