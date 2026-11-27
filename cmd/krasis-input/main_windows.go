@@ -15,9 +15,25 @@ func main() {
 		fmt.Fprintln(os.Stderr, "invalid_input_mode")
 		os.Exit(2)
 	}
+	var err error
+	switch os.Args[1] {
+	case "--native-input-worker", "--native-release-worker":
+		err = inputworker.RunInstalledNativeWorker(context.Background(), os.Args[1] == "--native-release-worker")
+	case "--prepared-input-worker":
+		err = inputworker.RunInstalledPreparedWorker(context.Background())
+	default:
+		err = runInputMode(context.Background(), os.Args[1])
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "input_worker_failed")
+		os.Exit(1)
+	}
+}
+
+func runInputMode(ctx context.Context, mode string) error {
 	var installation *inputworker.Installation
 	var err error
-	if os.Args[1] == "--service" || os.Args[1] == "--login-worker" || os.Args[1] == "--native-login-worker" || os.Args[1] == "--native-login-release-worker" {
+	if mode == "--service" || mode == "--login-worker" || mode == "--native-login-worker" || mode == "--native-login-release-worker" {
 		installation, err = inputworker.LoadInstallation()
 	} else {
 		installation, err = inputworker.LoadWorkerInstallation()
@@ -27,27 +43,17 @@ func main() {
 		os.Exit(1)
 	}
 	defer installation.Close()
-	if os.Args[1] == "--service" {
-		err = inputworker.RunService(installation)
-	} else if os.Args[1] == "--login-worker" {
-		err = inputworker.RunInstalledLoginConnection(context.Background(), installation)
-	} else if os.Args[1] == "--native-input-worker" {
-		err = inputworker.RunInstalledNativeInput(context.Background(), installation)
-	} else if os.Args[1] == "--native-release-worker" {
-		err = inputworker.RunInstalledNativeRelease(context.Background(), installation)
-	} else if os.Args[1] == "--native-login-worker" {
-		err = inputworker.RunInstalledNativeLoginInput(context.Background(), installation)
-	} else if os.Args[1] == "--native-login-release-worker" {
-		err = inputworker.RunInstalledNativeLoginRelease(context.Background(), installation)
-	} else if os.Args[1] == "--prepared-input-worker" {
-		err = inputworker.RunInstalledPreparedWorker(context.Background(), installation)
-	} else {
-		err = inputworker.RunInstalledWorker(context.Background(), installation)
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "input_worker_failed")
-		_ = installation.Close()
-		os.Exit(1)
+	switch mode {
+	case "--service":
+		return inputworker.RunService(installation)
+	case "--login-worker":
+		return inputworker.RunInstalledLoginConnection(ctx, installation)
+	case "--native-login-worker":
+		return inputworker.RunInstalledNativeLoginInput(ctx, installation)
+	case "--native-login-release-worker":
+		return inputworker.RunInstalledNativeLoginRelease(ctx, installation)
+	default:
+		return inputworker.RunInstalledWorker(ctx, installation)
 	}
 }
 

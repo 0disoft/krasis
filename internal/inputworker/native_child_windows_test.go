@@ -37,16 +37,16 @@ func TestPairAccountingZeroCannotReplaceMissingNativeRecoveryProof(t *testing.T)
 }
 
 func TestNativeInputRejectsUninstalledOrIncompleteBootstrap(t *testing.T) {
-	if RunInstalledNativeInput(context.Background(), nil) == nil {
+	if RunInstalledNativeWorker(context.Background(), false) == nil {
 		t.Fatal("uninstalled process admitted native input")
 	}
-	for _, values := range [][]uint64{nil, {0, 1, 2, 3}, {1, 1, 2, 3}, {^uint64(0), 1, 2, 3}} {
+	for _, values := range [][]uint64{nil, {1, 2, 3, 4}, {0, 1, 2, 3, 4}, {1, 1, 2, 3, 4}, {^uint64(0), 1, 2, 3, 4}} {
 		if handles, err := adoptNativeHandles(values); err == nil || handles != nil {
 			t.Fatal("invalid inherited bootstrap accepted", values)
 		}
 	}
 	var handles []windows.Handle
-	for range 4 {
+	for range 5 {
 		handle, err := windows.CreateEvent(nil, 0, 0, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -54,7 +54,7 @@ func TestNativeInputRejectsUninstalledOrIncompleteBootstrap(t *testing.T) {
 		defer windows.CloseHandle(handle)
 		handles = append(handles, handle)
 	}
-	values := make([]uint64, 4)
+	values := make([]uint64, len(handles))
 	for i, handle := range handles {
 		values[i] = uint64(handle)
 	}

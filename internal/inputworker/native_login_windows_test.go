@@ -40,7 +40,7 @@ func TestLoginJobKeepsJournalInputAndRecoveryUnderOneLimit(t *testing.T) {
 }
 
 func TestOrdinaryRecoveryJobHasExactlyThreeProcessCapacity(t *testing.T) {
-	if RunInstalledNativeRelease(context.Background(), nil) == nil {
+	if RunInstalledNativeWorker(context.Background(), true) == nil {
 		t.Fatal("uninstalled process admitted native recovery")
 	}
 	job, err := makeConsoleWorkerJob(ordinaryConsole)

@@ -58,20 +58,24 @@ func LoadWorkerInstallation() (*Installation, error) {
 }
 
 func loadFixedInstallation(worker bool) (*Installation, error) {
+	return loadFixedInstallationWithPin(worker, nil)
+}
+
+func loadFixedInstallationWithPin(worker bool, verifiedPin *os.File) (*Installation, error) {
 	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 	if err != nil {
 		return nil, ErrAuthority
 	}
-	return loadInstallationDirectoryMode(filepath.Join(root, "Krasis"), filepath.Join(root, "Krasis", "Input"), worker)
+	return loadInstallationDirectoryMode(filepath.Join(root, "Krasis"), filepath.Join(root, "Krasis", "Input"), worker, verifiedPin)
 }
 
 // Private directory selection is shared with the elevated installer for its
 // three fixed staging locations. It is never selected by service/agent IPC.
 func loadInstallationDirectory(root, directory string) (*Installation, error) {
-	return loadInstallationDirectoryMode(root, directory, false)
+	return loadInstallationDirectoryMode(root, directory, false, nil)
 }
 
-func loadInstallationDirectoryMode(root, directory string, worker bool) (*Installation, error) {
+func loadInstallationDirectoryMode(root, directory string, worker bool, verifiedPin *os.File) (*Installation, error) {
 	started := time.Now()
 	installation := &Installation{workerPending: worker}
 	accepted := false
@@ -106,7 +110,11 @@ func loadInstallationDirectoryMode(root, directory string, worker bool) (*Instal
 		path := filepath.Clean(filepath.Join(directory, "krasis-input.exe"))
 		var file *os.File
 		var timing imageHashTimings
-		file, err = lockImageMeasured(path, service, &timing)
+		if verifiedPin != nil {
+			file, err = openMatchingWorkerImage(path, verifiedPin)
+		} else {
+			file, err = lockImageMeasured(path, service, &timing)
+		}
 		installation.imageHash = handoff.ImageHashProfile{Backend: timing.backend, Micros: [2]uint32{
 			uint32(min(timing.read, handoff.Window).Microseconds()), uint32(min(timing.compute, handoff.Window).Microseconds()),
 		}}

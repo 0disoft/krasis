@@ -157,7 +157,18 @@ func authenticateServiceObserved(ctx context.Context, pipe uintptr, expected [sh
 }
 
 func authenticateServiceInstalled(ctx context.Context, pipe uintptr, expected [sha256.Size]byte, installation *Installation) (*Authority, error) {
-	if pipe == 0 || expected == ([sha256.Size]byte{}) {
+	if expected == ([sha256.Size]byte{}) {
+		return nil, ErrAuthority
+	}
+	return authenticateServiceWithImage(ctx, pipe, func(path string) (*os.File, error) {
+		return pinIdentityImage(installation, path, expected)
+	})
+}
+
+// The image source runs only after matching the kernel pipe owner to the
+// configured running service. Keep the same fresh check after pinning.
+func authenticateServiceWithImage(ctx context.Context, pipe uintptr, pinImage func(string) (*os.File, error)) (*Authority, error) {
+	if pipe == 0 || pinImage == nil {
 		return nil, ErrAuthority
 	}
 	var pid uint32
@@ -199,7 +210,7 @@ func authenticateServiceInstalled(ctx context.Context, pipe uintptr, expected [s
 		return nil, err
 	}
 	started := time.Now()
-	image, err := pinIdentityImage(installation, path, expected)
+	image, err := pinImage(path)
 	handoff.Record(ctx, handoff.ServiceImagePin, time.Since(started))
 	if err != nil {
 		return nil, connectionFailed("service_image", err)

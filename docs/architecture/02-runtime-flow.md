@@ -93,6 +93,19 @@ not measured by the installation/self duration. Numeric diagnostics neither
 authorize input nor certify native retirement; malformed framing still rejects
 startup. Fixed login and direct/portable fixture protocols are unchanged.
 
+For ordinary protected input, the installed service verifies the executable
+with SHA-256 and keeps its write/delete-excluding file handle for the service
+lifetime. It duplicates that handle into the exact prepared console process
+after checking the control pipe's client PID. The console checks the pipe owner
+against the configured running SCM service before reading the duplicated
+handle. It reopens the fixed, ACL-checked image and matches the live file
+identity while the duplicate still prevents writes and replacement. Native
+input and release children receive the same proof at binding and also verify
+their launch parent's identity. Service, agent, lease, desktop and heartbeat
+checks still gate input. Image validation timing in these workers measures the
+metadata and file-identity checks. Their image hash diagnostics are absent
+because the service already hashed the pinned file.
+
 A clean ordinary input lease retirement also grants one delayed unbound
 preparation opportunity, anchored 3s after that retirement. This targets the
 observed 3-5s local pause: waiting for fresh outward movement left native

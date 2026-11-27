@@ -22,43 +22,29 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const nativeBootstrapSize = bootstrapSize + 16
+const nativeBootstrapSize = bootstrapSize + 24
 
 var nativeHandleInformation = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetHandleInformation")
 
-// RunInstalledNativeInput accepts only the fixed protected worker mode. The
+// RunInstalledNativeWorker accepts only the fixed protected worker modes. The
 // inherited service/agent pipe handles are identity proofs, never read/write
 // transports here. Both authenticators run independently before native input.
-func RunInstalledNativeInput(ctx context.Context, installation *Installation) error {
-	return runInstalledNativeInput(ctx, installation, false)
-}
-
-func RunInstalledNativeRelease(ctx context.Context, installation *Installation) error {
-	return runInstalledNativeInput(ctx, installation, true)
-}
-
-func runInstalledNativeInput(ctx context.Context, installation *Installation, releaseOnly bool) error {
-	var nativeProfile handoff.StartupProfile
-	started := time.Now()
-	agentDigest, serviceDigest, err := installation.workerDigests()
-	if err != nil || !fixedInstalledInputProcess(serviceDigest, true, installation) {
+func RunInstalledNativeWorker(ctx context.Context, releaseOnly bool) error {
+	if ctx == nil || ctx.Err() != nil {
 		return ErrAuthority
 	}
-	nativeProfile.Record(handoff.WorkerInstalledValidation, installation.loadElapsed+time.Since(started))
-	nativeProfile.RecordLoad(installation.loadElapsed)
-	nativeProfile.ImageHash = installation.imageHash
+	if _, err := fixedInputProcessIdentity(true); err != nil {
+		return err
+	}
 	var data [nativeBootstrapSize]byte
 	if _, err := io.ReadFull(os.Stdin, data[:]); err != nil {
 		return ErrAuthority
 	}
-	var packet [bootstrapSize]byte
-	copy(packet[:], data[:bootstrapSize])
-	agent, image, err := decodeWorkerBootstrapHandles(packet, agentDigest)
-	if err != nil {
-		return ErrAuthority
-	}
-	values := []uint64{agent, image, binary.BigEndian.Uint64(data[bootstrapSize : bootstrapSize+8]), binary.BigEndian.Uint64(data[bootstrapSize+8:])}
-	handles, err := adoptNativeHandles(values)
+	return runInstalledNativeInput(ctx, data, releaseOnly)
+}
+
+func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte, releaseOnly bool) error {
+	handles, err := adoptNativeHandles(nativeBootstrapHandles(data))
 	if err != nil {
 		return err
 	}
@@ -71,6 +57,33 @@ func runInstalledNativeInput(ctx context.Context, installation *Installation, re
 			_ = imageFile.Close()
 		}
 	}()
+	imagePin := os.NewFile(uintptr(handles[4]), "native-input-service-image")
+	defer imagePin.Close()
+
+	// Match the live process that actually created this child before using
+	// any borrowed image pin. Its fixed image and console token are checked
+	// again below, while both independently opened file pins are still live.
+	if !nativeLaunchParent(handles[3]) {
+		return ErrAuthority
+	}
+	var nativeProfile handoff.StartupProfile
+	started := time.Now()
+	installation, err := loadFixedInstallationWithPin(true, imagePin)
+	if err != nil {
+		return err
+	}
+	defer installation.Close()
+	agentDigest, serviceDigest, err := installation.workerDigests()
+	if err != nil {
+		return err
+	}
+	nativeProfile.Record(handoff.WorkerInstalledValidation, time.Since(started))
+	nativeProfile.RecordLoad(installation.loadElapsed)
+	var packet [bootstrapSize]byte
+	copy(packet[:], data[:bootstrapSize])
+	if _, _, err := decodeWorkerBootstrapHandles(packet, agentDigest); err != nil {
+		return ErrAuthority
+	}
 	startup, cancel := context.WithTimeout(ctx, startupTimeout)
 	defer cancel()
 	started = time.Now()
@@ -175,7 +188,25 @@ func checkNativeRecoveryService(handle windows.Handle, proof *Authority) error {
 }
 
 func adoptNativeHandles(values []uint64) ([]windows.Handle, error) {
-	return adoptNativeReferences(values, 4)
+	return adoptNativeReferences(values, 5)
+}
+
+func nativeBootstrapHandles(data [nativeBootstrapSize]byte) []uint64 {
+	return []uint64{
+		binary.BigEndian.Uint64(data[8:16]),
+		binary.BigEndian.Uint64(data[16:24]),
+		binary.BigEndian.Uint64(data[bootstrapSize : bootstrapSize+8]),
+		binary.BigEndian.Uint64(data[bootstrapSize+8 : bootstrapSize+16]),
+		binary.BigEndian.Uint64(data[bootstrapSize+16:]),
+	}
+}
+
+func putNativeBootstrapHandles(data []byte, values [5]uint64) {
+	binary.BigEndian.PutUint64(data[8:16], values[0])
+	binary.BigEndian.PutUint64(data[16:24], values[1])
+	for i, value := range values[2:] {
+		binary.BigEndian.PutUint64(data[bootstrapSize+i*8:], value)
+	}
 }
 
 func adoptNativeReferences(values []uint64, expected int) ([]windows.Handle, error) {
@@ -214,6 +245,11 @@ func adoptNativeReferences(values []uint64, expected int) ([]windows.Handle, err
 func nativeParentAlive(handle windows.Handle) bool {
 	state, err := windows.WaitForSingleObject(handle, 0)
 	return err == nil && state == uint32(windows.WAIT_TIMEOUT)
+}
+
+func nativeLaunchParent(handle windows.Handle) bool {
+	pid, err := windows.GetProcessId(handle)
+	return err == nil && pid != 0 && int(pid) == os.Getppid() && nativeParentAlive(handle)
 }
 
 func validNativeParent(handle windows.Handle, installation *Installation, digest [32]byte) bool {
@@ -272,13 +308,18 @@ func startIsolatedInput(ctx context.Context, control *pipeConn, channel, service
 		return nil, err
 	}
 	defer image.Close()
+	serviceImage, err := pinIdentityImage(installation, filepath.Join(root, "Krasis", "Input", "krasis-input.exe"), serviceDigest)
+	if err != nil {
+		return nil, err
+	}
+	defer serviceImage.Close()
 	var handles []windows.Handle
 	defer func() {
 		for _, handle := range handles {
 			_ = windows.CloseHandle(handle)
 		}
 	}()
-	for _, source := range []windows.Handle{agentPipe.handle, windows.Handle(image.Fd()), control.handle, windows.CurrentProcess()} {
+	for _, source := range []windows.Handle{agentPipe.handle, windows.Handle(image.Fd()), control.handle, windows.CurrentProcess(), windows.Handle(serviceImage.Fd())} {
 		var handle windows.Handle
 		access, flags := uint32(0), uint32(windows.DUPLICATE_SAME_ACCESS)
 		if source == windows.CurrentProcess() {
@@ -299,8 +340,11 @@ func startIsolatedInput(ctx context.Context, control *pipeConn, channel, service
 	}
 	var data [nativeBootstrapSize]byte
 	copy(data[:], packet[:])
-	binary.BigEndian.PutUint64(data[bootstrapSize:bootstrapSize+8], uint64(handles[2]))
-	binary.BigEndian.PutUint64(data[bootstrapSize+8:], uint64(handles[3]))
+	var values [5]uint64
+	for i, handle := range handles {
+		values[i] = uint64(handle)
+	}
+	putNativeBootstrapHandles(data[:], values)
 	return startNativePair(ctx, func(run context.Context, release bool) (*isolatedInput, error) {
 		if len(prepared) == 1 && prepared[0] != nil {
 			return prepared[0].bind(run, release, handles, data[:])

@@ -246,10 +246,16 @@ func runInstalledConsoleInput(ctx context.Context, agentDigest, serviceDigest [s
 }
 
 func runInstalledConsoleInputMode(ctx context.Context, agentDigest, serviceDigest [sha256.Size]byte, profile handoff.StartupProfile, installation *Installation, prepareNative bool) (result error) {
-	if ctx == nil || ctx.Err() != nil || agentDigest == ([sha256.Size]byte{}) || serviceDigest == ([sha256.Size]byte{}) {
+	if ctx == nil || ctx.Err() != nil || (!prepareNative && (agentDigest == ([sha256.Size]byte{}) || serviceDigest == ([sha256.Size]byte{}))) {
 		return ErrAuthority
 	}
 	started := time.Now()
+	if prepareNative {
+		if _, err := fixedInputProcessIdentity(true); err != nil {
+			return err
+		}
+		defer func() { _ = installation.Close() }()
+	}
 	self, err := inspectProcess(windows.GetCurrentProcessId())
 	if err != nil {
 		return ErrAuthority
@@ -278,7 +284,29 @@ func runInstalledConsoleInputMode(ctx context.Context, agentDigest, serviceDiges
 		}
 	}()
 	started = time.Now()
-	proof, err := authenticateServiceInstalled(startup, uintptr(control.handle), serviceDigest, installation)
+	var proof *Authority
+	if prepareNative {
+		proof, err = authenticateServiceWithImage(startup, uintptr(control.handle), func(path string) (*os.File, error) {
+			pin, err := readPreparedServiceImage(control)
+			if err != nil {
+				return nil, err
+			}
+			defer pin.Close()
+			installation, err = loadFixedInstallationWithPin(true, pin)
+			if err != nil {
+				return nil, err
+			}
+			profile.Record(handoff.WorkerInstalledValidation, installation.loadElapsed)
+			profile.RecordLoad(installation.loadElapsed)
+			agentDigest, serviceDigest, err = installation.workerDigests()
+			if err != nil {
+				return nil, err
+			}
+			return pinIdentityImage(installation, path, serviceDigest)
+		})
+	} else {
+		proof, err = authenticateServiceInstalled(startup, uintptr(control.handle), serviceDigest, installation)
+	}
 	profile.Record(handoff.WorkerServiceAuth, time.Since(started))
 	if err != nil {
 		return ErrAuthority

@@ -53,7 +53,58 @@ func TestConsoleNativePreparationPermitPrecedesRetirementObligation(t *testing.T
 	}
 }
 
-// Ordinary-user process fixture only. It accepts four event handles instead
+func TestPreparedServiceImageTransferRequiresExactPipeClient(t *testing.T) {
+	server, client := nativePair(t)
+	defer server.Close()
+	defer client.Close()
+	installation := imagePinFixture(t)
+	service := installation.images[1].file
+	pid := windows.GetCurrentProcessId()
+	process, err := windows.OpenProcess(windows.PROCESS_DUP_HANDLE|windows.SYNCHRONIZE, false, pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(process)
+	ctx, cancel := context.WithTimeout(context.Background(), startupTimeout)
+	defer cancel()
+	p := &preparedConsole{control: server, worker: &ConsoleWorker{image: service, process: process}}
+	if err := p.sendPreparedServiceImage(ctx); !errors.Is(err, ErrAuthority) {
+		t.Fatal("unexpected pipe client received the service image", err)
+	}
+	p.pid = pid
+	if err := p.sendPreparedServiceImage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	image, err := readPreparedServiceImage(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer image.Close()
+	if !samePinnedImage(image, service) || samePinnedImage(image, installation.images[0].file) {
+		t.Fatal("transferred service image did not retain the exact file identity")
+	}
+	if err := installation.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(installation.images[1].path, installation.images[1].path+".moved"); err == nil {
+		t.Fatal("transferred pin lost its delete exclusion")
+	}
+}
+
+func TestPreparedServiceImageRejectsInvalidHandlePrefix(t *testing.T) {
+	var data [8]byte
+	for _, value := range []uint64{0, uint64(windows.InvalidHandle)} {
+		binary.BigEndian.PutUint64(data[:], value)
+		if file, err := readPreparedServiceImage(bytes.NewReader(data[:])); file != nil || !errors.Is(err, ErrProtocol) {
+			t.Fatal("invalid service image handle accepted", err)
+		}
+	}
+	if file, err := readPreparedServiceImage(bytes.NewReader(data[:7])); file != nil || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatal("truncated service image handle accepted", err)
+	}
+}
+
+// Ordinary-user process fixture only. It accepts five event handles instead
 // of authority/image pins and serves only the existing fake input port.
 func TestPreparedNativeChildHelper(t *testing.T) {
 	if os.Getenv("KRASIS_PREPARED_CHILD_FIXTURE") != "1" {
@@ -63,8 +114,7 @@ func TestPreparedNativeChildHelper(t *testing.T) {
 	if _, err := io.ReadFull(os.Stdin, data[:]); err != nil {
 		os.Exit(2)
 	}
-	values := []uint64{binary.BigEndian.Uint64(data[8:16]), binary.BigEndian.Uint64(data[16:24]), binary.BigEndian.Uint64(data[bootstrapSize : bootstrapSize+8]), binary.BigEndian.Uint64(data[bootstrapSize+8:])}
-	handles, err := adoptNativeHandles(values)
+	handles, err := adoptNativeHandles(nativeBootstrapHandles(data))
 	if err != nil || data[24] != 93 {
 		os.Exit(3)
 	}
@@ -107,7 +157,7 @@ func testPreparedNativePairBinding(t *testing.T, asynchronous bool) {
 		pair.children[i] = &preparedNativeChild{owner: owner, process: command.Process}
 	}
 	var handles []windows.Handle
-	for range 4 {
+	for range 5 {
 		handle, err := windows.CreateEvent(nil, 1, 1, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -164,8 +214,8 @@ func TestPreparedInputConsoleUsesFixedDesktopAndBoundedJob(t *testing.T) {
 	if limits.BasicLimitInformation.ActiveProcessLimit != 3 || limits.BasicLimitInformation.LimitFlags&windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE == 0 {
 		t.Fatal("preparation escaped existing three-process ownership")
 	}
-	if !errors.Is(RunInstalledPreparedWorker(context.Background(), nil), ErrAuthority) {
-		t.Fatal("prepared mode accepted a missing installation")
+	if !errors.Is(RunInstalledPreparedWorker(context.Background()), ErrAuthority) {
+		t.Fatal("prepared mode accepted an uninstalled process")
 	}
 }
 

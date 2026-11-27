@@ -5,8 +5,10 @@ package inputworker
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"io"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,8 +17,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Preparation owns only the job and the SYSTEM-only control pipe. No lease,
-// agent input pipe or image is transferred until the existing bootstrap.
+// Preparation owns the job and the SYSTEM-only control pipe. No lease,
+// agent input pipe or agent image is transferred until the existing bootstrap.
 type preparedConsole struct {
 	worker         *ConsoleWorker
 	control        *pipeConn
@@ -44,7 +46,7 @@ func takeInputPreparation(next **preparedConsole, lease Lease) *preparedConsole 
 }
 
 // Only the installed service can prepare an unbound child. It receives no
-// agent pipe, lease, image pin or input. The ordinary launch API stays agent-only.
+// agent pipe, lease or input. The ordinary launch API stays agent-only.
 func prepareServiceConsole(ctx context.Context, installation *Installation, digest [sha256.Size]byte) (*preparedConsole, error) {
 	p, err := prepareUnboundServiceConsole(ctx, installation, digest)
 	if err != nil {
@@ -211,7 +213,10 @@ func prepareConsoleMode(ctx context.Context, native bool, launch consoleLauncher
 		return nil, inputServiceAt("input-prepare-connect", errors.Join(ErrAuthority, err, startup.Err()))
 	}
 	if native {
-		if err := p.beginNativePreparation(ctx); err != nil {
+		if err := p.sendPreparedServiceImage(startup); err != nil {
+			return nil, inputServiceAt("input-prepare-image", err)
+		}
+		if err := p.beginNativePreparation(startup); err != nil {
 			return nil, err
 		}
 	}
@@ -253,6 +258,40 @@ func (prepared *preparedConsole) closeOwned() error {
 }
 
 var nativePreparationFrame = [8]byte{'K', 'R', 'N', '1', 1, 0, 0, 0}
+
+// The exact process and verified image are both owned by this unpublished
+// ConsoleWorker. If delivery fails, retiring it closes the remote duplicate.
+func (p *preparedConsole) sendPreparedServiceImage(ctx context.Context) error {
+	var actual uint32
+	if ctx.Err() != nil || windows.GetNamedPipeClientProcessId(p.control.handle, &actual) != nil || actual != p.pid || actual == 0 ||
+		p.worker.image == nil || !nativeParentAlive(p.worker.process) {
+		return ErrAuthority
+	}
+	deadline, _ := ctx.Deadline()
+	if err := p.control.SetWriteDeadline(deadline); err != nil {
+		return err
+	}
+	var handle windows.Handle
+	if err := windows.DuplicateHandle(windows.CurrentProcess(), windows.Handle(p.worker.image.Fd()), p.worker.process, &handle, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+		return err
+	}
+	var data [8]byte
+	binary.BigEndian.PutUint64(data[:], uint64(handle))
+	return writeInputServiceFrame(p.control, data[:])
+}
+
+// This prefix is read only after the kernel pipe owner and SCM service match.
+func readPreparedServiceImage(reader io.Reader) (*os.File, error) {
+	var data [8]byte
+	if _, err := io.ReadFull(reader, data[:]); err != nil {
+		return nil, err
+	}
+	value := binary.BigEndian.Uint64(data[:])
+	if value == 0 || uint64(uintptr(value)) != value || windows.Handle(value) == windows.InvalidHandle {
+		return nil, ErrProtocol
+	}
+	return os.NewFile(uintptr(value), "prepared-input-service-image"), nil
+}
 
 // Launch rejection/cancellation must remain child-free. Only after the exact
 // journal owner connects does the service permit native process creation.

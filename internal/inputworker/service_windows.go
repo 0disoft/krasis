@@ -42,23 +42,11 @@ func fixedInputProcess(digest [32]byte, console bool) bool {
 }
 
 func fixedInstalledInputProcess(digest [32]byte, console bool, installation *Installation) bool {
-	identity, err := inspectProcess(windows.GetCurrentProcessId())
+	path, err := fixedInputProcessIdentity(console)
 	if err != nil {
 		return false
 	}
-	defer identity.close()
-	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
-	if err != nil || !identity.system || identity.integrity != 0x4000 || identity.restricted || identity.appContainer || !strings.EqualFold(identity.image, filepath.Join(root, "Krasis", "Input", "krasis-input.exe")) {
-		return false
-	}
-	if console {
-		if !validConsoleToken(identity.token, windows.WTSGetActiveConsoleSessionId()) {
-			return false
-		}
-	} else if identity.session != 0 {
-		return false
-	}
-	image, err := pinIdentityImage(installation, identity.image, digest)
+	image, err := pinIdentityImage(installation, path, digest)
 	if err != nil {
 		return false
 	}
@@ -66,18 +54,28 @@ func fixedInstalledInputProcess(digest [32]byte, console bool, installation *Ins
 	return true
 }
 
+func fixedInputProcessIdentity(console bool) (string, error) {
+	identity, err := inspectProcess(windows.GetCurrentProcessId())
+	if err != nil {
+		return "", ErrAuthority
+	}
+	defer identity.close()
+	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	if err != nil || !identity.system || identity.integrity != 0x4000 || identity.restricted || identity.appContainer || !strings.EqualFold(identity.image, filepath.Join(root, "Krasis", "Input", "krasis-input.exe")) {
+		return "", ErrAuthority
+	}
+	if console {
+		if !validConsoleToken(identity.token, windows.WTSGetActiveConsoleSessionId()) {
+			return "", ErrAuthority
+		}
+	} else if identity.session != 0 {
+		return "", ErrAuthority
+	}
+	return identity.image, nil
+}
+
 // RunInstalledWorker cannot consume a caller-provided trust record.
 func RunInstalledWorker(ctx context.Context, installation *Installation) error {
-	return runInstalledWorker(ctx, installation, false)
-}
-
-// Only the service's bounded input preparation selects this fixed mode. The
-// extra processes receive no agent handles, lease or input until bootstrap.
-func RunInstalledPreparedWorker(ctx context.Context, installation *Installation) error {
-	return runInstalledWorker(ctx, installation, true)
-}
-
-func runInstalledWorker(ctx context.Context, installation *Installation, prepareNative bool) error {
 	var profile handoff.StartupProfile
 	started := time.Now()
 	agent, service, err := installation.workerDigests()
@@ -89,7 +87,14 @@ func runInstalledWorker(ctx context.Context, installation *Installation, prepare
 	profile.Record(handoff.WorkerInstalledValidation, installation.loadElapsed+time.Since(started))
 	profile.RecordLoad(installation.loadElapsed)
 	profile.ImageHash = installation.imageHash
-	return runInstalledConsoleInputMode(ctx, agent, service, profile, installation, prepareNative)
+	return runInstalledConsoleInput(ctx, agent, service, profile, installation)
+}
+
+// Only the service's bounded input preparation selects this fixed mode. The
+// worker obtains its verified service-image pin from the service control pipe.
+// No agent handles, lease or input arrive until the authenticated bootstrap.
+func RunInstalledPreparedWorker(ctx context.Context) error {
+	return runInstalledConsoleInputMode(ctx, [32]byte{}, [32]byte{}, handoff.StartupProfile{}, nil, true)
 }
 
 func runServiceLoop(ctx context.Context, installation *Installation, ready func() error) (result error) {

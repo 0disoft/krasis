@@ -4,7 +4,6 @@ package inputworker
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"os"
 	"os/exec"
@@ -30,8 +29,8 @@ type preparedNativePair struct {
 }
 
 // The service-authenticated journal worker launches within its existing job.
-// Children load/validate their fixed installation and wait on stdin, with no
-// inherited authority handles, lease, desktop scope or input transport.
+// Children verify their process identity and wait on stdin, with no inherited
+// authority handles, lease, desktop scope or input transport until binding.
 func prepareNativePair(ctx context.Context) (*preparedNativePair, error) {
 	p := &preparedNativePair{}
 	var joined sync.WaitGroup
@@ -87,7 +86,7 @@ func (p *preparedNativePair) bind(ctx context.Context, release bool, handles []w
 	if release {
 		i = 1
 	}
-	if p == nil || len(handles) != 4 || len(bootstrap) != nativeBootstrapSize || ctx == nil || ctx.Err() != nil {
+	if p == nil || len(handles) != 5 || len(bootstrap) != nativeBootstrapSize || ctx == nil || ctx.Err() != nil {
 		return nil, ErrAuthority
 	}
 	ready, err := p.awaitPreparation(ctx)
@@ -110,7 +109,7 @@ func (p *preparedNativePair) bind(ctx context.Context, release bool, handles []w
 	data := append([]byte(nil), bootstrap...)
 	var transferErr error
 	err = child.process.WithHandle(func(target uintptr) {
-		var values [4]uint64
+		var values [5]uint64
 		for i, source := range handles {
 			var transferred windows.Handle
 			if ctx.Err() != nil {
@@ -123,10 +122,7 @@ func (p *preparedNativePair) bind(ctx context.Context, release bool, handles []w
 			}
 			values[i] = uint64(transferred)
 		}
-		binary.BigEndian.PutUint64(data[8:16], values[0])
-		binary.BigEndian.PutUint64(data[16:24], values[1])
-		binary.BigEndian.PutUint64(data[bootstrapSize:bootstrapSize+8], values[2])
-		binary.BigEndian.PutUint64(data[bootstrapSize+8:], values[3])
+		putNativeBootstrapHandles(data, values)
 	})
 	if err != nil || transferErr != nil {
 		return nil, errors.Join(ErrAuthority, err, transferErr, child.owner.Close())

@@ -10,6 +10,22 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// The ordinary native children borrow the journal's already hashed file pin
+// only during startup. Keep an independently opened, protected pin on exactly
+// that file for the child's lifetime; neither the path nor a reported digest
+// can stand in for the pinned object. The caller still owns verified.
+func openMatchingWorkerImage(path string, verified *os.File) (*os.File, error) {
+	fixed, err := openProtected(path, false)
+	if err != nil {
+		return nil, err
+	}
+	if !samePinnedImage(verified, fixed) {
+		_ = fixed.Close()
+		return nil, ErrAuthority
+	}
+	return fixed, nil
+}
+
 // Only worker startup may read these digests while the agent pin is pending.
 // digests() still rejects this state for the service and all other callers.
 func (installation *Installation) workerDigests() ([sha256.Size]byte, [sha256.Size]byte, error) {
