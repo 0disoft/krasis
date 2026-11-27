@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
@@ -99,6 +100,51 @@ func TestWorkspaceUpdateParentHelper(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestWorkspaceRecoveryRetriesOnlyTransientSharingViolations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		err := resumeWorkspaceRecovery(t.Context(), func() error {
+			attempts++
+			if attempts < 3 {
+				return &os.PathError{Op: "open", Path: "launch", Err: windows.ERROR_SHARING_VIOLATION}
+			}
+			return nil
+		})
+		if err != nil || attempts != 3 {
+			t.Fatalf("transient lock: attempts=%d, error=%v", attempts, err)
+		}
+		attempts = 0
+		err = resumeWorkspaceRecovery(t.Context(), func() error {
+			attempts++
+			return windows.ERROR_ACCESS_DENIED
+		})
+		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) || attempts != 1 {
+			t.Fatalf("permanent failure: attempts=%d, error=%v", attempts, err)
+		}
+	})
+}
+
+func TestWorkspaceRecoveryStopsRetryingOnCancellationOrDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		attempts := 0
+		err := resumeWorkspaceRecovery(ctx, func() error {
+			attempts++
+			cancel()
+			return windows.ERROR_SHARING_VIOLATION
+		})
+		if !errors.Is(err, context.Canceled) || !errors.Is(err, windows.ERROR_SHARING_VIOLATION) || attempts != 1 {
+			t.Fatalf("cancelled retry: attempts=%d, error=%v", attempts, err)
+		}
+		start := time.Now()
+		err = resumeWorkspaceRecovery(t.Context(), func() error { return windows.ERROR_SHARING_VIOLATION })
+		if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, windows.ERROR_SHARING_VIOLATION) || time.Since(start) != 3*time.Second {
+			t.Fatalf("retry budget: elapsed=%s, error=%v", time.Since(start), err)
+		}
+	})
 }
 
 func TestUpdateEntryPointsUseOwnedBundleDirectory(t *testing.T) {

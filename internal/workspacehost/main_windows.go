@@ -160,7 +160,7 @@ func Run() {
 			os.Exit(1)
 		}
 		if !startAtLogin && updated.Revision == "" {
-			if err := appsettings.PauseRecovery(os.Getenv("LOCALAPPDATA"), false); err != nil {
+			if err := resumeWorkspaceRecovery(ctx, func() error { return appsettings.PauseRecovery(os.Getenv("LOCALAPPDATA"), false) }); err != nil {
 				return
 			}
 		}

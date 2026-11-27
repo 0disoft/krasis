@@ -51,7 +51,7 @@ func prepareUpdatedWorkspaceWithRevision(ctx context.Context, base, control stri
 	}
 	// The launcher can still hold a read pin on the product root. This write
 	// needs delete sharing on that directory, so wait for the launcher first.
-	if err := appsettings.PauseRecovery(base, false); err != nil {
+	if err := resumeWorkspaceRecovery(ctx, func() error { return appsettings.PauseRecovery(base, false) }); err != nil {
 		if log, logErr := productlog.Open(base, "control"); logErr == nil {
 			log.Event("workspace_update_recovery_settings_failed")
 			log.Close()
@@ -70,6 +70,26 @@ func prepareUpdatedWorkspaceWithRevision(ctx context.Context, base, control stri
 	// The native lifecycle retains the launch identity and owns bounded reconnect
 	// attempts after the management window opens, including a busy first startup.
 	return nil
+}
+
+// A short-lived directory or file pin can still conflict after the launcher exits.
+func resumeWorkspaceRecovery(ctx context.Context, write func() error) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	var err error
+	for ctx.Err() == nil {
+		err = write()
+		if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			return err
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+		}
+	}
+	return errors.Join(err, ctx.Err())
 }
 
 func reportFailedWorkspaceUpdate(ctx context.Context, control string, launch productpanel.WorkspaceUpdateLaunch) {
