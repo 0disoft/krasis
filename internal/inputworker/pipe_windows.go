@@ -113,11 +113,19 @@ func connectInstalledNamed(ctx context.Context, serviceDigest [sha256.Size]byte,
 		_ = pipe.Close()
 		return nil, connectionFailed("service_config", err)
 	}
+	if name == pipeName {
+		if err := pipe.enablePollableReads(); err != nil {
+			_ = pipe.Close()
+			_ = proof.Close()
+			return nil, connectionFailed("pipe_open", err)
+		}
+	}
 	return &Channel{stream: pipe, authority: proof}, nil
 }
 
 type pipeConn struct {
 	handle                      windows.Handle
+	readFile                    *os.File // Owns handle when destination service reads use IOCP.
 	mu                          sync.Mutex
 	closing                     bool
 	closed                      chan struct{}
@@ -231,7 +239,38 @@ func (pipe *pipeConn) connect(ctx context.Context) error {
 }
 
 func (pipe *pipeConn) Read(data []byte) (int, error) {
+	if pipe.readFile != nil {
+		pipe.readMu.Lock()
+		defer pipe.readMu.Unlock()
+		if err := pipe.start(); err != nil {
+			return 0, err
+		}
+		defer pipe.active.Done()
+		n, err := pipe.readFile.Read(data)
+		switch {
+		case errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED):
+			return n, io.EOF
+		case errors.Is(err, os.ErrClosed), errors.Is(err, windows.ERROR_OPERATION_ABORTED):
+			return n, net.ErrClosed
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			select {
+			case <-pipe.closed:
+				return n, net.ErrClosed
+			default:
+				return n, err
+			}
+		default:
+			return n, err
+		}
+	}
 	return pipe.readContext(context.Background(), data)
+}
+
+// Called before publishing the authenticated destination pipe. The file owns
+// the same handle used by the process proof, and Fd must not detach its poller.
+func (pipe *pipeConn) enablePollableReads() error {
+	pipe.readFile = os.NewFile(uintptr(pipe.handle), "krasis-input-service")
+	return pipe.readFile.SetReadDeadline(time.Time{})
 }
 
 // Source command retirement cancels its exact read without closing the duplex
@@ -324,6 +363,11 @@ func (pipe *pipeConn) overlapped(ctx context.Context, read bool, data []byte, be
 		return 0, errors.Join(ErrProtocol, err)
 	}
 	overlap := windows.Overlapped{HEvent: event}
+	if pipe.readFile != nil {
+		// Native writes still complete through their event. Keep their
+		// OVERLAPPED out of the runtime's completion port.
+		overlap.HEvent |= 1
+	}
 	var pinned runtime.Pinner
 	pinned.Pin(&overlap)
 	if len(data) > 0 {
@@ -453,10 +497,20 @@ func (pipe *pipeConn) Close() error {
 	}
 	pipe.closing = true
 	close(pipe.closed)
+	if pipe.readFile != nil {
+		// Wake a pollable read even if it hasn't submitted I/O by the time
+		// CancelIoEx runs. Keep the handle open until native writes join.
+		_ = pipe.readFile.SetReadDeadline(time.Now())
+	}
 	pipe.mu.Unlock()
 	_ = windows.CancelIoEx(pipe.handle, nil)
 	pipe.active.Wait()
-	err := windows.CloseHandle(pipe.handle)
+	var err error
+	if pipe.readFile != nil {
+		err = pipe.readFile.Close()
+	} else {
+		err = windows.CloseHandle(pipe.handle)
+	}
 	for _, event := range [...]windows.Handle{pipe.readEvent, pipe.writeEvent} {
 		if event != 0 {
 			err = errors.Join(err, windows.CloseHandle(event))
@@ -477,6 +531,11 @@ func (pipe *pipeConn) SetDeadline(value time.Time) error {
 	if pipe.closing {
 		return net.ErrClosed
 	}
+	if pipe.readFile != nil {
+		if err := pipe.readFile.SetReadDeadline(value); err != nil {
+			return err
+		}
+	}
 	pipe.readDeadline, pipe.writeDeadline = value, value
 	return nil
 }
@@ -485,6 +544,9 @@ func (pipe *pipeConn) SetReadDeadline(value time.Time) error {
 	defer pipe.mu.Unlock()
 	if pipe.closing {
 		return net.ErrClosed
+	}
+	if pipe.readFile != nil {
+		return pipe.readFile.SetReadDeadline(value)
 	}
 	pipe.readDeadline = value
 	return nil

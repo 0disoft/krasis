@@ -711,6 +711,12 @@ the recorder's lookback window. The span includes kernel I/O and resumption on
 the agent. Use the trace to distinguish its syscall and runnable intervals.
 The snapshot shares the existing sample budget and contains no input data.
 
+The destination agent registers the authenticated service pipe's read handle
+with Go's IOCP poller. The agent parks the ACK reader while the service reply
+is pending. Native writes on the same handle keep their event and submission
+checks. Close interrupts and joins both sides before releasing the handle
+used by the process proof.
+
 g541 also gives only the authenticated capture child's process a best-effort
 NORMAL to ABOVE_NORMAL priority-class scope. Previously a critical authority
 query was marked scheduled before creating a goroutine; that goroutine had to

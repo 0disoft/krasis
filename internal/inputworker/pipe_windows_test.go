@@ -3,6 +3,7 @@
 package inputworker
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,105 @@ import (
 	"github.com/0disoft/krasis/internal/control"
 	"golang.org/x/sys/windows"
 )
+
+func TestPollableServicePipeReadsAndNativeWrites(t *testing.T) {
+	server, client := nativePair(t)
+	if err := client.enablePollableReads(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	if err := client.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+
+	// Exceed the pipe buffer to exercise native write completion on the
+	// same client handle that is registered with the read poller.
+	request := bytes.Repeat([]byte{1, 2, 3}, 64<<10)
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.Write(request)
+		done <- err
+	}()
+	got := make([]byte, len(request))
+	if _, err := io.ReadFull(server, got); err != nil || !bytes.Equal(got, request) {
+		t.Fatalf("native write over pollable pipe: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := server.Write([]byte{7}); err != nil {
+		t.Fatal(err)
+	}
+	var reply [1]byte
+	if _, err := io.ReadFull(client, reply[:]); err != nil || reply[0] != 7 {
+		t.Fatalf("pollable read: %v, reply %v", err, reply)
+	}
+	if err := client.SetReadDeadline(time.Now().Add(30 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Read(reply[:]); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("pollable read deadline: %v", err)
+	}
+	if err := client.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.Write([]byte{8}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(client, reply[:]); err != nil || reply[0] != 8 {
+		t.Fatalf("pollable read after deadline: %v, reply %v", err, reply)
+	}
+	if err := server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Read(reply[:]); err != io.EOF {
+		t.Fatalf("pollable read after peer close: %v", err)
+	}
+}
+
+func TestPollableServicePipeCloseInterruptsRead(t *testing.T) {
+	_, client := nativePair(t)
+	if err := client.enablePollableReads(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		var data [1]byte
+		_, err := client.Read(data[:])
+		done <- err
+	}()
+	// Confirm the reader has taken its lock before closing. The server has
+	// neither written nor closed, so the operation cannot complete by itself.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if time.Now().After(deadline) {
+			t.Fatal("pollable read did not start")
+		}
+		if client.readMu.TryLock() {
+			client.readMu.Unlock()
+			runtime.Gosched()
+			continue
+		}
+		break
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- client.Close() }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("pollable read survived close: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("close did not interrupt pollable read")
+	}
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+}
 
 func nativePair(t testing.TB) (*pipeConn, *pipeConn) {
 	t.Helper()
