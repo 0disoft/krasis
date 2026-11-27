@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
@@ -111,12 +112,65 @@ func TestWorkspaceReceiverClaimsOnceAndReportsLaunchFailure(t *testing.T) {
 					t.Fatal("unauthorized apply")
 				}
 			default:
-				if c.applied != 1 || c.failed != 1 {
-					t.Fatal("failure not acknowledged", c.applied, c.failed)
+				wantLaunches := 0
+				if mode == "failed" {
+					wantLaunches = 1
+				}
+				if c.applied != 1 || c.failed != 1 || launches != wantLaunches {
+					t.Fatalf("apply calls=%d, failure reports=%d, launches=%d (want %d)", c.applied, c.failed, launches, wantLaunches)
 				}
 			}
 		})
 	}
+}
+
+type receiverApplyTimeoutClient struct {
+	*receiverClient
+	update func(context.Context, localapi.UpdateRequest) (localapi.UpdateResult, error)
+}
+
+func (c *receiverApplyTimeoutClient) Update(ctx context.Context, request localapi.UpdateRequest) (localapi.UpdateResult, error) {
+	return c.update(ctx, request)
+}
+
+func TestWorkspaceReceiverRollsBackExactClaimAfterApplyTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := &receiverApplyTimeoutClient{receiverClient: newReceiverClient()}
+		peer, id := c.status.Peer, c.status.ID
+		var applyCtx context.Context
+		c.update = func(ctx context.Context, request localapi.UpdateRequest) (localapi.UpdateResult, error) {
+			result, err := c.receiverClient.Update(ctx, request)
+			switch request.Action {
+			case "APPLY":
+				applyCtx = ctx
+				c.status.State = "APPLYING"
+				<-ctx.Done()
+				return localapi.UpdateResult{}, ctx.Err()
+			case "APPLY_FAILED":
+				deadline, bounded := ctx.Deadline()
+				if ctx.Err() != nil || !errors.Is(applyCtx.Err(), context.DeadlineExceeded) || !bounded || deadline.Sub(time.Now()) != 5*time.Second {
+					t.Fatalf("cleanup did not get a fresh bounded context: %v, deadline=%v", ctx.Err(), deadline)
+				}
+				want := localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "APPLY_FAILED", Peer: peer, ID: id}
+				if request != want || c.status.State != "APPLYING" {
+					t.Fatalf("cleanup did not match the active claim: %+v", request)
+				}
+				c.status.State = "APPLY_FAILED"
+			}
+			return result, err
+		}
+		b := NewWorkspaceUpdateReceiver(t.Context(), func() (UpdateSettingsClient, error) { return c, nil }, func(string, string, string, string) error {
+			t.Fatal("timed-out claim reached launch")
+			return nil
+		})
+		if b.Poll() || c.status.State != "APPLY_FAILED" {
+			t.Fatal("timed-out claim was not released", c.status.State)
+		}
+		c.status.State = "READY" // A later observation of the same ID must not replay APPLY.
+		if b.Poll() || c.applied != 1 || c.failed != 1 {
+			t.Fatalf("unexpected replay: apply calls=%d, failure reports=%d", c.applied, c.failed)
+		}
+	})
 }
 
 func TestWorkspaceReceiverRetriesOnlyExplicitBusyWithinBudget(t *testing.T) {
