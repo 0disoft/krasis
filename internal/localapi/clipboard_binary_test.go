@@ -20,6 +20,19 @@ type clipboardEchoOperations struct {
 	want  ClipboardRequest
 }
 
+type clipboardStreamOperations struct {
+	*clipboardEchoOperations
+	streamed int
+}
+
+func (o *clipboardStreamOperations) ClipboardStream(ctx context.Context, r ClipboardRequest) (ClipboardResult, *bytes.Reader, error) {
+	o.streamed++
+	result, err := o.Clipboard(ctx, r)
+	body := bytes.NewReader(result.Value.Data)
+	result.Value.Data = nil
+	return result, body, err
+}
+
 func (o *clipboardEchoOperations) Clipboard(_ context.Context, r ClipboardRequest) (ClipboardResult, error) {
 	if r.Action != o.want.Action || r.Peer != o.want.Peer || r.LocalChanged != o.want.LocalChanged ||
 		r.Format != o.want.Format || !bytes.Equal(r.Data, o.want.Data) {
@@ -55,6 +68,7 @@ func TestClipboardBinaryTransport(t *testing.T) {
 	}{
 		{"upload", upload, false, false, false, []string{clipboardBinaryPath}, []string{clipboardBinaryType}, nil},
 		{"download", poll, false, false, false, []string{clipboardPath}, []string{clipboardBinaryType}, nil},
+		{"streamed download", poll, false, false, false, []string{clipboardPath}, []string{clipboardBinaryType}, nil},
 		{"old agent", upload, true, false, false, []string{clipboardBinaryPath, clipboardPath}, []string{"application/json", "application/json"}, nil},
 		{"unauthenticated", upload, false, true, false, []string{clipboardBinaryPath}, []string{"application/json"}, ErrAuthentication},
 		{"no retry on failure", upload, false, false, true, []string{clipboardBinaryPath}, []string{"application/json"}, ErrProtocol},
@@ -63,6 +77,11 @@ func TestClipboardBinaryTransport(t *testing.T) {
 			h := &handler{token: peer, operations: &clipboardEchoOperations{want: tc.request, value: peerupdate.ClipboardValue{
 				ID: strings.Repeat("b", 32), Format: "dib", Data: data,
 			}}}
+			var streamer *clipboardStreamOperations
+			if tc.name == "streamed download" {
+				streamer = &clipboardStreamOperations{clipboardEchoOperations: h.operations.(*clipboardEchoOperations)}
+				h.operations = streamer
+			}
 			var paths, responseTypes []string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if tc.legacyAgent {
@@ -107,12 +126,15 @@ func TestClipboardBinaryTransport(t *testing.T) {
 				strings.Join(responseTypes, ",") != strings.Join(tc.responseTypes, ",") {
 				t.Fatalf("paths %v, response types %v", paths, responseTypes)
 			}
-			if tc.name == "download" {
+			if tc.name == "download" || streamer != nil {
 				var old ClipboardResult
 				if err := client.requestHeadersLimit(context.Background(), http.MethodPost, clipboardPath, poll, &old, nil, maxClipboardJSONBytes); err != nil ||
 					!bytes.Equal(old.Value.Data, data) || responseTypes[len(responseTypes)-1] != "application/json" {
 					t.Fatalf("old client response: %+v, %v", old, err)
 				}
+			}
+			if streamer != nil && streamer.streamed != 1 {
+				t.Fatalf("stream must be used only for the binary response: %d calls", streamer.streamed)
 			}
 		})
 	}

@@ -2,6 +2,8 @@ package peerupdate
 
 import (
 	"bytes"
+	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -51,8 +53,8 @@ func TestClipboardIncomingSnapshotSurvivesQueueRetirement(t *testing.T) {
 			if err := m.clipboardReceivePayload(peer, id, "files", bytes.NewReader(data), func() bool { return true }); err != nil {
 				t.Fatal(err)
 			}
-			snapshot, err := m.clipboardIncomingSnapshot(peer, "", false)
-			if err != nil || snapshot.ID != id {
+			snapshot, body, err := m.StreamClipboardLocalChange(t.Context(), peer, nil, "", false)
+			if err != nil || snapshot.ID != id || len(snapshot.Data) != 0 || body == nil || body.Len() != len(data) {
 				t.Fatal("missing internal snapshot", err)
 			}
 			switch change {
@@ -66,23 +68,39 @@ func TestClipboardIncomingSnapshotSurvivesQueueRetirement(t *testing.T) {
 			case "selection":
 				err = m.SetClipboardPeer(strings.Repeat("d", 64))
 			}
-			if err != nil || !bytes.Equal(bytes.Clone(snapshot.Data), data) {
-				t.Fatal("retirement changed bytes retained for an API copy", err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := io.ReadAll(body); err != nil || !bytes.Equal(got, data) {
+				t.Fatal("retirement changed bytes retained for streaming", err)
 			}
 		})
 	}
 }
 
-var clipboardIncomingBenchmarkSink ClipboardValue
-
-func BenchmarkClipboardIncomingSnapshot64MiB(b *testing.B) {
+func BenchmarkClipboardIncoming64MiB(b *testing.B) {
 	peer := strings.Repeat("a", 64)
 	m := &Manager{clipboard: clipboardState{peer: peer, in: &ClipboardValue{
 		ID: strings.Repeat("b", 32), Format: "files", Data: make([]byte, MaxClipboardFileBytes), expires: time.Now().Add(time.Hour),
 	}}}
-	b.ReportAllocs()
-	for b.Loop() {
-		clipboardIncomingBenchmarkSink, _ = m.clipboardIncomingSnapshot(peer, "", false)
-	}
-	clipboardIncomingBenchmarkSink = ClipboardValue{}
+	b.Run("copy", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			value, err := m.SyncClipboardLocalChange(context.Background(), peer, nil, "", false)
+			if err != nil || len(value.Data) != MaxClipboardFileBytes {
+				b.Fatal("missing clipboard payload", err)
+			}
+			_, _ = io.Discard.Write(value.Data)
+		}
+	})
+	b.Run("stream", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_, body, err := m.StreamClipboardLocalChange(context.Background(), peer, nil, "", false)
+			if err != nil || body == nil || body.Len() != MaxClipboardFileBytes {
+				b.Fatal("missing clipboard payload", err)
+			}
+			_, _ = body.WriteTo(io.Discard)
+		}
+	})
 }

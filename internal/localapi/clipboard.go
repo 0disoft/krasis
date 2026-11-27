@@ -174,21 +174,36 @@ func (h *handler) clipboard(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, ClipboardResult{Code: "unsupported"})
 		return
 	}
-	result, err := op.Clipboard(r.Context(), req)
+	var result ClipboardResult
+	var body *bytes.Reader
+	acceptBinary := r.Header.Get("Accept") == clipboardAccept
+	if streamer, ok := h.operations.(interface {
+		ClipboardStream(context.Context, ClipboardRequest) (ClipboardResult, *bytes.Reader, error)
+	}); acceptBinary && ok {
+		result, body, err = streamer.ClipboardStream(r.Context(), req)
+	} else {
+		result, err = op.Clipboard(r.Context(), req)
+	}
 	if err != nil {
 		writeInternalFailure(w)
 		return
 	}
-	if r.Header.Get("Accept") == clipboardAccept &&
+	if body == nil && acceptBinary &&
 		result.Value.Text == "" && len(result.Value.Data) != 0 && len(result.Value.Data) <= clipboardBinaryLimit(result.Value.Format) {
-		data := result.Value.Data
+		body = bytes.NewReader(result.Value.Data)
 		result.Value.Data = nil
+	}
+	if body != nil {
+		if result.Value.Text != "" || len(result.Value.Data) != 0 || body.Len() == 0 || body.Len() > clipboardBinaryLimit(result.Value.Format) {
+			writeInternalFailure(w)
+			return
+		}
 		header, err := encodeClipboardBinaryHeader(result)
 		if err != nil {
 			writeInternalFailure(w)
 			return
 		}
-		writeClipboardBinary(w, header, data)
+		writeClipboardBinary(w, header, body)
 		return
 	}
 	writeJSON(w, 200, result)

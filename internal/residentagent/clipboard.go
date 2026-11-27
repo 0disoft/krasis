@@ -1,36 +1,46 @@
 package residentagent
 
 import (
+	"bytes"
 	"context"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 func (o *Operations) Clipboard(ctx context.Context, r localapi.ClipboardRequest) (localapi.ClipboardResult, error) {
+	result, _, err := o.clipboard(ctx, r, false)
+	return result, err
+}
+
+func (o *Operations) ClipboardStream(ctx context.Context, r localapi.ClipboardRequest) (localapi.ClipboardResult, *bytes.Reader, error) {
+	return o.clipboard(ctx, r, true)
+}
+
+func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest, stream bool) (localapi.ClipboardResult, *bytes.Reader, error) {
 	v := localapi.ClipboardResult{Code: "rejected"}
 	if !r.Valid() || o.updates == nil {
-		return v, nil
+		return v, nil, nil
 	}
 	if r.Action == "DISABLE" {
 		if cleared, err := o.updates.ClearClipboardPeer(r.Peer); err == nil && cleared {
 			v.Code = "ok"
 		}
-		return v, nil
+		return v, nil, nil
 	}
 	if !o.updateAuthorized(ctx, "", r.Peer) {
-		return v, nil
+		return v, nil, nil
 	}
 	if r.Action == "ENABLE" {
 		if enabled, err := o.updates.EnableClipboardPeer(r.Peer); err == nil && enabled {
 			v.Code = "ok"
 		}
-		return v, nil
+		return v, nil, nil
 	}
 	if r.Action == "REPORT" {
 		if o.updates.ReportClipboard(r.Peer, r.Ack, r.Format, r.Report) == nil {
 			v.Code = "ok"
 		}
-		return v, nil
+		return v, nil, nil
 	}
 	var local *peerupdate.ClipboardValue
 	if r.Text != nil || r.Format != "" {
@@ -39,10 +49,17 @@ func (o *Operations) Clipboard(ctx context.Context, r localapi.ClipboardRequest)
 			local.Text = *r.Text
 		}
 	}
-	value, err := o.updates.SyncClipboardLocalChange(ctx, r.Peer, local, r.Ack, r.LocalChanged)
+	var value peerupdate.ClipboardValue
+	var body *bytes.Reader
+	var err error
+	if stream {
+		value, body, err = o.updates.StreamClipboardLocalChange(ctx, r.Peer, local, r.Ack, r.LocalChanged)
+	} else {
+		value, err = o.updates.SyncClipboardLocalChange(ctx, r.Peer, local, r.Ack, r.LocalChanged)
+	}
 	if err == nil {
 		v.Code = "ok"
 		v.Value = value
 	}
-	return v, nil
+	return v, body, nil
 }

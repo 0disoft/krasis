@@ -80,10 +80,10 @@ func decodeClipboardBinary(body io.Reader, length int64, metadata any, format fu
 	return data, nil
 }
 
-func writeClipboardBinary(w http.ResponseWriter, header, data []byte) {
+func writeClipboardBinary(w http.ResponseWriter, header []byte, body *bytes.Reader) {
 	w.Header().Set("Content-Type", clipboardBinaryType)
-	w.Header().Set("Content-Length", strconv.Itoa(len(header)+len(data)))
+	w.Header().Set("Content-Length", strconv.Itoa(len(header)+body.Len()))
 	if _, err := w.Write(header); err == nil {
-		_, _ = w.Write(data)
+		_, _ = body.WriteTo(w)
 	}
 }

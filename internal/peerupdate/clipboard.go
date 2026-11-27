@@ -184,6 +184,24 @@ func (m *Manager) SyncClipboardPayload(peer string, local *ClipboardValue, ack s
 
 // Local copy order is independent of whether its content is shareable.
 func (m *Manager) SyncClipboardLocalChange(ctx context.Context, peer string, local *ClipboardValue, ack string, changed bool) (ClipboardValue, error) {
+	value, err := m.syncClipboardLocalChange(ctx, peer, local, ack, changed)
+	value.Data = bytes.Clone(value.Data)
+	return value, err
+}
+
+// StreamClipboardLocalChange returns a reader over the immutable incoming bytes.
+// The returned metadata has no writable slice, even after the queue is changed.
+func (m *Manager) StreamClipboardLocalChange(ctx context.Context, peer string, local *ClipboardValue, ack string, changed bool) (ClipboardValue, *bytes.Reader, error) {
+	value, err := m.syncClipboardLocalChange(ctx, peer, local, ack, changed)
+	if err != nil || len(value.Data) == 0 {
+		return value, nil, err
+	}
+	body := bytes.NewReader(value.Data)
+	value.Data = nil
+	return value, body, nil
+}
+
+func (m *Manager) syncClipboardLocalChange(ctx context.Context, peer string, local *ClipboardValue, ack string, changed bool) (ClipboardValue, error) {
 	if ctx == nil {
 		return ClipboardValue{}, ErrDenied
 	}
@@ -193,17 +211,11 @@ func (m *Manager) SyncClipboardLocalChange(ctx context.Context, peer string, loc
 	if local != nil {
 		return ClipboardValue{}, m.queueClipboardLocal(ctx, peer, local, prepareClipboardLocal)
 	}
-	value, err := m.clipboardIncomingSnapshot(peer, ack, changed)
-	if err == nil {
-		// The queue owns immutable bytes. Copy for the caller only after the
-		// state locks are released, including when an ACK retires the queue.
-		value.Data = bytes.Clone(value.Data)
-	}
-	return value, err
+	return m.clipboardIncomingSnapshot(peer, ack, changed)
 }
 
-// Internal snapshot only: its Data remains read-only until cloned by the public
-// API. Queue replacement/retirement never mutates an admitted payload's bytes.
+// Internal snapshot only: its Data remains read-only. Queue replacement and
+// retirement never mutate an admitted payload's bytes.
 func (m *Manager) clipboardIncomingSnapshot(peer, ack string, changed bool) (ClipboardValue, error) {
 	if changed {
 		m.mu.Lock()
