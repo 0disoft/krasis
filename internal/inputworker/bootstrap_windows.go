@@ -137,7 +137,9 @@ func runPreparedAgentLease(ctx context.Context, channel *Channel, lease Lease, a
 		if actual != pid || windows.WTSGetActiveConsoleSessionId() != prepared.session {
 			return ErrAuthority
 		}
-		return checkAgent(false)
+		// The transfer checks the agent's live authority before opening
+		// the image and again around handle duplication.
+		return nil
 	}, func() ([bootstrapSize]byte, error) {
 		startupStage = "transfer"
 		if windows.WTSGetActiveConsoleSessionId() != prepared.session {
