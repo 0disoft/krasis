@@ -57,11 +57,13 @@ func connectInstalledLease(ctx context.Context, serviceDigest [sha256.Size]byte,
 	readyRegion := trace.StartRegion(ctx, "krasis.input.lease_ready_wait")
 	profile, readyErr := readInputLeaseReady(channel.stream)
 	readyRegion.End()
-	handoff.Record(ctx, handoff.ReadyWait, time.Since(started))
+	elapsed := time.Since(started)
+	handoff.Record(ctx, handoff.ReadyWait, elapsed)
 	if err := readyErr; err != nil {
 		return nil, connectionFailed("worker_ready", err)
 	}
 	handoff.RecordStartup(ctx, profile)
+	traceLeaseReady(ctx, elapsed, profile)
 	if ctx.Err() != nil {
 		return nil, connectionFailed("worker_ready", ctx.Err())
 	}

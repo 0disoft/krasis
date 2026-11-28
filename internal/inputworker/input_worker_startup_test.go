@@ -5,12 +5,49 @@ import (
 	"context"
 	"errors"
 	"net"
+	"runtime/trace"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/0disoft/krasis/internal/application"
 	"github.com/0disoft/krasis/internal/handoff"
 )
+
+func TestReadyTraceRetainsDetailsAfterHandoffLimit(t *testing.T) {
+	collector := handoff.New(nil)
+	ctx := handoff.WithSession(context.Background(), collector)
+	for i := 0; i < handoff.Limit; i++ {
+		attempt := handoff.Begin(ctx, "receiver", "", "", time.Now())
+		handoff.Finish(attempt, "incomplete")
+	}
+	attempt := handoff.Begin(ctx, "receiver", "", "", time.Now())
+	var profile handoff.StartupProfile
+	profile.Record(handoff.WorkerDesktopReady, 42*time.Millisecond)
+	var wire bytes.Buffer
+	if err := writeStartupReady(&wire, profile); err != nil {
+		t.Fatal(err)
+	}
+	ready, err := readInputLeaseReady(&wire)
+	if err != nil || ready == nil {
+		t.Fatal("READY profile did not round-trip", err)
+	}
+	recorder := trace.NewFlightRecorder(trace.FlightRecorderConfig{})
+	if err := recorder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer recorder.Stop()
+	traceLeaseReady(attempt, 182*time.Millisecond, ready)
+	var output bytes.Buffer
+	if _, err := recorder.WriteTo(&output); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"krasis.input.lease_ready_detail", `"utc":`, `"waitMicros":182000`, "42000"} {
+		if !bytes.Contains(output.Bytes(), []byte(want)) {
+			t.Errorf("READY trace missing %q after handoff limit", want)
+		}
+	}
+}
 
 func TestInputStartupFinalReportRejectsLeaseWithoutLosingRecovery(t *testing.T) {
 	for _, cause := range []error{nil, ErrAuthority, ErrRecovery} {
