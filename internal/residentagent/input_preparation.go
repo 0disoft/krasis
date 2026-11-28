@@ -90,44 +90,50 @@ func (a privilegedAuthorizer) PrepareInput(ctx context.Context, p transport.Auth
 }
 
 func (input *privilegedLeaseInput) prepareIdle(ctx context.Context) (bool, error) {
-	// This also joins preparation before shutdown releases installation pins,
-	// and prevents preparation from competing with an approved active lease.
 	if err := input.mu.LockContext(ctx); err != nil {
 		return false, err
 	}
 	lockedAt := time.Now()
-	defer input.mu.Unlock()
-	if input.stopped || input.closeErr != nil || input.client != nil || input.entryWaiting.Load() != 0 || input.prepare == nil || (!input.expires.IsZero() && !input.expires.After(time.Now())) || ctx.Err() != nil {
+	locked := true
+	defer func() {
+		if locked {
+			input.mu.Unlock()
+		}
+	}()
+	if input.stopped || input.closeErr != nil || input.client != nil || input.entryWaiting.Load() != 0 || input.prepare == nil || input.preparationCancel.Load() != nil || (!input.expires.IsZero() && !input.expires.After(time.Now())) || ctx.Err() != nil {
 		return false, nil
 	}
-	input.cursor.mu.Lock()
-	presenting := input.cursor.cancel != nil
-	input.cursor.mu.Unlock()
-	if presenting && !input.prepareDuringPresentation {
-		// Legacy/serial preparation cannot pass a passive owner. The installed
-		// demand-only endpoint may construct an unbound spare alongside it;
-		// actual entry still joins presentation retirement before any input.
-		return false, nil
+	if !input.separatePreparationEndpoint {
+		input.cursor.mu.Lock()
+		presenting := input.cursor.cancel != nil
+		input.cursor.mu.Unlock()
+		if presenting {
+			return false, nil
+		}
+		input.preparationStarted = lockedAt
+		input.preparationFinished = time.Time{}
+		defer func() { input.preparationFinished = time.Now() }()
 	}
-	input.preparationStarted = lockedAt
-	input.preparationFinished = time.Time{}
 	run, cancel := context.WithCancel(ctx)
 	deadline, _ := run.Deadline()
 	preparation := &preparationCancellation{cancel: cancel, done: make(chan struct{}), deadline: deadline}
 	input.preparationCancel.Store(preparation)
 	defer func() {
-		input.preparationCancel.CompareAndSwap(preparation, nil)
 		cancel()
+		input.preparationCancel.CompareAndSwap(preparation, nil)
 		close(preparation.done)
 	}()
 	// Admission can arrive between the first priority check and publication.
-	// Cancel that race too; input.mu still fences native cleanup and pin disposal.
 	if input.entryWaiting.Load() != 0 {
 		cancel()
 	}
-	// Runs before the earlier Unlock defer. Only preparation and its receipt
-	// own input.mu; the diagnostic callback runs after this helper returns.
-	defer func() { input.preparationFinished = time.Now() }()
+	if input.separatePreparationEndpoint {
+		// Only the service's input endpoint admits a lease and claims a candidate.
+		// Keep the demand registered for shutdown, but release the admission lock
+		// before authenticating and waiting for its independent receipt.
+		input.mu.Unlock()
+		locked = false
+	}
 	return true, input.prepare(run)
 }
 

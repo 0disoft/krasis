@@ -12,7 +12,7 @@ import (
 
 func TestSeparateDemandPreparesDuringPresentationButInputStillJoinsRetirement(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		input := &privilegedLeaseInput{prepareDuringPresentation: true}
+		input := &privilegedLeaseInput{separatePreparationEndpoint: true}
 		prepares, cancels, connects := 0, 0, 0
 		input.prepare = func(context.Context) error { prepares++; return nil }
 		input.cursor.cancel = func() { cancels++ }

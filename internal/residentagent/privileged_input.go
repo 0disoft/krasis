@@ -33,7 +33,7 @@ type privilegedLeaseInput struct {
 	done                                    chan struct{}
 	connect                                 func(context.Context, application.LeaseIdentity, time.Time) (privilegedClient, error)
 	prepare                                 func(context.Context) error
-	prepareDuringPresentation               bool // Only the installed preparation-only endpoint.
+	separatePreparationEndpoint             bool // Only the installed preparation-only endpoint.
 	failed                                  func(error)
 	event                                   func(string)
 	expires                                 time.Time
@@ -91,7 +91,7 @@ func (input *privilegedLeaseInput) open(ctx context.Context, identity applicatio
 		return errors.Join(errPrivilegedInput, err)
 	}
 	started := time.Now()
-	joined := input.finishPreparationForEntry(ctx)
+	joined := !input.separatePreparationEndpoint && input.finishPreparationForEntry(ctx)
 	if err := input.mu.LockContext(ctx); err != nil {
 		handoff.Record(ctx, handoff.OpenLock, time.Since(started))
 		return errors.Join(errPrivilegedInput, err)
@@ -226,6 +226,11 @@ func (input *privilegedLeaseInput) shutdown() error {
 		input.stopped = true
 		input.mu.Unlock()
 		input.close(nil)
+		// Registration is closed. A preparation-only request may still be
+		// retiring its channel without holding the lease admission mutex.
+		if preparation := input.preparationCancel.Load(); preparation != nil {
+			<-preparation.done
+		}
 		input.mu.Lock()
 		input.shutdownErr = input.closeErr
 		input.mu.Unlock()

@@ -84,3 +84,58 @@ func TestEntryCapsLongPreparationAndStillJoinsNativeCleanup(t *testing.T) {
 		}
 	})
 }
+
+func TestInstalledEntryDoesNotWaitForPreparationReceipt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), agent.InputPreparationTimeout)
+		defer cancel()
+		started, canceled, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		disposed := make(chan struct{})
+		input := &privilegedLeaseInput{
+			separatePreparationEndpoint: true,
+			prepare: func(run context.Context) error {
+				close(started)
+				<-run.Done()
+				close(canceled)
+				time.Sleep(40 * time.Millisecond)
+				return run.Err()
+			},
+			connect: func(context.Context, application.LeaseIdentity, time.Time) (privilegedClient, error) {
+				return &testPrivilegedClient{}, nil
+			},
+			dispose: func() error { close(disposed); return nil },
+		}
+		go func() { _, _ = input.prepareIdle(ctx); close(finished) }()
+		<-started
+		begin := time.Now()
+		if prepared, err := input.prepareIdle(ctx); prepared || err != nil {
+			t.Fatal("one pending receipt allowed another preparation", prepared, err)
+		}
+		if err := input.open(ctx, application.LeaseIdentity{SessionID: "s", LeaseID: "l", Epoch: "e"}, begin); err != nil {
+			t.Fatal(err)
+		}
+		if elapsed := time.Since(begin); elapsed != 0 {
+			t.Fatalf("entry waited %s for an independent preparation receipt", elapsed)
+		}
+		select {
+		case <-canceled:
+			t.Fatal("entry canceled a registered demand")
+		default:
+		}
+
+		stopped := make(chan error, 1)
+		go func() { stopped <- input.shutdown() }()
+		<-canceled
+		synctest.Wait()
+		select {
+		case <-disposed:
+			t.Fatal("shutdown released installation pins during preparation cleanup")
+		default:
+		}
+		<-finished
+		if err := <-stopped; err != nil {
+			t.Fatal(err)
+		}
+		<-disposed
+	})
+}
