@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/0disoft/krasis/internal/handoff"
 )
 
 const preparationPipeName = `\\.\pipe\Krasis.Preparation.v1`
@@ -63,7 +65,7 @@ func receivePreparationDemand(ctx context.Context, channel *Channel, admit func(
 		return ErrProtocol
 	}
 	if admit != nil {
-		if err := admit(ctx); err != nil {
+		if err := admit(context.WithValue(ctx, loginGateCallerKey{}, handoff.LoginGatePreparation)); err != nil {
 			return err
 		}
 	}

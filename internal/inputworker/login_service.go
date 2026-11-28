@@ -18,9 +18,28 @@ type loginServiceGate struct {
 	console   func() (loginagent.Console, error)
 	selection func() (loginagent.Selection, error)
 	now       func() time.Time // Optional test clock; production uses time.Now.
+	lastHold  loginGateHold    // Accessed only while holding mu.
 }
 
 type loginAdmissionProfileKey struct{}
+type loginGateCallerKey struct{}
+
+type loginGateHold struct {
+	caller             handoff.LoginGateCaller
+	acquired, released time.Time
+}
+
+func (g *loginServiceGate) clock() func() time.Time {
+	if g.now != nil {
+		return g.now
+	}
+	return time.Now
+}
+
+func (g *loginServiceGate) unlock(caller handoff.LoginGateCaller, acquired time.Time, now func() time.Time) {
+	g.lastHold = loginGateHold{caller: caller, acquired: acquired, released: now()}
+	g.mu.Unlock()
+}
 
 func (g *loginServiceGate) reconcile(ctx context.Context) error {
 	// The single policy poller reads protected metadata without owning input
@@ -32,20 +51,36 @@ func (g *loginServiceGate) reconcile(ctx context.Context) error {
 		selection = loginagent.Selection{}
 	}
 	g.mu.Lock()
-	defer g.mu.Unlock()
+	now := g.clock()
+	defer g.unlock(handoff.LoginGatePolicy, now(), now)
 	return errors.Join(err, g.owner.Reconcile(ctx, selection))
 }
 
 func (g *loginServiceGate) admit(ctx context.Context) error {
 	profile, _ := ctx.Value(loginAdmissionProfileKey{}).(*handoff.ServiceReadinessProfile)
-	now := g.now
-	if now == nil {
-		now = time.Now
-	}
+	now := g.clock()
 	started := now()
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	profile.Record(handoff.ServiceLoginGateWait, now().Sub(started))
+	acquired := now()
+	caller, _ := ctx.Value(loginGateCallerKey{}).(handoff.LoginGateCaller)
+	if caller == handoff.LoginGateUnknown {
+		caller = handoff.LoginGateInput
+	}
+	defer g.unlock(caller, acquired, now)
+	profile.Record(handoff.ServiceLoginGateWait, acquired.Sub(started))
+	// A waiter may encounter several owners. Attribute only the portion
+	// that actually overlapped the last completed hold.
+	if profile != nil && g.lastHold.caller != handoff.LoginGateUnknown {
+		from := started
+		if g.lastHold.acquired.After(from) {
+			from = g.lastHold.acquired
+		}
+		overlap := max(0, min(g.lastHold.released.Sub(from), acquired.Sub(started)))
+		micros := uint32(min(overlap, handoff.Window).Microseconds())
+		if micros != 0 {
+			profile.LoginGateLastHolder, profile.LoginGateOverlapMicros = g.lastHold.caller, micros
+		}
+	}
 	var consoleElapsed time.Duration
 	defer func() { profile.Record(handoff.ServiceLoginConsoleRead, consoleElapsed) }()
 	read := func() (loginagent.Console, error) {

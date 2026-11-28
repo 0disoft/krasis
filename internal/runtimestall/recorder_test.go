@@ -125,10 +125,14 @@ func TestGrantSampleCanReplaceLatencySampleAndPreservesFailureSnapshot(t *testin
 	r.RequestSample()
 	expect("runtime_trace_sample_saved")
 	for range 16 {
-		r.RequestGrantSample()
+		r.RequestGrantSample(slowGrantDelay - time.Millisecond)
 	}
 	expect("runtime_trace_grant_saved")
 	r.RequestSample()
+	for range 16 {
+		r.RequestGrantSample(slowGrantDelay)
+	}
+	expect("runtime_trace_slow_grant_saved")
 	r.Request()
 	expect("runtime_trace_saved")
 	<-r.done

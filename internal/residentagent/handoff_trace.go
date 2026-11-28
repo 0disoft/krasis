@@ -1,19 +1,20 @@
 package residentagent
 
 import (
+	"time"
+
 	"github.com/0disoft/krasis/internal/handoff"
 	"github.com/0disoft/krasis/internal/peer"
 )
 
 type grantTraceObserver struct {
 	next   peer.ControlFlowObserver
-	sample func()
+	sample func(time.Duration)
 }
 
+func (o grantTraceObserver) ObserveInboundGrant(elapsed time.Duration) { o.sample(elapsed) }
+
 func (o grantTraceObserver) ObserveControlFlow(event peer.ControlFlowEvent) {
-	if event == peer.ControlFlowGrantWriteCompleted {
-		o.sample()
-	}
 	if o.next != nil {
 		o.next.ObserveControlFlow(event)
 	}

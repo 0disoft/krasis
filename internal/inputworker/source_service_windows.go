@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/0disoft/krasis/internal/handoff"
 )
 
 const sourcePipeName = `\\.\pipe\Krasis.Source.v1`
@@ -31,7 +33,7 @@ func runSourceService(ctx context.Context, installation *Installation, admit fun
 		if err == nil {
 			var report Report
 			if admit != nil {
-				err = admit(ctx)
+				err = admit(context.WithValue(ctx, loginGateCallerKey{}, handoff.LoginGateSource))
 				err = sourceStartupFailure("admission", report, err)
 			}
 			if err == nil {

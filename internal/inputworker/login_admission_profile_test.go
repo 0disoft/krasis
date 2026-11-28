@@ -12,6 +12,78 @@ import (
 	"github.com/0disoft/krasis/internal/loginagent"
 )
 
+func TestLoginAdmissionAttributesPolicyReadHoldingGate(t *testing.T) {
+	console := loginagent.Console{Session: 1, State: loginagent.UserSession}
+	reading, release := make(chan struct{}), make(chan struct{})
+	owner, err := loginagent.New(loginagent.Dependencies{
+		Read: func() (loginagent.Console, error) {
+			close(reading)
+			<-release
+			return console, nil
+		},
+		Start: func(context.Context, uint32, [32]byte) (loginagent.Worker, error) {
+			return nil, errors.New("already signed-in user started a pre-login worker")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	gate := &loginServiceGate{owner: owner, console: func() (loginagent.Console, error) { return console, nil },
+		selection: func() (loginagent.Selection, error) {
+			return loginagent.Selection{Enabled: true, Profile: [32]byte{1}}, nil
+		}}
+	var micros atomic.Int64
+	waitStarted := make(chan struct{})
+	gate.now = func() time.Time {
+		value := micros.Load()
+		if value == 13_000 {
+			close(waitStarted)
+		}
+		return time.UnixMicro(value)
+	}
+	done := make(chan error, 1)
+	go func() { done <- gate.reconcile(context.Background()) }()
+	<-reading
+	micros.Store(13_000)
+	go func() {
+		<-waitStarted
+		micros.Store(350_000)
+		close(release)
+	}()
+	var profile handoff.StartupProfile
+	ctx := context.WithValue(context.Background(), loginAdmissionProfileKey{}, &profile.ServiceReadiness)
+	if err := gate.admit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	p := profile.ServiceReadiness
+	if p.Micros[handoff.ServiceLoginGateWait] != 337_000 ||
+		p.LoginGateLastHolder != handoff.LoginGatePolicy || p.LoginGateOverlapMicros != 337_000 {
+		t.Fatal("policy read was not attributed to the overlapping gate hold", p)
+	}
+	profile.Record(handoff.ServiceLaunch, time.Millisecond)
+	var wire bytes.Buffer
+	if err := writeStartupReady(&wire, profile); err != nil {
+		t.Fatal(err)
+	}
+	if wire.Len() != startupReadyLoginHolderSize || string(wire.Bytes()[:4]) != "KRDB" {
+		t.Fatal("unexpected readiness envelope")
+	}
+	packet := append([]byte(nil), wire.Bytes()...)
+	wire.WriteByte('S')
+	got, err := readStartupReady(&wire)
+	if err != nil || got == nil || *got != profile || wire.String() != "S" {
+		t.Fatal("round-trip lost attribution or consumed the following frame", got, err)
+	}
+	packet[startupReadyAdmissionSize] = byte(handoff.LoginGatePreparation) + 1
+	if got, err := readStartupReady(bytes.NewReader(packet)); got != nil || err != nil {
+		t.Fatal("invalid holder diagnostics changed readiness", got, err)
+	}
+}
+
 func TestLoginAdmissionSeparatesGateWaitAndFreshConsoleRead(t *testing.T) {
 	var state atomic.Uint32
 	state.Store(uint32(loginagent.UserSession))

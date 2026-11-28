@@ -13,6 +13,7 @@ import (
 
 const Environment = "KRASIS_RUNTIME_TRACE"
 const lifetime = 15 * time.Minute
+const slowGrantDelay = 250 * time.Millisecond
 
 type traceSource interface {
 	Start() error
@@ -25,16 +26,18 @@ type snapshotKind uint8
 const (
 	latencySample snapshotKind = iota
 	grantSample
+	slowGrantSample
 	terminalSnapshot
 )
 
 type Recorder struct {
-	request      chan snapshotKind
-	done         chan struct{}
-	cancel       context.CancelFunc
-	requested    atomic.Bool
-	sampled      atomic.Bool
-	grantSampled atomic.Bool
+	request          chan snapshotKind
+	done             chan struct{}
+	cancel           context.CancelFunc
+	requested        atomic.Bool
+	sampled          atomic.Bool
+	grantSampled     atomic.Bool
+	slowGrantSampled atomic.Bool
 }
 
 // Start is opt-in for this process only; ordinary and service launches stay off.
@@ -52,7 +55,7 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 		return nil
 	}
 	ctx, cancel := context.WithCancel(parent)
-	r := &Recorder{request: make(chan snapshotKind, 3), done: make(chan struct{}), cancel: cancel}
+	r := &Recorder{request: make(chan snapshotKind, 4), done: make(chan struct{}), cancel: cancel}
 	event("runtime_trace_enabled")
 	go func() {
 		defer cancel()
@@ -65,6 +68,8 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 				event(saveFailureCode(err))
 			} else if kind == terminalSnapshot {
 				event("runtime_trace_saved")
+			} else if kind == slowGrantSample {
+				event("runtime_trace_slow_grant_saved")
 			} else if kind == grantSample {
 				event("runtime_trace_grant_saved")
 			} else {
@@ -91,7 +96,8 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 				if kind != terminalSnapshot && r.requested.Load() {
 					continue // A queued sample cannot precede a requested failure.
 				}
-				if kind == latencySample && r.grantSampled.Load() {
+				if (kind == latencySample && r.grantSampled.Load()) ||
+					(kind == grantSample && r.slowGrantSampled.Load()) {
 					continue // Keep the grant sample in the existing trace slot.
 				}
 				writeSnapshot(kind)
@@ -128,14 +134,24 @@ func (r *Recorder) RequestSample() {
 	}
 }
 
-// RequestGrantSample captures the first successful inbound grant even if an
-// earlier latency sample used its slot. Only a terminal failure can replace it.
-func (r *Recorder) RequestGrantSample() {
-	if r == nil || r.requested.Load() || !r.grantSampled.CompareAndSwap(false, true) {
+// RequestGrantSample keeps the first successful inbound grant and lets the
+// first slow grant replace it. A final failure still takes precedence.
+func (r *Recorder) RequestGrantSample(elapsed time.Duration) {
+	if r == nil || r.requested.Load() {
+		return
+	}
+	kind := grantSample
+	if elapsed >= slowGrantDelay {
+		if !r.slowGrantSampled.CompareAndSwap(false, true) {
+			return
+		}
+		r.grantSampled.Store(true)
+		kind = slowGrantSample
+	} else if !r.grantSampled.CompareAndSwap(false, true) {
 		return
 	}
 	select {
-	case r.request <- grantSample:
+	case r.request <- kind:
 	default:
 	}
 }

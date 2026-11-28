@@ -20,12 +20,13 @@ const startupReadyServiceSize = startupReadyWaitSize + 8 + int(handoff.ServiceRe
 const startupReadyNativeSize = startupReadyServiceSize + 48
 const startupReadyImageHashSize = startupReadyNativeSize + 36
 const startupReadyAdmissionSize = startupReadyImageHashSize + 16
+const startupReadyLoginHolderSize = startupReadyAdmissionSize + 8
 
 func writeStartupReady(writer io.Writer, profile handoff.StartupProfile) error {
 	if !profile.Valid() || profile.Measured == 0 {
 		return writeFrame(writer, readyFrame[:])
 	}
-	var data [startupReadyAdmissionSize]byte
+	var data [startupReadyLoginHolderSize]byte
 	copy(data[:5], []byte{'K', 'R', 'D', '2', 2})
 	size := startupReadySize
 	if profile.LoadMeasured {
@@ -93,6 +94,12 @@ func writeStartupReady(writer io.Writer, profile handoff.StartupProfile) error {
 			binary.BigEndian.PutUint32(data[startupReadyImageHashSize+8+i*4:], n)
 		}
 	}
+	if profile.ServiceReadiness.LoginGateLastHolder != handoff.LoginGateUnknown {
+		copy(data[:5], []byte{'K', 'R', 'D', 'B', 11})
+		size = startupReadyLoginHolderSize
+		data[startupReadyAdmissionSize] = byte(profile.ServiceReadiness.LoginGateLastHolder)
+		binary.BigEndian.PutUint32(data[startupReadyAdmissionSize+4:], profile.ServiceReadiness.LoginGateOverlapMicros)
+	}
 	return writeFrame(writer, data[:size])
 }
 
@@ -104,7 +111,8 @@ func readStartupReady(reader io.Reader) (*handoff.StartupProfile, error) {
 	if header == readyFrame {
 		return nil, nil
 	}
-	admission := string(header[:4]) == "KRDA" && header[4] == 10
+	loginHolder := string(header[:4]) == "KRDB" && header[4] == 11
+	admission := loginHolder || string(header[:4]) == "KRDA" && header[4] == 10
 	imageHash := admission || string(header[:4]) == "KRD9" && header[4] == 9
 	native := imageHash || string(header[:4]) == "KRD8" && header[4] == 8
 	service := native || string(header[:4]) == "KRD7" && header[4] == 7
@@ -120,6 +128,8 @@ func readStartupReady(reader io.Reader) (*handoff.StartupProfile, error) {
 	// KRD9. Never buffer beyond this receipt into the following input/report.
 	size := startupReadySize
 	switch {
+	case loginHolder:
+		size = startupReadyLoginHolderSize
 	case admission:
 		size = startupReadyAdmissionSize
 	case imageHash:
@@ -137,7 +147,7 @@ func readStartupReady(reader io.Reader) (*handoff.StartupProfile, error) {
 	case load:
 		size = startupReadyLoadSize
 	}
-	var body [startupReadyAdmissionSize - 8]byte
+	var body [startupReadyLoginHolderSize - 8]byte
 	if n, err := io.ReadFull(reader, body[:size-8]); err != nil {
 		// Preserve EOF at former field boundaries, versus UnexpectedEOF in
 		// a partial field. Native deadline/cancellation errors pass unchanged.
@@ -145,7 +155,7 @@ func readStartupReady(reader io.Reader) (*handoff.StartupProfile, error) {
 			switch n + len(header) {
 			case startupReadySize, startupReadyLoadSize, startupReadyPreparedSize,
 				startupReadyDecisionSize, startupReadyWaitSize, startupReadyServiceSize,
-				startupReadyNativeSize, startupReadyImageHashSize:
+				startupReadyNativeSize, startupReadyImageHashSize, startupReadyAdmissionSize:
 				err = io.EOF
 			}
 		}
@@ -233,6 +243,14 @@ func readStartupReady(reader io.Reader) (*handoff.StartupProfile, error) {
 		for i := range profile.ServiceReadiness.Micros[handoff.ServiceReadinessLegacyStageCount:] {
 			profile.ServiceReadiness.Micros[int(handoff.ServiceReadinessLegacyStageCount)+i] = binary.BigEndian.Uint32(detail[8+i*4:])
 		}
+	}
+	if loginHolder {
+		detail := body[startupReadyAdmissionSize-8 : startupReadyLoginHolderSize-8]
+		if detail[0] == 0 || !zeroBytes(detail[1:4]) {
+			return nil, ErrProtocol
+		}
+		profile.ServiceReadiness.LoginGateLastHolder = handoff.LoginGateCaller(detail[0])
+		profile.ServiceReadiness.LoginGateOverlapMicros = binary.BigEndian.Uint32(detail[4:])
 	}
 	// Numeric diagnostics are not readiness proof. Consume the fixed payload,
 	// but drop invalid/missing measurements without changing a valid receipt.

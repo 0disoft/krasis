@@ -3,6 +3,7 @@ package residentagent
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/0disoft/krasis/internal/handoff"
 	"github.com/0disoft/krasis/internal/peer"
@@ -55,19 +56,22 @@ func TestHandoffTraceSamplesCompletedReceiverGrant(t *testing.T) {
 		t.Fatal("receiver summary requested a late trace")
 	}
 	var calls []peer.ControlFlowEvent
-	var samples int
+	var samples []time.Duration
 	observer := grantTraceObserver{next: traceFlow(func(event peer.ControlFlowEvent) {
-		if event == peer.ControlFlowGrantWriteCompleted && samples != 1 {
+		if event == peer.ControlFlowGrantWriteCompleted && len(samples) != 1 {
 			t.Error("sample was not requested at grant completion")
 		}
 		calls = append(calls, event)
-	}), sample: func() { samples++ }}
+	}), sample: func(elapsed time.Duration) { samples = append(samples, elapsed) }}
 	events := []peer.ControlFlowEvent{peer.ControlFlowGrantWriteOutcomeUnknown, peer.ControlFlowGrantWriteCompleted, peer.ControlFlowEntryCommitted}
 	for _, event := range events {
+		if event == peer.ControlFlowGrantWriteCompleted {
+			observer.ObserveInboundGrant(337 * time.Millisecond)
+		}
 		observer.ObserveControlFlow(event)
 	}
-	if samples != 1 || !slices.Equal(calls, events) {
-		t.Fatalf("samples=%d forwarded=%v", samples, calls)
+	if !slices.Equal(samples, []time.Duration{337 * time.Millisecond}) || !slices.Equal(calls, events) {
+		t.Fatalf("samples=%v forwarded=%v", samples, calls)
 	}
 }
 

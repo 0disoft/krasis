@@ -22,13 +22,30 @@ const (
 // only by the extended readiness receipt, never by lengthening legacy frames.
 const ServiceReadinessLegacyStageCount = ServiceReadyAuthorization + 1
 
+type LoginGateCaller uint8
+
+const (
+	LoginGateUnknown LoginGateCaller = iota
+	LoginGatePolicy
+	LoginGateInput
+	LoginGateSource
+	LoginGatePreparation
+)
+
 type ServiceReadinessProfile struct {
-	Micros   [ServiceReadinessStageCount]uint32 `json:"micros"`
-	Measured uint8                              `json:"measured"`
+	Micros                 [ServiceReadinessStageCount]uint32 `json:"micros"`
+	Measured               uint8                              `json:"measured"`
+	LoginGateLastHolder    LoginGateCaller                    `json:"loginGateLastHolder,omitempty"`
+	LoginGateOverlapMicros uint32                             `json:"loginGateOverlapMicros,omitempty"`
 }
 
 func (p ServiceReadinessProfile) Valid() bool {
 	if p.Measured>>ServiceReadinessStageCount != 0 {
+		return false
+	}
+	if p.LoginGateLastHolder > LoginGatePreparation ||
+		(p.LoginGateLastHolder == LoginGateUnknown) != (p.LoginGateOverlapMicros == 0) ||
+		p.LoginGateOverlapMicros > p.Micros[ServiceLoginGateWait] {
 		return false
 	}
 	for i, n := range p.Micros {

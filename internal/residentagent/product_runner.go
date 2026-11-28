@@ -94,7 +94,7 @@ func productRunner(identities *productidentity.Store, trust *truststore.Store, l
 	return productRunnerWithTrace(identities, trust, log, nil, nil, nil, auxiliary...)
 }
 
-func productRunnerWithTrace(identities *productidentity.Store, trust *truststore.Store, log *productlog.Logger, captureTrace, sampleTrace, sampleGrantTrace func(), auxiliary ...func(context.Context, string, productConnection)) SessionRunner {
+func productRunnerWithTrace(identities *productidentity.Store, trust *truststore.Store, log *productlog.Logger, captureTrace, sampleTrace func(), sampleGrantTrace func(time.Duration), auxiliary ...func(context.Context, string, productConnection)) SessionRunner {
 	profiles := handoff.NewRolling(func(s handoff.Summary) {
 		log.Handoff(s)
 		// Summary emission follows return/cleanup, outside the active input

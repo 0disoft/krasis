@@ -129,7 +129,8 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			return err
 		}
 		dependencies.pairing = &networkPairing{root: lifecycle.Context(), identity: identity, identities: identities, trust: trust}
-		var captureTrace, sampleTrace, sampleGrantTrace func()
+		var captureTrace, sampleTrace func()
+		var sampleGrantTrace func(time.Duration)
 		if traceRecorder != nil {
 			captureTrace, sampleTrace = traceRecorder.Request, traceRecorder.RequestSample
 			sampleGrantTrace = traceRecorder.RequestGrantSample

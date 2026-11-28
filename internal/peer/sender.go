@@ -266,7 +266,8 @@ func (responder *LeaseResponder) HandleLeaseRequest(
 	if command.Kind != transport.ControlLeaseRequest {
 		return errors.New("lease responder requires a lease request")
 	}
-	ctx = handoff.Begin(ctx, "receiver", command.SessionID, command.Epoch, time.Now())
+	requestStarted := time.Now()
+	ctx = handoff.Begin(ctx, "receiver", command.SessionID, command.Epoch, requestStarted)
 	handoff.RequestReceived(ctx, time.Now())
 	rejected := false
 	stage := "coordinator"
@@ -392,6 +393,9 @@ func (responder *LeaseResponder) HandleLeaseRequest(
 			return responder.abortPendingLocked(ctx, fmt.Errorf("%w: %w", ErrInboundGrantWrite, err))
 		}
 		handoff.GrantWritten(ctx, writtenAt)
+		if observer, ok := responder.Observer.(interface{ ObserveInboundGrant(time.Duration) }); ok {
+			observer.ObserveInboundGrant(writtenAt.Sub(requestStarted))
+		}
 		observeControlFlow(responder.Observer, ControlFlowGrantWriteCompleted)
 		return nil
 	})

@@ -166,7 +166,11 @@ func runInputServiceLoop(ctx context.Context, installation *Installation, ready 
 			}
 			if admit != nil {
 				started := time.Now()
-				if err = admit(context.WithValue(ctx, loginAdmissionProfileKey{}, &channel.serviceReadiness)); err != nil {
+				admissionCtx := context.WithValue(ctx, loginAdmissionProfileKey{}, &channel.serviceReadiness)
+				if prepare {
+					admissionCtx = context.WithValue(admissionCtx, loginGateCallerKey{}, handoff.LoginGatePreparation)
+				}
+				if err = admit(admissionCtx); err != nil {
 					if failure := closeInputServiceChannel(channel, err); failure != nil {
 						return failure
 					}
