@@ -37,15 +37,16 @@ type Store struct {
 // ReadTrace records only time spent in fixed trust-read phases. It is safe to
 // snapshot while a bounded monitor is waiting for a blocked filesystem call.
 type ReadTrace struct {
-	mu        sync.Mutex
-	started   time.Time
-	entered   time.Time
-	phase     string
-	step      string
-	detail    string
-	stepStart time.Time
-	durations map[string]time.Duration
-	attempts  int
+	mu          sync.Mutex
+	started     time.Time
+	entered     time.Time
+	phase       string
+	step        string
+	detail      string
+	stepStart   time.Time
+	detailStart time.Time
+	durations   map[string]time.Duration
+	attempts    int
 }
 
 type ReadTraceSnapshot struct {
@@ -90,18 +91,39 @@ func (trace *ReadTrace) enterStep(step string) {
 // A detail identifies the fixed operation currently running within a timed step.
 // The enclosing step keeps its full duration for comparisons across builds.
 func (trace *ReadTrace) enterDetail(detail string) {
+	trace.setDetail(detail, false)
+}
+
+func (trace *ReadTrace) enterTimedDetail(detail string) {
+	trace.setDetail(detail, true)
+}
+
+func (trace *ReadTrace) setDetail(detail string, timed bool) {
 	if trace == nil {
 		return
 	}
 	trace.mu.Lock()
 	defer trace.mu.Unlock()
 	if trace.step != "" {
+		now := time.Now()
+		trace.finishDetail(now)
 		trace.detail = detail
+		if timed {
+			trace.detailStart = now
+		}
 	}
 }
 
-func (trace *ReadTrace) finishStep(now time.Time) {
+func (trace *ReadTrace) finishDetail(now time.Time) {
+	if !trace.detailStart.IsZero() {
+		trace.durations[trace.detail] += now.Sub(trace.detailStart)
+		trace.detailStart = time.Time{}
+	}
 	trace.detail = ""
+}
+
+func (trace *ReadTrace) finishStep(now time.Time) {
+	trace.finishDetail(now)
 	if trace.step != "" {
 		trace.durations[trace.step] += now.Sub(trace.stepStart)
 		trace.step = ""
@@ -137,6 +159,9 @@ func (trace *ReadTrace) Snapshot() ReadTraceSnapshot {
 	}
 	if trace.detail != "" {
 		snapshot.Phase = trace.detail
+		if !trace.detailStart.IsZero() {
+			snapshot.Durations[trace.detail] += now.Sub(trace.detailStart)
+		}
 	}
 	if trace.phase != "" {
 		snapshot.Durations[trace.phase] += now.Sub(trace.entered)

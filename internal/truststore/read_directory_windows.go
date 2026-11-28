@@ -16,7 +16,7 @@ func (store *Store) openReadDirectory(trace *ReadTrace) (*securefs.Directory, er
 	trace.enterStep("prelock_parent_acl")
 	var observe func(string)
 	if trace != nil {
-		observe = func(step string) { trace.enterDetail("prelock_parent_" + step) }
+		observe = func(step string) { trace.enterTimedDetail("prelock_parent_" + step) }
 	}
 	if _, err := peercredentials.ValidateSecurityDirectoryObserved(filepath.Dir(store.directory), observe); err != nil {
 		return nil, fmt.Errorf("validate trust store parent security: %w", err)

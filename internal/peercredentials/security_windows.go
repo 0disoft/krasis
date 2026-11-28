@@ -106,28 +106,24 @@ func ValidateSecurityDirectoryObserved(directory string, observe func(string)) (
 	if err != nil {
 		return "", err
 	}
-	if observe != nil {
-		observe("reparse")
-	}
 	// OBJ_DONT_REPARSE rejects reparses throughout the NT lookup. Validate
 	// metadata and ACL on that same handle instead of walking the path and
 	// reopening it for Lstat and GetNamedSecurityInfo on every trust tick.
-	dir, err := securefs.OpenReadDirectory(absolute)
+	dir, err := securefs.OpenReadDirectoryObserved(absolute, observe)
 	if err != nil {
 		if errors.Is(err, securefs.ErrUnsafePath) {
 			return "", fmt.Errorf("%w: unsafe security directory", ErrInsecurePrivateKey)
 		}
 		return "", err
 	}
-	defer dir.Close()
-	if observe != nil {
-		observe("acl_query")
-	}
-	if err := ValidateSecurityDirectoryHandle(dir.Handle()); err != nil {
+	defer func() {
+		if observe != nil {
+			observe("close")
+		}
+		_ = dir.Close()
+	}()
+	if err := validateSecurityDirectoryHandle(dir.Handle(), observe); err != nil {
 		return "", fmt.Errorf("%w: security directory: %v", ErrInsecurePrivateKey, err)
-	}
-	if observe != nil {
-		observe("acl_check")
 	}
 	return absolute, nil
 }
@@ -178,8 +174,15 @@ func ProtectSecurityDirectoryHandle(handle uintptr) error {
 }
 
 func ValidateSecurityDirectoryHandle(handle uintptr) error {
+	return validateSecurityDirectoryHandle(handle, nil)
+}
+
+func validateSecurityDirectoryHandle(handle uintptr, observe func(string)) error {
 	if handle == 0 {
 		return errors.New("security directory handle is required")
+	}
+	if observe != nil {
+		observe("info")
 	}
 	var info syscall.ByHandleFileInformation
 	if err := syscall.GetFileInformationByHandle(syscall.Handle(handle), &info); err != nil {
@@ -188,7 +191,7 @@ func ValidateSecurityDirectoryHandle(handle uintptr) error {
 	if info.FileAttributes&fileAttributeReparsePoint != 0 || info.FileAttributes&syscall.FILE_ATTRIBUTE_DIRECTORY == 0 {
 		return fmt.Errorf("%w: security handle is not a real directory", ErrInsecurePrivateKey)
 	}
-	return validateExactCurrentUserDACLHandle(handle, objectInheritACE|containerInheritACE)
+	return validateExactCurrentUserDACLHandleObserved(handle, objectInheritACE|containerInheritACE, observe)
 }
 
 func ValidateSecurityFileHandle(file *os.File) error {
@@ -273,10 +276,6 @@ func currentUserDACL(directory bool) (*windowsACL, unsafe.Pointer, error) {
 		return nil, nil, errors.New("generated security descriptor has no DACL")
 	}
 	return dacl, descriptor, nil
-}
-
-func validateExactCurrentUserDACLHandle(handle uintptr, expectedFlags byte) error {
-	return validateExactCurrentUserDACLHandleObserved(handle, expectedFlags, nil)
 }
 
 func validateExactCurrentUserDACLHandleObserved(handle uintptr, expectedFlags byte, observe func(string)) error {

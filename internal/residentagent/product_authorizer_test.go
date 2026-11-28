@@ -3,6 +3,7 @@ package residentagent
 import (
 	"context"
 	"errors"
+	"runtime"
 	"testing"
 	"time"
 
@@ -46,6 +47,20 @@ func TestProductAuthorizerChecksCurrentPolicyAndCreatesFreshLeases(t *testing.T)
 	for _, step := range []string{"prelock", "lock", "store_read", "certificate", "certificate_match"} {
 		if _, ok := (*profiles[0].TrustRead)[step]; !ok {
 			t.Errorf("missing observed step %q", step)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		read := *profiles[0].TrustRead
+		var children uint32
+		for _, step := range []string{"reparse", "open_info", "info", "owner", "acl_query", "acl_check", "close"} {
+			micros, ok := read["prelock_parent_"+step]
+			if !ok {
+				t.Errorf("missing parent directory timing %q", step)
+			}
+			children += micros
+		}
+		if children > read["prelock_parent_acl"] {
+			t.Fatal("parent directory timings exceed the enclosing span", read)
 		}
 	}
 	second, accepted, err := authorizer.AuthorizeLease(ctx, peer, "session", "epoch", now)

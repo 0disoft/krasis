@@ -111,28 +111,37 @@ type Directory struct {
 }
 
 func OpenDirectory(path string) (*Directory, error) {
-	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess|deleteAccess|writeDAC, fileShareRead|fileShareWrite|fileShareDelete)
+	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess|deleteAccess|writeDAC, fileShareRead|fileShareWrite|fileShareDelete, nil)
 }
 
 // OpenReadDirectory opens a verified directory without requesting DELETE or
 // WRITE_DAC. Read-only inspections remain compatible with a live process's
 // working-directory handle, which need not allow delete sharing.
 func OpenReadDirectory(path string) (*Directory, error) {
-	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess, fileShareRead|fileShareWrite|fileShareDelete)
+	return OpenReadDirectoryObserved(path, nil)
+}
+
+// OpenReadDirectoryObserved marks the open and metadata query on the same
+// read-only handle used by OpenReadDirectory.
+func OpenReadDirectoryObserved(path string, observe func(string)) (*Directory, error) {
+	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess, fileShareRead|fileShareWrite|fileShareDelete, observe)
 }
 
 // OpenPinnedReadDirectory keeps the checked directory name stable until Close.
 func OpenPinnedReadDirectory(path string) (*Directory, error) {
-	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess, fileShareRead|fileShareWrite)
+	return openDirectory(path, standardRightsRead|fileListDirectory|fileReadAttributes|synchronizeAccess, fileShareRead|fileShareWrite, nil)
 }
 
-func openDirectory(path string, access, share uint32) (*Directory, error) {
+func openDirectory(path string, access, share uint32, observe func(string)) (*Directory, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
 	if filepath.VolumeName(absolute) == "" || strings.HasPrefix(absolute, `\\`) {
 		return nil, ErrUnsafePath
+	}
+	if observe != nil {
+		observe("reparse")
 	}
 	handle, err := ntCreateWithShare(
 		syscall.InvalidHandle,
@@ -144,6 +153,9 @@ func openDirectory(path string, access, share uint32) (*Directory, error) {
 	)
 	if err != nil {
 		return nil, fmt.Errorf("open secure directory: %w", err)
+	}
+	if observe != nil {
+		observe("open_info")
 	}
 	var info syscall.ByHandleFileInformation
 	if err := syscall.GetFileInformationByHandle(handle, &info); err != nil {

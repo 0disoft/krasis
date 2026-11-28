@@ -29,6 +29,7 @@ func sessionTrustFailure(code string) error {
 
 var trustReadPhases = [...]string{
 	"prelock", "prelock_parent_acl", "prelock_parent_reparse", "prelock_parent_stat",
+	"prelock_parent_open_info", "prelock_parent_info", "prelock_parent_owner", "prelock_parent_close",
 	"prelock_parent_acl_query", "prelock_parent_acl_check", "prelock_directory_lstat", "prelock_directory_acl",
 	"prelock_directory_open", "prelock_lockfile_open", "prelock_lockfile_acl",
 	"prelock_lockfile_info", "prelock_lockfile_owner", "prelock_lockfile_acl_query", "prelock_lockfile_acl_check",
