@@ -15,14 +15,20 @@ import (
 func TestLoginAdmissionAttributesPolicyReadHoldingGate(t *testing.T) {
 	console := loginagent.Console{Session: 1, State: loginagent.UserSession}
 	reading, release := make(chan struct{}), make(chan struct{})
+	worker := &serviceLoginWorker{done: make(chan struct{})}
+	beforeLogin := true
 	owner, err := loginagent.New(loginagent.Dependencies{
 		Read: func() (loginagent.Console, error) {
+			if beforeLogin {
+				return loginagent.Console{Session: 1, State: loginagent.BeforeLogin}, nil
+			}
 			close(reading)
 			<-release
 			return console, nil
 		},
-		Start: func(context.Context, uint32, [32]byte) (loginagent.Worker, error) {
-			return nil, errors.New("already signed-in user started a pre-login worker")
+		Start: func(ctx context.Context, _ uint32, _ [32]byte) (loginagent.Worker, error) {
+			worker.ctx = ctx
+			return worker, nil
 		},
 	})
 	if err != nil {
@@ -33,11 +39,16 @@ func TestLoginAdmissionAttributesPolicyReadHoldingGate(t *testing.T) {
 		selection: func() (loginagent.Selection, error) {
 			return loginagent.Selection{Enabled: true, Profile: [32]byte{1}}, nil
 		}}
+	if err := gate.reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	beforeLogin = false
 	var micros atomic.Int64
 	waitStarted := make(chan struct{})
 	gate.now = func() time.Time {
 		value := micros.Load()
 		if value == 13_000 {
+			micros.Store(350_000)
 			close(waitStarted)
 		}
 		return time.UnixMicro(value)
@@ -48,7 +59,6 @@ func TestLoginAdmissionAttributesPolicyReadHoldingGate(t *testing.T) {
 	micros.Store(13_000)
 	go func() {
 		<-waitStarted
-		micros.Store(350_000)
 		close(release)
 	}()
 	var profile handoff.StartupProfile

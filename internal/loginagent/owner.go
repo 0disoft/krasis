@@ -53,6 +53,8 @@ type Worker interface {
 }
 
 type Dependencies struct {
+	// Read observes the console without changing authority. An idle policy
+	// poll can call it concurrently with foreground admission.
 	Read func() (Console, error)
 	// Start must validate the protected grant, fixed image, actual console and
 	// child token independently. It must return promptly on cancellation and
@@ -85,6 +87,29 @@ func New(deps Dependencies) (*Owner, error) {
 		return nil, ErrInvalid
 	}
 	return &Owner{deps: deps}, nil
+}
+
+// PollIdle checks whether an idle owner can skip reconciliation. The console
+// query runs outside the lifetime locks. Only a negative observation can
+// finish the poll, and only while there is still no worker to retire.
+func (o *Owner) PollIdle(ctx context.Context, selection Selection) (bool, error) {
+	if o == nil || ctx == nil || !selection.Enabled || selection.Profile == ([32]byte{}) || ctx.Err() != nil || !o.idle() {
+		return false, nil
+	}
+	console, err := o.deps.Read()
+	if (err == nil && console.eligible()) || !o.idle() {
+		return false, nil
+	}
+	if err != nil || console.State == Unknown || console.State > UserSession {
+		return true, ErrObservation
+	}
+	return true, ctx.Err()
+}
+
+func (o *Owner) idle() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.worker == nil && !o.fenced && !o.closed
 }
 
 func (o *Owner) Reconcile(ctx context.Context, selection Selection) error {

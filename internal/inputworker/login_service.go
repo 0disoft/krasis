@@ -10,8 +10,8 @@ import (
 	"github.com/0disoft/krasis/internal/loginagent"
 )
 
-// The same gate serializes console polling and admission of an authenticated
-// user agent. No ordinary lease may run until pre-login retirement is confirmed.
+// The gate serializes pre-login owner transitions and authenticated input
+// admission. No ordinary lease may run until pre-login retirement is confirmed.
 type loginServiceGate struct {
 	mu        sync.Mutex
 	owner     *loginagent.Owner
@@ -49,6 +49,9 @@ func (g *loginServiceGate) reconcile(ctx context.Context) error {
 	selection, err := g.selection()
 	if err != nil {
 		selection = loginagent.Selection{}
+	}
+	if idle, pollErr := g.owner.PollIdle(ctx, selection); idle {
+		return pollErr
 	}
 	g.mu.Lock()
 	now := g.clock()
