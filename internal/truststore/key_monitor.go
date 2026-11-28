@@ -31,10 +31,16 @@ func (monitor *PeerPolicyMonitor) CheckAnchor(now time.Time, trace *ReadTrace) e
 }
 
 func (monitor *PeerPolicyMonitor) InboundControlAllowed(peer transport.AuthenticatedPeerContext, now time.Time) (bool, error) {
+	return monitor.InboundControlAllowedTraced(peer, now, nil)
+}
+
+// InboundControlAllowedTraced uses the same locked permission check and
+// optionally records its filesystem phases.
+func (monitor *PeerPolicyMonitor) InboundControlAllowedTraced(peer transport.AuthenticatedPeerContext, now time.Time, trace *ReadTrace) (bool, error) {
 	if monitor == nil || peer != monitor.peer {
 		return false, ErrPeerCertificateUnavailable
 	}
-	return monitor.currentPolicy(now, nil)
+	return monitor.currentPolicy(now, trace)
 }
 
 func (monitor *PeerPolicyMonitor) currentPolicy(now time.Time, trace *ReadTrace) (bool, error) {

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0disoft/krasis/internal/handoff"
 	"github.com/0disoft/krasis/internal/transport"
 )
 
@@ -31,9 +32,21 @@ func TestProductAuthorizerChecksCurrentPolicyAndCreatesFreshLeases(t *testing.T)
 		t.Fatal(err)
 	}
 	authorizer := productAuthorizer{policy}
-	first, accepted, err := authorizer.AuthorizeLease(ctx, peer, "session", "epoch", now)
+	var profiles []handoff.Summary
+	session := handoff.WithSession(ctx, handoff.New(func(s handoff.Summary) { profiles = append(profiles, s) }))
+	firstAttempt := handoff.Begin(session, "receiver", "session", "epoch", now)
+	first, accepted, err := authorizer.AuthorizeLease(firstAttempt, peer, "session", "epoch", now)
 	if err != nil || !accepted || len(first) != 32 {
 		t.Fatal("first lease", accepted, err)
+	}
+	handoff.Finish(firstAttempt, "ok")
+	if len(profiles) != 1 || profiles[0].TrustRead == nil || !profiles[0].Valid() {
+		t.Fatal("missing or invalid inbound profile", profiles)
+	}
+	for _, step := range []string{"prelock", "lock", "store_read", "certificate", "certificate_match"} {
+		if _, ok := (*profiles[0].TrustRead)[step]; !ok {
+			t.Errorf("missing observed step %q", step)
+		}
 	}
 	second, accepted, err := authorizer.AuthorizeLease(ctx, peer, "session", "epoch", now)
 	if err != nil || !accepted || first == second {
@@ -42,8 +55,13 @@ func TestProductAuthorizerChecksCurrentPolicyAndCreatesFreshLeases(t *testing.T)
 	if _, err := store.Update(peer.CertificateSHA256, "peer", false, now); err != nil {
 		t.Fatal(err)
 	}
-	if lease, accepted, err := authorizer.AuthorizeLease(ctx, peer, "session", "epoch", now); err != nil || accepted || lease != "" {
+	denied := handoff.Begin(session, "receiver", "session", "next", now)
+	if lease, accepted, err := authorizer.AuthorizeLease(denied, peer, "session", "next", now); err != nil || accepted || lease != "" {
 		t.Fatal("withdrawn grant accepted", accepted, err)
+	}
+	handoff.Finish(denied, "error")
+	if len(profiles) != 2 || profiles[1].TrustRead == nil {
+		t.Fatal("missing trace for the independently checked denied request", profiles)
 	}
 	cancel()
 	if _, _, err := (productAuthorizer{}).AuthorizeLease(ctx, peer, "session", "epoch", now); !errors.Is(err, context.Canceled) {

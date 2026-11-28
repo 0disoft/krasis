@@ -350,7 +350,14 @@ func (authorizer productAuthorizer) AuthorizeLease(ctx context.Context, peer tra
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
-	allowed, err := authorizer.policy.InboundControlAllowed(peer, now)
+	var trustTrace *truststore.ReadTrace
+	if handoff.HasAttempt(ctx) {
+		trustTrace = truststore.NewReadTrace()
+	}
+	allowed, err := authorizer.policy.InboundControlAllowedTraced(peer, now, trustTrace)
+	if trustTrace != nil {
+		handoff.RecordTrustRead(ctx, trustTrace.Snapshot().Durations)
+	}
 	if err != nil {
 		return "", false, err
 	}

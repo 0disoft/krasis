@@ -89,6 +89,7 @@ type Summary struct {
 	End                     string                  `json:"end"`
 	Incomplete              bool                    `json:"incomplete"`
 	Startup                 *StartupProfile         `json:"startup,omitempty"`
+	TrustRead               *TrustReadProfile       `json:"trustRead,omitempty"`
 	Capture                 *CaptureProfile         `json:"capture,omitempty"`
 	Focus                   *FocusProfile           `json:"focus,omitempty"`
 	Exchange                *ExchangeProfile        `json:"exchange,omitempty"`
@@ -104,6 +105,9 @@ type Summary struct {
 }
 
 func (s Summary) Valid() bool {
+	if s.TrustRead != nil && !s.TrustRead.valid(s.Role) {
+		return false
+	}
 	if s.Cadence != nil && !s.Cadence.Valid() {
 		return false
 	}
