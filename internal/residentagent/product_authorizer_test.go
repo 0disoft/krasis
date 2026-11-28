@@ -52,12 +52,15 @@ func TestProductAuthorizerChecksCurrentPolicyAndCreatesFreshLeases(t *testing.T)
 	if runtime.GOOS == "windows" {
 		read := *profiles[0].TrustRead
 		var children uint32
-		for _, step := range []string{"reparse", "open_info", "info", "owner", "acl_query", "acl_check", "close"} {
+		for _, step := range []string{"reparse", "open_info", "owner", "acl_query", "acl_check", "close"} {
 			micros, ok := read["prelock_parent_"+step]
 			if !ok {
 				t.Errorf("missing parent directory timing %q", step)
 			}
 			children += micros
+		}
+		if _, ok := read["prelock_parent_info"]; ok {
+			t.Fatal("parent directory metadata was checked twice", read)
 		}
 		if children > read["prelock_parent_acl"] {
 			t.Fatal("parent directory timings exceed the enclosing span", read)

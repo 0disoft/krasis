@@ -122,7 +122,9 @@ func ValidateSecurityDirectoryObserved(directory string, observe func(string)) (
 		}
 		_ = dir.Close()
 	}()
-	if err := validateSecurityDirectoryHandle(dir.Handle(), observe); err != nil {
+	// The secure open checked directory and reparse attributes on this exact
+	// handle. Only the fresh DACL check remains before releasing it.
+	if err := validateExactCurrentUserDACLHandleObserved(dir.Handle(), objectInheritACE|containerInheritACE, observe); err != nil {
 		return "", fmt.Errorf("%w: security directory: %v", ErrInsecurePrivateKey, err)
 	}
 	return absolute, nil
@@ -174,15 +176,8 @@ func ProtectSecurityDirectoryHandle(handle uintptr) error {
 }
 
 func ValidateSecurityDirectoryHandle(handle uintptr) error {
-	return validateSecurityDirectoryHandle(handle, nil)
-}
-
-func validateSecurityDirectoryHandle(handle uintptr, observe func(string)) error {
 	if handle == 0 {
 		return errors.New("security directory handle is required")
-	}
-	if observe != nil {
-		observe("info")
 	}
 	var info syscall.ByHandleFileInformation
 	if err := syscall.GetFileInformationByHandle(syscall.Handle(handle), &info); err != nil {
@@ -191,7 +186,7 @@ func validateSecurityDirectoryHandle(handle uintptr, observe func(string)) error
 	if info.FileAttributes&fileAttributeReparsePoint != 0 || info.FileAttributes&syscall.FILE_ATTRIBUTE_DIRECTORY == 0 {
 		return fmt.Errorf("%w: security handle is not a real directory", ErrInsecurePrivateKey)
 	}
-	return validateExactCurrentUserDACLHandleObserved(handle, objectInheritACE|containerInheritACE, observe)
+	return validateExactCurrentUserDACLHandleObserved(handle, objectInheritACE|containerInheritACE, nil)
 }
 
 func ValidateSecurityFileHandle(file *os.File) error {
