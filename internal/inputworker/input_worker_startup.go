@@ -34,26 +34,48 @@ func traceLeaseReady(ctx context.Context, elapsed time.Duration, profile *handof
 }
 
 func readInputWorkerStartup(reader io.Reader) (*handoff.StartupProfile, Report, bool, error) {
+	return readInputWorkerStartupTraced(reader, nil)
+}
+
+type readyReadTrace func(string) func(error)
+
+func (start readyReadTrace) begin(stage string) func(error) {
+	if start == nil {
+		return func(error) {}
+	}
+	return start(stage)
+}
+
+func readInputWorkerStartupTraced(reader io.Reader, start readyReadTrace) (*handoff.StartupProfile, Report, bool, error) {
 	var prefix [8]byte
-	if _, err := io.ReadFull(reader, prefix[:]); err != nil {
+	endHeader := start.begin("agent-ready-header-read")
+	_, err := io.ReadFull(reader, prefix[:])
+	endHeader(err)
+	if err != nil {
 		_, err = receipt(Report{}, errors.Join(ErrProtocol, err))
 		return nil, Report{}, false, err
 	}
-	reader = io.MultiReader(bytes.NewReader(prefix[:]), reader)
 	if string(prefix[:4]) != "KRR1" {
-		profile, err := readStartupReady(reader)
+		profile, err := readStartupReadyBody(reader, prefix, start)
 		return profile, Report{}, false, err
 	}
+	endReport := start.begin("agent-ready-retirement-read")
+	reader = io.MultiReader(bytes.NewReader(prefix[:]), reader)
 	report, err := readReport(reader)
 	report, err = receipt(report, err)
 	if report.Source != nil || report.Completed != 0 || report.Recovery != (application.ReleaseReport{}) {
 		err = errors.Join(err, ErrProtocol, ErrRecovery)
 	}
+	endReport(err)
 	return nil, report, true, err
 }
 
 func readInputLeaseReady(reader io.Reader) (*handoff.StartupProfile, error) {
-	profile, _, finished, err := readInputWorkerStartup(reader)
+	return readInputLeaseReadyTraced(reader, nil)
+}
+
+func readInputLeaseReadyTraced(reader io.Reader, start readyReadTrace) (*handoff.StartupProfile, error) {
+	profile, _, finished, err := readInputWorkerStartupTraced(reader, start)
 	if finished && !errors.Is(err, ErrRecovery) && !errors.Is(err, ErrProtocol) {
 		return nil, errors.Join(ErrStartupRetired, err)
 	}

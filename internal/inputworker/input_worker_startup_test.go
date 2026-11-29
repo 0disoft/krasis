@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
+	"os"
 	"runtime/trace"
+	"slices"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -13,6 +16,53 @@ import (
 	"github.com/0disoft/krasis/internal/application"
 	"github.com/0disoft/krasis/internal/handoff"
 )
+
+func TestAgentReadyReadTraceSeparatesHeaderBodyAndDecode(t *testing.T) {
+	packet := startupBatchPacket(t)
+	for _, tc := range []struct {
+		name   string
+		reader io.Reader
+		want   []string
+	}{
+		{
+			name:   "header timeout",
+			reader: iotest.ErrReader(os.ErrDeadlineExceeded),
+			want:   []string{"agent-ready-header-read begin", "agent-ready-header-read timeout"},
+		},
+		{
+			name:   "body timeout",
+			reader: io.MultiReader(bytes.NewReader(packet[:8]), iotest.ErrReader(os.ErrDeadlineExceeded)),
+			want: []string{"agent-ready-header-read begin", "agent-ready-header-read ok",
+				"agent-ready-body-read begin", "agent-ready-body-read timeout"},
+		},
+		{
+			name:   "success",
+			reader: bytes.NewReader(packet),
+			want: []string{"agent-ready-header-read begin", "agent-ready-header-read ok",
+				"agent-ready-body-read begin", "agent-ready-body-read ok",
+				"agent-ready-body-decode begin", "agent-ready-body-decode ok"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var events []string
+			profile, err := readInputLeaseReadyTraced(tc.reader, func(stage string) func(error) {
+				return beginReadyTrace(func(event readyTraceEvent) {
+					events = append(events, event.stage+" "+event.outcome)
+				}, readyAgentPipe, stage, 0)
+			})
+			if tc.name == "success" {
+				if profile == nil || err != nil {
+					t.Fatal("diagnostic read did not return the startup profile", err)
+				}
+			} else if profile != nil || !errors.Is(err, ErrProtocol) || !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatal("diagnostic read changed the timeout result", profile, err)
+			}
+			if !slices.Equal(events, tc.want) {
+				t.Fatalf("events = %v, want %v", events, tc.want)
+			}
+		})
+	}
+}
 
 func TestReadyTraceRetainsDetailsAfterHandoffLimit(t *testing.T) {
 	collector := handoff.New(nil)

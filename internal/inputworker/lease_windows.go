@@ -56,7 +56,14 @@ func connectInstalledLease(ctx context.Context, serviceDigest [sha256.Size]byte,
 	started = time.Now()
 	readyRegion := trace.StartRegion(ctx, "krasis.input.lease_ready_wait")
 	endReadyRead := traceReadyPhase(readyAgentPipe, "agent-ready-read", 0)
-	profile, readyErr := readInputLeaseReady(channel.stream)
+	profile, readyErr := readInputLeaseReadyTraced(channel.stream, func(stage string) func(error) {
+		region := trace.StartRegion(ctx, stage)
+		end := traceReadyPhase(readyAgentPipe, stage, 0)
+		return func(err error) {
+			end(err)
+			region.End()
+		}
+	})
 	endReadyRead(readyErr)
 	readyRegion.End()
 	elapsed := time.Since(started)

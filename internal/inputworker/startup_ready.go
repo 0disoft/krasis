@@ -108,6 +108,10 @@ func readStartupReady(reader io.Reader) (*handoff.StartupProfile, error) {
 	if _, err := io.ReadFull(reader, header[:]); err != nil {
 		return nil, errors.Join(ErrProtocol, err)
 	}
+	return readStartupReadyBody(reader, header, nil)
+}
+
+func readStartupReadyBody(reader io.Reader, header [8]byte, start readyReadTrace) (_ *handoff.StartupProfile, result error) {
 	if header == readyFrame {
 		return nil, nil
 	}
@@ -148,7 +152,10 @@ func readStartupReady(reader io.Reader) (*handoff.StartupProfile, error) {
 		size = startupReadyLoadSize
 	}
 	var body [startupReadyLoginHolderSize - 8]byte
-	if n, err := io.ReadFull(reader, body[:size-8]); err != nil {
+	endBody := start.begin("agent-ready-body-read")
+	n, err := io.ReadFull(reader, body[:size-8])
+	endBody(err)
+	if err != nil {
 		// Preserve EOF at former field boundaries, versus UnexpectedEOF in
 		// a partial field. Native deadline/cancellation errors pass unchanged.
 		if err == io.ErrUnexpectedEOF {
@@ -161,6 +168,8 @@ func readStartupReady(reader io.Reader) (*handoff.StartupProfile, error) {
 		}
 		return nil, errors.Join(ErrProtocol, err)
 	}
+	endDecode := start.begin("agent-ready-body-decode")
+	defer func() { endDecode(result) }()
 	payload := body[:startupReadySize-8]
 	profile := &handoff.StartupProfile{Schema: 1, Measured: header[5]}
 	for i := range profile.Micros {
