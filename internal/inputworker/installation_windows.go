@@ -58,24 +58,26 @@ func LoadWorkerInstallation() (*Installation, error) {
 }
 
 func loadFixedInstallation(worker bool) (*Installation, error) {
-	return loadFixedInstallationWithPin(worker, nil)
+	return loadFixedInstallationWithPin(worker, nil, installationTrace{})
 }
 
-func loadFixedInstallationWithPin(worker bool, verifiedPin *os.File) (*Installation, error) {
+func loadFixedInstallationWithPin(worker bool, verifiedPin *os.File, trace installationTrace) (*Installation, error) {
+	endFolder := trace.at("known-folder").begin()
 	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	endFolder(err)
 	if err != nil {
 		return nil, ErrAuthority
 	}
-	return loadInstallationDirectoryMode(filepath.Join(root, "Krasis"), filepath.Join(root, "Krasis", "Input"), worker, verifiedPin)
+	return loadInstallationDirectoryMode(filepath.Join(root, "Krasis"), filepath.Join(root, "Krasis", "Input"), worker, verifiedPin, trace)
 }
 
 // Private directory selection is shared with the elevated installer for its
 // three fixed staging locations. It is never selected by service/agent IPC.
 func loadInstallationDirectory(root, directory string) (*Installation, error) {
-	return loadInstallationDirectoryMode(root, directory, false, nil)
+	return loadInstallationDirectoryMode(root, directory, false, nil, installationTrace{})
 }
 
-func loadInstallationDirectoryMode(root, directory string, worker bool, verifiedPin *os.File) (*Installation, error) {
+func loadInstallationDirectoryMode(root, directory string, worker bool, verifiedPin *os.File, trace installationTrace) (*Installation, error) {
 	started := time.Now()
 	installation := &Installation{workerPending: worker}
 	accepted := false
@@ -84,23 +86,29 @@ func loadInstallationDirectoryMode(root, directory string, worker bool, verified
 			_ = installation.Close()
 		}
 	}()
-	for _, path := range []string{root, directory} {
-		file, err := openProtected(path, true)
+	for _, dir := range [...]struct{ path, stage string }{{root, "root"}, {directory, "input-dir"}} {
+		file, err := trace.at(dir.stage).openProtected(dir.path, true)
 		if err != nil {
 			return nil, err
 		}
 		installation.files = append(installation.files, file)
 	}
-	metadata, err := openProtected(filepath.Join(directory, "INPUT-INSTALL.json"), false)
+	recordTrace := trace.at("record")
+	metadata, err := recordTrace.openProtected(filepath.Join(directory, "INPUT-INSTALL.json"), false)
 	if err != nil {
 		return nil, err
 	}
 	installation.files = append(installation.files, metadata)
+	endRead := recordTrace.at("read").begin()
 	data, err := io.ReadAll(io.LimitReader(metadata, 4097))
 	if err != nil || len(data) > 4096 {
+		endRead(ErrAuthority)
 		return nil, ErrAuthority
 	}
+	endRead(nil)
+	endDecode := recordTrace.at("decode").begin()
 	agent, service, err := decodeInstallation(data)
+	endDecode(err)
 	if err != nil {
 		return nil, ErrAuthority
 	}
@@ -111,7 +119,7 @@ func loadInstallationDirectoryMode(root, directory string, worker bool, verified
 		var file *os.File
 		var timing imageHashTimings
 		if verifiedPin != nil {
-			file, err = openMatchingWorkerImage(path, verifiedPin)
+			file, err = openMatchingWorkerImage(path, verifiedPin, trace.at("input-image"))
 		} else {
 			file, err = lockImageMeasured(path, service, &timing)
 		}
@@ -132,7 +140,7 @@ func loadInstallationDirectoryMode(root, directory string, worker bool, verified
 		}
 	}
 	for _, image := range images {
-		if image.file != nil && protectedHandle(windows.Handle(image.file.Fd())) != nil {
+		if image.file != nil && trace.at("image-final").protectedHandle(windows.Handle(image.file.Fd())) != nil {
 			return nil, ErrAuthority
 		}
 	}
@@ -196,6 +204,10 @@ func decodeInstallation(data []byte) ([sha256.Size]byte, [sha256.Size]byte, erro
 }
 
 func openProtected(path string, directory bool) (*os.File, error) {
+	return (installationTrace{}).openProtected(path, directory)
+}
+
+func (trace installationTrace) openProtected(path string, directory bool) (*os.File, error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, ErrAuthority
@@ -204,13 +216,18 @@ func openProtected(path string, directory bool) (*os.File, error) {
 	if directory {
 		flags |= windows.FILE_FLAG_BACKUP_SEMANTICS
 	}
+	endOpen := trace.at("open").begin()
 	handle, err := windows.CreateFile(name, windows.GENERIC_READ|windows.READ_CONTROL, protectedShareMode(directory), nil, windows.OPEN_EXISTING, flags, 0)
+	endOpen(err)
 	if err != nil {
 		return nil, installNativeError("file_open", ErrAuthority, err)
 	}
 	file := os.NewFile(uintptr(handle), "protected-input-installation")
 	var info windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
+	endInfo := trace.at("info").begin()
+	err = windows.GetFileInformationByHandle(handle, &info)
+	endInfo(err)
+	if err != nil {
 		file.Close()
 		return nil, installNativeError("file_attributes", ErrAuthority, err)
 	}
@@ -218,7 +235,7 @@ func openProtected(path string, directory bool) (*os.File, error) {
 		_ = file.Close()
 		return nil, ErrAuthority
 	}
-	if err := protectedHandle(handle); err != nil {
+	if err := trace.protectedHandle(handle); err != nil {
 		file.Close()
 		return nil, err
 	}
@@ -238,11 +255,20 @@ func protectedShareMode(directory bool) uint32 {
 }
 
 func protectedHandle(handle windows.Handle) error {
+	return (installationTrace{}).protectedHandle(handle)
+}
+
+func (trace installationTrace) protectedHandle(handle windows.Handle) error {
+	endQuery := trace.at("acl-query").begin()
 	descriptor, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	endQuery(err)
 	if err != nil {
 		return installNativeError("file_security", ErrAuthority, err)
 	}
-	return protectedDescriptor(descriptor)
+	endCheck := trace.at("acl-check").begin()
+	err = protectedDescriptor(descriptor)
+	endCheck(err)
+	return err
 }
 
 func administratorSID(sid *windows.SID) bool {

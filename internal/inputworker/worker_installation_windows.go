@@ -14,15 +14,19 @@ import (
 // only during startup. Keep an independently opened, protected pin on exactly
 // that file for the child's lifetime; neither the path nor a reported digest
 // can stand in for the pinned object. The caller still owns verified.
-func openMatchingWorkerImage(path string, verified *os.File) (*os.File, error) {
-	fixed, err := openProtected(path, false)
+func openMatchingWorkerImage(path string, verified *os.File, trace installationTrace) (*os.File, error) {
+	fixed, err := trace.openProtected(path, false)
 	if err != nil {
 		return nil, err
 	}
-	if !samePinnedImage(verified, fixed) {
+	matchTrace := trace.at("match")
+	endMatch := matchTrace.begin()
+	if !matchTrace.samePinnedImage(verified, fixed) {
+		endMatch(ErrAuthority)
 		_ = fixed.Close()
 		return nil, ErrAuthority
 	}
+	endMatch(nil)
 	return fixed, nil
 }
 
@@ -80,24 +84,40 @@ func (installation *Installation) adoptWorkerAgentImageChecked(proof *Authority,
 }
 
 func samePinnedImage(file, fixed *os.File) bool {
+	return (installationTrace{}).samePinnedImage(file, fixed)
+}
+
+func (trace installationTrace) samePinnedImage(file, fixed *os.File) bool {
 	if file == nil || fixed == nil {
 		return false
 	}
 	var actual, expected windows.ByHandleFileInformation
 	for i, item := range []*os.File{file, fixed} {
+		pinTrace := trace.at([2]string{"inherited", "fixed"}[i])
 		handle := windows.Handle(item.Fd())
+		endType := pinTrace.at("type").begin()
 		kind, err := windows.GetFileType(handle)
+		if err != nil || kind != windows.FILE_TYPE_DISK {
+			endType(ErrAuthority)
+			return false
+		}
+		endType(nil)
 		info := &actual
 		if i == 1 {
 			info = &expected
 		}
-		if err != nil || kind != windows.FILE_TYPE_DISK || windows.GetFileInformationByHandle(handle, info) != nil || info.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 || info.NumberOfLinks != 1 {
+		endInfo := pinTrace.at("info").begin()
+		err = windows.GetFileInformationByHandle(handle, info)
+		if err != nil || info.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 || info.NumberOfLinks != 1 {
+			endInfo(ErrAuthority)
 			return false
 		}
 		size := uint64(info.FileSizeHigh)<<32 | uint64(info.FileSizeLow)
 		if size == 0 || size > 64<<20 {
+			endInfo(ErrAuthority)
 			return false
 		}
+		endInfo(nil)
 	}
 	return actual.VolumeSerialNumber == expected.VolumeSerialNumber && actual.FileIndexHigh == expected.FileIndexHigh && actual.FileIndexLow == expected.FileIndexLow && actual.FileSizeHigh == expected.FileSizeHigh && actual.FileSizeLow == expected.FileSizeLow
 }

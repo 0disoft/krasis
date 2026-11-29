@@ -75,13 +75,19 @@ func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte
 		return ErrAuthority
 	}
 	var nativeProfile handoff.StartupProfile
+	installTrace := nativeInstallationTrace(readyPipe)
 	started := time.Now()
-	installation, err := loadFixedInstallationWithPin(true, imagePin)
+	endInstallation := installTrace.begin()
+	installation, err := loadFixedInstallationWithPin(true, imagePin, installTrace)
 	if err != nil {
+		endInstallation(err)
 		return err
 	}
 	defer installation.Close()
+	endDigests := installTrace.at("digests").begin()
 	agentDigest, serviceDigest, err := installation.workerDigests()
+	endDigests(err)
+	endInstallation(err)
 	if err != nil {
 		return err
 	}

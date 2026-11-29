@@ -314,7 +314,7 @@ func runInstalledConsoleInputMode(ctx context.Context, agentDigest, serviceDiges
 				return nil, err
 			}
 			defer pin.Close()
-			installation, err = loadFixedInstallationWithPin(true, pin)
+			installation, err = loadFixedInstallationWithPin(true, pin, installationTrace{})
 			if err != nil {
 				return nil, err
 			}

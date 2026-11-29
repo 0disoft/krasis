@@ -22,9 +22,17 @@ var readyTraceProvider = sync.OnceValue(func() *etw.Provider {
 
 var readyTraceOptions = []etw.EventOpt{etw.WithLevel(etw.LevelInfo), etw.WithKeyword(readyTraceKeyword)}
 
-func traceReadyPhase(pipe, stage string, peerPID uint32) func(error) {
+func enabledReadyTraceProvider() *etw.Provider {
 	provider := readyTraceProvider()
 	if provider == nil || !provider.IsEnabledForLevelAndKeywords(etw.LevelInfo, readyTraceKeyword) {
+		return nil
+	}
+	return provider
+}
+
+func traceReadyPhase(pipe, stage string, peerPID uint32) func(error) {
+	provider := enabledReadyTraceProvider()
+	if provider == nil {
 		return beginReadyTrace(nil, pipe, stage, peerPID)
 	}
 	return beginReadyTrace(func(event readyTraceEvent) {
