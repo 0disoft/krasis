@@ -96,7 +96,9 @@ headless X11/PAM 실행은 기존 logind 감시를 유지하지만 `watch`에는
 
 ## 검증과 한계
 
-원격 CI는 기존 Windows 작업과 별도로 `ubuntu-latest` 작업 하나를 실행한다.
+원격 CI는 기존 Windows 작업과 별도로 `ubuntu-24.04` 작업 하나를 실행한다.
+Ubuntu 26.04 러너에서는 Ubuntu 아카이브에서 X11 의존성을 설치할 때
+이미 설치된 패키지의 다운그레이드가 필요해 APT가 설치를 중단했다.
 Go 도구 체인은 Windows와 같은 `scripts/runtime/stw-retake.json`에서 선택하며,
 Linux 전체 패키지 테스트·`go vet`·배포용 번들 빌드를 검사한다.
 `bash scripts/test-linux-x11.sh`는 인증 쿠키가 필요한 Xvfb 두 개를 띄워

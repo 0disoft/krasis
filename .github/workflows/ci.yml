@@ -149,7 +149,8 @@ jobs:
           if-no-files-found: error
 
   linux:
-    runs-on: ubuntu-latest
+    # The 26.04 runner image required X11 downgrades with the Ubuntu archives.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Check out repository
