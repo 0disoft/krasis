@@ -27,7 +27,9 @@ $notice.Add([IO.File]::ReadAllText((Join-Path (Get-Location) 'scripts/runtime/GO
 foreach ($line in Get-Content -LiteralPath 'go.mod') {
  if ($line -match '^\s*(\S+)\s+(v\S+)') {
   $module = $Matches[1]; $version = $Matches[2]
-  $directory = Join-Path '.cache/go-mod' ($module + '@' + $version)
+  # Go encodes uppercase letters in module cache paths as ! plus lowercase.
+  $cacheEntry = [regex]::Replace(($module + '@' + $version), '[A-Z]', { param($letter) '!' + $letter.Value.ToLowerInvariant() })
+  $directory = Join-Path $env:GOMODCACHE $cacheEntry
   foreach ($license in Get-ChildItem -LiteralPath $directory -File | Where-Object {$_.Name -match '^(LICENSE|COPYING|NOTICE)'}) {
    $notice.Add($module + ' ' + $version)
    $notice.Add([IO.File]::ReadAllText($license.FullName))
