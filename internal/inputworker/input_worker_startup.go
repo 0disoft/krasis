@@ -17,6 +17,11 @@ import (
 // Only an authenticated service's complete, empty final report produces it.
 var ErrStartupRetired = errors.New("input worker retired before readiness")
 
+const (
+	slowReadyWTSMicros               = 80_000
+	slowReadyReleasePreInstallMicros = 40_000
+)
+
 // Keep READY details with the Go trace even when the handoff summary has no
 // slot. The flight recorder bounds storage and saves slow grants independently.
 func traceLeaseReady(ctx context.Context, elapsed time.Duration, profile *handoff.StartupProfile) {
@@ -30,6 +35,17 @@ func traceLeaseReady(ctx context.Context, elapsed time.Duration, profile *handof
 	}{time.Now().UTC(), elapsed.Microseconds(), profile})
 	if err == nil {
 		trace.Log(ctx, "krasis.input.lease_ready_detail", string(data))
+	}
+	sampleSlowReady(ctx, profile)
+}
+
+func sampleSlowReady(ctx context.Context, profile *handoff.StartupProfile) {
+	emit := func(marker string) { traceReadyPhase(readyAgentPipe, marker, 0)(nil) }
+	if profile.ServiceReadiness.Micros[handoff.ServiceLoginConsoleRead] >= slowReadyWTSMicros {
+		handoff.SampleReady(ctx, handoff.ReadyWTS, emit)
+	}
+	if profile.Native[1].PreInstallMicros >= slowReadyReleasePreInstallMicros {
+		handoff.SampleReady(ctx, handoff.ReadyReleasePreInstall, emit)
 	}
 }
 

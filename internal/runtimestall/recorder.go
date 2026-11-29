@@ -28,6 +28,8 @@ const (
 	grantSample
 	slowGrantSample
 	terminalSnapshot
+	wtsSample
+	releasePreInstallSample
 )
 
 type Recorder struct {
@@ -38,6 +40,7 @@ type Recorder struct {
 	sampled          atomic.Bool
 	grantSampled     atomic.Bool
 	slowGrantSampled atomic.Bool
+	readySampled     atomic.Uint32
 }
 
 // Start is opt-in for this process only; ordinary and service launches stay off.
@@ -46,16 +49,19 @@ func Start(ctx context.Context, base string, event func(string)) *Recorder {
 		return nil
 	}
 	source := trace.NewFlightRecorder(trace.FlightRecorderConfig{MinAge: 10 * time.Second, MaxBytes: 2 << 20})
-	return start(ctx, source, func(s traceSource) error { return save(base, s) }, event, lifetime)
+	return start(ctx, source, func(s traceSource, kind snapshotKind) error {
+		return saveSnapshot(base, s, kind.fileName())
+	}, event, lifetime)
 }
 
-func start(parent context.Context, source traceSource, save func(traceSource) error, event func(string), ttl time.Duration) *Recorder {
+func start(parent context.Context, source traceSource, save func(traceSource, snapshotKind) error, event func(string), ttl time.Duration) *Recorder {
 	if err := source.Start(); err != nil {
 		event("runtime_trace_start_failed")
 		return nil
 	}
 	ctx, cancel := context.WithCancel(parent)
-	r := &Recorder{request: make(chan snapshotKind, 4), done: make(chan struct{}), cancel: cancel}
+	// Each of the six request kinds can be queued at most once.
+	r := &Recorder{request: make(chan snapshotKind, 6), done: make(chan struct{}), cancel: cancel}
 	event("runtime_trace_enabled")
 	go func() {
 		defer cancel()
@@ -64,8 +70,10 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 		timer := time.NewTimer(ttl)
 		defer timer.Stop()
 		writeSnapshot := func(kind snapshotKind) {
-			if err := save(source); err != nil {
+			if err := save(source, kind); err != nil {
 				event(saveFailureCode(err))
+			} else if code := kind.readySavedCode(); code != "" {
+				event(code)
 			} else if kind == terminalSnapshot {
 				event("runtime_trace_saved")
 			} else if kind == slowGrantSample {
@@ -76,9 +84,22 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 				event("runtime_trace_sample_saved")
 			}
 		}
+		flushReady := func() {
+			for {
+				select {
+				case kind := <-r.request:
+					if kind.readySavedCode() != "" {
+						writeSnapshot(kind)
+					}
+				default:
+					return
+				}
+			}
+		}
 		for {
 			select {
 			case <-ctx.Done():
+				flushReady()
 				// Normal teardown joins failure producers before Close. Preserve their
 				// terminal request even when cancellation wins the select.
 				if r.requested.Load() {
@@ -86,6 +107,7 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 				}
 				return
 			case <-timer.C:
+				flushReady()
 				if r.requested.Load() {
 					writeSnapshot(terminalSnapshot)
 				} else {
@@ -93,6 +115,10 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 				}
 				return
 			case kind := <-r.request:
+				if kind.readySavedCode() != "" {
+					writeSnapshot(kind)
+					continue
+				}
 				if kind != terminalSnapshot && r.requested.Load() {
 					continue // A queued sample cannot precede a requested failure.
 				}
@@ -102,6 +128,7 @@ func start(parent context.Context, source traceSource, save func(traceSource) er
 				}
 				writeSnapshot(kind)
 				if kind == terminalSnapshot {
+					flushReady()
 					return
 				}
 			}

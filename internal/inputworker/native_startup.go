@@ -27,5 +27,9 @@ func newNativePortableClient(ctx context.Context, process portableTransport, rel
 	endHeartbeat := traceReadyPhase(nativeReadyPipe(releaseOnly), "worker-native-ready-heartbeat", childPID)
 	client, err := newPortableClient(run, process)
 	endHeartbeat(err)
-	return client, handoff.NativeStartupFrom(profile), err
+	startup := handoff.NativeStartupFrom(profile)
+	if !releaseOnly {
+		startup.PreInstallMicros = 0
+	}
+	return client, startup, err
 }

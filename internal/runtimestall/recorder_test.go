@@ -41,7 +41,7 @@ func TestTriggerIsNonblockingAndOnlyOneSnapshot(t *testing.T) {
 	f := &fakeSource{}
 	entered, release := make(chan struct{}), make(chan struct{})
 	var writes atomic.Int32
-	r := start(ctx, f, func(traceSource) error { writes.Add(1); close(entered); <-release; return nil }, func(string) {}, time.Minute)
+	r := start(ctx, f, func(traceSource, snapshotKind) error { writes.Add(1); close(entered); <-release; return nil }, func(string) {}, time.Minute)
 	var callers sync.WaitGroup
 	for i := 0; i < 32; i++ {
 		callers.Add(1)
@@ -65,7 +65,7 @@ func TestTriggerIsNonblockingAndOnlyOneSnapshot(t *testing.T) {
 
 func TestExpiryStopsWithoutWriting(t *testing.T) {
 	f := &fakeSource{}
-	r := start(context.Background(), f, func(traceSource) error { t.Error("expired recorder wrote a trace"); return nil }, func(string) {}, time.Millisecond)
+	r := start(context.Background(), f, func(traceSource, snapshotKind) error { t.Error("expired recorder wrote a trace"); return nil }, func(string) {}, time.Millisecond)
 	<-r.done
 	if !f.stopped.Load() {
 		t.Fatal("recorder still active")
@@ -79,7 +79,7 @@ func TestLatencySamplePreservesOneFinalFailureSnapshot(t *testing.T) {
 			f := &fakeSource{}
 			var writes atomic.Int32
 			events := make(chan string, 4)
-			r := start(context.Background(), f, func(traceSource) error {
+			r := start(context.Background(), f, func(traceSource, snapshotKind) error {
 				if writes.Add(1) == 1 && sampleFails {
 					return errors.New("sample failure")
 				}
@@ -108,7 +108,7 @@ func TestLatencySamplePreservesOneFinalFailureSnapshot(t *testing.T) {
 
 func TestGrantSampleCanReplaceLatencySampleAndPreservesFailureSnapshot(t *testing.T) {
 	events := make(chan string, 4)
-	r := start(context.Background(), &fakeSource{}, func(traceSource) error { return nil }, func(code string) { events <- code }, time.Minute)
+	r := start(context.Background(), &fakeSource{}, func(traceSource, snapshotKind) error { return nil }, func(code string) { events <- code }, time.Minute)
 	defer r.Close()
 	expect := func(want string) {
 		t.Helper()

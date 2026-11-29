@@ -3,13 +3,14 @@ package handoff
 // Native startup spans are child-local and may overlap the journal's startup.
 // They are diagnostic durations, never an authority or readiness verdict.
 type NativeStartupProfile struct {
-	Micros    [5]uint32        `json:"micros"` // installation/self, service, agent, parent, desktop
-	Measured  uint8            `json:"measured"`
-	ImageHash ImageHashProfile `json:"imageHash,omitzero"`
+	Micros           [5]uint32        `json:"micros"` // installation/self, service, agent, parent, desktop
+	Measured         uint8            `json:"measured"`
+	ImageHash        ImageHashProfile `json:"imageHash,omitzero"`
+	PreInstallMicros uint32           `json:"preInstallMicros,omitempty"`
 }
 
 func (p NativeStartupProfile) Valid() bool {
-	if !p.ImageHash.Valid() || p.Measured == 0 && p.ImageHash.Backend != 0 {
+	if !p.ImageHash.Valid() || p.Measured == 0 && p.ImageHash.Backend != 0 || p.PreInstallMicros > uint32(Window.Microseconds()) {
 		return false
 	}
 	if p.Measured != 0 && p.Measured != 31 {
@@ -36,5 +37,6 @@ func NativeStartupFrom(p *StartupProfile) NativeStartupProfile {
 	}
 	result.Measured = 31
 	result.ImageHash = p.ImageHash
+	result.PreInstallMicros = p.Native[1].PreInstallMicros
 	return result
 }

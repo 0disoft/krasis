@@ -33,9 +33,13 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Keep at most two bounded files across restarts. Publish only a complete snapshot;
-// ordinary support JSON and peer diagnostics never enumerate trace files.
 func save(base string, source traceSource) error {
+	return saveSnapshot(base, source, FileName)
+}
+
+// Publish only complete snapshots to fixed slots. Support JSON and peer
+// diagnostics never enumerate these files.
+func saveSnapshot(base string, source traceSource, target string) error {
 	dir, err := productidentity.PrepareDiagnostics(base)
 	if err != nil {
 		return err
@@ -59,7 +63,7 @@ func save(base string, source traceSource) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	if err = dir.Replace(name, FileName); err == nil || !snapshotBlocked(err) {
+	if err = dir.Replace(name, target); err == nil || target != FileName || !snapshotBlocked(err) {
 		return err
 	}
 	// An offline reader may hold the previous snapshot without delete sharing.

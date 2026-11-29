@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime/trace"
 	"slices"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/application"
 	"github.com/0disoft/krasis/internal/handoff"
+	"github.com/0disoft/krasis/internal/runtimestall"
 )
 
 func TestAgentReadyReadTraceSeparatesHeaderBodyAndDecode(t *testing.T) {
@@ -96,6 +98,87 @@ func TestReadyTraceRetainsDetailsAfterHandoffLimit(t *testing.T) {
 		if !bytes.Contains(output.Bytes(), []byte(want)) {
 			t.Errorf("READY trace missing %q after handoff limit", want)
 		}
+	}
+}
+
+func TestReadyStageSnapshotsBelowSlowGrantThreshold(t *testing.T) {
+	t.Setenv(runtimestall.Environment, "1")
+	base := t.TempDir()
+	events := make(chan string, 8)
+	ctx := context.Background()
+	recorder := runtimestall.Start(ctx, base, func(code string) { events <- code })
+	if recorder == nil {
+		t.Fatal("failed to start Go trace")
+	}
+	defer recorder.Close()
+	if got := <-events; got != "runtime_trace_enabled" {
+		t.Fatal(got)
+	}
+	ctx = handoff.WithReadySampler(ctx, recorder.SampleReady)
+	var child handoff.StartupProfile
+	for _, stage := range []handoff.StartupStage{
+		handoff.WorkerInstalledValidation, handoff.WorkerServiceAuth, handoff.WorkerAgentAuth,
+		handoff.WorkerIdentity, handoff.WorkerDesktopReady,
+	} {
+		child.Record(stage, time.Millisecond)
+	}
+	child.Native[1].PreInstallMicros = 48_000
+	roundTrip := func(p handoff.StartupProfile) *handoff.StartupProfile {
+		t.Helper()
+		var wire bytes.Buffer
+		if err := writeStartupReady(&wire, p); err != nil {
+			t.Fatal(err)
+		}
+		wire.WriteByte('X')
+		got, err := readInputLeaseReady(&wire)
+		if err != nil || got == nil || *got != p || wire.String() != "X" {
+			t.Fatalf("READY round trip failed: %v, %v, %q", got, err, wire.String())
+		}
+		return got
+	}
+	release := handoff.NativeStartupFrom(roundTrip(child))
+	if release.PreInstallMicros != 48_000 {
+		t.Fatal("lost the native child's measurement")
+	}
+	var worker, service handoff.StartupProfile
+	worker.Record(handoff.WorkerDesktopReady, 60*time.Millisecond)
+	worker.Native[1] = release
+	service.Record(handoff.ServiceLaunch, time.Millisecond)
+	mergeWorkerStartup(&service, roundTrip(worker))
+	service.Native[1].PreInstallMicros = slowReadyReleasePreInstallMicros - 1
+	service.ServiceReadiness.Record(handoff.ServiceLoginConsoleRead, (slowReadyWTSMicros-1)*time.Microsecond)
+	traceLeaseReady(ctx, 170*time.Millisecond, roundTrip(service))
+	service.ServiceReadiness.Record(handoff.ServiceLoginConsoleRead, 95*time.Millisecond)
+	traceLeaseReady(ctx, 180*time.Millisecond, roundTrip(service))
+	assertSaved := func(stage, code, wait string) {
+		t.Helper()
+		select {
+		case got := <-events:
+			if got != code {
+				t.Fatalf("saved %q, want %q", got, code)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("missing snapshot for %s", stage)
+		}
+		data, err := os.ReadFile(filepath.Join(base, "Krasis", "diagnostics", "runtime-ready-"+stage+".trace"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"agent-ready-snapshot-" + stage, wait} {
+			if !bytes.Contains(data, []byte(want)) {
+				t.Fatalf("%s snapshot missing %q", stage, want)
+			}
+		}
+	}
+	assertSaved("wts", "runtime_trace_ready_wts_saved", `"waitMicros":180000`)
+	service.ServiceReadiness.Record(handoff.ServiceLoginConsoleRead, time.Millisecond)
+	service.Native[1] = release
+	traceLeaseReady(ctx, 190*time.Millisecond, roundTrip(service))
+	assertSaved("release-preinstall", "runtime_trace_ready_release_preinstall_saved", `"waitMicros":190000`)
+	traceLeaseReady(ctx, 190*time.Millisecond, roundTrip(service))
+	recorder.Close()
+	if len(events) != 0 {
+		t.Fatal("duplicate sampled")
 	}
 }
 

@@ -49,7 +49,7 @@ type StartupProfile struct {
 }
 
 func (p StartupProfile) Valid() bool {
-	if !p.ImageHash.Valid() {
+	if !p.ImageHash.Valid() || p.Native[0].PreInstallMicros != 0 {
 		return false
 	}
 	for _, native := range p.Native {

@@ -23,7 +23,7 @@ func TestShutdownPreservesPendingFailureSnapshot(t *testing.T) {
 						entered, release := make(chan struct{}), make(chan struct{})
 						var events []string
 						writes := 0
-						r := start(ctx, f, func(traceSource) error {
+						r := start(ctx, f, func(traceSource, snapshotKind) error {
 							writes++
 							if writes == 1 {
 								close(entered)
@@ -71,7 +71,7 @@ func TestShutdownPreservesPendingFailureSnapshot(t *testing.T) {
 func TestShutdownWithoutFailureDoesNotWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := &fakeSource{}
-		r := start(context.Background(), f, func(traceSource) error {
+		r := start(context.Background(), f, func(traceSource, snapshotKind) error {
 			t.Error("shutdown without failure wrote a snapshot")
 			return nil
 		}, func(string) {}, time.Minute)
@@ -87,7 +87,7 @@ func TestCloseRemainsBoundedDuringTerminalSave(t *testing.T) {
 		f := &fakeSource{}
 		entered, release := make(chan struct{}), make(chan struct{})
 		writes := 0
-		r := start(context.Background(), f, func(traceSource) error {
+		r := start(context.Background(), f, func(traceSource, snapshotKind) error {
 			writes++
 			close(entered)
 			<-release

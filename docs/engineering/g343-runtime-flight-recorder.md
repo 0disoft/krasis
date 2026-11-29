@@ -29,3 +29,21 @@ This is evidence capture, not a claim that the remaining stall is fixed.
 With Go 1.27, use `go tool trace -d=parsed` or offline pprof output to compare STW boundaries with
 long syscall and runnable intervals. Do not run the interactive trace server.
 The environment switch is per launch, so an ordinary relaunch disables it.
+
+## Pair READY delays with Windows kernel stacks
+
+Before starting a trace-enabled agent, run `scripts/capture-input-ready-pair.ps1
+-OutputDirectory <new-directory>` from elevated PowerShell under the same Windows
+user. Start the diagnostic app normally with `KRASIS_RUNTIME_TRACE=1` after the
+script reports that WPR is recording. Keep the capture directory local.
+
+The first login admission with at least 80 ms spent in fresh console queries
+and the first release-only
+child pre-installation span at or above 40 ms each save a separate Go snapshot
+as soon as the authenticated READY receipt arrives. They use their own fixed
+slots and do not depend on the 250 ms grant threshold. The script collects each
+slot after its success event from the fresh agent run and saves the shared
+file-mode ETL when both are collected or the window ends. Match each entry in
+`capture.json` to its fixed marker in the Go trace and the READY provider's
+marker with the recorded agent PID in the ETL. The same ETL can cover two
+different transitions. A missing entry means that stage has no paired snapshot.

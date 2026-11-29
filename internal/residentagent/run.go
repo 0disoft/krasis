@@ -10,6 +10,7 @@ import (
 	"github.com/0disoft/krasis/internal/agentlifecycle"
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/crashguard"
+	"github.com/0disoft/krasis/internal/handoff"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/productidentity"
@@ -118,12 +119,16 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 		return err
 	}
 	var identities *productidentity.Store
+	operationsContext := lifecycle.Context()
 	if dependencies.productAdapters {
 		// Session cleanup can report a failure after lifecycle cancellation.
 		// Keep recording through operations cleanup below. The deferred Close
 		// runs afterward; the recorder's own lifetime and Close wait stay bounded.
 		traceRecorder := runtimestall.Start(context.WithoutCancel(lifecycle.Context()), localAppData, dependencies.log.Event)
 		defer traceRecorder.Close()
+		if traceRecorder != nil {
+			operationsContext = handoff.WithReadySampler(operationsContext, traceRecorder.SampleReady)
+		}
 		identities, err = productidentity.New(paths.Identity)
 		if err != nil {
 			return err
@@ -137,7 +142,7 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 		}
 		dependencies.runner = productRunnerWithTrace(identities, trust, dependencies.log, captureTrace, sampleTrace, sampleGrantTrace)
 	}
-	operations, err := New(lifecycle.Context(), identity.Public(), dependencies.runner, dependencies.pairing, trust)
+	operations, err := New(operationsContext, identity.Public(), dependencies.runner, dependencies.pairing, trust)
 	if err != nil {
 		return err
 	}

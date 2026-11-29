@@ -46,6 +46,7 @@ func RunInstalledNativeWorker(ctx context.Context, releaseOnly bool) error {
 func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte, releaseOnly bool) (result error) {
 	readyPipe := nativeReadyPipe(releaseOnly)
 	endPrepare := traceReadyPhase(readyPipe, "native-prepare", 0)
+	prepareStarted := time.Now()
 	desktopReady := false
 	defer func() {
 		if !desktopReady {
@@ -75,6 +76,9 @@ func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte
 		return ErrAuthority
 	}
 	var nativeProfile handoff.StartupProfile
+	if releaseOnly {
+		nativeProfile.Native[1].PreInstallMicros = uint32(min(time.Since(prepareStarted), handoff.Window).Microseconds())
+	}
 	installTrace := nativeInstallationTrace(readyPipe)
 	started := time.Now()
 	endInstallation := installTrace.begin()

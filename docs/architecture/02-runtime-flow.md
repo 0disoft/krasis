@@ -39,6 +39,11 @@ of index 1, login admission, not additive stages. KRD1--KRD9 lengths remain
 unchanged; the reader consumes exactly the versioned receipt and rejects unknown
 sub-stage/reserved bits. No peer network protocol or authority rule changes.
 
+KRDC (version 12) appends four bytes to KRDB for the release-only child's
+elapsed startup before installation validation. It is diagnostic data relayed
+through the worker and service; legacy READY lengths and admission rules are
+unchanged.
+
 The native input dispatcher bounds its fresh service-proof wait to one second
 and the original caller deadline minus min(250ms, 25% of its initial remaining
 budget). Desktop acquisition consumes that same budget. A still-pending service

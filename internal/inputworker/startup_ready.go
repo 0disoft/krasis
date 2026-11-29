@@ -8,7 +8,7 @@ import (
 	"github.com/0disoft/krasis/internal/handoff"
 )
 
-// KRD2-KRD9 are fixed, one-shot local readiness envelopes, never an input ACK or
+// KRD2-KRDC are fixed, one-shot local readiness envelopes, never an input ACK or
 // peer frame. Process/image authentication and desktop readiness still precede
 // it. Legacy KRD1 has no diagnostic payload and remains readable.
 const startupReadySize = 8 + int(handoff.StartupStageCount)*4
@@ -21,12 +21,13 @@ const startupReadyNativeSize = startupReadyServiceSize + 48
 const startupReadyImageHashSize = startupReadyNativeSize + 36
 const startupReadyAdmissionSize = startupReadyImageHashSize + 16
 const startupReadyLoginHolderSize = startupReadyAdmissionSize + 8
+const startupReadyPreInstallSize = startupReadyLoginHolderSize + 4
 
 func writeStartupReady(writer io.Writer, profile handoff.StartupProfile) error {
 	if !profile.Valid() || profile.Measured == 0 {
 		return writeFrame(writer, readyFrame[:])
 	}
-	var data [startupReadyLoginHolderSize]byte
+	var data [startupReadyPreInstallSize]byte
 	copy(data[:5], []byte{'K', 'R', 'D', '2', 2})
 	size := startupReadySize
 	if profile.LoadMeasured {
@@ -100,6 +101,11 @@ func writeStartupReady(writer io.Writer, profile handoff.StartupProfile) error {
 		data[startupReadyAdmissionSize] = byte(profile.ServiceReadiness.LoginGateLastHolder)
 		binary.BigEndian.PutUint32(data[startupReadyAdmissionSize+4:], profile.ServiceReadiness.LoginGateOverlapMicros)
 	}
+	if micros := profile.Native[1].PreInstallMicros; micros != 0 {
+		copy(data[:5], []byte{'K', 'R', 'D', 'C', 12})
+		size = startupReadyPreInstallSize
+		binary.BigEndian.PutUint32(data[startupReadyLoginHolderSize:], micros)
+	}
 	return writeFrame(writer, data[:size])
 }
 
@@ -115,7 +121,8 @@ func readStartupReadyBody(reader io.Reader, header [8]byte, start readyReadTrace
 	if header == readyFrame {
 		return nil, nil
 	}
-	loginHolder := string(header[:4]) == "KRDB" && header[4] == 11
+	preInstall := string(header[:4]) == "KRDC" && header[4] == 12
+	loginHolder := preInstall || string(header[:4]) == "KRDB" && header[4] == 11
 	admission := loginHolder || string(header[:4]) == "KRDA" && header[4] == 10
 	imageHash := admission || string(header[:4]) == "KRD9" && header[4] == 9
 	native := imageHash || string(header[:4]) == "KRD8" && header[4] == 8
@@ -132,6 +139,8 @@ func readStartupReadyBody(reader io.Reader, header [8]byte, start readyReadTrace
 	// KRD9. Never buffer beyond this receipt into the following input/report.
 	size := startupReadySize
 	switch {
+	case preInstall:
+		size = startupReadyPreInstallSize
 	case loginHolder:
 		size = startupReadyLoginHolderSize
 	case admission:
@@ -151,7 +160,7 @@ func readStartupReadyBody(reader io.Reader, header [8]byte, start readyReadTrace
 	case load:
 		size = startupReadyLoadSize
 	}
-	var body [startupReadyLoginHolderSize - 8]byte
+	var body [startupReadyPreInstallSize - 8]byte
 	endBody := start.begin("agent-ready-body-read")
 	n, err := io.ReadFull(reader, body[:size-8])
 	endBody(err)
@@ -162,7 +171,7 @@ func readStartupReadyBody(reader io.Reader, header [8]byte, start readyReadTrace
 			switch n + len(header) {
 			case startupReadySize, startupReadyLoadSize, startupReadyPreparedSize,
 				startupReadyDecisionSize, startupReadyWaitSize, startupReadyServiceSize,
-				startupReadyNativeSize, startupReadyImageHashSize, startupReadyAdmissionSize:
+				startupReadyNativeSize, startupReadyImageHashSize, startupReadyAdmissionSize, startupReadyLoginHolderSize:
 				err = io.EOF
 			}
 		}
@@ -245,7 +254,7 @@ func readStartupReadyBody(reader io.Reader, header [8]byte, start readyReadTrace
 	}
 	if admission {
 		detail := body[startupReadyImageHashSize-8 : startupReadyAdmissionSize-8]
-		if !zeroBytes(detail[1:8]) || detail[0] == 0 || detail[0]>>2 != 0 {
+		if !zeroBytes(detail[1:8]) || !preInstall && detail[0] == 0 || detail[0]>>2 != 0 {
 			return nil, ErrProtocol
 		}
 		profile.ServiceReadiness.Measured |= detail[0] << handoff.ServiceReadinessLegacyStageCount
@@ -255,11 +264,14 @@ func readStartupReadyBody(reader io.Reader, header [8]byte, start readyReadTrace
 	}
 	if loginHolder {
 		detail := body[startupReadyAdmissionSize-8 : startupReadyLoginHolderSize-8]
-		if detail[0] == 0 || !zeroBytes(detail[1:4]) {
+		if !preInstall && detail[0] == 0 || !zeroBytes(detail[1:4]) {
 			return nil, ErrProtocol
 		}
 		profile.ServiceReadiness.LoginGateLastHolder = handoff.LoginGateCaller(detail[0])
 		profile.ServiceReadiness.LoginGateOverlapMicros = binary.BigEndian.Uint32(detail[4:])
+	}
+	if preInstall {
+		profile.Native[1].PreInstallMicros = binary.BigEndian.Uint32(body[startupReadyLoginHolderSize-8:])
 	}
 	// Numeric diagnostics are not readiness proof. Consume the fixed payload,
 	// but drop invalid/missing measurements without changing a valid receipt.

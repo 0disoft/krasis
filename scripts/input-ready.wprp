@@ -1,10 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <WindowsPerformanceRecorder Version="1.0">
   <Profiles>
+    <SystemCollector Id="PairedSystemCollector" Name="Krasis READY System">
+      <BufferSize Value="1024"/>
+      <Buffers Value="128"/>
+    </SystemCollector>
     <EventCollector Id="InputReadyCollector" Name="Krasis Input READY">
       <BufferSize Value="64"/>
       <Buffers Value="32"/>
     </EventCollector>
+    <SystemProvider Id="PairedSystemProvider">
+      <Keywords>
+        <Keyword Value="ProcessThread"/>
+        <Keyword Value="Loader"/>
+        <Keyword Value="CSwitch"/>
+        <Keyword Value="ReadyThread"/>
+        <Keyword Value="FileIO"/>
+        <Keyword Value="FileIOInit"/>
+      </Keywords>
+      <Stacks>
+        <Stack Value="CSwitch"/>
+        <Stack Value="ReadyThread"/>
+      </Stacks>
+    </SystemProvider>
     <EventProvider Id="InputReadyProvider" Name="8a43b4ca-524e-42e9-bec8-97c736f8c0dd" Level="4">
       <Keywords>
         <Keyword Value="0x1"/>
@@ -20,5 +38,17 @@
       </Collectors>
     </Profile>
     <Profile Id="InputReady.Verbose.Memory" Name="InputReady" Description="Krasis protected input READY stages" Base="InputReady.Verbose.File" LoggingMode="Memory" DetailLevel="Verbose"/>
+    <Profile Id="InputReadyPair.Verbose.File" Name="InputReadyPair" Description="Krasis protected input READY stages and kernel stacks" LoggingMode="File" DetailLevel="Verbose">
+      <Collectors>
+        <SystemCollectorId Value="PairedSystemCollector">
+          <SystemProviderId Value="PairedSystemProvider"/>
+        </SystemCollectorId>
+        <EventCollectorId Value="InputReadyCollector">
+          <EventProviders>
+            <EventProviderId Value="InputReadyProvider"/>
+          </EventProviders>
+        </EventCollectorId>
+      </Collectors>
+    </Profile>
   </Profiles>
 </WindowsPerformanceRecorder>

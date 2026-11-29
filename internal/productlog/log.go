@@ -28,7 +28,13 @@ func init() {
 	for _, code := range []string{"peer_diagnostic_export_failed", "peer_diagnostic_export_cancelled", "peer_diagnostic_export_timeout"} {
 		allowed[code] = true
 	}
-	for _, code := range []string{"runtime_trace_enabled", "runtime_trace_start_failed", "runtime_trace_saved", "runtime_trace_sample_saved", "runtime_trace_grant_saved", "runtime_trace_slow_grant_saved", "runtime_trace_save_failed", "runtime_trace_save_limit", "runtime_trace_save_busy", "runtime_trace_save_denied", "runtime_trace_expired"} {
+	for _, code := range []string{
+		"runtime_trace_enabled", "runtime_trace_start_failed", "runtime_trace_saved",
+		"runtime_trace_sample_saved", "runtime_trace_grant_saved", "runtime_trace_slow_grant_saved",
+		"runtime_trace_ready_wts_saved", "runtime_trace_ready_release_preinstall_saved",
+		"runtime_trace_save_failed", "runtime_trace_save_limit", "runtime_trace_save_busy",
+		"runtime_trace_save_denied", "runtime_trace_expired",
+	} {
 		allowed[code] = true
 	}
 	for _, state := range []string{"idle", "pending", "not_started", "finished_unpublished", "reading", "result_ok_before_deadline", "result_ok_late", "result_error_before_deadline", "result_error_late"} {
