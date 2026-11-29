@@ -43,7 +43,15 @@ func RunInstalledNativeWorker(ctx context.Context, releaseOnly bool) error {
 	return runInstalledNativeInput(ctx, data, releaseOnly)
 }
 
-func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte, releaseOnly bool) error {
+func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte, releaseOnly bool) (result error) {
+	readyPipe := nativeReadyPipe(releaseOnly)
+	endPrepare := traceReadyPhase(readyPipe, "native-prepare", 0)
+	desktopReady := false
+	defer func() {
+		if !desktopReady {
+			endPrepare(result)
+		}
+	}()
 	handles, err := adoptNativeHandles(nativeBootstrapHandles(data))
 	if err != nil {
 		return err
@@ -137,8 +145,13 @@ func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte
 	defer proofWorker.close() // Join before the deferred authority/handle cleanup.
 	started = time.Now()
 	return inputdesktop.RunInteractive(ctx, func() error { return authority.check(releaseOnly) }, func(scope *inputdesktop.Scope) error {
+		desktopReady = true
+		endPrepare(nil)
 		nativeProfile.Record(handoff.WorkerDesktopReady, time.Since(started))
-		if err := writeStartupReady(os.Stdout, nativeProfile); err != nil {
+		endWrite := traceReadyPhase(readyPipe, "native-ready-write", 0)
+		err := writeStartupReady(os.Stdout, nativeProfile)
+		endWrite(err)
+		if err != nil {
 			return err
 		}
 		timing := &workerTiming{}
@@ -151,7 +164,7 @@ func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte
 		}
 		// The parent worker owns the authoritative journal. This child's guard
 		// journal stays empty; retirement must precede the parent's key-up.
-		_, err := crashguard.ServeWithInput(os.Stdin, os.Stdout, input, portableInputHandler(input, execute, false, timing))
+		_, err = crashguard.ServeWithInput(os.Stdin, os.Stdout, input, portableInputHandler(input, execute, false, timing))
 		return err
 	})
 }
@@ -385,7 +398,7 @@ func startNativeChildClient(ctx context.Context, mode string, handles []windows.
 	var client *Client
 	var nativeProfile handoff.NativeStartupProfile
 	if mode == "--native-input-worker" || mode == "--native-release-worker" {
-		client, nativeProfile, err = newNativePortableClient(ctx, process)
+		client, nativeProfile, err = newNativePortableClient(ctx, process, mode == "--native-release-worker", uint32(command.Process.Pid))
 	} else {
 		client, err = newPortableClient(ctx, process)
 	}

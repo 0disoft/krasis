@@ -103,7 +103,7 @@ func TestNativeStartupReceiptNeverReplacesFreshHeartbeat(t *testing.T) {
 			input := &portableFixture{}
 			authorizations := 0
 			transport := &nativeStartupTransport{prefix: wire.Bytes(), t: t, next: &entryTransport{handle: PortableInputHandler(input, func(_ context.Context, work func() error) error { authorizations++; return work() })}}
-			client, profile, err := newNativePortableClient(context.Background(), transport)
+			client, profile, err := newNativePortableClient(context.Background(), transport, false, 0)
 			if malformed {
 				if err == nil || client != nil || transport.calls != 1 || authorizations != 0 {
 					t.Fatal("bad startup reached heartbeat")

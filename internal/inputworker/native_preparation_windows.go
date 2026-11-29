@@ -131,7 +131,7 @@ func (p *preparedNativePair) bind(ctx context.Context, release bool, handles []w
 	if err != nil {
 		return nil, err
 	}
-	client, nativeProfile, err := newNativePortableClient(ctx, process)
+	client, nativeProfile, err := newNativePortableClient(ctx, process, release, uint32(child.process.Pid))
 	if err != nil {
 		return nil, errors.Join(err, process.Close())
 	}

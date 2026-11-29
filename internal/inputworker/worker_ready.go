@@ -18,6 +18,12 @@ func publishWorkerReady(ctx context.Context, service *Channel, stream startupPub
 // Each fixed caller selects its required peer role; neither role permits a
 // presence-only check to authorize a READY receipt.
 func publishAuthorizedReady(ctx context.Context, owner *Channel, role authorityKind, stream startupPublisher, expires time.Time, profile handoff.StartupProfile) (result error) {
+	pipe, phase := readyWorkerPipe, "worker-ready"
+	if role == authorityAgent {
+		pipe, phase = readyAgentPipe, "service-forward"
+	}
+	endPublish := traceReadyPhase(pipe, phase, 0)
+	defer func() { endPublish(result) }()
 	if ctx == nil || owner == nil || owner.authority == nil || owner.authority.kind != role ||
 		(role != authorityAgent && role != authorityService) || stream == nil {
 		return ErrAuthority
@@ -49,12 +55,14 @@ func publishAuthorizedReady(ctx context.Context, owner *Channel, role authorityK
 		}
 	}()
 	started := time.Now()
+	endProof := traceReadyPhase(pipe, phase+"-proof", 0)
 	var err error
 	if role == authorityAgent {
 		err = owner.authorizeStartup(ctx)
 	} else {
 		err = owner.authorizeInput(ctx, false)
 	}
+	endProof(err)
 	if err != nil {
 		return errors.Join(ErrAuthority, err)
 	}
@@ -64,8 +72,11 @@ func publishAuthorizedReady(ctx context.Context, owner *Channel, role authorityK
 	if err := stream.SetWriteDeadline(deadline); err != nil {
 		return errors.Join(ErrAuthority, err)
 	}
-	if err := writeStartupReady(stream, profile); err != nil {
-		return errors.Join(ErrAuthority, err)
+	endWrite := traceReadyPhase(pipe, phase+"-write", 0)
+	writeErr := writeStartupReady(stream, profile)
+	endWrite(writeErr)
+	if writeErr != nil {
+		return errors.Join(ErrAuthority, writeErr)
 	}
 	if err := stream.SetWriteDeadline(time.Time{}); err != nil {
 		return errors.Join(ErrAuthority, err)

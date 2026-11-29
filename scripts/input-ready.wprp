@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WindowsPerformanceRecorder Version="1.0">
+  <Profiles>
+    <EventCollector Id="InputReadyCollector" Name="Krasis Input READY">
+      <BufferSize Value="64"/>
+      <Buffers Value="32"/>
+    </EventCollector>
+    <EventProvider Id="InputReadyProvider" Name="8a43b4ca-524e-42e9-bec8-97c736f8c0dd" Level="4">
+      <Keywords>
+        <Keyword Value="0x1"/>
+      </Keywords>
+    </EventProvider>
+    <Profile Id="InputReady.Verbose.File" Name="InputReady" Description="Krasis protected input READY stages" LoggingMode="File" DetailLevel="Verbose">
+      <Collectors>
+        <EventCollectorId Value="InputReadyCollector">
+          <EventProviders>
+            <EventProviderId Value="InputReadyProvider"/>
+          </EventProviders>
+        </EventCollectorId>
+      </Collectors>
+    </Profile>
+    <Profile Id="InputReady.Verbose.Memory" Name="InputReady" Description="Krasis protected input READY stages" Base="InputReady.Verbose.File" LoggingMode="Memory" DetailLevel="Verbose"/>
+  </Profiles>
+</WindowsPerformanceRecorder>

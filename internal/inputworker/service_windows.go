@@ -157,7 +157,9 @@ func runInputServiceLoop(ctx context.Context, installation *Installation, ready 
 		}
 		if err == nil {
 			started := time.Now()
+			endLeaseRead := traceReadyPhase(readyAgentPipe, "service-lease-read", 0)
 			lease, prepare, leaseErr := receiveAgentRequest(ctx, channel)
+			endLeaseRead(leaseErr)
 			channel.serviceReadiness.Record(handoff.ServiceLeaseReceive, time.Since(started))
 			if leaseErr == nil && !prepare {
 				if err := preparation.admit(channel); err != nil {
@@ -170,7 +172,10 @@ func runInputServiceLoop(ctx context.Context, installation *Installation, ready 
 				if prepare {
 					admissionCtx = context.WithValue(admissionCtx, loginGateCallerKey{}, handoff.LoginGatePreparation)
 				}
-				if err = admit(admissionCtx); err != nil {
+				endAdmission := traceReadyPhase(readyAgentPipe, "service-login-admission", 0)
+				err = admit(admissionCtx)
+				endAdmission(err)
+				if err != nil {
 					if failure := closeInputServiceChannel(channel, err); failure != nil {
 						return failure
 					}
@@ -214,7 +219,9 @@ func runInputServiceLoop(ctx context.Context, installation *Installation, ready 
 				if !lease.Presentation {
 					returned = presentationReturn{}
 				}
+				endTake := traceReadyPhase(readyWorkerPipe, "service-take-prepared-worker", 0)
 				candidate, preparationErr := preparation.take(channel, lease)
+				endTake(preparationErr)
 				if preparationErr != nil {
 					return preparationErr
 				}

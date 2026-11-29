@@ -78,16 +78,20 @@ func runPreparedAgentLease(ctx context.Context, channel *Channel, lease Lease, a
 	}
 	prepared := candidate
 	startupStage = "prepare"
+	endPrepare := traceReadyPhase(readyWorkerPipe, "service-prepare-worker", 0)
 	decision := candidate.claimDecision(ctx)
 	if decision != handoff.PreparationUsed {
 		if closeErr := candidate.close(); closeErr != nil {
+			endPrepare(closeErr)
 			return Report{}, errors.Join(ErrRecovery, closeErr)
 		}
 		prepared, err = prepareLeaseConsole(ctx, channel.authority, serviceDigest, installation, lease)
 		if err != nil {
+			endPrepare(err)
 			return Report{}, err
 		}
 	}
+	endPrepare(nil)
 	worker, control, pid, profile := prepared.worker, prepared.control, prepared.pid, prepared.profile
 	profile.ServiceReadiness = channel.serviceReadiness
 	profile.PreparationDecision = decision
@@ -130,6 +134,7 @@ func runPreparedAgentLease(ctx context.Context, channel *Channel, lease Lease, a
 	// The worker cannot acknowledge before full service-image validation and
 	// SCM/actual pipe-owner authentication. No agent handle is transferred yet.
 	prepared.bootstrapBegun.Store(true)
+	endBootstrap := traceReadyPhase(readyWorkerPipe, "service-worker-auth-and-transfer", pid)
 	packet, err := bootstrapAfterAuthentication(startup, control, func() error {
 		if err := windows.GetNamedPipeClientProcessId(control.handle, &actual); err != nil {
 			return errors.Join(ErrAuthority, err)
@@ -147,23 +152,35 @@ func runPreparedAgentLease(ctx context.Context, channel *Channel, lease Lease, a
 		}
 		return transferWorkerBootstrap(startup, worker, channel.authority, agentPipe, agentDigest, serviceDigest, data, installation)
 	})
+	endBootstrap(err)
 	if err != nil {
 		return Report{}, failStartup(errors.Join(ErrAuthority, err))
 	}
 	if !lease.Capture && !lease.Presentation {
 		worker.expectNativeChild()
 	}
+	endBootstrapWrite := traceReadyPhase(readyWorkerPipe, "service-bootstrap-write", pid)
 	writeErr := writeFrame(control, packet[:])
+	endBootstrapWrite(writeErr)
 	var childProfile *handoff.StartupProfile
 	var readyErr error
 	var finished bool
 	if writeErr == nil {
 		startupStage = "ready"
+		endWorkerRead := traceReadyPhase(readyWorkerPipe, "service-worker-ready-read", pid)
 		if lease.Capture {
 			childProfile, report, finished, readyErr = readSourceWorkerStartup(control)
 		} else {
 			childProfile, report, finished, readyErr = readInputWorkerStartup(control)
 		}
+		readResult := readyErr
+		if finished && !errors.Is(readyErr, ErrRecovery) && !errors.Is(readyErr, ErrProtocol) {
+			readResult = errors.Join(ErrStartupRetired, readyErr)
+		}
+		if readyErr != nil || !finished {
+			readResult = errors.Join(readResult, startup.Err())
+		}
+		endWorkerRead(readResult)
 	}
 	profile.Record(handoff.ServiceBootstrapReady, time.Since(started))
 	if finished {
@@ -178,7 +195,10 @@ func runPreparedAgentLease(ctx context.Context, channel *Channel, lease Lease, a
 					return report, errors.Join(readyErr, closeErr, ErrRecovery)
 				}
 				readyErr = errors.Join(ErrStartupRetired, readyErr)
-				if err := publishInputStartupRetired(ctx, channel.stream, report, readyErr); err != nil {
+				endRetiredWrite := traceReadyPhase(readyAgentPipe, "service-retirement-write", pid)
+				err := publishInputStartupRetired(ctx, channel.stream, report, readyErr)
+				endRetiredWrite(err)
+				if err != nil {
 					return report, errors.Join(readyErr, err)
 				}
 			}
@@ -337,6 +357,7 @@ func runInstalledConsoleInputMode(ctx context.Context, agentDigest, serviceDiges
 		return ErrAuthority
 	}
 	var packet [bootstrapSize]byte
+	endBootstrapRead := traceReadyPhase(readyWorkerPipe, "worker-bootstrap-read", 0)
 	if prepareNative {
 		// Keep construction on its original five-second budget. Only a complete
 		// authenticated reservation may wait longer, without any input handles.
@@ -350,11 +371,13 @@ func runInstalledConsoleInputMode(ctx context.Context, agentDigest, serviceDiges
 			return startup, control.SetDeadline(time.Now().Add(startupTimeout))
 		})
 		if err != nil {
+			endBootstrapRead(err)
 			return errors.Join(ErrProtocol, reportPreparationFailure(control, preparationBootstrapFailure, err))
 		}
 	} else {
 		_, err = io.ReadFull(control, packet[:])
 	}
+	endBootstrapRead(err)
 	if err != nil {
 		return ErrProtocol
 	}
@@ -473,7 +496,9 @@ func runInstalledConsoleInputMode(ctx context.Context, agentDigest, serviceDiges
 	var input application.InputPort = wininput.NewInjectionPort()
 	var isolated *isolatedInput
 	if installation != nil {
+		endNativePrepare := traceReadyPhase(readyWorkerPipe, "worker-prepare-native-pair", 0)
 		isolated, err = startIsolatedInput(run, control, channel, queryService, lease, installation, &profile, native)
+		endNativePrepare(err)
 		if err != nil {
 			// Failed startup published neither a journal nor input authority.
 			// Preserve real pending-owner failures; clean rejection is not a
