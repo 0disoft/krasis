@@ -89,18 +89,8 @@ func (m *Manager) ClearClipboardPeer(expected string) (bool, error) {
 }
 
 func (m *Manager) setClipboardPeerLocked(peer string) error {
-	if err := m.writeClipboardSetting("clipboard-peer.txt", peer); err != nil {
+	if err := m.persistClipboardSelection(peer, m.writeClipboardSetting); err != nil {
 		return err
-	}
-	if m.generation >= 69 {
-		if err := m.writeClipboardSetting("clipboard-media-peer.txt", peer); err != nil {
-			return err
-		}
-	}
-	if m.generation >= 70 {
-		if err := m.writeClipboardSetting("clipboard-files-peer.txt", peer); err != nil {
-			return err
-		}
 	}
 	m.clipboard.peer = peer
 	m.clipboard.localEpoch++

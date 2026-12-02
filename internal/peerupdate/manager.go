@@ -121,6 +121,10 @@ func Open(productRoot string, generation int) (*Manager, error) {
 		return updatebundle.ReadStaged(source, size, m.root, randomID())
 	}
 	m.revision = buildRevision()
+	if err := m.recoverClipboardSelection(); err != nil {
+		root.Close()
+		return nil, err
+	}
 	if f, e := root.Open("clipboard-peer.txt"); e == nil {
 		data, e := io.ReadAll(io.LimitReader(f, 65))
 		f.Close()
