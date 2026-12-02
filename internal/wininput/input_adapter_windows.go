@@ -189,6 +189,9 @@ func (adapter *InputAdapter) RollbackEntry(ctx context.Context) (outcome applica
 }
 
 func (adapter *InputAdapter) Press(ctx context.Context, token control.PressedToken) error {
+	if ctx != nil && ctx.Err() == nil && adapter.explorerButton(token, true) {
+		return adapter.recordReturnInput(token, true)
+	}
 	if err := adapter.writeDiscrete(ctx, token, false); err != nil {
 		return err
 	}
@@ -196,6 +199,9 @@ func (adapter *InputAdapter) Press(ctx context.Context, token control.PressedTok
 }
 
 func (adapter *InputAdapter) Release(ctx context.Context, token control.PressedToken) error {
+	if ctx != nil && ctx.Err() == nil && adapter.explorerButton(token, false) {
+		return adapter.recordReturnInput(token, false)
+	}
 	if err := adapter.writeDiscrete(ctx, token, true); err != nil {
 		return err
 	}
@@ -209,6 +215,14 @@ func (adapter *InputAdapter) Move(ctx context.Context, deltaX, deltaY int32) err
 	event, err := pointerMoveEvent(deltaX, deltaY)
 	if err != nil {
 		return err
+	}
+	if ctx != nil && ctx.Err() == nil {
+		if wheel, consumed := adapter.explorerMotion(deltaY); consumed {
+			if wheel == 0 {
+				return nil
+			}
+			return adapter.Wheel(ctx, 0, wheel)
+		}
 	}
 	var injectErr error
 	var position point

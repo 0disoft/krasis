@@ -45,6 +45,7 @@ type cursorEntryState struct {
 }
 
 type returnBoundaryState struct {
+	scroll                  explorerScroll
 	mu                      sync.Mutex
 	intent                  control.ReturnIntent
 	sourceEdge              control.ScreenEdge
@@ -130,6 +131,7 @@ func (adapter *InputAdapter) ArmReturn(intent control.ReturnIntent, sourceEdge c
 		select {
 		case <-state.intents:
 		default:
+			state.scroll = explorerScroll{}
 			state.intent = intent
 			state.sourceEdge = sourceEdge
 			state.pressed = control.PressedState{}
