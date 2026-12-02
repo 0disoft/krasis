@@ -214,7 +214,11 @@ func linuxX11Interoperability(t *testing.T, actual bool, ending ...linuxX11End) 
 		t.Fatal(err)
 	}
 	// Entry must be caused by a physical-source event, never direct session calls.
-	linuxX11Enter(t, ctx, a, source, destination)
+	crossingY := source.Dimensions().Height / 2
+	if len(ending) == 0 {
+		crossingY = 0
+	}
+	linuxX11Enter(t, ctx, a, source, destination, crossingY)
 	// The ordinary interoperability test covers motion, wheel and re-entry.
 	// Lifecycle cases need one established handoff with held tokens only.
 	if len(ending) == 0 {
@@ -222,12 +226,16 @@ func linuxX11Interoperability(t *testing.T, actual bool, ending ...linuxX11End) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := source.Move(ctx, 60, 15); err != nil {
+		if y != 0 {
+			t.Fatalf("crossed at the top of the source, entered destination at y=%d", y)
+		}
+		returnY := destination.Dimensions().Height / 4
+		if _, _, err := source.Move(ctx, 60, returnY); err != nil {
 			t.Fatal(err)
 		}
 		linuxX11Wait(t, ctx, "remote relative motion", func(ctx context.Context) bool {
 			xx, yy, e := destination.Position(ctx)
-			return e == nil && xx == x+60 && yy == y+15
+			return e == nil && xx == x+60 && yy == returnY
 		})
 		seen := map[string]int{}
 		drain := func() {
@@ -303,13 +311,26 @@ func linuxX11Interoperability(t *testing.T, actual bool, ending ...linuxX11End) 
 		if _, _, err := source.Move(ctx, -int32(x+61), 0); err != nil {
 			t.Fatal(err)
 		}
+		// Compare display pixels independently of the protocol's height codec.
+		srcSpan := int64(source.Dimensions().Height - 1)
+		dstSpan := int64(destination.Dimensions().Height - 1)
+		wantY := int32((int64(returnY)*srcSpan + dstSpan/2) / dstSpan)
+		linuxX11Wait(t, ctx, fmt.Sprintf("return restores source y=%d", wantY), func(ctx context.Context) bool {
+			_, y, err := source.Position(ctx)
+			return err == nil && y == wantY
+		})
+		// Move inland so the source hook can observe the retreat and rearm
+		// while the independent grab and destination checks run.
+		if err := source.SetPosition(ctx, width/4, wantY); err != nil {
+			t.Fatal(err)
+		}
 		linuxX11Wait(t, ctx, "return releases source grab", func(ctx context.Context) bool { return linuxX11CanGrab(sourceDisplay) })
 		// Reset the local destination before repeating the same observed native
 		// entry flow. A fixed 30ms center dwell can be missed by a busy VM.
 		if err := destination.SetPosition(ctx, destination.Dimensions().Width/2, destination.Dimensions().Height/2); err != nil {
 			t.Fatal(err)
 		}
-		linuxX11Enter(t, ctx, a, source, destination)
+		linuxX11Enter(t, ctx, a, source, destination, source.Dimensions().Height/2)
 	}
 	if err := source.Key(ctx, 0x1e, true); err != nil {
 		t.Fatal(err)
@@ -679,7 +700,7 @@ func linuxX11CanGrab(display string) bool {
 	return err == nil && keyboard.Status == xproto.GrabStatusSuccess
 }
 
-func linuxX11Enter(t *testing.T, ctx context.Context, peer linuxX11Peer, source, destination *x11desktop.Desktop) {
+func linuxX11Enter(t *testing.T, ctx context.Context, peer linuxX11Peer, source, destination *x11desktop.Desktop, crossingY int32) {
 	t.Helper()
 	width := source.Dimensions().Width
 	var before map[string]uint64
@@ -726,7 +747,7 @@ func linuxX11Enter(t *testing.T, ctx context.Context, peer linuxX11Peer, source,
 		}
 		before = linuxX11EntryCounters(t, ctx, peer)
 		lastCounters = time.Now()
-		if err := source.SetPosition(ctx, width-1, source.Dimensions().Height/2); err != nil {
+		if err := source.SetPosition(ctx, width-1, crossingY); err != nil {
 			t.Fatal(err)
 		}
 		return false
