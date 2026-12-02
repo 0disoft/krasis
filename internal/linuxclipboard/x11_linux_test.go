@@ -38,7 +38,7 @@ func testX11(t *testing.T) (*xClipboard, context.Context) {
 	return x, ctx
 }
 
-func testClient(t *testing.T, ctx context.Context) *xClipboard {
+func testClient(t testing.TB, ctx context.Context) *xClipboard {
 	t.Helper()
 	c, wire, err := connectX(ctx, "")
 	if err != nil {
@@ -185,9 +185,9 @@ func TestX11ServesUTF8TargetsAndLegacyProperty(t *testing.T) {
 	}
 }
 
-func noisePNG(t *testing.T) []byte {
+func noisePNG(t testing.TB, side int) []byte {
 	t.Helper()
-	im := image.NewRGBA(image.Rect(0, 0, 256, 256))
+	im := image.NewRGBA(image.Rect(0, 0, side, side))
 	var state uint32 = 0x12345678
 	for i := range im.Pix {
 		state ^= state << 13
@@ -204,7 +204,7 @@ func noisePNG(t *testing.T) []byte {
 
 func TestX11ServesPNGViaBoundedINCR(t *testing.T) {
 	x, ctx := testX11(t)
-	data := noisePNG(t)
+	data := noisePNG(t, 256)
 	if len(data) <= x.chunk {
 		t.Fatal("fixture must exercise INCR")
 	}
@@ -230,7 +230,7 @@ type selectionSource struct {
 	lastRequestor xproto.Window
 }
 
-func newSelectionSource(t *testing.T, ctx context.Context, a atoms) *selectionSource {
+func newSelectionSource(t testing.TB, ctx context.Context, a atoms) *selectionSource {
 	t.Helper()
 	x := testClient(t, ctx)
 	x.a = a
@@ -265,7 +265,11 @@ func newSelectionSource(t *testing.T, ctx context.Context, a atoms) *selectionSo
 			if mode == "silent" {
 				return false
 			}
-			if mode == "actualincr" {
+			if mode == "actualincr" || mode == "tinyincr" {
+				x.chunk = 16 << 10
+				if mode == "tinyincr" && e.Target == a.utf8 {
+					x.chunk = 1
+				}
 				v.ID = testReceipt
 				x.value = v
 				x.serve(e)
@@ -322,7 +326,7 @@ func newSelectionSource(t *testing.T, ctx context.Context, a atoms) *selectionSo
 	return s
 }
 
-func (s *selectionSource) offer(t *testing.T, value peerupdate.ClipboardValue, mode string) {
+func (s *selectionSource) offer(t testing.TB, value peerupdate.ClipboardValue, mode string) {
 	t.Helper()
 	s.mu.Lock()
 	s.value, s.mode = value, mode
@@ -431,7 +435,7 @@ func TestX11ReceivesPNGAndTextINCR(t *testing.T) {
 	s := newSelectionSource(t, ctx, x.a)
 	for _, value := range []peerupdate.ClipboardValue{
 		{Text: string(bytes.Repeat([]byte("abcd"), 12000))},
-		{Format: "png", Data: noisePNG(t)},
+		{Format: "png", Data: noisePNG(t, 256)},
 	} {
 		s.offer(t, value, "actualincr")
 		o, err := x.observe(ctx)
@@ -442,6 +446,21 @@ func TestX11ReceivesPNGAndTextINCR(t *testing.T) {
 		if err != nil || v.Text != value.Text || v.Format != value.Format || !bytes.Equal(v.Data, value.Data) {
 			t.Fatal("INCR receive failed", value.Format, err)
 		}
+	}
+}
+
+func TestX11ReceivesTextInSingleByteProperties(t *testing.T) {
+	x, ctx := testX11(t)
+	s := newSelectionSource(t, ctx, x.a)
+	const text = "a🐧b"
+	s.offer(t, peerupdate.ClipboardValue{Text: text}, "tinyincr")
+	o, err := x.observe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := x.read(ctx, o.revision)
+	if err != nil || v.Text != text {
+		t.Fatalf("fragmented UTF-8: got %q, %v", v.Text, err)
 	}
 }
 
@@ -568,5 +587,33 @@ func TestX11OpenRejectsWaylandAndRemoteDisplays(t *testing.T) {
 	}
 	if time.Since(start) > 3*time.Second {
 		t.Fatal("open was unbounded")
+	}
+}
+
+func BenchmarkX11ReceiveIncrementalPNG(b *testing.B) {
+	if os.Getenv("KRASIS_X11_TEST") != "1" {
+		b.Skip("requires an isolated Xvfb DISPLAY")
+	}
+	ctx := b.Context()
+	clip, err := openClipboard(ctx, "")
+	if err != nil {
+		b.Fatal(err)
+	}
+	x := clip.(*xClipboard)
+	b.Cleanup(x.close)
+	source := newSelectionSource(b, ctx, x.a)
+	data := noisePNG(b, 1024)
+	source.offer(b, peerupdate.ClipboardValue{Format: "png", Data: data}, "actualincr")
+	o, err := x.observe(ctx)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(len(data)))
+	b.ReportAllocs()
+	for b.Loop() {
+		value, err := x.read(ctx, o.revision)
+		if err != nil || value.Format != "png" || !bytes.Equal(value.Data, data) {
+			b.Fatal("PNG transfer failed or content changed", err)
+		}
 	}
 }

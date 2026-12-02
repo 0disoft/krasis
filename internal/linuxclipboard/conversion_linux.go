@@ -1,6 +1,7 @@
 package linuxclipboard
 
 import (
+	"bytes"
 	"context"
 	"time"
 
@@ -177,6 +178,8 @@ func (x *xClipboard) receiveINCR(ctx context.Context, w xproto.Window, limit int
 	defer tick.Stop()
 	deadline := time.Now().Add(2 * time.Second)
 	var result xproto.GetPropertyReply
+	var chunks [][]byte
+	received := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -185,7 +188,7 @@ func (x *xClipboard) receiveINCR(ctx context.Context, w xproto.Window, limit int
 		if x.revision != revision {
 			return nil, ErrChanged
 		}
-		remaining := limit - len(result.Value)
+		remaining := limit - received
 		units := uint32(max(1, (remaining+3)/4))
 		p, err := xproto.GetProperty(x.c, true, w, x.a.property, xproto.GetPropertyTypeAny, 0, units).Reply()
 		if err != nil {
@@ -208,10 +211,25 @@ func (x *xClipboard) receiveINCR(ctx context.Context, w xproto.Window, limit int
 				return nil, ErrUnsupported
 			}
 			if len(p.Value) == 0 {
-				result.ValueLen = uint32(len(result.Value) / (int(result.Format) / 8))
+				if len(chunks) == 1 {
+					result.Value = chunks[0]
+				} else if len(chunks) > 1 {
+					result.Value = bytes.Join(chunks, nil)
+				}
+				result.ValueLen = uint32(received / (int(result.Format) / 8))
 				return &result, nil
 			}
-			result.Value = append(result.Value, p.Value...)
+			// XGB gives each reply its own byte slice. Retain those slices
+			// until the terminator, coalescing small fragments so even one-byte
+			// properties cannot grow the slice index once per byte.
+			const smallChunk = 4 << 10
+			last := len(chunks) - 1
+			if last >= 0 && len(chunks[last])+len(p.Value) <= smallChunk {
+				chunks[last] = append(chunks[last], p.Value...)
+			} else {
+				chunks = append(chunks, p.Value)
+			}
+			received += len(p.Value)
 			deadline = time.Now().Add(2 * time.Second)
 			continue
 		}
