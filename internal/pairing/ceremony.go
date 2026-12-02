@@ -95,7 +95,7 @@ func createOffer(identity *productidentity.Identity, transportPeer transport.Aut
 }
 
 func Accept(offer Offer, identity *productidentity.Identity, transportPeer transport.AuthenticatedPeerContext, now time.Time) (*Session, Response, error) {
-	if err := offer.validate(now); err != nil {
+	if err := offer.validate(now, 2*time.Second); err != nil {
 		return nil, Response{}, err
 	}
 	responder, err := participant(identity, transportPeer)
@@ -115,7 +115,7 @@ func Accept(offer Offer, identity *productidentity.Identity, transportPeer trans
 }
 
 func Complete(offer Offer, response Response, identity *productidentity.Identity, now time.Time) (*Session, error) {
-	if err := offer.validate(now); err != nil {
+	if err := offer.validate(now, 0); err != nil {
 		return nil, err
 	}
 	if err := response.validate(); err != nil {
@@ -210,11 +210,16 @@ func newSession(offer Offer, response Response, local *productidentity.Identity,
 	if now.IsZero() || now.After(offer.ExpiresAt) {
 		return nil, ErrExpired
 	}
+	// A slightly fast sender must not extend the local confirmation window.
+	expires := offer.ExpiresAt
+	if limit := now.Add(DefaultLifetime); limit.Before(expires) {
+		expires = limit
+	}
 	transcript := transcriptDigest(offer, response)
 	value := binary.BigEndian.Uint32(transcript[:4]) % 1_000_000
 	return &Session{
 		pairingID:    offer.PairingID,
-		expiresAt:    offer.ExpiresAt,
+		expiresAt:    expires,
 		transcript:   transcript,
 		confirmation: fmt.Sprintf("%06d", value),
 		local:        local,
@@ -253,7 +258,7 @@ func receiptMessage(pairingID string, transcript [sha256.Size]byte) []byte {
 	return buffer.Bytes()
 }
 
-func (offer Offer) validate(now time.Time) error {
+func (offer Offer) validate(now time.Time, allowedLead time.Duration) error {
 	if offer.SchemaVersion != OfferSchemaVersion || len(offer.PairingID) != 32 {
 		return errors.New("pairing offer is invalid")
 	}
@@ -264,7 +269,7 @@ func (offer Offer) validate(now time.Time) error {
 		offer.ExpiresAt.Sub(offer.CreatedAt) != DefaultLifetime {
 		return errors.New("pairing offer lifetime is invalid")
 	}
-	if now.Before(offer.CreatedAt) || !now.Before(offer.ExpiresAt) {
+	if offer.CreatedAt.After(now.Add(allowedLead)) || !now.Before(offer.ExpiresAt) {
 		return ErrExpired
 	}
 	return offer.Initiator.validate()

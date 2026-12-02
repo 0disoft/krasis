@@ -32,24 +32,10 @@ Ubuntu GNOME Wayland에서 포인터 권한 승인, 1920×1080 화면의 오른�
 에이전트의 `LOCAL` 상태를 확인했다. 격리된 두 세션에서는 이동·클릭·휠·귀환을
 확인했다. 물리 Windows 11 노트북과의 왕복은 검증 대기 중이다.
 
-1. Ubuntu에서 배포 압축을 개인 폴더에 풀고 그 폴더에서 터미널을 연다.
-   예를 들어 `install -d -m 700 ~/Applications/krasis` 뒤
-   `tar -xzf krasis-wayland-linux-amd64.tar.gz -C ~/Applications/krasis`와
-   `cd ~/Applications/krasis`를 실행한다. 실행 파일 다섯 개를 함께 둔다.
-   이 개발 빌드는 설치된 libportal, libei와 포인터 캡처를 제공하는 데스크톱을 사용한다.
-2. Windows 11 x64에서 ZIP을 개인 폴더에 모두 풀고 그 폴더에서 PowerShell을 연다.
-   `Start-Process .\krasis-agent.exe`로 일반 사용자 에이전트를 시작한다.
-3. 아래 두 명령에서 `UBUNTU_IP`를 같은 LAN에 있는 Ubuntu의 실제 IPv4 주소로 바꾼다.
-   예시 TCP 포트 24810과 24811은 두 기기에서 통신할 수 있어야 한다.
-   Ubuntu에서 먼저 `./krasis-cli pair listen windows UBUNTU_IP:24810 --deny-inbound-control`,
-   Windows에서 `.\krasis-cli.exe pair dial ubuntu UBUNTU_IP:24810 --allow-inbound-control`을 실행한다.
-4. 양쪽에서 각각 `pair status 내_작업_ID`를 조회한다. 표시된 6자리 코드가 일치하면
-   각자 `pair confirm 내_작업_ID 코드`를 실행한 뒤 양쪽에 `pairing_completed`가 표시되는지 확인한다.
-   Ubuntu 명령 앞에는 `./krasis-cli`, Windows 명령 앞에는 `.\krasis-cli.exe`를 붙인다.
-5. Ubuntu에서 `./krasis-cli connection set windows UBUNTU_IP:24811 RIGHT`와
-   `./krasis-cli connect windows`를 실행한다. Windows에서
-   `.\krasis-cli.exe connection set ubuntu UBUNTU_IP:24811 LEFT`와
-   `.\krasis-cli.exe connect ubuntu`를 실행한다. 양쪽에서 `status`로 연결을 확인한다.
+1. Windows 11에서는 Wi-Fi용 ZIP을 새 폴더에 모두 풀고 `krasis-control.exe`를 더블클릭한다. 구버전 에이전트를 직접 실행해 둔 경우 그 콘솔 창을 먼저 닫는다. 관리 화면이 같은 폴더의 에이전트를 시작한다.
+2. Ubuntu에서는 배포 압축을 사용자 소유 폴더에 모두 풀고 `krasis-pair`를 실행한 뒤 **PIN 만들기**를 누른다. 이 화면은 Zenity를 사용한다. 마우스를 보내는 Ubuntu는 상대의 입력 제어를 허용하지 않는다.
+3. Windows에서 **주변 기기 찾기**를 누르고 Ubuntu 기기를 선택한 뒤 화면의 6자리 PIN을 입력하고 **PIN으로 등록**을 누른다. 두 노트북에서 연결이 시작되고 Ubuntu가 요청하면 포인터 캡처를 승인한다.
+4. PIN은 2분간 유효하다. 한 번 등록한 뒤에는 Ubuntu에서 저장된 기기를 선택해 다시 연결할 수 있다. Windows 에이전트도 실행 중이어야 한다. 같은 Wi-Fi에서 기기 간 통신과 로컬 UDP 브로드캐스트가 허용되어야 검색된다.
 
 Wayland를 포함해 소스에서 빌드하려면 C 컴파일러, pkg-config, libportal의 InputCapture API,
 libei 및 GLib/GIO 개발 파일이 있는 **빌드 환경**에서 `sh scripts/build-linux.sh --wayland`를 실행한다.

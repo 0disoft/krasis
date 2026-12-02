@@ -189,3 +189,29 @@ func testTrustStore(t *testing.T) *truststore.Store {
 func testPeer(value string, role transport.AuthenticatedPeerRole) transport.AuthenticatedPeerContext {
 	return transport.AuthenticatedPeerContext{CertificateSHA256: strings.Repeat(value, 64), Role: role}
 }
+
+func TestOfferFromSlightlyFasterPeer(t *testing.T) {
+	now := time.Now().UTC()
+	initiator, responder := testIdentity(t, "initiator", now), testIdentity(t, "responder", now)
+	offer, err := CreateOffer(initiator, testPeer("a", transport.AuthenticatedPeerListener), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lead := range []time.Duration{666 * time.Millisecond, 2 * time.Second} {
+		localNow := now.Add(-lead)
+		session, response, err := Accept(offer, responder, testPeer("b", transport.AuthenticatedPeerConnector), localNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		issuer, err := Complete(offer, response, initiator, now)
+		if err != nil || issuer.ConfirmationCode() != session.ConfirmationCode() {
+			t.Fatal("different confirmation transcript", err)
+		}
+		if _, err := session.Confirm(session.ConfirmationCode(), localNow.Add(DefaultLifetime)); !errors.Is(err, ErrExpired) {
+			t.Fatal("local confirmation window extended", err)
+		}
+	}
+	if _, _, err := Accept(offer, responder, testPeer("b", transport.AuthenticatedPeerConnector), now.Add(-2*time.Second-time.Nanosecond)); !errors.Is(err, ErrExpired) {
+		t.Fatal("accepted excessive clock difference", err)
+	}
+}
