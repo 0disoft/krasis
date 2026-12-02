@@ -66,8 +66,8 @@ func scanForName(name string) (uint32, bool) {
 	return 0, false
 }
 
-func keyMaps(first int, names []byte) (map[byte]uint32, map[uint32]byte, error) {
-	if first < 8 || len(names)%4 != 0 || first+len(names)/4 > 256 {
+func keyMaps(first int, names, aliases []byte) (map[byte]uint32, map[uint32]byte, error) {
+	if first < 8 || len(aliases)%8 != 0 || len(names)%4 != 0 || first+len(names)/4 > 256 {
 		return nil, nil, fmt.Errorf("invalid XKB key-name bounds")
 	}
 	forward, reverse := make(map[byte]uint32), make(map[uint32]byte)
@@ -80,6 +80,25 @@ func keyMaps(first int, names []byte) (map[byte]uint32, map[uint32]byte, error) 
 			return nil, nil, fmt.Errorf("ambiguous XKB physical key")
 		}
 		forward[byte(first+i)], reverse[code] = code, byte(first+i)
+	}
+	// evdev names the physical Menu key COMP and advertises MENU as its
+	// alias. Prefer an explicit MENU key when a custom keymap has one.
+	menu := physicalKeys["MENU"]
+	if _, mapped := reverse[menu]; !mapped {
+		for i := 0; i < len(aliases); i += 8 {
+			if string(aliases[i+4:i+8]) != "MENU" {
+				continue
+			}
+			realName := string(aliases[i : i+4])
+			for j := 0; j < len(names); j += 4 {
+				key := byte(first + j/4)
+				if string(names[j:j+4]) == realName && forward[key] == 0 {
+					forward[key], reverse[menu] = menu, key
+					break
+				}
+			}
+			break
+		}
 	}
 	if _, ok := reverse[1]; !ok {
 		return nil, nil, fmt.Errorf("XKB keyboard has no Escape key")

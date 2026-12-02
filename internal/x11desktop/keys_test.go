@@ -83,7 +83,7 @@ func TestPhysicalNamesPreserveScanCodes(t *testing.T) {
 	}
 }
 func TestKeyMapBoundsAndDuplicates(t *testing.T) {
-	f, r, err := keyMaps(8, []byte("ESC\x00RCTLAD01"))
+	f, r, err := keyMaps(8, []byte("ESC\x00RCTLAD01"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestKeyMapBoundsAndDuplicates(t *testing.T) {
 		first int
 		names string
 	}{{7, "ESC\x00"}, {255, "ESC\x00AD01"}, {8, "ESC"}, {8, "ESC\x00ESC\x00"}, {8, "XXXX"}} {
-		if _, _, err := keyMaps(tc.first, []byte(tc.names)); err == nil {
+		if _, _, err := keyMaps(tc.first, []byte(tc.names), nil); err == nil {
 			t.Fatalf("accepted invalid names %+v", tc)
 		}
 	}
@@ -123,5 +123,23 @@ func TestOpenCancellationAndWaylandRefusal(t *testing.T) {
 	t.Setenv("XDG_SESSION_TYPE", "wayland")
 	if _, err := Open(context.Background()); !errors.Is(err, ErrWayland) {
 		t.Fatalf("XWayland accepted: %v", err)
+	}
+}
+
+func TestMenuAliasKeepsExplicitPhysicalMapping(t *testing.T) {
+	const menu = 0x1005d
+	for _, tc := range []struct {
+		names, aliases string
+		want           byte
+	}{
+		{"ESC\x00COMP", "COMPMENU", 9},
+		{"ESC\x00COMP", "", 0},
+		{"ESC\x00COMPMENU", "COMPMENU", 10},
+		{"ESC\x00RCTL", "RCTLMENU", 0},
+	} {
+		forward, reverse, err := keyMaps(8, []byte(tc.names), []byte(tc.aliases))
+		if err != nil || reverse[menu] != tc.want || (tc.want != 0 && forward[tc.want] != menu) {
+			t.Fatalf("%q aliases %q: menu key %d, want %d, err %v", tc.names, tc.aliases, reverse[menu], tc.want, err)
+		}
 	}
 }

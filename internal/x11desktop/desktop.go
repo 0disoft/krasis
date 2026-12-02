@@ -362,17 +362,22 @@ func readPhysicalKeys(c *xgb.Conn) (map[byte]uint32, map[uint32]byte, error) {
 	get[0], get[1] = ext.MajorOpcode, 17
 	xgb.Put16(get[2:], 3)
 	xgb.Put16(get[4:], 0x100)
-	xgb.Put32(get[8:], 1<<9)
+	const keyNames, keyAliases = 1 << 9, 1 << 10
+	xgb.Put32(get[8:], keyNames|keyAliases)
 	reply, err = request(get)
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(reply) < 32 || xgb.Get32(reply[8:]) != 1<<9 {
+	if len(reply) < 32 || xgb.Get32(reply[8:])&keyNames == 0 {
 		return nil, nil, errors.New("XKB physical key names unavailable")
 	}
-	n := int(reply[19])
-	if len(reply) < 32+n*4 {
-		return nil, nil, errors.New("truncated XKB key names")
+	namesEnd := 32 + int(reply[19])*4
+	aliasesEnd := namesEnd
+	if xgb.Get32(reply[8:])&keyAliases != 0 {
+		aliasesEnd += int(reply[25]) * 8
 	}
-	return keyMaps(int(reply[18]), reply[32:32+n*4])
+	if len(reply) < aliasesEnd {
+		return nil, nil, errors.New("truncated XKB key names or aliases")
+	}
+	return keyMaps(int(reply[18]), reply[32:namesEnd], reply[namesEnd:aliasesEnd])
 }

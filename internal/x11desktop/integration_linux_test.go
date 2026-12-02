@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/jezek/xgb/xproto"
 )
 
 func TestX11NativeRoundTrip(t *testing.T) {
@@ -73,5 +75,39 @@ func TestX11NativeRoundTrip(t *testing.T) {
 	}
 	if err = probe.Ungrab(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestX11MenuKeyRoundTrip(t *testing.T) {
+	if os.Getenv("KRASIS_X11_TEST") != "1" {
+		t.Skip("requires isolated Xvfb with the standard PC keymap")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	d, err := Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err = d.Grab(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const menu = 0x1005d
+	if err = d.Key(ctx, menu, true); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Key(context.Background(), menu, false)
+	// The checked XTEST request has completed, so the grabbed press is queued.
+	for {
+		event, err := d.Poll()
+		if err != nil || event == nil {
+			t.Fatalf("no captured menu press: %v", err)
+		}
+		if press, ok := event.(xproto.KeyPressEvent); ok {
+			if code, known := d.Scan(byte(press.Detail)); !known || code != menu {
+				t.Fatalf("menu press decoded as %x, known=%t", code, known)
+			}
+			break
+		}
 	}
 }
