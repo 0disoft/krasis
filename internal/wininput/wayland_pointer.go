@@ -12,22 +12,23 @@ import (
 	"github.com/0disoft/krasis/internal/control"
 )
 
-// WaylandPointer owns a compositor-approved pointer-only source session.
+// WaylandPointer owns a compositor-approved input source session.
 // The helper owns the EIS fd. Closing it also removes its pointer barrier.
 type WaylandPointer struct {
-	size    DisplayGeometry
-	edge    control.ScreenEdge
-	rearm   int32
-	input   io.WriteCloser
-	events  chan pointerMessage
-	done    chan struct{}
-	stop    context.CancelFunc
-	err     error // published by closing done
-	mu      sync.Mutex
-	id      int64
-	y       int32
-	granted bool
-	buttons uint32
+	size      DisplayGeometry
+	edge      control.ScreenEdge
+	rearm     int32
+	input     io.WriteCloser
+	events    chan pointerMessage
+	done      chan struct{}
+	stop      context.CancelFunc
+	err       error // published by closing done
+	mu        sync.Mutex
+	id        int64
+	y         int32
+	granted   bool
+	buttons   uint32
+	emergency EmergencyReleaseDetector
 }
 
 type pointerMessage struct {
@@ -93,6 +94,7 @@ func (p *WaylandPointer) DeactivateProfile(ctx context.Context) {
 		p.stop()
 	}
 	p.id, p.granted, p.buttons = 0, false, 0
+	p.emergency.reset()
 }
 
 func (p *WaylandPointer) RunWithBoundary(ctx context.Context, s *SourceSession, b BoundaryObserver, ready func()) error {
@@ -148,6 +150,24 @@ func (p *WaylandPointer) observe(s *SourceSession, b BoundaryObserver, m pointer
 		if m.kind == "wheel" {
 			a.Kind = control.InputWheel
 		}
+	case "key":
+		if m.x < 1 || m.x > 767 || (m.y != 0 && m.y != 1) {
+			return ErrSourceSession
+		}
+		if !p.granted || !s.Active() {
+			return nil
+		}
+		code := waylandPhysicalKey(uint32(m.x))
+		if code == 0 {
+			return nil
+		}
+		a = control.InputAction{Kind: control.InputKeyUp, Code: code}
+		if m.y == 1 {
+			a.Kind = control.InputKeyDown
+		}
+		if p.emergency.Observe(a) {
+			return ErrEmergencyRelease
+		}
 	case "button":
 		if m.x < 1 || m.x > 5 || (m.y != 0 && m.y != 1) {
 			return ErrSourceSession
@@ -177,4 +197,21 @@ func (p *WaylandPointer) observe(s *SourceSession, b BoundaryObserver, m pointer
 		return ErrSourceSession
 	}
 	return nil
+}
+
+// libei delivers Linux evdev key codes. Standard AT keys through KP decimal
+// match set 1. Extended keys require the same E0 flag as Windows raw input.
+func waylandPhysicalKey(key uint32) uint32 {
+	if (key >= 1 && key <= 83) || (key >= 86 && key <= 88) {
+		return key
+	}
+	return waylandSpecialKeys[key]
+}
+
+var waylandSpecialKeys = map[uint32]uint32{
+	89: 0x73, 90: 0x78, 91: 0x77, 92: 0x79, 93: 0x70, 94: 0x7b, 124: 0x7d,
+	96: 0x1001c, 97: 0x1001d, 98: 0x10035, 99: 0x10037, 100: 0x10038,
+	102: 0x10047, 103: 0x10048, 104: 0x10049, 105: 0x1004b, 106: 0x1004d,
+	107: 0x1004f, 108: 0x10050, 109: 0x10051, 110: 0x10052, 111: 0x10053,
+	122: 0xf2, 123: 0xf1, 125: 0x1005b, 126: 0x1005c, 127: 0x1005d,
 }

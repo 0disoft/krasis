@@ -13,15 +13,16 @@ import (
 
 // Lives with the resident, not the short-lived CLI. Sharing remains opt-in.
 func startDesktopServices(parent context.Context, base string) func() {
-	if wininput.IsWaylandSession() {
-		return func() {}
-	}
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		paths, err := productidentity.ResolveWindowsPaths(base)
 		if err != nil {
+			return
+		}
+		if wininput.IsWaylandSession() {
+			linuxclipboard.RunWayland(ctx, paths.Control, func(err error) { fmt.Fprintln(os.Stderr, "clipboard_unavailable:", err) })
 			return
 		}
 		for ctx.Err() == nil {

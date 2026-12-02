@@ -113,7 +113,12 @@ type pump struct {
 	reportPending bool
 }
 
+var errPeerChanged = errors.New("clipboard peer changed")
+
 func (p *pump) step(ctx context.Context, client api, native clipboard) error {
+	return p.stepForPeer(ctx, client, native, "")
+}
+func (p *pump) stepForPeer(ctx context.Context, client api, native clipboard, expected string) error {
 	status, err := client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "STATUS"})
 	if err != nil {
 		return err
@@ -122,6 +127,9 @@ func (p *pump) step(ctx context.Context, client api, native clipboard) error {
 		return fmt.Errorf("clipboard status: %s", status.Code)
 	}
 	peer := status.Status.ClipboardPeer
+	if expected != "" && expected != peer {
+		return errPeerChanged
+	}
 	if peer == "" {
 		*p = pump{}
 		return nil

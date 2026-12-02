@@ -65,8 +65,15 @@ func run(ctx context.Context) error {
 		if status.State != "CONNECTED" && status.State != "CONNECTING" {
 			return fmt.Errorf("에이전트 상태: %s", status.State)
 		}
-		if err := dialog(ctx, "--question", "--text=현재 마우스 공유 연결을 종료할까요?", "--ok-label=연결 종료", "--cancel-label=유지").Run(); err != nil {
+		out, err := dialog(ctx, "--list", "--text=현재 연결된 기기: "+status.PeerAlias, "--no-markup", "--column=작업", "--", "클립보드 공유 설정", "연결 종료").Output()
+		if err != nil {
 			return err
+		}
+		if strings.TrimSpace(string(out)) == "클립보드 공유 설정" {
+			return clipboardSetting(ctx, c, status.PeerAlias)
+		}
+		if strings.TrimSpace(string(out)) != "연결 종료" {
+			return nil
 		}
 		op, err := c.Disconnect(ctx)
 		if err != nil {
@@ -185,4 +192,39 @@ func invite(parent context.Context, c *localapi.Client) error {
 			}
 		}
 	}
+}
+
+func clipboardSetting(ctx context.Context, c *localapi.Client, alias string) error {
+	trust, err := c.Trust(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range trust.Peers {
+		if p.Alias != alias || p.Revoked {
+			continue
+		}
+		status, err := c.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "STATUS"})
+		if err != nil {
+			return err
+		}
+		if status.Code != "ok" {
+			return errors.New(status.Code)
+		}
+		action, label, message := "ENABLE", "공유 켜기", alias+" 기기에 이후 복사하는 텍스트와 PNG 이미지를 공유할까요? Windows에서도 이 기기의 클립보드를 켜 주세요."
+		if status.Status.ClipboardPeer == p.Fingerprint {
+			action, label, message = "DISABLE", "공유 끄기", alias+" 기기와 클립보드 공유를 중단할까요?"
+		}
+		if err := dialog(ctx, "--question", "--no-markup", "--text="+message, "--ok-label="+label, "--cancel-label=취소").Run(); err != nil {
+			return err
+		}
+		result, err := c.Clipboard(ctx, localapi.ClipboardRequest{Action: action, Peer: p.Fingerprint})
+		if err != nil {
+			return err
+		}
+		if result.Code != "ok" {
+			return errors.New(result.Code)
+		}
+		return nil
+	}
+	return errors.New("연결된 신뢰 기기를 확인할 수 없습니다.")
 }

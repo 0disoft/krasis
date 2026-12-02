@@ -50,16 +50,19 @@ func TestWaylandMouseLeaseAndReturn(t *testing.T) {
 			default:
 				t.Fatal("missing boundary intent")
 			}
+			send("key 47 1")
 			send("move 9 -4") // before the grant
 			if err := p.Activate(); err != nil {
 				t.Fatal(err)
 			}
+			send("key 97 1")
+			send("key 97 0")
 			send("move 10 -3")
 			send("button 1 1")
 			send("button 1 1")
 			send("button 1 0")
 			send("wheel 0 -120")
-			for _, want := range []control.InputAction{{Kind: control.InputPointerMove, DeltaX: 10, DeltaY: -3}, {Kind: control.InputButtonDown, Code: 1}, {Kind: control.InputButtonUp, Code: 1}, {Kind: control.InputWheel, DeltaY: -120}} {
+			for _, want := range []control.InputAction{{Kind: control.InputKeyDown, Code: 0x1001d}, {Kind: control.InputKeyUp, Code: 0x1001d}, {Kind: control.InputPointerMove, DeltaX: 10, DeltaY: -3}, {Kind: control.InputButtonDown, Code: 1}, {Kind: control.InputButtonUp, Code: 1}, {Kind: control.InputWheel, DeltaY: -120}} {
 				if got := receiveAction(t, sink.sent); got != want {
 					t.Fatalf("got %+v, want %+v", got, want)
 				}

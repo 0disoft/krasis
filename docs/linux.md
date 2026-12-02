@@ -1,6 +1,6 @@
 # Linux 개발 빌드
 
-Linux는 X11 입력 공유와 Wayland 마우스 송신을 제공한다. 양쪽 기기 모두 활성 화면 하나를 사용한다.
+Linux는 X11 입력 공유와 Wayland 키보드·마우스 송신을 제공한다. 양쪽 기기 모두 활성 화면 하나를 사용한다.
 Windows의 입력·보호 서비스·설치 경로와 기존 mTLS/PIN/리스 프로토콜을 유지한다.
 Linux에는 Windows SYSTEM 서비스와 동일한 권한을 부여하지 않는다.
 
@@ -17,14 +17,16 @@ Linux에는 Windows SYSTEM 서비스와 동일한 권한을 부여하지 않는�
 | 파일·폴더 클립보드 | Linux 데스크톱 브리지에서 미지원 |
 | GUI·보호 입력·로그인 전 입력·peer 자동 업데이트 | Linux 빌드에서 미지원 |
 | Wayland 마우스 송신 (개발 빌드) | Ubuntu 마우스를 Windows 11 일반 데스크톱에서 사용. 상대 이동, 버튼 5개, 가로·세로 휠, 화면 경계로 귀환 |
-| Wayland 입력 수신·키보드·클립보드 | 미지원 |
+| Wayland 키보드 송신 | 포인터가 Windows로 넘어간 동안 물리 키와 단축키 전달 |
+| Wayland 클립보드 | 선택한 기기와 새 UTF-8 텍스트·PNG 공유. GNOME의 별도 클립보드 승인 필요 |
+| Wayland 입력 수신 | 미지원 |
 
 ## Ubuntu Wayland 왼쪽 · Windows 11 오른쪽
 
-Ubuntu에서 연결을 시작하면 Krasis가 데스크톱의 InputCapture 포털에 포인터 권한을 요청한다.
+Ubuntu에서 연결을 시작하면 Krasis가 데스크톱의 InputCapture 포털에 키보드·포인터 권한을 요청한다.
 권한 대화상자가 뜨면 직접 승인한다. 창이 안 뜨거나 권한을 거부하면 연결 상태를 확인한다.
 연결한 뒤 Ubuntu 화면 오른쪽으로 마우스를 밀면 Windows로 넘어간다. Windows에서 안쪽으로
-이동한 뒤 왼쪽 경계를 넘으면 Ubuntu로 돌아온다. 키보드는 Ubuntu에서 계속 사용할 수 있다.
+이동한 뒤 왼쪽 경계를 넘으면 Ubuntu로 돌아온다. 키보드 입력은 포인터가 있는 쪽으로 전달된다.
 Ubuntu 터미널에서 `./krasis-cli disconnect`로도 마우스를 돌려받을 수 있다.
 처음 실제로 전환할 때는 기존 Deskflow의 연결을 잠시 끊어 같은 화면 경계를 두 앱이 동시에 잡지 않게 한다.
 
@@ -32,10 +34,12 @@ Ubuntu GNOME Wayland에서 포인터 권한 승인, 1920×1080 화면의 오른�
 에이전트의 `LOCAL` 상태를 확인했다. 격리된 두 세션에서는 이동·클릭·휠·귀환을
 확인했다. 2026년 12월 3일, 같은 Wi-Fi에서 PIN으로 등록한 Ubuntu Wayland(왼쪽)와 Windows 11(오른쪽) 노트북으로 사용자가 직접 마우스 진입, 클릭·휠 스크롤, Ubuntu 복귀를 확인했다. 왕복 후 Ubuntu 에이전트의 연결 상태는 `CONNECTED`, 재연결 정보는 `SAVED`였다.
 
-1. Windows 11에서는 Wi-Fi용 ZIP을 새 폴더에 모두 풀고 `krasis-control.exe`를 더블클릭한다. 구버전 에이전트를 직접 실행해 둔 경우 그 콘솔 창을 먼저 닫는다. 관리 화면이 같은 폴더의 에이전트를 시작한다.
+1. Windows 11에서는 Wi-Fi용 ZIP을 새 폴더에 모두 풀고 `krasis.exe`를 더블클릭한다. 구버전 에이전트를 직접 실행해 둔 경우 그 콘솔 창을 먼저 닫는다. 관리 화면이 같은 폴더의 에이전트를 시작한다.
 2. Ubuntu에서는 배포 압축을 사용자 소유 폴더에 모두 풀고 `krasis-pair`를 실행한 뒤 **PIN 만들기**를 누른다. 이 화면은 Zenity를 사용한다. 마우스를 보내는 Ubuntu는 상대의 입력 제어를 허용하지 않는다.
-3. Windows에서 **주변 기기 찾기**를 누르고 Ubuntu 기기를 선택한 뒤 화면의 6자리 PIN을 입력하고 **PIN으로 등록**을 누른다. 두 노트북에서 연결이 시작되고 Ubuntu가 요청하면 포인터 캡처를 승인한다.
+3. Windows에서 **주변 기기 찾기**를 누르고 Ubuntu 기기를 선택한 뒤 화면의 6자리 PIN을 입력하고 **PIN으로 등록**을 누른다. 두 노트북에서 연결이 시작되고 Ubuntu가 요청하면 키보드·포인터 캡처를 승인한다.
 4. PIN은 2분간 유효하다. 한 번 등록한 뒤에는 Ubuntu에서 저장된 기기를 선택해 다시 연결할 수 있다. Windows 에이전트도 실행 중이어야 한다. 같은 Wi-Fi에서 기기 간 통신과 로컬 UDP 브로드캐스트가 허용되어야 검색된다.
+
+클립보드는 Windows의 Krasis 화면에서 Ubuntu 기기를 선택해 켠다. Ubuntu에서는 연결 중에 **Krasis → 클립보드 공유 설정 → 공유 켜기**를 선택하고 데스크톱 권한 창에서 클립보드를 허용한다. 권한을 거부하거나 세션을 닫았다면 공유를 껐다 켜서 다시 요청한다. 양쪽에서 켠 뒤 새로 복사한 텍스트 또는 PNG 이미지를 붙여넣는다.
 
 Wayland를 포함해 소스에서 빌드하려면 C 컴파일러, pkg-config, libportal의 InputCapture API,
 libei 및 GLib/GIO 개발 파일이 있는 **빌드 환경**에서 `sh scripts/build-linux.sh --wayland`를 실행한다.

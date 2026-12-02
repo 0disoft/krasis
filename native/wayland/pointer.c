@@ -1,4 +1,4 @@
-// Pointer-only InputCapture client. The resident owns peer trust and leases.
+// Pointer and keyboard InputCapture client. The resident owns peer trust and leases.
 // stdin/stdout are private pipes to the resident, never a network listener.
 #include <glib-unix.h>
 #include <libei.h>
@@ -14,7 +14,8 @@ static struct ei *receiver;
 static guint width, height, activation;
 static gint left, top;
 static gboolean right_edge, enabled, granted;
-static guint held_buttons;
+static guint held_buttons, held_keys;
+static gboolean key_down[KEY_CNT];
 static int rearm;
 static double frame_dx, frame_dy;
 static int frame_steps_x, frame_steps_y;
@@ -46,7 +47,8 @@ static void activated(XdpInputCaptureSession *s, guint id, GVariant *options, gp
     fraction_x = fraction_y = scroll_x = scroll_y = 0;
     frame_dx = frame_dy = frame_steps_x = frame_steps_y = 0;
     granted = FALSE;
-    held_buttons = 0;
+    held_buttons = held_keys = 0;
+    memset(key_down, 0, sizeof(key_down));
     lease_timer = g_timeout_add_seconds(3, timed_out, NULL);
     printf("edge %u %d\n", id, (int)CLAMP(y - top, 0, height - 1));
 }
@@ -74,7 +76,7 @@ static void input_event(struct ei_event *event) {
         fail("compositor input device disconnected");
     if (type == EI_EVENT_SEAT_ADDED) {
         ei_seat_bind_capabilities(ei_event_get_seat(event), EI_DEVICE_CAP_POINTER,
-                                  EI_DEVICE_CAP_BUTTON, EI_DEVICE_CAP_SCROLL, NULL);
+                                  EI_DEVICE_CAP_BUTTON, EI_DEVICE_CAP_SCROLL, EI_DEVICE_CAP_KEYBOARD, NULL);
         return;
     }
     struct ei_device *device = ei_event_get_device(event);
@@ -92,6 +94,20 @@ static void input_event(struct ei_event *event) {
     }
     if (!activation || GPOINTER_TO_UINT(ei_device_get_user_data(device)) != activation)
         return;
+    if (type == EI_EVENT_KEYBOARD_KEY) {
+        guint key = ei_event_keyboard_get_key(event);
+        gboolean pressed = ei_event_keyboard_get_key_is_press(event);
+        if (key >= KEY_CNT || pressed == key_down[key])
+            return;
+        key_down[key] = pressed;
+        if (pressed)
+            held_keys++;
+        else
+            held_keys--;
+        if (granted)
+            printf("key %u %d\n", key, pressed);
+        return;
+    }
     if (type == EI_EVENT_BUTTON_BUTTON) {
         guint button = ei_event_button_get_button(event);
         if (button < BTN_LEFT || button > BTN_EXTRA)
@@ -157,8 +173,8 @@ static gboolean command(GIOChannel *channel, GIOCondition flags, gpointer unused
         enabled = TRUE;
         xdp_input_capture_session_enable(session);
     } else if (sscanf(line, "grant %u", &id) == 1 && id && activation == id) {
-        if (granted || held_buttons)
-            fail("button held or duplicate capture grant");
+        if (granted || held_buttons || held_keys)
+            fail("input held or duplicate capture grant");
         granted = TRUE;
         stop_timer();
     } else if (sscanf(line, "release %u %d", &id, &y) == 2 && id && activation == id) {
@@ -228,7 +244,7 @@ int main(int argc, char **argv) {
     GIOChannel *in = g_io_channel_unix_new(0);
     g_io_add_watch(in, G_IO_IN | G_IO_HUP | G_IO_ERR, command, NULL);
     XdpPortal *portal = xdp_portal_new();
-    xdp_portal_create_input_capture_session(portal, NULL, XDP_INPUT_CAPABILITY_POINTER, NULL,
+    xdp_portal_create_input_capture_session(portal, NULL, XDP_INPUT_CAPABILITY_POINTER | XDP_INPUT_CAPABILITY_KEYBOARD, NULL,
                                             session_ready, NULL);
     g_main_loop_run(g_main_loop_new(NULL, FALSE));
     return 0;
