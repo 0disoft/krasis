@@ -17,6 +17,23 @@ const FeedURL = "https://github.com/0disoft/krasis/releases/latest/download/late
 
 // PublicKey is embedded at release build time; absent configuration fails closed.
 var PublicKey string
+
+// Channel is set only when building the portable Wi-Fi preview.
+var Channel string
+
+func feedLocation() string {
+	if Channel == "wifi-preview" {
+		return "https://github.com/0disoft/krasis/releases/download/wifi-preview-feed/latest.json"
+	}
+	return FeedURL
+}
+func releaseTarget(generation int) (schema, url string) {
+	if Channel == "wifi-preview" {
+		return "krasis.wifi-preview/v1", fmt.Sprintf("https://github.com/0disoft/krasis/releases/download/wifi-g%d/krasis-wifi-windows-x64.zip", generation)
+	}
+	return "krasis.release/v1", fmt.Sprintf("https://github.com/0disoft/krasis/releases/download/g%d/krasis-g%d-windows-amd64.zip", generation, generation)
+}
+
 var ErrUnconfigured = errors.New("release signing key not configured")
 var ErrInvalid = errors.New("invalid signed release")
 
@@ -73,14 +90,14 @@ func Verify(data []byte, key string) (Manifest, error) {
 	if err != nil || !ed25519.Verify(ed25519.PublicKey(pub), payload, sig) {
 		return m, ErrInvalid
 	}
-	if decode(payload, &m) != nil || m.Schema != "krasis.release/v1" || m.Platform != "windows/amd64" || m.Generation < 21 || m.Generation > 1000000 || m.Size <= 0 || m.Size > updatebundle.MaxArchiveBytes {
+	if decode(payload, &m) != nil || m.Platform != "windows/amd64" || m.Generation < 21 || m.Generation > 1000000 || m.Size <= 0 || m.Size > updatebundle.MaxArchiveBytes {
 		return Manifest{}, ErrInvalid
 	}
 	if !lowerHex(m.Revision, 40) || !lowerHex(m.SHA256, 64) {
 		return Manifest{}, ErrInvalid
 	}
-	want := fmt.Sprintf("https://github.com/0disoft/krasis/releases/download/g%d/krasis-g%d-windows-amd64.zip", m.Generation, m.Generation)
-	if m.URL != want {
+	schema, want := releaseTarget(m.Generation)
+	if m.Schema != schema || m.URL != want {
 		return Manifest{}, ErrInvalid
 	}
 	return m, nil

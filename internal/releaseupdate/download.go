@@ -149,7 +149,7 @@ func verifyArchive(data []byte, m Manifest) (*updatebundle.Bundle, error) {
 		return nil, err
 	}
 	meta := bundle.Metadata()
-	if meta.Generation != m.Generation || meta.Revision != m.Revision || bundle.UIExecutable() != "krasis.exe" || !bundle.HasInputInstaller() {
+	if meta.Generation != m.Generation || meta.Revision != m.Revision || bundle.UIExecutable() != "krasis.exe" || (Channel != "wifi-preview" && !bundle.HasInputInstaller()) {
 		return nil, ErrInvalid
 	}
 	return bundle, nil

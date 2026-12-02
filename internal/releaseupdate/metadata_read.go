@@ -25,7 +25,7 @@ func readSignedMetadata(parent context.Context, client *http.Client) ([]byte, er
 	var last error
 	for attempt := 0; attempt < metadataReadAttempts && ctx.Err() == nil; attempt++ {
 		request, stop := context.WithTimeout(ctx, metadataAttemptTimeout)
-		data, err := fetch(request, client, FeedURL, 16384)
+		data, err := fetch(request, client, feedLocation(), 16384)
 		// Reject a late read even if its transport returned bytes after cancellation.
 		if err == nil {
 			err = request.Err()

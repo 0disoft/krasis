@@ -49,3 +49,24 @@ func TestVerifyRejectsTamperingAndCrossRepositoryDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPortableFeedIsolation(t *testing.T) {
+	old := Channel
+	defer func() { Channel = old }()
+	stable := manifest()
+	official, key := signed(t, stable)
+	Channel = "wifi-preview"
+	if _, err := Verify(official, key); err == nil {
+		t.Fatal("stable feed accepted by preview")
+	}
+	m := stable
+	m.Schema, m.URL = releaseTarget(m.Generation)
+	preview, pk := signed(t, m)
+	if _, err := Verify(preview, pk); err != nil {
+		t.Fatal(err)
+	}
+	Channel = ""
+	if _, err := Verify(preview, pk); err == nil {
+		t.Fatal("preview feed accepted by stable")
+	}
+}
