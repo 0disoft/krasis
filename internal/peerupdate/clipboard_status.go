@@ -21,13 +21,20 @@ func (m *Manager) ClipboardTransferStatus() ClipboardTransfer {
 			m.clipboard.transfer.State, m.clipboard.transfer.Code = "FAILED", "expired"
 		}
 	}
-	if in := m.clipboard.in; in != nil && time.Now().After(in.expires) {
-		m.clipboard.in = nil
-		if m.clipboard.transferID == in.ID {
-			m.clipboard.transfer.State, m.clipboard.transfer.Code = "FAILED", "apply_expired"
-		}
-	}
+	m.expireClipboardIncomingLocked()
 	return m.clipboard.transfer
+}
+
+// Expiry releases the payload, but cannot undo an observed native failure.
+func (m *Manager) expireClipboardIncomingLocked() {
+	in := m.clipboard.in
+	if in == nil || !time.Now().After(in.expires) {
+		return
+	}
+	m.clipboard.in = nil
+	if m.clipboard.transferID == in.ID && m.clipboard.transfer.Code != "apply_failed" {
+		m.clipboard.transfer.State, m.clipboard.transfer.Code = "FAILED", "apply_expired"
+	}
 }
 
 func (m *Manager) clipboardProgress(peer, id, direction, format string, n, total int64) {

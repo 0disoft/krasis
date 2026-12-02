@@ -220,15 +220,13 @@ func (m *Manager) clipboardIncomingSnapshot(peer, ack string, changed bool) (Cli
 	if changed {
 		m.noteClipboardLocalChangeLocked(peer)
 	}
-	if m.clipboard.in != nil && (m.clipboard.in.ID == ack || time.Now().After(m.clipboard.in.expires)) {
-		if m.clipboard.transferID == m.clipboard.in.ID {
-			if m.clipboard.in.ID == ack {
-				m.clipboard.transfer.State, m.clipboard.transfer.Code = "APPLIED", ""
-			} else {
-				m.clipboard.transfer.State, m.clipboard.transfer.Code = "FAILED", "apply_expired"
-			}
+	if in := m.clipboard.in; in != nil && in.ID == ack {
+		if m.clipboard.transferID == in.ID {
+			m.clipboard.transfer.State, m.clipboard.transfer.Code = "APPLIED", ""
 		}
 		m.clipboard.in = nil
+	} else {
+		m.expireClipboardIncomingLocked()
 	}
 	if m.clipboard.in == nil {
 		return ClipboardValue{}, nil

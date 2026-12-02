@@ -105,11 +105,12 @@ func Run(ctx context.Context, options Options) error {
 }
 
 type pump struct {
-	peer       string
-	baseline   bool
-	revision   uint64
-	pendingAck string
-	failedID   string
+	peer          string
+	baseline      bool
+	revision      uint64
+	pendingAck    string
+	failedID      string
+	reportPending bool
 }
 
 func (p *pump) step(ctx context.Context, client api, native clipboard) error {
@@ -141,6 +142,7 @@ func (p *pump) step(ctx context.Context, client api, native clipboard) error {
 	if changed {
 		p.pendingAck = ""
 		p.failedID = ""
+		p.reportPending = false
 		request.LocalChanged = true
 		value, readErr := native.read(ctx, current.revision)
 		if readErr == nil {
@@ -163,9 +165,17 @@ func (p *pump) step(ctx context.Context, client api, native clipboard) error {
 		return fmt.Errorf("clipboard sync: %s", result.Code)
 	}
 	p.revision, p.pendingAck = current.revision, ""
-	if changed || result.Value.ID == "" || result.Value.ID == p.failedID {
+	if changed || result.Value.ID == "" {
+		p.reportPending = false
 		return nil
 	}
+	if result.Value.ID == p.failedID {
+		if p.reportPending {
+			return p.reportApplyFailure(ctx, client, result.Value.Format)
+		}
+		return nil
+	}
+	p.reportPending = false
 	if !validReceipt(result.Value.ID) {
 		return errors.New("invalid clipboard receipt")
 	}
@@ -187,8 +197,16 @@ func (p *pump) step(ctx context.Context, client api, native clipboard) error {
 		return err
 	}
 	p.failedID = result.Value.ID
-	_, reportErr := client.Clipboard(ctx, localapi.ClipboardRequest{Action: "REPORT", Peer: peer, Ack: result.Value.ID, Format: result.Value.Format, Report: "apply_failed"})
-	return errors.Join(err, reportErr)
+	return errors.Join(err, p.reportApplyFailure(ctx, client, result.Value.Format))
+}
+
+func (p *pump) reportApplyFailure(ctx context.Context, client api, format string) error {
+	result, err := client.Clipboard(ctx, localapi.ClipboardRequest{Action: "REPORT", Peer: p.peer, Ack: p.failedID, Format: format, Report: "apply_failed"})
+	if err == nil && result.Code != "ok" {
+		err = fmt.Errorf("clipboard failure report: %s", result.Code)
+	}
+	p.reportPending = err != nil
+	return err
 }
 
 func validReceipt(id string) bool {

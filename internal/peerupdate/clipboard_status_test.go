@@ -142,3 +142,31 @@ func TestClipboardStatusRejectsStaleAndUnboundedReports(t *testing.T) {
 		t.Fatalf("disabled left stale metadata: %+v", s)
 	}
 }
+
+func TestExpiredClipboardRetainsReportedCause(t *testing.T) {
+	for _, pollFirst := range []bool{false, true} {
+		m := testManager(t)
+		peer, id := strings.Repeat("a", 64), strings.Repeat("b", 32)
+		if err := m.SetClipboardPeer(peer); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.SyncClipboard(peer, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.clipboardReceivePayload(peer, id, "", strings.NewReader("message"), func() bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.ReportClipboard(peer, id, "", "apply_failed"); err != nil {
+			t.Fatal(err)
+		}
+		m.clipboard.in.expires = time.Now().Add(-time.Second)
+		if pollFirst {
+			if v, err := m.SyncClipboard(peer, nil, ""); err != nil || v.ID != "" {
+				t.Fatal(v, err)
+			}
+		}
+		if got := m.ClipboardTransferStatus(); got.State != "FAILED" || got.Code != "apply_failed" || m.clipboard.in != nil {
+			t.Fatalf("pollFirst=%t: %+v", pollFirst, got)
+		}
+	}
+}

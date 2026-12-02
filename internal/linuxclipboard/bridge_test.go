@@ -256,3 +256,43 @@ func TestCanceledRunNeedsNoDisplay(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFailedNativeApplyRetriesOnlyTheReport(t *testing.T) {
+	p, a, n := setupPump(t)
+	applyErr := errors.New("clipboard owner failed")
+	reportErr := errors.New("agent unavailable")
+	n.writeErr = applyErr
+	reports := 0
+	a.send = func(r localapi.ClipboardRequest) (localapi.ClipboardResult, error) {
+		if r.Action == "REPORT" {
+			if r.Ack != testReceipt || r.Report != "apply_failed" {
+				t.Fatal(r)
+			}
+			reports++
+			switch reports {
+			case 1:
+				return localapi.ClipboardResult{}, reportErr
+			case 2:
+				return localapi.ClipboardResult{Code: "rejected"}, nil
+			}
+			return localapi.ClipboardResult{Code: "ok"}, nil
+		}
+		return localapi.ClipboardResult{Code: "ok", Value: peerupdate.ClipboardValue{ID: testReceipt, Text: "remote"}}, nil
+	}
+	ctx := context.Background()
+	if err := p.step(ctx, a, n); !errors.Is(err, applyErr) || !errors.Is(err, reportErr) {
+		t.Fatal(err)
+	}
+	n.writeErr = nil // A duplicate native write would now succeed.
+	if err := p.step(ctx, a, n); err == nil {
+		t.Fatal("report rejection lost")
+	}
+	for range 2 {
+		if err := p.step(ctx, a, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n.writes != 0 || reports != 3 || p.reportPending {
+		t.Fatalf("writes=%d reports=%d pending=%v", n.writes, reports, p.reportPending)
+	}
+}
