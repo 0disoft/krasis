@@ -128,6 +128,19 @@ func TestClipboardFilesRejectUnsafeArchives(t *testing.T) {
 	}
 }
 
+func TestClipboardArchiveWindowsDeviceNames(t *testing.T) {
+	for _, name := range []string{"CONIN$", "conout$.txt", "CoM¹", "lpt².log", "COM³", "PRN .txt"} {
+		if ValidClipboardFiles(testClipboardZip(t, name, false)) || validClipboardFilePath("parent/"+name+"/child.txt") {
+			t.Errorf("accepted Windows device component %q", name)
+		}
+	}
+	for _, name := range []string{"console.txt", "CONIN-backup", "COM10.txt", "LPT²notes", "notes¹.txt"} {
+		if !ValidClipboardFiles(testClipboardZip(t, name, false)) {
+			t.Errorf("rejected ordinary filename %q", name)
+		}
+	}
+}
+
 func testClipboardZip(t *testing.T, name string, symlink bool, content ...string) []byte {
 	t.Helper()
 	var out bytes.Buffer
