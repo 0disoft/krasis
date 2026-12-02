@@ -307,7 +307,7 @@
           canChange: () => snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !inputBusy,
           apply: (value, peer) => { layout = value; layoutPeer = peer; },
         });
-        if (!linux) diagnosticsBridge=createDiagnosticsBridge({
+        diagnosticsBridge=createDiagnosticsBridge({
           DiagnosticsStatus:()=>Call.ByName(name+'DiagnosticsStatus'),
           DiagnosticsCollect:()=>Call.ByName(name+'DiagnosticsCollect'),
           DiagnosticsExport:peer=>Call.ByName(name+'DiagnosticsExport',peer),
@@ -393,8 +393,8 @@
       <button type="button" class="switch" role="switch" aria-checked={clipboardEnabled} aria-label={t('clipboard')} aria-describedby="clipboard-state" disabled={clipBusy || !clipboardKnown || (!clipboardEnabled && !selectedPeer)} onclick={toggleClipboard}><span></span></button>
     </div>
     <div class="utility-actions">
-{#if !linux}      <button aria-haspopup="dialog" onclick={openUpdates}><Icon name="arrows-clockwise" size={18} />{t('update')}</button>{/if}
-{#if !linux}      <button aria-haspopup="dialog" onclick={() => openDialog(diagnosticsDlg)}><Icon name="info" size={18} />{t('diag_title')}</button>{/if}
+      <button aria-haspopup="dialog" onclick={openUpdates}><Icon name="arrows-clockwise" size={18} />{t('update')}</button>
+      <button aria-haspopup="dialog" onclick={() => openDialog(diagnosticsDlg)}><Icon name="info" size={18} />{t('diag_title')}</button>
       <button aria-haspopup="dialog" onclick={() => openDialog(settingsDlg)}><Icon name="gear-six" size={18} />{t('settings')}</button>
     </div>
   </section>
@@ -425,7 +425,7 @@
 </dialog>
 <dialog bind:this={updatesDlg} aria-labelledby="update-settings-title" onclose={() => { updatesOpen = false; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if updatesOpen}<UpdateSettings bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} />{/if}
+  {#if updatesOpen}<UpdateSettings ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} />{/if}
   <div class="dlg-foot"><button class="primary" onclick={() => updatesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={restoreDialogFocus}>

@@ -25,6 +25,8 @@ import (
 )
 
 type WorkspaceService struct {
+	diagnostics         *productpanel.DiagnosticsBridge
+	updates             *productpanel.UpdateSettingsBridge
 	ctx                 context.Context
 	control, base, self string
 	raw                 *productpanel.DesktopBridge
@@ -88,6 +90,7 @@ func Run() error {
 		done()
 	}
 	s := &WorkspaceService{ctx: ctx, base: base, self: self, control: paths.Control}
+	s.setupLinuxTools()
 	s.raw = productpanel.NewDesktopBridge(ctx, s.open)
 	s.pairs = productpanel.NewSourcePairingBridge(ctx, func() (productpanel.PairingClient, error) { return localapi.OpenClient(paths.Control) })
 	assets, err := fs.Sub(frontend.NativeAssets, "dist-linux")
@@ -129,5 +132,6 @@ func Run() error {
 	tray.SetMenu(menu)
 	tray.OnClick(show)
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) { win.Hide(); e.Cancel() })
+	go s.followInstalledPackage()
 	return app.Run()
 }

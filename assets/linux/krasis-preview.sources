@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://github.com/0disoft/krasis/releases/download/ubuntu-preview-apt/
+Suites: ./
+Architectures: amd64
+Components:
+Signed-By: /usr/share/keyrings/krasis-ubuntu-preview.gpg

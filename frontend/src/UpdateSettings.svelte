@@ -3,7 +3,7 @@
   import { emptyUpdateSettings, emptyUpdateTransfer, transferActive } from './update-settings-bridge.js';
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
-  let { bridge, peers, initialPeer = '', inputBusy = false, locale } = $props();
+  let { ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale } = $props();
   let selected = $state('');
   let value = $state(emptyUpdateSettings());
   let busy = $state(false);
@@ -50,7 +50,7 @@
       const result = await (action === 'status' ? bridge.status(peer) : bridge.permit(peer, action === 'allow'));
       if (disposed || selected !== peer) return;
       value = result;
-      if (action === 'status') {
+      if (action === 'status' && !ubuntu) {
         const next = await bridge.transfer(peer);
         if (!disposed && selected === peer) transfer = next;
       }
@@ -106,6 +106,9 @@
       <div class="upd-card"><strong>{t('upd_peer_version')}</strong>{current.peerGeneration ? `g${current.peerGeneration}` : t('upd_version_unknown')}</div>
     </div>
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
+    {#if ubuntu}
+      <p>{locale === 'ko' ? 'Ubuntu 앱은 APT 자동 업데이트로, Windows 앱은 Windows의 Krasis 업데이트로 받습니다.' : 'Ubuntu updates through APT. Windows updates through its Krasis app.'}</p>
+    {:else}
     <p role="status">{#if current.peerState === 'ONLINE'}{t('upd_comparison_' + current.comparison)}{:else}{t('upd_' + current.peerState.toLowerCase())} {t('upd_receiver_required')}{/if}</p>
     {#if current.peerState === 'ONLINE' && current.remotePermission !== 'ALLOWED'}<p class="upd-blocked" role="status">{t(current.remotePermission === 'DENIED' ? 'upd_remote_denied' : 'upd_remote_unknown')}</p>{/if}
     {#if !confirmingSend}
@@ -122,6 +125,7 @@
     {/if}
     {#if job.state !== 'IDLE'}<p class="upd-job" role="status" aria-live="polite">{t('upd_state_' + job.state)}{#if job.state === 'SENDING' && job.total > 0} · {Math.floor(job.bytes*100/job.total)}%{/if}</p>{/if}
     {#if job.state === 'SENDING' && job.total > 0}<div class="upd-job"><progress value={job.bytes} max={job.total} aria-label={t('upd_send')}>{Math.floor(job.bytes*100/job.total)}%</progress></div>{/if}
+    {/if}
   </section>
   <details class="upd-details">
     <summary bind:this={detailsTrigger}>{t('upd_details')}</summary>
@@ -130,7 +134,7 @@
       <p><strong>{t('upd_peer_version')}</strong> {version(current.peerGeneration,current.peerBuild)}</p>
       {#if job.generation}<p>{t('upd_bundle_version')}: {version(job.generation,job.build)}</p>{/if}
     </div>
-    <section aria-label={t('upd_permission')}>
+    {#if !ubuntu}<section aria-label={t('upd_permission')}>
     <div class="upd-permission-head"><h3>{t('upd_permission')}</h3><span>{permissionText(current.permission)}</span></div>
     <p>{t('upd_remote_permission')}: {permissionText(current.remotePermission)}</p>
     <div class="pair-actions">
@@ -145,7 +149,7 @@
         <div class="pair-actions"><button onclick={cancelAllow}>{t('cancel')}</button><button disabled={busy || consentPeer !== selected || current.permission === 'ALLOWED'} onclick={confirmAllow}>{t('upd_confirm')}</button></div>
       </section>
     {/if}
-  </section>
+  </section>{/if}
   </details>
   {#if notice || current.code !== 'ok'}<p role="status">{notice ? t(notice) : t('upd_' + current.code)}</p>{/if}
 </div>

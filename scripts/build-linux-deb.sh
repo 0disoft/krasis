@@ -19,9 +19,16 @@ ln -s ../lib/krasis/krasis-cli "$root/usr/bin/krasis-cli"
 desktop=io.github.krasis.Workspace
 install -Dm644 "assets/linux/$desktop.desktop" "$root/usr/share/applications/$desktop.desktop"
 install -Dm644 assets/windows/krasis-source.png "$root/usr/share/pixmaps/$desktop.png"
+if [ "$arch" = amd64 ]; then
+  install -Dm644 assets/linux/ubuntu-preview.gpg "$root/usr/share/keyrings/krasis-ubuntu-preview.gpg"
+  install -Dm644 assets/linux/krasis-preview.sources "$root/etc/apt/sources.list.d/krasis-preview.sources"
+  install -Dm644 assets/linux/krasis-preview.pref "$root/etc/apt/preferences.d/krasis-preview.pref"
+  install -Dm644 assets/linux/51krasis-preview "$root/etc/apt/apt.conf.d/51krasis-preview"
+  printf '%s\n' /etc/apt/sources.list.d/krasis-preview.sources /etc/apt/preferences.d/krasis-preview.pref /etc/apt/apt.conf.d/51krasis-preview > "$root/DEBIAN/conffiles"
+fi
 cat > "$root/DEBIAN/control" <<END
 Package: krasis-workspace
-Version: 0.9.4~preview.g$generation-2
+Version: 0.9.4~preview.g$generation-1
 Architecture: $arch
 Section: utils
 Priority: optional

@@ -1,0 +1,7 @@
+Package: krasis-workspace
+Pin: release o=KrasisUbuntuPreview
+Pin-Priority: 500
+
+Package: *
+Pin: release o=KrasisUbuntuPreview
+Pin-Priority: -1

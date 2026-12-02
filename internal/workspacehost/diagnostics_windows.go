@@ -12,23 +12,10 @@ import (
 
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/productlog"
-	"github.com/0disoft/krasis/internal/productpanel"
+
 	"github.com/0disoft/krasis/internal/securefs"
 	"golang.org/x/sys/windows"
 )
-
-func (s *WorkspaceService) DiagnosticsStatus() productpanel.DiagnosticsSnapshot {
-	return s.diagnostics.Status()
-}
-func (s *WorkspaceService) DiagnosticsExport(peer string) productpanel.DiagnosticsSnapshot {
-	return s.diagnostics.Export(peer)
-}
-func (s *WorkspaceService) DiagnosticsCollect() productpanel.DiagnosticsSnapshot {
-	return s.diagnostics.BeginCollect()
-}
-func (s *WorkspaceService) DiagnosticsOpen() productpanel.DiagnosticsSnapshot {
-	return s.diagnostics.OpenFolder()
-}
 
 func diagnosticFiles(base string) (bool, bool, error) {
 	paths, err := productidentity.ResolveWindowsPaths(base)
