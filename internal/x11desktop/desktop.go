@@ -182,10 +182,13 @@ func (d *Desktop) Move(ctx context.Context, dx, dy int32) (x, y int32, err error
 	err = d.c.do(ctx, func() error {
 		// Motion detail=1 selects relative coordinates; time is a delay, not
 		// the coordinate mode. Never add a per-event delay on the input lane.
-		if e := xtest.FakeInputChecked(d.c.x, xproto.MotionNotify, 1, 0, 0, int16(dx), int16(dy), 0).Check(); e != nil {
-			return e
-		}
+		motion := xtest.FakeInputChecked(d.c.x, xproto.MotionNotify, 1, 0, 0, int16(dx), int16(dy), 0)
+		// The position reply also acknowledges preceding requests on this
+		// connection, so checking motion now needs no extra X server round trip.
 		p, e := xproto.QueryPointer(d.c.x, d.c.root).Reply()
+		if motionErr := motion.Check(); motionErr != nil {
+			return motionErr
+		}
 		if e == nil {
 			x, y = int32(p.RootX), int32(p.RootY)
 		}

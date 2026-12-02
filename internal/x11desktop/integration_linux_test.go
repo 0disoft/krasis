@@ -111,3 +111,27 @@ func TestX11MenuKeyRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkX11PositionedMove(b *testing.B) {
+	if os.Getenv("KRASIS_X11_TEST") != "1" {
+		b.Skip("requires isolated Xvfb DISPLAY; injects input")
+	}
+	ctx := b.Context()
+	d, err := Open(ctx)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.SetPosition(ctx, 100, 100); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	dx := int32(1)
+	for b.Loop() {
+		x, y, err := d.Move(ctx, dx, 0)
+		if err != nil || x != 100+(dx+1)/2 || y != 100 {
+			b.Fatalf("relative move returned (%d,%d), %v", x, y, err)
+		}
+		dx = -dx
+	}
+}
