@@ -1,6 +1,7 @@
 package peerupdate
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -51,38 +52,82 @@ func TestClipboardSelectionWriteFailurePreservesSelection(t *testing.T) {
 // Leave the files exactly as they were after the first successful rename of
 // a disable, then open a new manager through the normal startup path.
 func TestOpenRecoversInterruptedClipboardSelection(t *testing.T) {
-	m := testManager(t)
-	m.generation = 70
-	old := strings.Repeat("a", 64)
-	if _, err := m.EnableClipboardPeer(old); err != nil {
-		t.Fatal(err)
-	}
-	interrupted := errors.New("simulated process stop")
-	func() {
-		defer func() {
-			if recover() != interrupted {
-				t.Fatal("operation did not stop after first rename")
+	for _, scenario := range []struct {
+		name          string
+		blockRecovery bool
+	}{
+		{name: "immediate_recovery"},
+		{name: "retry_after_failed_recovery", blockRecovery: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			m := testManager(t)
+			m.generation = 70
+			old := strings.Repeat("a", 64)
+			if _, err := m.EnableClipboardPeer(old); err != nil {
+				t.Fatal(err)
 			}
-		}()
-		_ = m.persistClipboardSelection("", func(name, value string) error {
-			if name == clipboardSettings[1] {
-				panic(interrupted)
+			interrupted := errors.New("simulated process stop")
+			func() {
+				defer func() {
+					if recover() != interrupted {
+						t.Fatal("operation did not stop after first rename")
+					}
+				}()
+				_ = m.persistClipboardSelection("", func(name, value string) error {
+					if name == clipboardSettings[1] {
+						panic(interrupted)
+					}
+					return m.writeClipboardSetting(name, value)
+				})
+			}()
+			if err := m.Close(); err != nil {
+				t.Fatal(err)
 			}
-			return m.writeClipboardSetting(name, value)
+			if scenario.blockRecovery {
+				// A directory at the media marker prevents replacing that marker,
+				// even when the test runs as a privileged user.
+				marker := filepath.Join(m.path, clipboardSettings[1])
+				journal := filepath.Join(m.path, clipboardUndo)
+				undo, err := os.ReadFile(journal)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(marker, 0700); err != nil {
+					t.Fatal(err)
+				}
+				partial, err := Open(filepath.Dir(m.path), 70)
+				if partial != nil {
+					partial.Close()
+					t.Fatal("startup exposed partially restored clipboard consent")
+				}
+				if err == nil {
+					t.Fatal("startup did not report failed recovery")
+				}
+				retained, err := os.ReadFile(journal)
+				if err != nil || !bytes.Equal(retained, undo) {
+					t.Fatalf("failed recovery lost original undo: %v", err)
+				}
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reopened, err := Open(filepath.Dir(m.path), 70)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reopened.Close()
+			if reopened.ClipboardPeer() != old || !reopened.clipboard.filesAllowed || !reopened.clipboard.imageAllowed {
+				t.Fatal("lost previously committed selection")
+			}
+			if _, err := reopened.root.Stat(clipboardUndo); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("undo retained", err)
+			}
+			if ok, err := reopened.ClearClipboardPeer(old); !ok || err != nil {
+				t.Fatal("retry failed", err)
+			}
 		})
-	}()
-	reopened, err := Open(filepath.Dir(m.path), 70)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reopened.Close()
-	if reopened.ClipboardPeer() != old || !reopened.clipboard.filesAllowed || !reopened.clipboard.imageAllowed {
-		t.Fatal("lost previously committed selection")
-	}
-	if _, err := reopened.root.Stat(clipboardUndo); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("undo retained", err)
-	}
-	if ok, err := reopened.ClearClipboardPeer(old); !ok || err != nil {
-		t.Fatal("retry failed", err)
 	}
 }
