@@ -1,11 +1,8 @@
 package productlog
 
 import (
-	"bytes"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,30 +74,7 @@ func SaveCollectionReceipt(base string, r CollectionReceipt) error {
 	if !r.valid() {
 		return errors.New("invalid diagnostic collection receipt")
 	}
-	dir, err := productidentity.PrepareDiagnostics(base)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	f, temp, err := dir.CreateTemporary(".collection-", 0600)
-	if err != nil {
-		return err
-	}
-	defer dir.Remove(temp)
-	defer f.Close()
-	if err = peercredentials.ProtectSecurityFileHandle(f); err != nil {
-		return err
-	}
-	if err = json.NewEncoder(f).Encode(r); err != nil {
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return dir.Replace(temp, CollectionReceiptName)
+	return saveDiagnosticReceipt(base, ".collection-", CollectionReceiptName, r)
 }
 
 func LoadCollectionReceipt(base string) (*CollectionReceipt, error) {
@@ -127,18 +101,9 @@ func LoadCollectionReceipt(base string) (*CollectionReceipt, error) {
 		return nil, err
 	}
 	defer f.Close()
-	if err = peercredentials.ValidateSecurityFileHandle(f); err != nil {
+	r, err := decodeDiagnosticReceipt(f, 4096, CollectionReceipt.valid, "invalid diagnostic collection receipt")
+	if err != nil {
 		return nil, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, 4097))
-	if err != nil || len(data) > 4096 {
-		return nil, errors.New("invalid diagnostic collection receipt")
-	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	var r CollectionReceipt
-	if d.Decode(&r) != nil || !r.valid() || d.Decode(new(any)) != io.EOF {
-		return nil, errors.New("invalid diagnostic collection receipt")
 	}
 	// Recheck the actual immutable files before restoring any saved indicator.
 	if r.LocalSaved {
@@ -155,7 +120,7 @@ func LoadCollectionReceipt(base string) (*CollectionReceipt, error) {
 			return nil, err
 		}
 	}
-	return &r, nil
+	return r, nil
 }
 
 // CollectionLocalPath returns only a validated native-derived file for Explorer.

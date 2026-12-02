@@ -1,10 +1,7 @@
 package productlog
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"time"
 
@@ -28,30 +25,7 @@ func SaveCleanup(base string, value CleanupSummary) error {
 	if !value.valid() {
 		return errors.New("invalid cleanup receipt")
 	}
-	dir, err := productidentity.PrepareDiagnostics(base)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	f, name, err := dir.CreateTemporary(".cleanup-", 0600)
-	if err != nil {
-		return err
-	}
-	defer dir.Remove(name)
-	defer f.Close()
-	if err = peercredentials.ProtectSecurityFileHandle(f); err != nil {
-		return err
-	}
-	if err = json.NewEncoder(f).Encode(value); err != nil {
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return dir.Replace(name, "cleanup-latest.json")
+	return saveDiagnosticReceipt(base, ".cleanup-", "cleanup-latest.json", value)
 }
 
 // CleanupReceipt is read-only, including when diagnostics have never existed.
@@ -75,26 +49,5 @@ func CleanupReceipt(base string) (*CleanupSummary, error) {
 }
 
 func readCleanupReceipt(dir *securefs.Directory) (*CleanupSummary, error) {
-	f, err := dir.Open("cleanup-latest.json")
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	if err = peercredentials.ValidateSecurityFileHandle(f); err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, 1025))
-	if err != nil || len(data) > 1024 {
-		return nil, errors.New("invalid cleanup receipt")
-	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	var value CleanupSummary
-	if d.Decode(&value) != nil || !value.valid() || d.Decode(new(any)) != io.EOF {
-		return nil, errors.New("invalid cleanup receipt")
-	}
-	return &value, nil
+	return readDiagnosticReceipt(dir, "cleanup-latest.json", 1024, CleanupSummary.valid, "invalid cleanup receipt")
 }
