@@ -199,3 +199,48 @@ func TestLinuxEmergencyReturnAllowsNextCrossing(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLinuxReturnHeightAfterEarlyUngrab(t *testing.T) {
+	if os.Getenv("KRASIS_X11_TEST") != "1" {
+		t.Skip("requires isolated Xvfb")
+	}
+	for _, localMove := range []bool{false, true} {
+		t.Run(fmt.Sprintf("localMove=%t", localMove), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			d, err := x11desktop.Open(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			s := startSourceSession(t, 8, &recordingSourceSink{})
+			h := &SourceHook{desktop: d, session: s, root: ctx}
+			if err := d.SetPosition(ctx, 20, 25); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.ActivateProfile(ctx); err != nil {
+				t.Fatal(err)
+			}
+			// Combined deactivation stops the source first. Schedule one poll
+			// before the authenticated return reaches the native capture owner.
+			s.Deactivate()
+			if err := h.tickLocked(ctx, s, nil); err != nil {
+				t.Fatal(err)
+			}
+			wantX, wantY := int32(20), d.Dimensions().Height-1
+			if localMove {
+				wantX, wantY = 21, 50
+				if err := d.SetPosition(ctx, wantX, wantY); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.DeactivateProfile(control.WithEdgeHeight(ctx, 65536))
+			// A second cleanup must not apply another placement.
+			h.DeactivateProfile(control.WithEdgeHeight(ctx, 1))
+			x, y, err := d.Position(ctx)
+			if err != nil || x != wantX || y != wantY {
+				t.Fatalf("cursor=(%d,%d), want (%d,%d), err=%v", x, y, wantX, wantY, err)
+			}
+		})
+	}
+}

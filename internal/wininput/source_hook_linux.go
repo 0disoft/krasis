@@ -22,6 +22,7 @@ type SourceHook struct {
 	session                *SourceSession
 	root                   context.Context
 	active                 bool
+	awaitingReturnHeight   bool // poll ungrabbed before the lease owner supplied its height
 	running                bool
 	lastX, lastY           int32
 	returnHidden           bool
@@ -60,6 +61,7 @@ func (h *SourceHook) ActivateProfile(ctx context.Context) error {
 		return errors.Join(errors.New("physical input changed during X11 grab"), err, h.desktop.Ungrab(cleanup))
 	}
 	h.active = true
+	h.awaitingReturnHeight = false
 	h.presentationGeneration++
 	h.returnHidden = false
 	h.lastX, h.lastY = h.desktop.Center()
@@ -69,10 +71,16 @@ func (h *SourceHook) Deactivate() { h.mu.Lock(); defer h.mu.Unlock(); h.deactiva
 func (h *SourceHook) DeactivateProfile(profile context.Context) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	wasActive := h.active
-	h.deactivateLocked()
+	wasActive, awaiting := h.active, h.awaitingReturnHeight
+	xBefore, yBefore := h.lastX, h.lastY
+	released := h.deactivateLocked()
 	height := control.EdgeHeightFromContext(profile)
-	if !wasActive || height == 0 || h.desktop == nil || h.root.Err() != nil {
+	if !released || height == 0 || h.root.Err() != nil {
+		return
+	}
+	// Preserve local motion after an early ungrab, including motion that
+	// occurred since the last poll. Only the first matched return may place.
+	if !wasActive && (!awaiting || h.lastX != xBefore || h.lastY != yBefore) {
 		return
 	}
 	g := h.desktop.Dimensions()
@@ -89,13 +97,15 @@ func (h *SourceHook) DeactivateProfile(profile context.Context) {
 		h.session.Abort(err)
 	}
 }
-func (h *SourceHook) deactivateLocked() {
+func (h *SourceHook) deactivateLocked() bool {
+	h.awaitingReturnHeight = false
 	if h.desktop == nil {
-		return
+		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), SourceCleanupTimeout)
 	defer cancel()
-	if err := h.desktop.Ungrab(ctx); err != nil && h.session != nil {
+	ungrabErr := h.desktop.Ungrab(ctx)
+	if err := ungrabErr; err != nil && h.session != nil {
 		if h.root.Err() != nil {
 			_ = h.desktop.Close()
 		}
@@ -110,9 +120,11 @@ func (h *SourceHook) deactivateLocked() {
 			break
 		}
 	}
-	if x, y, err := h.desktop.Position(ctx); err == nil {
+	x, y, err := h.desktop.Position(ctx)
+	if err == nil {
 		h.lastX, h.lastY = x, y
 	}
+	return ungrabErr == nil && err == nil
 }
 func (h *SourceHook) Run(ctx context.Context, s *SourceSession, ready func()) error {
 	return h.RunWithBoundary(ctx, s, nil, ready)
@@ -218,7 +230,7 @@ func (h *SourceHook) RunWithBoundary(ctx context.Context, s *SourceSession, b Bo
 
 func (h *SourceHook) tickLocked(ctx context.Context, s *SourceSession, b BoundaryObserver) error {
 	if h.active && !s.Active() {
-		h.deactivateLocked()
+		h.awaitingReturnHeight = h.deactivateLocked()
 	}
 	if !h.active {
 		if h.returnHidden && !time.Now().Before(h.nextHiddenInspection) {
@@ -242,6 +254,7 @@ func (h *SourceHook) tickLocked(ctx context.Context, s *SourceSession, b Boundar
 		dx, dy := x-h.lastX, y-h.lastY
 		h.lastX, h.lastY = x, y
 		if dx != 0 || dy != 0 {
+			h.awaitingReturnHeight = false
 			if s.PhysicalPressCount() != 0 {
 				held, err := h.desktop.AnyPressed(ctx)
 				if err != nil {
