@@ -48,52 +48,77 @@ func selectedNames(base []string, withProbe, withUIAccess bool) []string {
 	return append(selected, base[len(base)-1])
 }
 
-func layout(files map[string][]byte) ([]string, error) {
-	_, legacy := files["krasis-control.exe"]
-	_, current := files["krasis-cli.exe"]
-	_, installer := files[installerName]
+// Both distribution packing and validation must agree on the CLI layout and
+// which optional file groups are complete. The caller owns file I/O.
+func distributionLayout(present func(string) (bool, error)) (base, selected []string, err error) {
+	legacy, err := present("krasis-control.exe")
+	if err != nil {
+		return nil, nil, err
+	}
+	current, err := present("krasis-cli.exe")
+	if err != nil {
+		return nil, nil, err
+	}
 	if legacy == current {
-		return nil, ErrInvalid
+		return nil, nil, ErrInvalid
 	}
-	if current {
-		if installer {
-			return installerNames, nil
+	installer, err := present(installerName)
+	if err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case installer && !current:
+		return nil, nil, ErrInvalid
+	case installer:
+		base = installerNames
+	case current:
+		base = currentNames
+	default:
+		base = legacyNames
+	}
+
+	completeGroup := func(names []string) (bool, error) {
+		count := 0
+		for _, name := range names {
+			found, err := present(name)
+			if err != nil {
+				return false, err
+			}
+			if found {
+				count++
+			}
 		}
-		return currentNames, nil
+		if count != 0 && count != len(names) {
+			return false, ErrInvalid
+		}
+		return count == len(names), nil
 	}
-	if installer {
-		return nil, ErrInvalid
+	withProbe, err := completeGroup(probeNames)
+	if err != nil {
+		return nil, nil, err
 	}
-	return legacyNames, nil
+	withUIAccess, err := completeGroup(uiAccessProbeNames)
+	if err != nil {
+		return nil, nil, err
+	}
+	return base, selectedNames(base, withProbe, withUIAccess), nil
 }
 
 func selectLayout(files map[string][]byte) (base, selected []string, err error) {
-	base, err = layout(files)
+	base, selected, err = distributionLayout(func(name string) (bool, error) {
+		_, ok := files[name]
+		return ok, nil
+	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(files) != len(selected) {
+		return nil, nil, ErrInvalid
 	}
 	for _, name := range base {
 		if _, ok := files[name]; !ok {
 			return nil, nil, ErrInvalid
 		}
-	}
-	_, withProbe := files[probeNames[0]]
-	_, withCertificate := files[probeNames[1]]
-	if withProbe != withCertificate {
-		return nil, nil, ErrInvalid
-	}
-	uiAccessCount := 0
-	for _, name := range uiAccessProbeNames {
-		if _, ok := files[name]; ok {
-			uiAccessCount++
-		}
-	}
-	if uiAccessCount != 0 && uiAccessCount != len(uiAccessProbeNames) {
-		return nil, nil, ErrInvalid
-	}
-	selected = selectedNames(base, withProbe, uiAccessCount != 0)
-	if len(files) != len(selected) {
-		return nil, nil, ErrInvalid
 	}
 	return base, selected, nil
 }
@@ -418,66 +443,19 @@ func PackTo(root interface {
 }, destination io.Writer) (err error) {
 	w := zip.NewWriter(&archiveLimitWriter{writer: destination})
 	defer func() { err = errors.Join(err, w.Close()) }()
-	selected := legacyNames
-	legacy, err := root.Open("krasis-control.exe")
-	if err == nil {
-		legacy.Close()
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	current, err := root.Open("krasis-cli.exe")
-	if err == nil {
-		current.Close()
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if (legacy == nil) == (current == nil) {
-		return ErrInvalid
-	}
-	if current != nil {
-		selected = currentNames
-	}
-	installer, err := root.Open(installerName)
-	if err == nil {
-		installer.Close()
-		if current == nil {
-			return ErrInvalid
-		}
-		selected = installerNames
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	var present int
-	for _, name := range probeNames {
+	_, selected, err := distributionLayout(func(name string) (bool, error) {
 		f, err := root.Open(name)
-		if err == nil {
-			present++
-			f.Close()
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
 		}
-	}
-	if present == 1 {
-		return ErrInvalid
-	}
-	if present == len(probeNames) {
-		selected = selectedNames(selected, true, false)
-	}
-	uiAccessPresent := 0
-	for _, name := range uiAccessProbeNames {
-		f, err := root.Open(name)
-		if err == nil {
-			uiAccessPresent++
-			f.Close()
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
+		if err != nil {
+			return false, err
 		}
-	}
-	if uiAccessPresent != 0 && uiAccessPresent != len(uiAccessProbeNames) {
-		return ErrInvalid
-	}
-	if uiAccessPresent == len(uiAccessProbeNames) {
-		selected = selectedNames(selected, false, true)
+		f.Close()
+		return true, nil
+	})
+	if err != nil {
+		return err
 	}
 	for _, name := range selected {
 		f, err := root.Open(name)
