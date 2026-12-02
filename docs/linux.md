@@ -4,6 +4,10 @@ Linux는 X11 입력 공유와 Wayland 키보드·마우스 송신을 제공한�
 Windows의 입력·보호 서비스·설치 경로와 기존 mTLS/PIN/리스 프로토콜을 유지한다.
 Linux에는 Windows SYSTEM 서비스와 동일한 권한을 부여하지 않는다.
 
+## Ubuntu 관리 화면
+
+Ubuntu Wayland에서는 `krasis-workspace` DEB를 설치한 뒤 앱 목록에서 **Krasis**를 연다. Windows와 같은 Svelte 관리 화면에서 기기 연결·해제, PIN 등록, 클립보드 공유, 화면 배치를 관리한다. 창을 닫으면 트레이에서 **열기**로 다시 표시할 수 있다. **관리 앱 종료**는 실행 중인 에이전트를 유지한다. 기존 사용자의 XDG 데이터와 페어링을 재사용한다. DEB 빌드는 GTK4·WebKitGTK 6.0, libei·libportal 개발 파일이 있는 환경에서 `sh scripts/build-linux-deb.sh`로 실행한다.
+
 ## 지원 범위
 
 | 항목 | Linux |
@@ -15,7 +19,7 @@ Linux에는 Windows SYSTEM 서비스와 동일한 권한을 부여하지 않는�
 | 실행·연결 | CLI, 사용자별 에이전트 자동 시작, XDG 데이터 경로 |
 | 잠금·절전·로그아웃 | systemd-logind 감시로 세션 종료·입력 정리 |
 | 파일·폴더 클립보드 | Linux 데스크톱 브리지에서 미지원 |
-| GUI·보호 입력·로그인 전 입력·peer 자동 업데이트 | Linux 빌드에서 미지원 |
+| Windows 보호 입력·로그인 전 입력·peer 자동 업데이트 | Linux 빌드에서 미지원 |
 | Wayland 마우스 송신 (개발 빌드) | Ubuntu 마우스를 Windows 11 일반 데스크톱에서 사용. 상대 이동, 버튼 5개, 가로·세로 휠, 화면 경계로 귀환 |
 | Wayland 키보드 송신 | 포인터가 Windows로 넘어간 동안 물리 키와 단축키 전달 |
 | Wayland 클립보드 | 선택한 기기와 새 UTF-8 텍스트·PNG 공유. GNOME의 별도 클립보드 승인 필요 |

@@ -32,3 +32,4 @@ tmp/
 /cmd/krasis-install/installer_windows_amd64.syso
 /cmd/krasis-setup/payload/
 /cmd/krasis-setup/setup_windows_amd64.syso
+/frontend/dist-linux/

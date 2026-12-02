@@ -269,3 +269,7 @@ func diagnose(local, control string) func(context.Context, string) error {
 		}
 	}
 }
+
+func (s *WorkspaceService) live() bool {
+	return s != nil && s.managed != nil && s.pairs != nil
+}

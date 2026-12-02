@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Krasis
+Comment=Share your mouse, keyboard and clipboard between paired computers
+Comment[ko]=등록된 기기와 마우스·키보드·클립보드 공유
+Exec=/usr/bin/krasis
+Icon=io.github.krasis.Workspace
+Terminal=false
+Categories=Utility;
+StartupNotify=true

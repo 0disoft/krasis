@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+arch=$(dpkg --print-architecture)
+generation=$(sed -n 's/^const AgentGeneration = //p' internal/localapi/runtime.go)
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+root="$stage/package"
+bin="$root/usr/lib/krasis"
+mkdir -p "$bin" "$root/DEBIAN" "$root/usr/bin"
+npm --prefix frontend ci --no-audit --no-fund
+VITE_KRASIS_PLATFORM=linux npm --prefix frontend run build -- --mode native
+sh scripts/build-linux.sh --wayland
+out="dist/linux/$(go env GOARCH)"
+for name in krasis-agent krasis-cli krasis-wayland-pointer; do install -m755 "$out/$name" "$bin/$name"; done
+CGO_ENABLED=1 go build -trimpath -tags desktop,production -o "$bin/krasis" ./cmd/krasis
+ln -s ../lib/krasis/krasis "$root/usr/bin/krasis"
+ln -s ../lib/krasis/krasis-cli "$root/usr/bin/krasis-cli"
+desktop=io.github.krasis.Workspace
+install -Dm644 "assets/linux/$desktop.desktop" "$root/usr/share/applications/$desktop.desktop"
+install -Dm644 assets/windows/krasis-source.png "$root/usr/share/pixmaps/$desktop.png"
+cat > "$root/DEBIAN/control" <<END
+Package: krasis-workspace
+Version: 0.9.4~preview.g$generation-2
+Architecture: $arch
+Section: utils
+Priority: optional
+Installed-Size: $(du -sk "$root" | cut -f1)
+Maintainer: Krasis <noreply@github.com>
+Depends: libgtk-4-1, libwebkitgtk-6.0-4, libportal1 (>= 0.8), libei1, libx11-6, libglib2.0-0t64
+Description: Krasis desktop workspace and tray for Linux
+ Manage paired computers and share input and clipboard with your selected peer.
+END
+chmod -R go-w "$root"
+dpkg-deb --root-owner-group -Zxz -z3 --build "$root" "dist/linux/krasis-workspace-g${generation}_${arch}.deb"

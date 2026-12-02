@@ -1,0 +1,133 @@
+//go:build linux && desktop
+
+package workspacehost
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	artwork "github.com/0disoft/krasis/assets/windows"
+	"github.com/0disoft/krasis/frontend"
+	"github.com/0disoft/krasis/internal/launcher"
+	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/productidentity"
+	"github.com/0disoft/krasis/internal/productpanel"
+	"github.com/0disoft/krasis/internal/productpath"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+)
+
+type WorkspaceService struct {
+	ctx                 context.Context
+	control, base, self string
+	raw                 *productpanel.DesktopBridge
+	pairs               *productpanel.PairingBridge
+	clipGate            sync.Mutex
+	clipEpoch           atomic.Uint64
+	labels              func(string)
+}
+
+func (s *WorkspaceService) live() bool                              { return s.raw != nil && s.pairs != nil }
+func (s *WorkspaceService) WindowVersion() int                      { return localapi.AgentGeneration }
+func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot    { return s.raw.Refresh() }
+func (s *WorkspaceService) RefreshNow() productpanel.BridgeSnapshot { return s.Refresh() }
+func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
+	if err := launcher.EnsureAgent(s.ctx, s.base, s.self); err != nil {
+		return s.Refresh()
+	}
+	return s.Refresh()
+}
+func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot { return s.raw.Disconnect() }
+func (s *WorkspaceService) Connect(alias, fp string) productpanel.BridgeSnapshot {
+	v := s.raw.Connect(alias, fp)
+	if v.Code == "ok" {
+		ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
+		defer cancel()
+		if c, e := localapi.OpenClient(s.control); e == nil {
+			_, _ = c.OpenApp(ctx, localapi.AppOpenRequest{Action: "CONNECT", Peer: fp})
+		}
+	}
+	return v
+}
+func (s *WorkspaceService) SetTrayLocale(locale string) bool {
+	if locale != "ko" && locale != "en" {
+		return false
+	}
+	application.InvokeSync(func() { s.labels(locale) })
+	return true
+}
+func Run() error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	base, err := productpath.PrepareLocalData()
+	if err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	paths, err := productidentity.ResolveWindowsPaths(base)
+	if err != nil {
+		return err
+	}
+	// Graphical applications may be launched by the user manager outside the
+	// logind session scope. The agent verifies this session's UID and state.
+	if os.Getenv("XDG_SESSION_ID") == "" {
+		query, done := context.WithTimeout(ctx, time.Second)
+		if out, e := exec.CommandContext(query, "loginctl", "show-user", fmt.Sprint(os.Getuid()), "-p", "Display", "--value").Output(); e == nil {
+			os.Setenv("XDG_SESSION_ID", strings.TrimSpace(string(out)))
+		}
+		done()
+	}
+	s := &WorkspaceService{ctx: ctx, base: base, self: self, control: paths.Control}
+	s.raw = productpanel.NewDesktopBridge(ctx, s.open)
+	s.pairs = productpanel.NewSourcePairingBridge(ctx, func() (productpanel.PairingClient, error) { return localapi.OpenClient(paths.Control) })
+	assets, err := fs.Sub(frontend.NativeAssets, "dist-linux")
+	if err != nil {
+		return err
+	}
+	var win *application.WebviewWindow
+	show := func() {
+		if win != nil {
+			win.Show()
+			win.Focus()
+		}
+	}
+	app := application.New(application.Options{Name: "Krasis", Linux: application.LinuxOptions{ApplicationID: "io.github.krasis.Workspace"}, Icon: artwork.Icon, Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)}, Services: []application.Service{application.NewService(s)}, SingleInstance: &application.SingleInstanceOptions{UniqueID: "io.github.krasis.Workspace", OnSecondInstanceLaunch: func(application.SecondInstanceData) { application.InvokeAsync(show) }}})
+	if err := launcher.EnsureAgent(ctx, base, self); err != nil {
+		return err
+	}
+	win = app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "Krasis", Frameless: true, Width: 1000, Height: 640, MinWidth: 720, MinHeight: 480, BackgroundColour: application.NewRGB(24, 27, 33)})
+	tray := app.SystemTray.New()
+	tray.SetIcon(artwork.Icon)
+	tray.SetLabel("Krasis")
+	tray.SetTooltip("Krasis")
+	menu := app.NewMenu()
+	open := menu.Add("열기").OnClick(func(*application.Context) { show() })
+	disconnect := menu.Add("연결 해제").OnClick(func(*application.Context) { go s.Disconnect() })
+	menu.AddSeparator()
+	quit := menu.Add("관리 앱 종료 · 에이전트 유지").OnClick(func(*application.Context) { app.Quit() })
+	s.labels = func(locale string) {
+		if locale == "en" {
+			open.SetLabel("Open")
+			disconnect.SetLabel("Disconnect")
+			quit.SetLabel("Quit UI · Keep agent running")
+		} else {
+			open.SetLabel("열기")
+			disconnect.SetLabel("연결 해제")
+			quit.SetLabel("관리 앱 종료 · 에이전트 유지")
+		}
+	}
+	tray.SetMenu(menu)
+	tray.OnClick(show)
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) { win.Hide(); e.Cancel() })
+	return app.Run()
+}

@@ -24,6 +24,7 @@
   import { createPairingController } from './pairing-controller.js';
   import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
   import { createTrayLocaleSync } from './tray-locale.js';
+  const linux = import.meta.env.VITE_KRASIS_PLATFORM === 'linux';
   let saved;
   try { saved = localStorage.getItem('krasis.workspace.locale'); } catch {}
   let locale = $state(resolveLocale(saved, navigator.languages));
@@ -306,7 +307,7 @@
           canChange: () => snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !inputBusy,
           apply: (value, peer) => { layout = value; layoutPeer = peer; },
         });
-        diagnosticsBridge=createDiagnosticsBridge({
+        if (!linux) diagnosticsBridge=createDiagnosticsBridge({
           DiagnosticsStatus:()=>Call.ByName(name+'DiagnosticsStatus'),
           DiagnosticsCollect:()=>Call.ByName(name+'DiagnosticsCollect'),
           DiagnosticsExport:peer=>Call.ByName(name+'DiagnosticsExport',peer),
@@ -319,7 +320,7 @@
           UpdatePermission:(peer,allow)=>Call.ByName(name+'UpdatePermission',peer,allow),
         });
         appOpenBridge=createAppOpenBridge({PeerAppOpen:(peer,id)=>Call.ByName(name+'PeerAppOpen',peer,id)});
-        uiReplacementBridge=createUIReplacementBridge({UIReplacementStatus:()=>Call.ByName(name+'UIReplacementStatus'),RetryUIReplacement:()=>Call.ByName(name+'RetryUIReplacement')});
+        if (!linux) uiReplacementBridge=createUIReplacementBridge({UIReplacementStatus:()=>Call.ByName(name+'UIReplacementStatus'),RetryUIReplacement:()=>Call.ByName(name+'RetryUIReplacement')});
         await poll();
       } catch { if (!disposed) error = 'unavailable'; }
     })();
@@ -338,7 +339,7 @@
   <section class="workspace-toolbar" aria-label={t('devices')}>
     <div class="device-controls">
       <label class="device-select">{t('peer')}<select bind:value={selected} disabled={busy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option>{#each snapshot.peers as peer (peer.fingerprint)}<option value={peer.fingerprint}>{peer.alias}</option>{/each}</select></label>
-      {#key selectedPeer?.fingerprint}<PeerAppButton bridge={appOpenBridge} peer={selectedPeer} {locale} compact />{/key}
+{#if !linux}      {#key selectedPeer?.fingerprint}<PeerAppButton bridge={appOpenBridge} peer={selectedPeer} {locale} compact />{/key}{/if}
       {#if snapshot.peers.length}<button class="icon-button" aria-label={t('pair')} title={t('pair')} aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} /></button>{/if}
     </div>
     <div class="connection-controls">
@@ -357,14 +358,14 @@
       <p class="fault-banner" role="alert">{t(error)}</p>
     {/if}
 	{#if snapshot.resumeState === 'FAILED'}<p class="release-notice" role="status">{t('resume_save_failed')}</p>{/if}
-    {#if maintenanceNotice}<p class="release-notice" role="status">{maintenanceNotice}</p>{/if}
+    {#if !linux && maintenanceNotice}<p class="release-notice" role="status">{maintenanceNotice}</p>{/if}
   {#if ['PREPARING','PENDING','APPLYING','APPLIED','FAILED'].includes(uiReplacement.state)}
     <p class="release-notice" role="status">{#if !uiReplacement.fresh}{t('ui_replacement_stale')} · {/if}{t('ui_replacement_' + uiReplacement.state)} · g{uiReplacement.generation}
       {#if uiReplacement.canRetry}<button disabled={uiReplacementBusy} onclick={retryUIReplacement}>{t('ui_replacement_retry')}</button>{/if}
     </p>
   {/if}
-  {#if setupNotice.key}
-    <p class="fault-banner" role="status">{t(setupNotice.key)} {#if setupNotice.action}<button disabled={busy || !bridge} onclick={refreshInput}>{t(setupNotice.action)}</button>{/if}</p>
+  {#if !linux && setupNotice.key}
+    <p class="fault-banner" role="status">{t(setupNotice.key)} {#if !linux && setupNotice.action}<button disabled={busy || !bridge} onclick={refreshInput}>{t(setupNotice.action)}</button>{/if}</p>
   {/if}
   {#if snapshot.boundaryBlocked}<p class="placement-hint" role="status">{t(`boundary_${snapshot.boundaryBlocked}`)}</p>{/if}
   {#if !['ok','checking'].includes(appSettingsCode)}<p class="fault-banner" role="alert">{t(['startup_failed','start_menu_failed','recovery_failed','save_failed','rollback_failed'].includes(appSettingsCode) ? `settings_${appSettingsCode}` : 'settings_failed')} <button onclick={() => openDialog(settingsDlg)}>{t('settings')}</button></p>{/if}
@@ -392,8 +393,8 @@
       <button type="button" class="switch" role="switch" aria-checked={clipboardEnabled} aria-label={t('clipboard')} aria-describedby="clipboard-state" disabled={clipBusy || !clipboardKnown || (!clipboardEnabled && !selectedPeer)} onclick={toggleClipboard}><span></span></button>
     </div>
     <div class="utility-actions">
-      <button aria-haspopup="dialog" onclick={openUpdates}><Icon name="arrows-clockwise" size={18} />{t('update')}</button>
-      <button aria-haspopup="dialog" onclick={() => openDialog(diagnosticsDlg)}><Icon name="info" size={18} />{t('diag_title')}</button>
+{#if !linux}      <button aria-haspopup="dialog" onclick={openUpdates}><Icon name="arrows-clockwise" size={18} />{t('update')}</button>{/if}
+{#if !linux}      <button aria-haspopup="dialog" onclick={() => openDialog(diagnosticsDlg)}><Icon name="info" size={18} />{t('diag_title')}</button>{/if}
       <button aria-haspopup="dialog" onclick={() => openDialog(settingsDlg)}><Icon name="gear-six" size={18} />{t('settings')}</button>
     </div>
   </section>
@@ -416,8 +417,8 @@
       {#if snapshot.state !== 'LOCAL'}<p>{t('placementLocked')}</p>
       {:else if selectedPeer && layoutPeer === selected && layout.code === 'unconfigured'}<p>{t('unconfigured')}</p>{/if}
     </section>
-    <section class="settings-section"><KeyboardPanel peer={selected} {locale} active={settingsOpen} /></section>
-    <section class="settings-section"><h3>{t('app_settings')}</h3><AppSettings {locale} active={settingsOpen} onStatus={(code, state, preferences, readyGeneration) => { appSettingsCode = code; releaseState = state; releasePreferences = preferences; readyReleaseGeneration = readyGeneration; }} /></section>
+{#if !linux}    <section class="settings-section"><KeyboardPanel peer={selected} {locale} active={settingsOpen} /></section>{/if}
+{#if !linux}    <section class="settings-section"><h3>{t('app_settings')}</h3><AppSettings {locale} active={settingsOpen} onStatus={(code, state, preferences, readyGeneration) => { appSettingsCode = code; releaseState = state; releasePreferences = preferences; readyReleaseGeneration = readyGeneration; }} /></section>{/if}
     <section class="settings-section"><label class="language-setting">{t('language')}<select bind:value={locale}><option value="ko">한국어</option><option value="en">English</option></select></label>{#if trayLocaleFailed}<p role="status">{t('tray_locale_failed')}</p>{/if}</section>
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => settingsDlg.close()}>{t('close')}</button></div>
@@ -443,7 +444,7 @@
 <dialog bind:this={consent} aria-labelledby="clipboard-consent-title" onclose={restoreDialogFocus}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head"><h2 id="clipboard-consent-title">{t('clipboard')}</h2></div>
-  <div class="dlg-body"><p>{t('clipboard_consent')}</p></div>
+  <div class="dlg-body"><p>{linux ? (locale === 'ko' ? '선택한 기기와 이후 복사하는 텍스트·PNG 이미지를 공유할까요?' : 'Share newly copied text and PNG images with the selected device?') : t('clipboard_consent')}</p></div>
   <div class="dlg-foot"><button onclick={()=>consent.close()}>{t('cancel')}</button><button onclick={()=>{consent.close();void setClipboard(consentPeer,true);}}>{t('clipboard_enable')}</button></div>
 </dialog>
 <dialog bind:this={pairingDlg} aria-labelledby="pair-title" onclose={restoreDialogFocus}>

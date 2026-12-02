@@ -1,4 +1,4 @@
-//go:build windows && desktop
+//go:build (windows || linux) && desktop
 
 package workspacehost
 
@@ -16,7 +16,7 @@ type ClipboardSettings struct {
 }
 
 func (s *WorkspaceService) ClipboardStatus() ClipboardSettings {
-	if s.managed == nil {
+	if !s.live() {
 		return ClipboardSettings{Code: "unavailable"}
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
@@ -33,7 +33,7 @@ func (s *WorkspaceService) ClipboardStatus() ClipboardSettings {
 }
 
 func (s *WorkspaceService) ClipboardSet(peer string, enable bool) ClipboardSettings {
-	if s.managed == nil {
+	if !s.live() {
 		return ClipboardSettings{Code: "unavailable"}
 	}
 	s.clipGate.Lock()

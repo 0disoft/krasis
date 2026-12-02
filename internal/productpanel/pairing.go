@@ -35,12 +35,13 @@ type PairingClient interface {
 }
 
 type PairingBridge struct {
-	lifetime context.Context
-	open     func() (PairingClient, error)
-	discover func(context.Context) ([]pindiscovery.Candidate, error)
-	mu       sync.Mutex
-	job      string
-	found    []pindiscovery.Candidate
+	lifetime   context.Context
+	open       func() (PairingClient, error)
+	discover   func(context.Context) ([]pindiscovery.Candidate, error)
+	mu         sync.Mutex
+	sourceOnly bool
+	job        string
+	found      []pindiscovery.Candidate
 }
 
 func NewPairingBridge(lifetime context.Context, open func() (PairingClient, error), discover func(context.Context) ([]pindiscovery.Candidate, error)) *PairingBridge {
@@ -148,7 +149,7 @@ func (b *PairingBridge) Invite() PairingSnapshot {
 	if fail = b.ready(ctx, client); fail.Code != "" {
 		return fail
 	}
-	allow := true
+	allow := !b.sourceOnly
 	op, err := client.Pair(ctx, localapi.OperationRequest{PairingAction: "PIN_LISTEN", PeerAlias: pairingAlias, AllowInboundControl: &allow})
 	if err != nil {
 		return pairingFailure("unavailable")
@@ -210,7 +211,7 @@ func (b *PairingBridge) Join(id, pin string) PairingSnapshot {
 	if fail = b.ready(ctx, client); fail.Code != "" {
 		return fail
 	}
-	allow := true
+	allow := !b.sourceOnly
 	op, err := client.Pair(ctx, localapi.OperationRequest{PairingAction: "PIN_DIAL", PeerAlias: pairingAlias, AllowInboundControl: &allow, Address: choice.Address, PairingID: choice.ID, ConfirmationCode: pin})
 	if err != nil {
 		return pairingFailure("unavailable")
@@ -258,4 +259,11 @@ func (s PairingSnapshot) MarshalJSON() ([]byte, error) {
 		value.PIN = ""
 	}
 	return json.Marshal(value)
+}
+
+// NewSourcePairingBridge registers peers for a send-only desktop.
+func NewSourcePairingBridge(ctx context.Context, open func() (PairingClient, error)) *PairingBridge {
+	b := NewPairingBridge(ctx, open, nil)
+	b.sourceOnly = true
+	return b
 }

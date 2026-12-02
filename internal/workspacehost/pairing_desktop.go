@@ -1,4 +1,4 @@
-//go:build windows && desktop
+//go:build (windows || linux) && desktop
 
 package workspacehost
 
@@ -9,10 +9,6 @@ import (
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/productpanel"
 )
-
-func (s *WorkspaceService) live() bool {
-	return s != nil && s.managed != nil && s.pairs != nil
-}
 
 func (s *WorkspaceService) PairStatus() productpanel.PairingSnapshot {
 	if !s.live() {
