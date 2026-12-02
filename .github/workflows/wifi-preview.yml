@@ -1,0 +1,68 @@
+name: Publish signed Wi-Fi preview
+on:
+  workflow_dispatch:
+    inputs:
+      generation:
+        description: Monotonically increasing portable Windows generation
+        required: true
+        type: string
+      revision:
+        description: Full build revision (local source may be unpublished)
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 of the reviewed Windows ZIP
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: wifi-preview-feed
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == '0disoft/krasis'
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GEN: ${{ inputs.generation }}
+      REV: ${{ inputs.revision }}
+      DIGEST: ${{ inputs.sha256 }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify immutable version inputs and fetch bounded artifact
+        shell: bash
+        run: |
+          set -eu
+          [[ "$GEN" =~ ^[1-9][0-9]{0,5}$ && "$REV" =~ ^[0-9a-f]{40}$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          gh release view "wifi-g$GEN" --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft|not)' | grep -x true
+          curl --fail --silent --show-error --location --proto '=https' --max-filesize 100663296 -o preview.zip "https://github.com/0disoft/krasis/releases/download/wifi-g$GEN/krasis-wifi-windows-x64.zip"
+          echo "$DIGEST  preview.zip" | sha256sum -c -
+          gh release view wifi-preview-feed --json assets --jq '.assets[].name' > assets.txt
+          if grep -Fxq latest.json assets.txt; then
+            gh release download wifi-preview-feed -p latest.json
+          fi
+      - name: Sign channel-specific manifest
+        env:
+          PRIVATE_KEY: ${{ secrets.KRASIS_RELEASE_PRIVATE_KEY }}
+          PUBLIC_KEY: ${{ vars.KRASIS_RELEASE_PUBLIC_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';
+          const {GEN,REV,DIGEST,PRIVATE_KEY,PUBLIC_KEY}=process.env;
+          const key=createPrivateKey(PRIVATE_KEY), pub=createPublicKey(key);
+          if(key.asymmetricKeyType!=='ed25519'||pub.export({format:'der',type:'spki'}).subarray(-32).toString('base64')!==PUBLIC_KEY) throw Error('Key mismatch');
+          if(fs.existsSync('latest.json')){
+            const old=JSON.parse(fs.readFileSync('latest.json')), data=Buffer.from(old.payload,'base64');
+            if(!verify(null,data,pub,Buffer.from(old.signature,'base64')) || JSON.parse(data).generation>=Number(GEN)) throw Error('Invalid or newer previous feed');
+          }
+          const payload=Buffer.from(JSON.stringify({schema:'krasis.wifi-preview/v1',generation:Number(GEN),revision:REV,platform:'windows/amd64',url:'https://github.com/0disoft/krasis/releases/download/wifi-g'+GEN+'/krasis-wifi-windows-x64.zip',sha256:DIGEST,size:fs.statSync('preview.zip').size}));
+          fs.writeFileSync('latest.json',JSON.stringify({payload:payload.toString('base64'),signature:sign(null,payload,key).toString('base64')})+'\n');
+          JS
+      - name: Publish verified manifest
+        run: gh release upload wifi-preview-feed latest.json --clobber
