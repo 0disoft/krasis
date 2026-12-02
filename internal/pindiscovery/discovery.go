@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strconv"
@@ -92,11 +93,23 @@ func Discover(ctx context.Context) ([]Candidate, error) {
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	conn.SetDeadline(deadline)
+	if err := conn.SetDeadline(deadline); err != nil {
+		return nil, fmt.Errorf("set PIN discovery deadline: %w", err)
+	}
 	addresses, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil, err
 	}
+	if err := broadcastProbe(ctx, []byte(prefix+nonce), addresses, conn.WriteToUDP); err != nil {
+		return nil, err
+	}
+	return readCandidates(ctx, nonce, conn.ReadFromUDP)
+}
+
+// A failing interface does not invalidate probes already sent on other LANs.
+func broadcastProbe(ctx context.Context, request []byte, addresses []net.Addr, send func([]byte, *net.UDPAddr) (int, error)) error {
+	var sent bool
+	var failures error
 	for _, address := range addresses {
 		network, ok := address.(*net.IPNet)
 		if !ok || network.IP.To4() == nil || !network.IP.IsPrivate() {
@@ -108,9 +121,26 @@ func Discover(ctx context.Context) ([]Candidate, error) {
 			continue
 		}
 		broadcast := net.IPv4(ip[0]|^mask[0], ip[1]|^mask[1], ip[2]|^mask[2], ip[3]|^mask[3])
-		conn.WriteToUDP([]byte(prefix+nonce), &net.UDPAddr{IP: broadcast, Port: port})
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, err := send(request, &net.UDPAddr{IP: broadcast, Port: port})
+		if err == nil && n != len(request) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			failures = errors.Join(failures, err)
+		} else {
+			sent = true
+		}
 	}
-	return readCandidates(ctx, nonce, conn.ReadFromUDP)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !sent && failures != nil {
+		return fmt.Errorf("send PIN discovery broadcast: %w", failures)
+	}
+	return nil
 }
 
 func readCandidates(ctx context.Context, nonce string, read func([]byte) (int, *net.UDPAddr, error)) ([]Candidate, error) {

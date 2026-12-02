@@ -3,6 +3,7 @@ package pindiscovery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"strings"
@@ -87,5 +88,34 @@ func TestInvitationRespondsAndClosesSocket(t *testing.T) {
 	closer.Close()
 	if _, err := server.WriteToUDP([]byte("closed"), client.LocalAddr().(*net.UDPAddr)); err == nil {
 		t.Fatal("invitation socket survived close")
+	}
+}
+
+func TestPINBroadcastFailures(t *testing.T) {
+	addr := &net.IPNet{IP: net.IPv4(192, 168, 1, 20), Mask: net.CIDRMask(24, 32)}
+	fault := errors.New("network unavailable")
+	for _, tc := range []struct {
+		name       string
+		interfaces []net.Addr
+		fail       int
+		wantError  bool
+	}{
+		{"no LAN", nil, 0, false},
+		{"all sends failed", []net.Addr{addr, addr}, 2, true},
+		{"one LAN succeeded", []net.Addr{addr, addr}, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			err := broadcastProbe(context.Background(), []byte("probe"), tc.interfaces, func(b []byte, _ *net.UDPAddr) (int, error) {
+				calls++
+				if calls <= tc.fail {
+					return 0, fault
+				}
+				return len(b), nil
+			})
+			if (err != nil) != tc.wantError || tc.wantError && !errors.Is(err, fault) || calls != len(tc.interfaces) {
+				t.Fatalf("calls=%d err=%v", calls, err)
+			}
+		})
 	}
 }
