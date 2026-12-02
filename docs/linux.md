@@ -30,7 +30,7 @@ Ubuntu 터미널에서 `./krasis-cli disconnect`로도 마우스를 돌려받을
 
 Ubuntu GNOME Wayland에서 포인터 권한 승인, 1920×1080 화면의 오른쪽 경계 등록,
 에이전트의 `LOCAL` 상태를 확인했다. 격리된 두 세션에서는 이동·클릭·휠·귀환을
-확인했다. 물리 Windows 11 노트북과의 왕복은 검증 대기 중이다.
+확인했다. 2026년 12월 3일, 같은 Wi-Fi에서 PIN으로 등록한 Ubuntu Wayland(왼쪽)와 Windows 11(오른쪽) 노트북으로 사용자가 직접 마우스 진입, 클릭·휠 스크롤, Ubuntu 복귀를 확인했다. 왕복 후 Ubuntu 에이전트의 연결 상태는 `CONNECTED`, 재연결 정보는 `SAVED`였다.
 
 1. Windows 11에서는 Wi-Fi용 ZIP을 새 폴더에 모두 풀고 `krasis-control.exe`를 더블클릭한다. 구버전 에이전트를 직접 실행해 둔 경우 그 콘솔 창을 먼저 닫는다. 관리 화면이 같은 폴더의 에이전트를 시작한다.
 2. Ubuntu에서는 배포 압축을 사용자 소유 폴더에 모두 풀고 `krasis-pair`를 실행한 뒤 **PIN 만들기**를 누른다. 이 화면은 Zenity를 사용한다. 마우스를 보내는 Ubuntu는 상대의 입력 제어를 허용하지 않는다.

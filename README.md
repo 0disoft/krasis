@@ -5,7 +5,7 @@
 - Repository Type: desktop-app
 - Addons: cli-tool
 
-Krasis는 Windows 및 Linux X11 기기 두 대 사이에서 키보드와 마우스 입력을 넘기는 개발 단계 제품이다. Ubuntu Wayland에는 Windows 11로 마우스 입력을 보내는 개발용 백엔드가 있다. 두 노트북 간 실기 검증은 진행 중이다.
+Krasis는 Windows 및 Linux X11 기기 두 대 사이에서 키보드와 마우스 입력을 넘기는 개발 단계 제품이다. Ubuntu Wayland에는 Windows 11로 마우스 입력을 보내는 개발용 백엔드가 있다. Ubuntu에서 오른쪽 Windows 11 화면으로 마우스를 넘기고 다시 돌아오는 동작을 실제 노트북 두 대에서 확인했다.
 Go/Win32 입력 core, mTLS, crash guard, 상주 agent, 장기 기기 신뢰 저장소와 CLI를 구현했다.
 제품용 `krasis.exe`는 agent 자동 준비, PIN 등록, 좌우 배치, 연결 관리와 클립보드 공유를
 제공한다. `krasis-cli.exe`는 같은 agent를 터미널에서 조작한다.
