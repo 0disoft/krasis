@@ -106,3 +106,42 @@ func TestClipboardImageNeedsFreshConsentAfterTextOnlyVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPackedClipboardDIBRegions(t *testing.T) {
+	const embedded = 0x4d424544
+	const linked = 0x4c494e4b
+	for _, tc := range []struct {
+		name                                        string
+		length                                      int
+		colors, imageBytes, colorSpace, start, size uint32
+		want                                        bool
+	}{
+		{"plain", 128, 0, 0, 0, 0, 0, true},
+		{"complete palette", 132, 1, 4, 0, 0, 0, true},
+		{"short palette and pixels", 128, 1, 0, 0, 0, 0, false},
+		{"short declared image", 128, 0, 3, 0, 0, 0, false},
+		{"declared image exceeds buffer", 128, 0, 8, 0, 0, 0, false},
+		{"embedded region fits", 144, 1, 4, embedded, 132, 12, true},
+		{"profile overlaps pixels", 144, 1, 4, embedded, 128, 12, false},
+		{"profile exceeds buffer", 144, 0, 4, embedded, 140, 8, false},
+		{"linked profile", 144, 0, 4, linked, 128, 16, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := make([]byte, tc.length)
+			put := binary.LittleEndian.PutUint32
+			put(data, 124)
+			put(data[4:], 1)
+			put(data[8:], 1)
+			binary.LittleEndian.PutUint16(data[12:], 1)
+			binary.LittleEndian.PutUint16(data[14:], 32)
+			put(data[20:], tc.imageBytes)
+			put(data[32:], tc.colors)
+			put(data[56:], tc.colorSpace)
+			put(data[112:], tc.start)
+			put(data[116:], tc.size)
+			if got := ValidClipboardPayload("dib", data); got != tc.want {
+				t.Fatalf("valid=%v, want %v", got, tc.want)
+			}
+		})
+	}
+}

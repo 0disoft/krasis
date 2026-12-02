@@ -48,7 +48,31 @@ func ValidClipboardImage(format string, data []byte) bool {
 		if header == 40 && compression == 3 {
 			offset += 12 // RGB masks follow BITMAPINFOHEADER.
 		}
-		return offset+stride*rows <= int64(len(data))
+		// A packed clipboard DIB stores RGBQUAD palette entries before
+		// its pixels, including for 24- and 32-bit true-color images.
+		offset += 4 * int64(binary.LittleEndian.Uint32(data[32:36]))
+		pixelBytes := stride * rows
+		declaredBytes := int64(binary.LittleEndian.Uint32(data[20:24]))
+		if declaredBytes != 0 && declaredBytes < pixelBytes {
+			return false
+		}
+		pixelEnd := offset + max(pixelBytes, declaredBytes)
+		if pixelEnd > int64(len(data)) {
+			return false
+		}
+		if header == 124 {
+			const profileLinked = 0x4c494e4b   // PROFILE_LINKED
+			const profileEmbedded = 0x4d424544 // PROFILE_EMBEDDED
+			switch binary.LittleEndian.Uint32(data[56:60]) {
+			case profileLinked:
+				return false // Shared images may not refer to a profile file.
+			case profileEmbedded:
+				start := int64(binary.LittleEndian.Uint32(data[112:116]))
+				size := int64(binary.LittleEndian.Uint32(data[116:120]))
+				return start >= pixelEnd && size > 0 && start+size <= int64(len(data))
+			}
+		}
+		return true
 	default:
 		return false
 	}
