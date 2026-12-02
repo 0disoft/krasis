@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/cleanupresult"
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/x11desktop"
 )
 
@@ -115,5 +116,86 @@ func TestLinuxSourceCanceledClosedOwnerReleasesGrabsWithoutFault(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestLinuxEmergencyReturnAllowsNextCrossing(t *testing.T) {
+	if os.Getenv("KRASIS_X11_TEST") != "1" {
+		t.Skip("requires isolated Xvfb")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	d, err := x11desktop.Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	keys := []uint32{scanCodeControl, scanCodeAlt, scanCodeLeftShift, scanCodeF12}
+	for _, key := range keys {
+		defer d.Key(context.Background(), key, false)
+	}
+	g := d.Dimensions()
+	det, err := control.NewBoundaryDetector(control.BoundaryConfig{Edge: control.ScreenEdgeRight, ScreenWidth: g.Width, RearmDistance: 32})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emitter, err := control.NewBoundaryIntentEmitter(det)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := startSourceSession(t, 16, &recordingSourceSink{})
+	b, err := NewEmergencyBoundaryObserver(s, emitter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &SourceHook{desktop: d, session: s, root: ctx}
+	if err = h.ActivateProfile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range keys {
+		if err = d.Key(ctx, key, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tick := func() {
+		t.Helper()
+		if err := h.tickLocked(ctx, s, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tick()
+	select {
+	case generation := <-s.LocalReturns():
+		s.CompleteLocalReturn(generation)
+	default:
+		t.Fatal("no emergency return")
+	}
+	tick()
+	if err := s.Activate(); err == nil {
+		t.Fatal("activated with keys still held")
+	}
+	for _, key := range keys {
+		if err = d.Key(ctx, key, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = d.SetPosition(ctx, 0, 50); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	if err = d.SetPosition(ctx, g.Width-1, 50); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	select {
+	case <-emitter.Intents():
+	default:
+		t.Fatalf("next crossing lost, source and boundary still track %d and %d pressed inputs", s.PhysicalPressCount(), det.PressedCount())
+	}
+	if err = s.Activate(); err != nil {
+		t.Fatal(err)
+	}
+	if err = h.ActivateProfile(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -242,6 +242,17 @@ func (h *SourceHook) tickLocked(ctx context.Context, s *SourceSession, b Boundar
 		dx, dy := x-h.lastX, y-h.lastY
 		h.lastX, h.lastY = x, y
 		if dx != 0 || dy != 0 {
+			if s.PhysicalPressCount() != 0 {
+				held, err := h.desktop.AnyPressed(ctx)
+				if err != nil {
+					return err
+				}
+				if !held {
+					if err := observeUngrabbedReleases(s, b); err != nil {
+						return err
+					}
+				}
+			}
 			h.presentationGeneration++
 			if h.returnHidden {
 				if err = h.desktop.ShowCursor(ctx, true); err != nil {
@@ -280,6 +291,28 @@ func (h *SourceHook) tickLocked(ctx context.Context, s *SourceSession, b Boundar
 	}
 	return nil
 }
+
+// X11 stops delivering key/button releases to us after ungrab. Once the
+// server confirms all are up, reconcile both local observers before the
+// next boundary move. These releases do not belong to a peer lease.
+func observeUngrabbedReleases(s *SourceSession, b BoundaryObserver) error {
+	s.physicalMu.Lock()
+	defer s.physicalMu.Unlock()
+	for key := range s.physicalHeld {
+		action := control.InputAction{Kind: control.InputKeyUp, Code: key.code}
+		if key.button {
+			action.Kind = control.InputButtonUp
+		}
+		s.observePhysicalPress(action)
+		if b != nil {
+			if err := observeBoundary(b, action, 0); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func linuxEmergencyReturn(s *SourceSession) bool {
 	s.physicalMu.Lock()
 	defer s.physicalMu.Unlock()
