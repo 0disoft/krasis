@@ -13,16 +13,22 @@ type appOpenRequest struct {
 	expires        time.Time
 }
 
-// Stop advertising a request as soon as its response deadline passes, even
-// when the UI is closed and nobody is polling STATUS. An acknowledged launch
-// retains the longer window-readiness deadline.
-func (r *appOpenRequest) expire(now time.Time) {
-	if r.code == "pending" && !now.Before(r.respondBy) {
+// refresh records any timeout and reports whether the request is still active.
+// An acknowledged launch retains the longer window-readiness deadline.
+func (r *appOpenRequest) refresh(now time.Time) (active bool) {
+	switch r.code {
+	case "pending":
+		if now.Before(r.respondBy) {
+			return true
+		}
 		r.code = "peer_unresponsive"
-	}
-	if (r.code == "launch_requested" || r.code == "launch_accepted") && !now.Before(r.expires) {
+	case "launch_requested", "launch_accepted":
+		if now.Before(r.expires) {
+			return true
+		}
 		r.code = "window_unconfirmed"
 	}
+	return false
 }
 
 type appOpenReceipt struct {
@@ -45,11 +51,8 @@ func (m *Manager) QueueAppOpen(peer string) (string, error) {
 	m.appOpen.mu.Lock()
 	defer m.appOpen.mu.Unlock()
 	now := time.Now()
-	if old := m.appOpen.out; old != nil {
-		old.expire(now)
-		if old.code == "pending" || old.code == "launch_requested" || old.code == "launch_accepted" {
-			return "", ErrBusy
-		}
+	if old := m.appOpen.out; old != nil && old.refresh(now) {
+		return "", ErrBusy
 	}
 	id := randomID()
 	m.appOpen.out = &appOpenRequest{peer: peer, id: id, code: "pending", respondBy: now.Add(20 * time.Second), expires: now.Add(time.Minute)}
@@ -63,7 +66,7 @@ func (m *Manager) AppOpenStatus(peer, id string) string {
 	if r == nil || r.peer != peer || r.id != id {
 		return "unknown_request"
 	}
-	r.expire(time.Now())
+	r.refresh(time.Now())
 	return r.code
 }
 
@@ -71,11 +74,7 @@ func (m *Manager) appOpenOffer(peer string) string {
 	m.appOpen.mu.Lock()
 	defer m.appOpen.mu.Unlock()
 	r := m.appOpen.out
-	if r == nil || r.peer != peer {
-		return ""
-	}
-	r.expire(time.Now())
-	if r.code != "pending" && r.code != "launch_requested" && r.code != "launch_accepted" {
+	if r == nil || r.peer != peer || !r.refresh(time.Now()) {
 		return ""
 	}
 	return r.id
@@ -95,11 +94,8 @@ func (m *Manager) finishAppOpen(peer, id, code string) {
 	}
 	m.appOpen.mu.Lock()
 	defer m.appOpen.mu.Unlock()
-	if r := m.appOpen.out; r != nil && r.peer == peer && r.id == id {
-		r.expire(time.Now())
-		if r.code == "pending" || r.code == "launch_requested" || r.code == "launch_accepted" {
-			r.code = code
-		}
+	if r := m.appOpen.out; r != nil && r.peer == peer && r.id == id && r.refresh(time.Now()) {
+		r.code = code
 	}
 }
 

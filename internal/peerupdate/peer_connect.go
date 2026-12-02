@@ -14,6 +14,24 @@ type peerConnectRequest struct {
 	peer, id, code string
 	expires        time.Time
 }
+
+func (r *peerConnectRequest) statusAt(now time.Time) (code string, active bool) {
+	switch r.code {
+	case "pending", "accepted":
+		if !now.Before(r.expires) {
+			return "connection_unconfirmed", false
+		}
+		return r.code, true
+	default:
+		return r.code, false
+	}
+}
+
+func (r *peerConnectRequest) activeAt(now time.Time) bool {
+	_, active := r.statusAt(now)
+	return active
+}
+
 type peerConnectReceipt struct {
 	id, code string
 	at       time.Time
@@ -46,7 +64,7 @@ func (m *Manager) QueuePeerConnect(peer string) (string, error) {
 	m.peerConnect.mu.Lock()
 	defer m.peerConnect.mu.Unlock()
 	now := time.Now()
-	if r := m.peerConnect.out; r != nil && now.Before(r.expires) && (r.code == "pending" || r.code == "accepted") {
+	if r := m.peerConnect.out; r != nil && r.activeAt(now) {
 		return "", ErrBusy
 	}
 	id := randomID()
@@ -61,9 +79,7 @@ func (m *Manager) PeerConnectStatus(peer, id string) string {
 	if r == nil || r.peer != peer || r.id != id {
 		return "unknown_request"
 	}
-	if !time.Now().Before(r.expires) && (r.code == "pending" || r.code == "accepted") {
-		r.code = "connection_unconfirmed"
-	}
+	r.code, _ = r.statusAt(time.Now())
 	return r.code
 }
 
@@ -71,7 +87,7 @@ func (m *Manager) peerConnectOffer(peer string) string {
 	m.peerConnect.mu.Lock()
 	defer m.peerConnect.mu.Unlock()
 	r := m.peerConnect.out
-	if r != nil && r.peer == peer && time.Now().Before(r.expires) && (r.code == "pending" || r.code == "accepted") {
+	if r != nil && r.peer == peer && r.activeAt(time.Now()) {
 		return r.id
 	}
 	return ""
@@ -83,7 +99,7 @@ func (m *Manager) finishPeerConnect(peer, id, code string) {
 	}
 	m.peerConnect.mu.Lock()
 	defer m.peerConnect.mu.Unlock()
-	if r := m.peerConnect.out; r != nil && r.peer == peer && r.id == id && time.Now().Before(r.expires) && (r.code == "pending" || r.code == "accepted") {
+	if r := m.peerConnect.out; r != nil && r.peer == peer && r.id == id && r.activeAt(time.Now()) {
 		r.code = code
 	}
 }
