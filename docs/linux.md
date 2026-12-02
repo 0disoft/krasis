@@ -1,6 +1,6 @@
 # Linux 개발 빌드
 
-Windows↔Linux 및 Linux↔Linux는 **X11 사용자 세션**을 대상으로 한다.
+Linux는 X11 입력 공유와 Wayland 마우스 송신을 제공한다. 양쪽 기기 모두 활성 화면 하나를 사용한다.
 Windows의 입력·보호 서비스·설치 경로와 기존 mTLS/PIN/리스 프로토콜을 유지한다.
 Linux에는 Windows SYSTEM 서비스와 동일한 권한을 부여하지 않는다.
 
@@ -8,19 +8,54 @@ Linux에는 Windows SYSTEM 서비스와 동일한 권한을 부여하지 않는�
 
 | 항목 | Linux |
 | --- | --- |
-| 키보드·상대 마우스·버튼·휠 | X11 XTEST로 주입, grab으로 로컬 입력 억제 |
+| X11 키보드·상대 마우스·버튼·휠 | X11 XTEST로 주입, grab으로 로컬 입력 억제 |
 | 좌우 경계 전환·귀환 | 각 PC 활성 모니터 하나, 기존 리스·누름 상태 복구 사용 |
 | 키보드 배열 | XKB 물리 키 이름을 기존 Windows set-1 코드로 변환 |
-| 클립보드 | 명시적으로 켠 peer에 텍스트·PNG 공유; 기존 내용은 켠 것만으로 전송하지 않음 |
+| X11 클립보드 | 명시적으로 켠 peer에 텍스트·PNG 공유; 기존 내용은 켠 것만으로 전송하지 않음 |
 | 실행·연결 | CLI, 사용자별 에이전트 자동 시작, XDG 데이터 경로 |
 | 잠금·절전·로그아웃 | systemd-logind 감시로 세션 종료·입력 정리 |
 | 파일·폴더 클립보드 | Linux 데스크톱 브리지에서 미지원 |
 | GUI·보호 입력·로그인 전 입력·peer 자동 업데이트 | Linux 빌드에서 미지원 |
-| native Wayland | 미지원. XWayland 접속 성공을 전체 데스크톱 제어로 간주하지 않음 |
+| Wayland 마우스 송신 (개발 빌드) | Ubuntu 마우스를 Windows 11 일반 데스크톱에서 사용. 상대 이동, 버튼 5개, 가로·세로 휠, 화면 경계로 귀환 |
+| Wayland 입력 수신·키보드·클립보드 | 미지원 |
 
-Wayland는 compositor가 허용하는 InputCapture/RemoteDesktop portal 및 EIS
-입력 경로가 필요하다. X11 grab이나 XTEST를 Wayland 지원으로 대체 보고하지 않는다.
-Ubuntu 등에서 이 빌드를 사용할 때는 로그인 화면에서 Xorg/X11 세션을 선택한다.
+## Ubuntu Wayland 왼쪽 · Windows 11 오른쪽
+
+Ubuntu에서 연결을 시작하면 Krasis가 데스크톱의 InputCapture 포털에 포인터 권한을 요청한다.
+권한 대화상자가 뜨면 직접 승인한다. 창이 안 뜨거나 권한을 거부하면 연결 상태를 확인한다.
+연결한 뒤 Ubuntu 화면 오른쪽으로 마우스를 밀면 Windows로 넘어간다. Windows에서 안쪽으로
+이동한 뒤 왼쪽 경계를 넘으면 Ubuntu로 돌아온다. 키보드는 Ubuntu에서 계속 사용할 수 있다.
+Ubuntu 터미널에서 `./krasis-cli disconnect`로도 마우스를 돌려받을 수 있다.
+처음 실제로 전환할 때는 기존 Deskflow의 연결을 잠시 끊어 같은 화면 경계를 두 앱이 동시에 잡지 않게 한다.
+
+Ubuntu GNOME Wayland에서 포인터 권한 승인, 1920×1080 화면의 오른쪽 경계 등록,
+에이전트의 `LOCAL` 상태를 확인했다. 격리된 두 세션에서는 이동·클릭·휠·귀환을
+확인했다. 물리 Windows 11 노트북과의 왕복은 검증 대기 중이다.
+
+1. Ubuntu에서 배포 압축을 개인 폴더에 풀고 그 폴더에서 터미널을 연다.
+   예를 들어 `install -d -m 700 ~/Applications/krasis` 뒤
+   `tar -xzf krasis-wayland-linux-amd64.tar.gz -C ~/Applications/krasis`와
+   `cd ~/Applications/krasis`를 실행한다. 실행 파일 다섯 개를 함께 둔다.
+   이 개발 빌드는 설치된 libportal, libei와 포인터 캡처를 제공하는 데스크톱을 사용한다.
+2. Windows 11 x64에서 ZIP을 개인 폴더에 모두 풀고 그 폴더에서 PowerShell을 연다.
+   `Start-Process .\krasis-agent.exe`로 일반 사용자 에이전트를 시작한다.
+3. 아래 두 명령에서 `UBUNTU_IP`를 같은 LAN에 있는 Ubuntu의 실제 IPv4 주소로 바꾼다.
+   예시 TCP 포트 24810과 24811은 두 기기에서 통신할 수 있어야 한다.
+   Ubuntu에서 먼저 `./krasis-cli pair listen windows UBUNTU_IP:24810 --deny-inbound-control`,
+   Windows에서 `.\krasis-cli.exe pair dial ubuntu UBUNTU_IP:24810 --allow-inbound-control`을 실행한다.
+4. 양쪽에서 각각 `pair status 내_작업_ID`를 조회한다. 표시된 6자리 코드가 일치하면
+   각자 `pair confirm 내_작업_ID 코드`를 실행한 뒤 양쪽에 `pairing_completed`가 표시되는지 확인한다.
+   Ubuntu 명령 앞에는 `./krasis-cli`, Windows 명령 앞에는 `.\krasis-cli.exe`를 붙인다.
+5. Ubuntu에서 `./krasis-cli connection set windows UBUNTU_IP:24811 RIGHT`와
+   `./krasis-cli connect windows`를 실행한다. Windows에서
+   `.\krasis-cli.exe connection set ubuntu UBUNTU_IP:24811 LEFT`와
+   `.\krasis-cli.exe connect ubuntu`를 실행한다. 양쪽에서 `status`로 연결을 확인한다.
+
+Wayland를 포함해 소스에서 빌드하려면 C 컴파일러, pkg-config, libportal의 InputCapture API,
+libei 및 GLib/GIO 개발 파일이 있는 **빌드 환경**에서 `sh scripts/build-linux.sh --wayland`를 실행한다.
+화면 구성이 바뀌거나 포털 권한이 철회되면 현재 캡처가 종료된다. 새 화면 구성에서 다시 연결한다.
+
+## X11 환경
 
 필수 조건: Go 모듈에 지정된 도구 체인, Linux kernel 5.6 이상(`openat2`),
 systemd-logind, 로컬 X11 세션, XTEST·XFIXES 4 이상·XKB 확장, 활성 모니터 하나.
@@ -52,7 +87,7 @@ Linux가 오른쪽이면 왼쪽 Windows의 상대 경계는 RIGHT, Linux의 상�
 ./krasis-cli clipboard on OTHER
 ```
 
-클립보드 브리지는 Linux 에이전트가 자동 실행한다. `krasis-clipboard`는 독립
+X11 클립보드 브리지는 Linux 에이전트가 자동 실행한다. `krasis-clipboard`는 독립
 진단 실행용이며, 에이전트 브리지와 동시에 같은 세션에서 실행하지 않는다.
 중단은 `disconnect`, 에이전트 종료는 `safe-stop`을 사용한다. 원격 입력 중
 Ctrl+Alt+Shift+F12는 로컬 귀환을 요청하며, 대상에 남은 누름 상태는 기존 복구 경로가 해제한다.

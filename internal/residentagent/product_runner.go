@@ -14,6 +14,7 @@ import (
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/crashguard"
 	"github.com/0disoft/krasis/internal/handoff"
+	"github.com/0disoft/krasis/internal/lab"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/netobserve"
 	"github.com/0disoft/krasis/internal/peer"
@@ -109,7 +110,20 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if err != nil {
 			return err
 		}
-		diagnostics, err := wininput.NewPlatform().Diagnose(parent)
+		pointer, err := wininput.OpenWaylandPointer(parent, control.ScreenEdge(prepared.profile.Edge), prepared.profile.Rearm())
+		if err != nil {
+			return err
+		}
+		var diagnostics lab.Diagnostics
+		readGeometry := wininput.CurrentDisplayGeometry
+		if pointer != nil {
+			defer pointer.Close()
+			readGeometry = pointer.Geometry
+			g := readGeometry()
+			diagnostics.Display = lab.DisplayInfo{MonitorCount: g.Count, Width: g.Width, Height: g.Height, MouseButtons: 5}
+		} else {
+			diagnostics, err = wininput.NewPlatform().Diagnose(parent)
+		}
 		if err != nil {
 			return err
 		}
@@ -120,6 +134,15 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		defer cancel()
 		ctx, cancelCause := context.WithCancelCause(deadlineCtx)
 		defer cancelCause(context.Canceled)
+		if pointer != nil {
+			go func() {
+				select {
+				case <-pointer.Done():
+					cancelCause(errors.New("Wayland capture closed"))
+				case <-ctx.Done():
+				}
+			}()
+		}
 		network := netobserve.Start(ctx, log.Event, log.WiFi)
 		defer network.Close()
 		dialMonitor := netobserve.StartDial(ctx, log.Dial)
@@ -143,6 +166,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if worker != nil {
 			input, err = wininput.NewInputAdapterWithInjection(prepared.profile.Rearm(), diagnostics.Display.Width, worker)
 			log.Event("installed_input_selected")
+		} else if pointer != nil {
+			// A Wayland source never injects into Ubuntu. Inbound leases are denied.
+			input, err = wininput.NewInputAdapterWithReturnRearmDistance(prepared.profile.Rearm(), diagnostics.Display.Width)
 		} else {
 			input, guard, err = portableProductInput(ctx, prepared.profile.Rearm(), diagnostics.Display.Width)
 		}
@@ -261,7 +287,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		}()
 		defer func() { cancel(); <-protectedDone }()
 		config := agent.DefaultConfig(control.BoundaryConfig{Edge: control.ScreenEdge(prepared.profile.Edge), ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, RearmDistance: prepared.profile.Rearm()})
-		physicalWidth, physicalHeight, awareness := wininput.DisplayCoordinates()
+		physicalWidth, physicalHeight, awareness := uint32(diagnostics.Display.Width), uint32(diagnostics.Display.Height), int32(0)
+		if pointer == nil {
+			physicalWidth, physicalHeight, awareness = wininput.DisplayCoordinates()
+		}
 		boundary := &boundaryDiagnostics{summary: productlog.BoundarySummary{
 			Left: diagnostics.Display.Left, Top: diagnostics.Display.Top, Width: diagnostics.Display.Width, Height: diagnostics.Display.Height,
 			PhysicalWidth: physicalWidth, PhysicalHeight: physicalHeight, DPIAwareness: awareness,
@@ -304,12 +333,15 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		backoff := agent.DefaultBackoffPolicy()
 		backoff.Jitter = true
 		geometry := wininput.DisplayGeometry{Count: diagnostics.Display.MonitorCount, Left: diagnostics.Display.Left, Top: diagnostics.Display.Top, Width: diagnostics.Display.Width, Height: diagnostics.Display.Height}
-		checkGeometry := displayGeometryGuard(ctx, geometry, wininput.CurrentDisplayGeometry, func() { log.Event("lifecycle_display_change"); cancelCause(wininput.ErrDisplayGeometryChanged) })
+		checkGeometry := displayGeometryGuard(ctx, geometry, readGeometry, func() { log.Event("lifecycle_display_change"); cancelCause(wininput.ErrDisplayGeometryChanged) })
 		hook := wininput.NewSourceHook(progress)
 		hook.SetPresentationReporter(log.Presentation)
 		hook.SetAdmissionReporter(log.Event)
 		hook.SetBoundaryGuard(checkGeometry)
 		var sessionHook agent.SourceHook = hook
+		if pointer != nil {
+			sessionHook = pointer
+		}
 		if worker != nil {
 			sessionHook = protectedSessionHook(hook, log.Event)
 			if capture, ok := sessionHook.(interface{ SetProtectedSource(agent.SourceHook) }); ok {
@@ -329,6 +361,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		guarded := &guardedProductInput{InputBoundaryPort: input, guard: inputGuard, log: log, geometry: checkGeometry, protected: protectedActive, stopProtected: stopProtected}
 		var boundaryInput agent.InputBoundaryPort = guarded
 		var authorizer peer.LeaseAuthorizer = productAuthorizer{policy}
+		if pointer != nil {
+			authorizer = pointerSourceOnly{}
+		}
 		runSession := agent.RunSession
 		if worker != nil {
 			boundaryInput = &privilegedBoundary{guardedProductInput: guarded, worker: worker}
@@ -370,4 +405,11 @@ func (authorizer productAuthorizer) AuthorizeLease(ctx context.Context, peer tra
 	// The current grant and exact paired identity were checked above; no
 	// temporary single-entry grant map is needed to create a random lease ID.
 	return (agent.AuthenticatedPeerAuthorizer{}).AuthorizeLease(ctx, peer, session, epoch, now)
+}
+
+// A captured physical Wayland mouse can control its paired peer and return.
+type pointerSourceOnly struct{}
+
+func (pointerSourceOnly) AuthorizeLease(context.Context, transport.AuthenticatedPeerContext, string, string, time.Time) (string, bool, error) {
+	return "", false, nil
 }

@@ -3,14 +3,19 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/0disoft/krasis/internal/linuxclipboard"
-	"github.com/0disoft/krasis/internal/productidentity"
 	"os"
 	"time"
+
+	"github.com/0disoft/krasis/internal/linuxclipboard"
+	"github.com/0disoft/krasis/internal/productidentity"
+	"github.com/0disoft/krasis/internal/wininput"
 )
 
 // Lives with the resident, not the short-lived CLI. Sharing remains opt-in.
 func startDesktopServices(parent context.Context, base string) func() {
+	if wininput.IsWaylandSession() {
+		return func() {}
+	}
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	go func() {

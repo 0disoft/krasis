@@ -21,6 +21,8 @@
 - 기기가 없는 첫 화면의 네트워크·PIN 등록·화면 경계 이동 안내와 기존 등록 화면 진입
 - 배포 공개키를 구성한 빌드의 서명된 GitHub 릴리스 자동 업데이트
 
+Linux 개발 빌드에서 Ubuntu Wayland에 연결된 마우스를 Windows 11 일반 사용자 세션과 공유한다. 포인터 권한을 승인한 뒤 한쪽 화면의 경계에서 진입하고 상대 화면의 경계에서 귀환한다.
+
 ## MVP 제외
 
 - 세 대 이상 또는 다중 모니터 토폴로지
@@ -28,7 +30,7 @@
 - 인터넷 중계, 클라우드 계정, 원격 측정
 - 로그인 화면과 Windows 보안 데스크톱
 - portable 입력 경로에서 관리자 프로그램·Windows PIN 창의 입력 보장
-- Linux X11 이외의 비-Windows 운영체제와 native Wayland (Linux 개발 백엔드는 [Linux 안내](../linux.md) 참조)
+- Wayland 기기로의 입력 수신, Wayland 키보드·클립보드 공유 및 Linux 이외의 비-Windows 운영체제 (Linux 개발 백엔드는 [Linux 안내](../linux.md) 참조)
 
 ## 핵심 동작
 

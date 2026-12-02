@@ -17,12 +17,13 @@ import (
 )
 
 type fakeDesktopBus struct {
-	queue     chan *dbus.Signal
-	stopped   chan struct{}
-	once      sync.Once
-	owners    map[string]string
-	active    map[string]bool
-	activeErr error
+	queue          chan *dbus.Signal
+	stopped        chan struct{}
+	once           sync.Once
+	owners         map[string]string
+	active         map[string]bool
+	activeErr      error
+	freedesktopErr error
 }
 
 func newFakeDesktopBus() *fakeDesktopBus {
@@ -72,6 +73,9 @@ func (bus *fakeDesktopBus) call(ctx context.Context, destination string, _ dbus.
 		}
 		return []any{bus.owners[name]}, nil
 	case "org.xfce.ScreenSaver.GetActive", "org.freedesktop.ScreenSaver.GetActive", "org.gnome.ScreenSaver.GetActive":
+		if method == "org.freedesktop.ScreenSaver.GetActive" && bus.freedesktopErr != nil {
+			return nil, bus.freedesktopErr
+		}
 		if bus.activeErr != nil {
 			return nil, bus.activeErr
 		}
@@ -218,5 +222,26 @@ func TestSessionBusPeerCredentialsRequireUnixSocket(t *testing.T) {
 	defer raw.Close()
 	if err := sameUserUnixPeer(raw); err != nil {
 		t.Fatalf("same-user Unix peer rejected: %v", err)
+	}
+}
+
+func TestIdleInhibitorNeedsIndependentWorkingLocker(t *testing.T) {
+	bus := newFakeDesktopBus()
+	bus.owners["org.freedesktop.ScreenSaver"] = ":1.42"
+	bus.freedesktopErr = dbus.Error{Name: sessionBusName + ".Error.NotSupported"}
+	if _, err := startDesktopLockerOnBus(t.Context(), bus); err == nil {
+		t.Fatal("idle inhibitor accepted as the only lock provider")
+	}
+	bus.owners["org.gnome.ScreenSaver"] = ":1.53"
+	locker, err := startDesktopLockerOnBus(t.Context(), bus)
+	if err != nil || len(locker.services) != 1 || locker.services[0].owner != ":1.53" {
+		t.Fatalf("GNOME lock provider not selected: %v", err)
+	}
+	bus.active[":1.53"] = true
+	if event, err := locker.state(t.Context()); err != nil || event != agentlifecycle.EventSessionLock {
+		t.Fatalf("GNOME lock did not revoke input: %q, %v", event, err)
+	}
+	if _, err := startDesktopLockerOnBus(t.Context(), bus); err == nil {
+		t.Fatal("accepted locked GNOME session")
 	}
 }

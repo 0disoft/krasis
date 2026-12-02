@@ -85,6 +85,11 @@ func startDesktopLockerOnBus(ctx context.Context, bus loginBus) (*desktopLocker,
 			return nil, err
 		}
 		body, err = callLockerBus(ctx, bus, service.owner, service.path, service.iface+".GetActive")
+		// GNOME also exposes the freedesktop idle-inhibition interface.
+		// It has no lock state. A functioning lock provider is still required.
+		if service.name == "org.freedesktop.ScreenSaver" && lockerErrorName(err) == sessionBusName+".Error.NotSupported" {
+			continue
+		}
 		var active bool
 		if err != nil || dbus.Store(body, &active) != nil {
 			return nil, errors.New("desktop locker state lookup failed")
@@ -185,16 +190,20 @@ func matchLockerBus(ctx context.Context, bus loginBus, options ...dbus.MatchOpti
 }
 
 func serviceUnknown(err error) bool {
-	var dbusErr *dbus.Error
-	if errors.As(err, &dbusErr) && dbusErr != nil {
-		return missingLockerService(dbusErr.Name)
-	}
-	var value dbus.Error // Remote godbus replies use the value form.
-	return errors.As(err, &value) && missingLockerService(value.Name)
+	name := lockerErrorName(err)
+	return name == sessionBusName+".Error.ServiceUnknown" || name == sessionBusName+".Error.NameHasNoOwner"
 }
 
-func missingLockerService(name string) bool {
-	return name == sessionBusName+".Error.ServiceUnknown" || name == sessionBusName+".Error.NameHasNoOwner"
+func lockerErrorName(err error) string {
+	var dbusErr *dbus.Error
+	if errors.As(err, &dbusErr) && dbusErr != nil {
+		return dbusErr.Name
+	}
+	var value dbus.Error // Remote godbus replies use the value form.
+	if errors.As(err, &value) {
+		return value.Name
+	}
+	return ""
 }
 
 type sessionBusEndpoint struct {
