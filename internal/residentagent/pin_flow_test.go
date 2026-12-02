@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/transport"
 	"github.com/0disoft/krasis/internal/truststore"
 )
 
@@ -37,8 +38,10 @@ func TestPINRegistrationOverAuthenticatedLocalAPI(t *testing.T) {
 		name              string
 		wrongPIN          bool
 		missingClientCert bool
+		aliasConflict     bool
 	}{
 		{name: "matching"},
+		{name: "listener_profile_alias_conflict", aliasConflict: true},
 		{name: "wrong", wrongPIN: true},
 		{name: "matching_after_tls_rejection", missingClientCert: true},
 	} {
@@ -70,8 +73,16 @@ func TestPINRegistrationOverAuthenticatedLocalAPI(t *testing.T) {
 			}
 			allow := true
 			invite, err := ca.Pair(ctx, localapi.OperationRequest{PairingAction: "PIN_LISTEN", PeerAlias: "right", AllowInboundControl: &allow})
-			if err != nil || invite.Code != "pin_waiting" || len(invite.Confirmation) != 6 {
+			if err != nil || invite.Code != "pin_waiting" || len(invite.PairingID) != 32 || len(invite.Confirmation) != 6 {
 				t.Fatalf("invitation: %s %v", invite.Code, err)
+			}
+			if test.aliasConflict {
+				// Occupy the invitation alias before the real PIN exchange commits.
+				inviteAlias := "right-" + invite.PairingID[:8]
+				existing := transport.AuthenticatedPeerContext{Role: transport.AuthenticatedPeerConnector, CertificateSHA256: strings.Repeat("a", 64)}
+				if _, err := a.pairing.trust.Import(existing, inviteAlias, false, time.Now()); err != nil {
+					t.Fatal(err)
+				}
 			}
 			pin := invite.Confirmation
 			manual, err := ca.Pair(ctx, localapi.OperationRequest{PairingAction: "CONFIRM", PairingID: invite.PairingID, ConfirmationCode: pin})
@@ -123,6 +134,32 @@ func TestPINRegistrationOverAuthenticatedLocalAPI(t *testing.T) {
 				node.pairing.mu.Unlock()
 				if secret != "" {
 					t.Fatal("finished job retained PIN")
+				}
+				if test.aliasConflict {
+					client, id := cb, joined.PairingID
+					wantStatus, wantCode := "COMPLETED", "pairing_completed"
+					if node.pairing == a.pairing {
+						client, id = ca, invite.PairingID
+						wantStatus, wantCode = "FAILED", "pairing_commit_uncertain"
+					}
+					status, err := client.Pair(ctx, localapi.OperationRequest{PairingAction: "STATUS", PairingID: id})
+					if err != nil || status.Status != wantStatus || status.Code != wantCode || status.Confirmation != "" {
+						t.Fatalf("final status for %s: %s/%s, %v", job.alias, status.Status, status.Code, err)
+					}
+					if node.pairing == a.pairing {
+						info, err := b.pairing.identities.InspectTransport(transport.AuthenticatedPeerConnector, time.Now())
+						if err != nil {
+							t.Fatal(err)
+						}
+						peer := transport.AuthenticatedPeerContext{CertificateSHA256: info.Fingerprint, Role: info.Role}
+						if _, err := a.pairing.trust.PeerCertificate(peer, time.Now()); err != nil {
+							t.Fatalf("expected newly committed peer certificate: %v", err)
+						}
+						if _, err := a.pairing.trust.Connection(job.alias); !errors.Is(err, truststore.ErrAliasAmbiguous) {
+							t.Fatalf("expected unresolved profile alias: %v", err)
+						}
+						continue
+					}
 				}
 				if test.wrongPIN {
 					if code != "pairing_failed" {
