@@ -20,6 +20,9 @@ desktop=io.github.krasis.Workspace
 install -Dm644 "assets/linux/$desktop.desktop" "$root/usr/share/applications/$desktop.desktop"
 install -Dm644 assets/windows/krasis-source.png "$root/usr/share/pixmaps/$desktop.png"
 if [ "$arch" = amd64 ]; then
+  CGO_ENABLED=0 go build -trimpath \
+    -ldflags="-X github.com/0disoft/krasis/internal/peerupdate.PackageUpdateChannel=APT" \
+    -o "$bin/krasis-agent" ./cmd/krasis-agent
   install -Dm644 assets/linux/ubuntu-preview.gpg "$root/usr/share/keyrings/krasis-ubuntu-preview.gpg"
   install -Dm644 assets/linux/krasis-preview.sources "$root/etc/apt/sources.list.d/krasis-preview.sources"
   install -Dm644 assets/linux/krasis-preview.pref "$root/etc/apt/preferences.d/krasis-preview.pref"

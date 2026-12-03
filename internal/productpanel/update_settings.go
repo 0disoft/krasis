@@ -24,18 +24,19 @@ const (
 )
 
 type UpdateSettingsSnapshot struct {
-	Schema           string `json:"schema"`
-	Code             string `json:"code"`
-	Peer             string `json:"peer"`
-	Permission       string `json:"permission"`
-	RemotePermission string `json:"remotePermission"`
-	PeerState        string `json:"peerState"`
-	AppGeneration    int    `json:"appGeneration"`
-	LocalGeneration  int    `json:"localGeneration"`
-	LocalBuild       string `json:"localBuild"`
-	PeerGeneration   int    `json:"peerGeneration"`
-	PeerBuild        string `json:"peerBuild"`
-	Comparison       string `json:"comparison"`
+	Schema            string `json:"schema"`
+	Code              string `json:"code"`
+	Peer              string `json:"peer"`
+	Permission        string `json:"permission"`
+	RemotePermission  string `json:"remotePermission"`
+	PeerState         string `json:"peerState"`
+	AppGeneration     int    `json:"appGeneration"`
+	LocalGeneration   int    `json:"localGeneration"`
+	LocalBuild        string `json:"localBuild"`
+	PeerGeneration    int    `json:"peerGeneration"`
+	PeerBuild         string `json:"peerBuild"`
+	PeerUpdateChannel string `json:"peerUpdateChannel,omitempty"`
+	Comparison        string `json:"comparison"`
 }
 
 type UpdateSettingsClient interface {
@@ -192,7 +193,11 @@ func inspectUpdateSettings(ctx context.Context, c UpdateSettingsClient, v Update
 		v.Code = "peer_status_unavailable"
 		return v
 	}
-	inspection, err := c.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "INSPECT", Peer: v.Peer})
+	action := "INSPECT"
+	if runtimeErr == nil && before.Generation >= localapi.UpdateChannelInspectionGeneration {
+		action = "INSPECT_CHANNEL"
+	}
+	inspection, err := c.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: action, Peer: v.Peer})
 	if err != nil || inspection.Code != "peer_status" || inspection.PeerInfo == nil || inspection.PeerInfo.Peer != v.Peer {
 		v.Code = "peer_status_unavailable"
 		return v
@@ -239,6 +244,9 @@ func projectUpdateInspection(v UpdateSettingsSnapshot, p peerupdate.PeerInspecti
 	v.PeerState = "ONLINE"
 	v.PeerGeneration = p.Generation
 	v.PeerBuild = safeUpdateBuild(p.Revision)
+	if p.UpdateChannel == "APT" {
+		v.PeerUpdateChannel = p.UpdateChannel
+	}
 	v.RemotePermission = "DENIED"
 	if p.Allowed {
 		v.RemotePermission = "ALLOWED"

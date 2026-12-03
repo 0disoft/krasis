@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// PackageUpdateChannel is linked into the agent shipped by the APT repository.
+var PackageUpdateChannel string
+
 // PeerInfo is exchanged only inside the pinned mutually authenticated channel.
 type PeerInfo struct {
 	Keyboard          *keyboardstate.State `json:"keyboard,omitempty"`
@@ -21,6 +24,7 @@ type PeerInfo struct {
 	Protocol          int                  `json:"protocol"`
 	Generation        int                  `json:"generation"`
 	Revision          string               `json:"revision"`
+	UpdateChannel     string               `json:"updateChannel,omitempty"`
 	Allowed           bool                 `json:"allowed"`
 }
 type peerObservation struct {
@@ -31,6 +35,9 @@ type peerObservation struct {
 func (m *Manager) info(peer string) PeerInfo {
 	allowed, id, size, format, legacyFiles := m.ClipboardPayloadInfo(peer)
 	info := PeerInfo{Protocol: 2, Generation: m.generation, Revision: m.revision, Allowed: m.permitted(peer), Clipboard: allowed, ClipboardID: id, ClipboardSize: size, ClipboardFormat: format}
+	if PackageUpdateChannel == "APT" {
+		info.UpdateChannel = PackageUpdateChannel
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.expireStagedLocked(time.Now())

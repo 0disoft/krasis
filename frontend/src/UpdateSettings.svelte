@@ -25,8 +25,9 @@
   const operation = createOperationGate(value => { if (!disposed) busy = value; });
   const t = key => nativeText(locale, key);
   const current = $derived(value.peer === selected ? value : emptyUpdateSettings(selected));
+  const peerUsesAPT = $derived(current.peerUpdateChannel === 'APT');
   const job = $derived(transfer.peer === selected ? transfer : emptyUpdateTransfer(selected));
-  const sendReady = $derived(!!selected && !!bridge && !inputBusy && current.appGeneration > 0 && current.localGeneration === current.appGeneration && current.peerState === 'ONLINE' && current.comparison === 'LOCAL_NEWER' && current.remotePermission === 'ALLOWED' && !transferActive(job.state));
+  const sendReady = $derived(!peerUsesAPT && !!selected && !!bridge && !inputBusy && current.appGeneration > 0 && current.localGeneration === current.appGeneration && current.peerState === 'ONLINE' && current.comparison === 'LOCAL_NEWER' && current.remotePermission === 'ALLOWED' && !transferActive(job.state));
   const canSend = $derived(sendReady && !busy);
   const selectedName = $derived(peers.find(peer => peer.fingerprint === selected)?.alias ?? '');
   const permissionText = permission => t(permission === 'ALLOWED' ? 'upd_allowed' : permission === 'DENIED' ? 'upd_denied' : 'upd_permission_unknown');
@@ -108,9 +109,11 @@
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     {#if ubuntu}
       <p>{locale === 'ko' ? 'Ubuntu 앱은 APT 자동 업데이트로, Windows 앱은 Windows의 Krasis 업데이트로 받습니다.' : 'Ubuntu updates through APT. Windows updates through its Krasis app.'}</p>
+    {:else if peerUsesAPT}
+      <p role="status">{t('upd_peer_apt')}</p>
     {:else}
     <p role="status">{#if current.peerState === 'ONLINE'}{t('upd_comparison_' + current.comparison)}{:else}{t('upd_' + current.peerState.toLowerCase())} {t('upd_receiver_required')}{/if}</p>
-    {#if current.peerState === 'ONLINE' && current.remotePermission !== 'ALLOWED'}<p class="upd-blocked" role="status">{t(current.remotePermission === 'DENIED' ? 'upd_remote_denied' : 'upd_remote_unknown')}</p>{/if}
+    {#if current.peerState === 'ONLINE' && current.comparison === 'LOCAL_NEWER' && current.remotePermission !== 'ALLOWED'}<p class="upd-blocked" role="status">{t(current.remotePermission === 'DENIED' ? 'upd_remote_denied' : 'upd_remote_unknown')}</p>{/if}
     {#if !confirmingSend}
       <div class="upd-send-row">
         <button bind:this={sendTrigger} class="primary" disabled={!canSend || confirmingAllow} onclick={requestSend}>{t(current.peerState === 'ONLINE' && current.comparison === 'SAME_BUILD' ? 'upd_current' : 'upd_send')}</button>
@@ -136,7 +139,7 @@
     </div>
     {#if !ubuntu}<section aria-label={t('upd_permission')}>
     <div class="upd-permission-head"><h3>{t('upd_permission')}</h3><span>{permissionText(current.permission)}</span></div>
-    <p>{t('upd_remote_permission')}: {permissionText(current.remotePermission)}</p>
+    {#if !peerUsesAPT}<p>{t('upd_remote_permission')}: {permissionText(current.remotePermission)}</p>{/if}
     <div class="pair-actions">
       <button bind:this={refreshTrigger} disabled={!selected || busy || inputBusy || !bridge} onclick={() => run()}>{t('upd_refresh')}</button>
       <button bind:this={allowTrigger} disabled={!selected || busy || inputBusy || !bridge || current.permission === 'ALLOWED' || confirmingSend || confirmingAllow} onclick={requestAllow}>{t('upd_allow')}</button>

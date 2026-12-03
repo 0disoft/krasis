@@ -5,11 +5,12 @@ import "time"
 // PeerInspection is a read-only observation of the authenticated management
 // channel. An absent or expired observation is never evidence of being offline.
 type PeerInspection struct {
-	Peer       string `json:"peer"`
-	State      string `json:"state"`
-	Generation int    `json:"generation"`
-	Revision   string `json:"revision"`
-	Allowed    bool   `json:"allowed"`
+	Peer          string `json:"peer"`
+	State         string `json:"state"`
+	Generation    int    `json:"generation"`
+	Revision      string `json:"revision"`
+	UpdateChannel string `json:"updateChannel,omitempty"`
+	Allowed       bool   `json:"allowed"`
 }
 
 func (m *Manager) InspectPeer(peer string, now time.Time) PeerInspection {
@@ -33,5 +34,8 @@ func (m *Manager) InspectPeer(peer string, now time.Time) PeerInspection {
 	v.Generation = info.Generation
 	v.Revision = info.Revision
 	v.Allowed = info.Allowed
+	if info.UpdateChannel == "APT" {
+		v.UpdateChannel = info.UpdateChannel
+	}
 	return v
 }

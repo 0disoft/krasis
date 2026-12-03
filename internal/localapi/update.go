@@ -10,6 +10,7 @@ import (
 
 const UpdateSchema = "krasis.peer-update/v1"
 const UpdateInspectionGeneration = 33
+const UpdateChannelInspectionGeneration = 580
 
 type UpdateRequest struct {
 	Schema    string `json:"schema"`
@@ -62,7 +63,7 @@ func (r UpdateRequest) Valid() bool {
 	switch r.Action {
 	case "STATUS":
 		return r.Peer == "" && r.Directory == "" && r.ID == ""
-	case "ALLOW", "DENY", "INSPECT":
+	case "ALLOW", "DENY", "INSPECT", "INSPECT_CHANNEL":
 		return validFingerprint(r.Peer) && r.Directory == "" && r.ID == ""
 	case "SEND":
 		return validFingerprint(r.Peer) && r.Directory != "" && len(r.Directory) < 32768 && !strings.ContainsRune(r.Directory, 0) && r.ID == ""

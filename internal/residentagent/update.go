@@ -38,8 +38,12 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 	if !ok {
 		return result, nil
 	}
-	if r.Action == "INSPECT" {
+	if r.Action == "INSPECT" || r.Action == "INSPECT_CHANNEL" {
 		info := o.updates.InspectPeer(r.Peer, time.Now())
+		// Legacy CLI clients reject extra JSON fields in the update response.
+		if r.Action == "INSPECT" {
+			info.UpdateChannel = ""
+		}
 		result.Code, result.PeerInfo = "peer_status", &info
 		return result, nil
 	}

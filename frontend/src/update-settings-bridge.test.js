@@ -49,3 +49,15 @@ test('update settings never retry ambiguous permission writes or queue overlappi
   assert.equal(result.code,'outcome_unknown');assert.equal(result.permission,'UNKNOWN');assert.equal(writes,1);
   assert.equal(JSON.stringify(result).includes('private'),false);
 });
+
+test('APT is displayed only for an online peer reporting the supported channel', async () => {
+  for (const [peerUpdateChannel, peerState, expected] of [
+    ['APT', 'ONLINE', 'APT'], ['APT', 'STALE', ''], ['unknown', 'ONLINE', ''],
+    [undefined, 'ONLINE', ''],
+  ]) {
+    const bridge = createUpdateSettingsBridge({
+      UpdateSettings: async () => ({ ...value, peerUpdateChannel, peerState }),
+    });
+    assert.equal((await bridge.status(peer)).peerUpdateChannel, expected);
+  }
+});

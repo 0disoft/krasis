@@ -39,7 +39,7 @@ func (c *settingsClient) Update(_ context.Context, r localapi.UpdateRequest) (lo
 	c.actions = append(c.actions, r)
 	v := localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: localapi.UpdateStatus{Allowed: c.allowed, Peer: "other", PeerRevision: "private", ReceivedDiagnostic: "private/path"}}
 	switch r.Action {
-	case "INSPECT":
+	case "INSPECT", "INSPECT_CHANNEL":
 		v.Code = "peer_status"
 		v.PeerInfo = c.info
 		if c.legacy {
@@ -167,5 +167,21 @@ func TestUpdateSettingsRejectsMalformedBusyAndCancelledRequests(t *testing.T) {
 	b = NewUpdateSettingsBridge(ctx, func() (UpdateSettingsClient, error) { t.Fatal("cancelled client opened"); return c, nil })
 	if b.Status(peer).Code != "cancelled" {
 		t.Fatal("cancelled request ran")
+	}
+}
+
+func TestUpdateSettingsReportsAPTOnlyForCurrentPeer(t *testing.T) {
+	client, peer := newSettingsTestClient()
+	client.runtime.Generation = localapi.UpdateChannelInspectionGeneration
+	client.info.UpdateChannel = "APT"
+	bridge := NewUpdateSettingsBridge(context.Background(), func() (UpdateSettingsClient, error) {
+		return client, nil
+	})
+	if got := bridge.Status(peer); got.PeerUpdateChannel != "APT" || client.actions[len(client.actions)-1].Action != "INSPECT_CHANNEL" {
+		t.Fatalf("APT metadata lost: %+v, calls %+v", got, client.actions)
+	}
+	client.info.State = "STALE"
+	if got := bridge.Status(peer); got.PeerUpdateChannel != "" {
+		t.Fatalf("stale APT metadata exposed: %+v", got)
 	}
 }
