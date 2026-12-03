@@ -65,7 +65,13 @@ func (a *InputAdapter) explorerButton(token control.PressedToken, down bool) boo
 	if down && s.scroll.window == 0 {
 		view = explorerViewAtCursor()
 	}
-	return s.scroll.middle(view, down)
+	consumed := s.scroll.middle(view, down)
+	if consumed && s.scroll.window != 0 && s.scroll.indicatorDone == nil {
+		done := make(chan struct{})
+		s.scroll.indicatorDone = done
+		go showExplorerIndicator(s, done)
+	}
+	return consumed
 }
 func (a *InputAdapter) explorerMotion(dy int32) (int32, bool) {
 	s := a.returns

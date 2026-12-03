@@ -3,9 +3,10 @@ package wininput
 // Only used for remote input while a Windows destination lease is armed.
 // Preserve sub-notch motion between packets, including direction changes.
 type explorerScroll struct {
-	window     uintptr
-	middleHeld bool
-	remainder  int32
+	indicatorDone chan struct{}
+	window        uintptr
+	middleHeld    bool
+	remainder     int32
 }
 
 func (s *explorerScroll) middle(window uintptr, down bool) bool {
@@ -23,7 +24,7 @@ func (s *explorerScroll) middle(window uintptr, down bool) bool {
 	s.middleHeld = true
 	s.remainder = 0
 	if s.window != 0 {
-		s.window = 0
+		s.cancel()
 	} else {
 		s.window = window
 	}
@@ -41,4 +42,11 @@ func (s *explorerScroll) motion(window uintptr, dy int32) (int32, bool) {
 	return int32(-min(max(total/pixelsPerNotch, -100), 100) * 120), true
 }
 
-func (s *explorerScroll) cancel() { s.window = 0; s.remainder = 0 }
+func (s *explorerScroll) cancel() {
+	if s.indicatorDone != nil {
+		close(s.indicatorDone)
+		s.indicatorDone = nil
+	}
+	s.window = 0
+	s.remainder = 0
+}

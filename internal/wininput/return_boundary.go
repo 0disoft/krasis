@@ -131,6 +131,7 @@ func (adapter *InputAdapter) ArmReturn(intent control.ReturnIntent, sourceEdge c
 		select {
 		case <-state.intents:
 		default:
+			state.scroll.cancel()
 			state.scroll = explorerScroll{}
 			state.intent = intent
 			state.sourceEdge = sourceEdge
@@ -163,6 +164,7 @@ func (adapter *InputAdapter) DisarmReturn(intent control.ReturnIntent) {
 	if state.intent.SessionID == intent.SessionID && state.intent.Epoch == intent.Epoch {
 		state.armed = false
 		state.returnReady = false
+		state.scroll.cancel()
 		state.intent = control.ReturnIntent{}
 		state.sourceEdge = ""
 		state.pressed = control.PressedState{}
