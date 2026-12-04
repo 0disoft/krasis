@@ -16,16 +16,17 @@ import (
 )
 
 type WorkspaceService struct {
-	uiReplacement    uiReplacement
-	visibleWindow    atomic.Pointer[application.WebviewWindow]
-	uiReadyEpoch     atomic.Uint64
-	clipboardWindow  atomic.Uintptr
-	clipboardWake    chan struct{}
-	release          releaseState
-	settingsGate     sync.Mutex
-	startupOps       *startupSettingsOps
-	startAtLogin     bool
-	updateTrayLabels func([4]string)
+	uiReplacement     uiReplacement
+	visibleWindow     atomic.Pointer[application.WebviewWindow]
+	uiReadyEpoch      atomic.Uint64
+	clipboardWindow   atomic.Uintptr
+	clipboardWake     chan struct{}
+	release           releaseState
+	settingsGate      sync.Mutex
+	startupOps        *startupSettingsOps
+	startAtLogin      bool
+	resumeAfterUpdate bool
+	updateTrayLabels  func([4]string)
 
 	startMenuFailed        atomic.Bool
 	launchRecordFailed     atomic.Bool
@@ -173,7 +174,11 @@ func (s *WorkspaceService) startJob(run func()) bool {
 }
 func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot {
 	if s.managed != nil {
-		return s.withInputSetup(s.managed.Refresh())
+		value := s.withInputSetup(s.managed.Refresh())
+		if s.ReleaseStatus().State == "APPLYING" {
+			value.UpdateStage = "INSTALLING"
+		}
+		return value
 	}
 	return s.withInputSetup(s.raw.Refresh())
 }

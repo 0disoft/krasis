@@ -148,6 +148,13 @@ func TestUpdateResumeSurvivesBusyStartupAndHandsOffAcceptedConnection(t *testing
 		}
 		return nil
 	})
+	wakes := 0
+	b.UpdateResumeStarted = func(_ context.Context, value BridgeSnapshot, fingerprint string) {
+		if value.State != "CONNECTING" || fingerprint != c.peers[0].Fingerprint {
+			t.Fatal("unexpected resume target", value, fingerprint)
+		}
+		wakes++
+	}
 	b.tick(now)
 	if b.Refresh().Code != "startup_busy" || b.updatedResume == nil || c.connects != 0 {
 		t.Fatal(b.Refresh(), c.connects)
@@ -161,7 +168,7 @@ func TestUpdateResumeSurvivesBusyStartupAndHandsOffAcceptedConnection(t *testing
 		t.Fatal(b.Refresh(), c.connects)
 	}
 	b.tick(now.Add(12 * time.Second))
-	if c.connects != 1 || starts != 2 {
+	if c.connects != 1 || starts != 2 || wakes != 1 {
 		t.Fatal("accepted connect/startup replayed")
 	}
 	c.state = "CONNECTED"

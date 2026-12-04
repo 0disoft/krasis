@@ -15,6 +15,7 @@ type DesktopLifecycle struct {
 	StartupReady             func()
 	StartupObservedReady     func(context.Context) bool
 	StartupResume            func(context.Context, BridgeSnapshot) BridgeSnapshot
+	UpdateResumeStarted      func(context.Context, BridgeSnapshot, string)
 	StartupMaintenanceNeeded func(context.Context) (bool, error)
 	StartupMaintenance       func(context.Context) error
 	PendingInputSetup        func() string

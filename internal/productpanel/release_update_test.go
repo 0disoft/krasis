@@ -69,14 +69,33 @@ func TestStandaloneReleaseArgumentsDoNotRequirePeer(t *testing.T) {
 	}
 }
 
+func TestReplacementArgumentsKeepTheActiveFingerprint(t *testing.T) {
+	rev := strings.Repeat("a", 40)
+	peer := BridgePeer{Alias: "Ubuntu", Fingerprint: strings.Repeat("b", 64)}
+	args, err := replacementWorkspaceArgs(rev, "123", peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := ParseWorkspaceUpdateLaunch(args)
+	if err != nil || v.Alias != peer.Alias || v.Fingerprint != peer.Fingerprint || v.Revision != rev || v.WaitPID != 123 {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if _, err := replacementWorkspaceArgs(rev, "123", BridgePeer{Alias: peer.Alias}); err == nil {
+		t.Fatal("an active peer must carry its fingerprint")
+	}
+}
+
 func TestExplicitReleaseUpdatePausesOnceAndRecoversOnLaunchFailure(t *testing.T) {
 	for _, successful := range []bool{false, true} {
 		fake := &fakeClient{state: "CONNECTED", peers: []localapi.TrustedPeer{{Alias: "peer", Fingerprint: strings.Repeat("a", 64)}}}
 		client := &activeReleaseClient{releaseClient: releaseClient{fakeClient: fake}}
 		b := NewDesktopLifecycle(t.Context(), func() (Client, error) { return client, nil }, nil, nil)
 		launches := 0
-		applied := b.ApplyReleaseUpdateNow(582, strings.Repeat("b", 40), func() error {
+		applied := b.ApplyReleaseUpdateNow(localapi.AgentGeneration+1, strings.Repeat("b", 40), func(peer BridgePeer) error {
 			launches++
+			if peer.Alias != "peer" || peer.Fingerprint != fake.peers[0].Fingerprint {
+				t.Fatalf("lost active peer: %+v", peer)
+			}
 			if fake.state != "LOCAL" || !client.claimed {
 				t.Fatal("launch before pausing and claiming the release")
 			}

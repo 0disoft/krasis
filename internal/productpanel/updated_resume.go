@@ -191,6 +191,9 @@ func (b *DesktopLifecycle) resumeUpdatedConnection(ctx context.Context, now time
 	switch value.Code {
 	case "ok":
 		r.accepted = true
+		if b.UpdateResumeStarted != nil {
+			b.UpdateResumeStarted(attempt, value, r.launch.Fingerprint)
+		}
 	case "outcome_unknown":
 		r.uncertain = true
 	case "cancelled":

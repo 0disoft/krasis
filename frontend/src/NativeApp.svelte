@@ -24,7 +24,7 @@
   import { createPairingController } from './pairing-controller.js';
   import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
   import { createTrayLocaleSync } from './tray-locale.js';
-  import { workspaceInputDisplay } from './workspace-input.js';
+  import { workspaceConnectionNotice, workspaceInputDisplay } from './workspace-input.js';
   const linux = import.meta.env.VITE_KRASIS_PLATFORM === 'linux';
   let saved;
   try { saved = localStorage.getItem('krasis.workspace.locale'); } catch {}
@@ -166,6 +166,7 @@
   const shownEdge = $derived(layoutPeer && layoutPeer === selected ? layout.edge : null);
   const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
   const canRetryPermission = $derived(linux && snapshot.inputPermissionExpired && !!selectedPeer && selectedPeer.alias === snapshot.peerAlias);
+  const connectionNotice = $derived(workspaceConnectionNotice(snapshot, inputDisplay, canRetryPermission, !!selectedPeer));
   const localPlatform = linux ? 'Ubuntu' : 'Windows';
   const peerName = $derived(snapshot.peerAlias || selectedPeer?.alias || '—');
   const indicatorIcons = { both: 'arrows-horizontal', left: 'arrow-left', right: 'arrow-right', waiting: 'wait' };
@@ -374,7 +375,7 @@
       {#if snapshot.peers.length}<button class="add-device" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('addDevice')}</button>{/if}
     </div>
     <div class="connection-controls">
-    <span class="connection" class:fault={snapshot.state !== 'CONNECTED'} role="status" aria-atomic="true"><span class="status-dot"></span>{t(inputDisplay.permission ? 'input_permission_waiting' : canRetryPermission ? 'input_permission_expired' : snapshot.state)}</span>
+    <span class="connection" class:fault={snapshot.state !== 'CONNECTED' || !!snapshot.updateStage} role="status" aria-atomic="true"><span class="status-dot"></span>{t(inputDisplay.permission ? 'input_permission_waiting' : snapshot.updateStage ? 'workspace_updating' : canRetryPermission ? 'input_permission_expired' : snapshot.state)}</span>
     <button class="icon-button" aria-label={t('refresh')} title={t('refresh')} disabled={busy || !bridge} onclick={() => run('recheck')}><Icon name="arrows-clockwise" size={18} /></button>
     {#if snapshot.state === 'LOCAL'}
       <button class="primary" disabled={busy || !selectedPeer || !!pairing.job} onclick={() => run('connect')}>{t(canRetryPermission ? 'input_permission_retry' : 'connect')}</button>
@@ -400,26 +401,20 @@
   {/if}
   {#if snapshot.boundaryBlocked}<p class="placement-hint" role="status">{t(`boundary_${snapshot.boundaryBlocked}`)}</p>{/if}
   {#if !['ok','checking'].includes(appSettingsCode)}<p class="fault-banner" role="alert">{t(['startup_failed','start_menu_failed','recovery_failed','save_failed','rollback_failed'].includes(appSettingsCode) ? `settings_${appSettingsCode}` : 'settings_failed')} <button onclick={() => openDialog(settingsDlg)}>{t('settings')}</button></p>{/if}
-  {#if ['CHECKING','AVAILABLE','DOWNLOADING','READY','APPLYING','FAILED','INSTALL_FAILED','CANCELLED'].includes(releaseState)}<p class="release-notice" role="status">{appReleaseNotice(releaseState, releasePreferences, locale, readyReleaseGeneration)}</p>{/if}
+  {#if ['CHECKING','AVAILABLE','DOWNLOADING','READY','FAILED','INSTALL_FAILED','CANCELLED'].includes(releaseState)}<p class="release-notice" role="status">{appReleaseNotice(releaseState, releasePreferences, locale, readyReleaseGeneration)}</p>{/if}
   <section class="canvas workspace-canvas" aria-label={t('devices')}>
+    {#if connectionNotice}
+      <p class="input-permission" class:connection-progress={!inputDisplay.permission && !canRetryPermission} role="status">
+        <Icon name="info" size={19} />
+        {t(connectionNotice).replace('{device}', () => inputDisplay.platform || peerName)}
+      </p>
+    {/if}
     {#if snapshot.state === 'LOCAL' && snapshot.peers.length === 0}
       <div class="empty-workspace"><Icon name="laptop" size={40} /><h2>{t('welcome_title')}</h2>
         <ol><li>{t('welcome_network')}</li><li>{t('welcome_pair')}</li><li>{t('welcome_move')}</li></ol>
         <button class="primary" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('welcome_start')}</button>
       </div>
     {:else}
-    {#if inputDisplay.permission || canRetryPermission || snapshot.code === 'desktop_recovery_waiting' || snapshot.state === 'RECONNECTING'}
-      <p class="input-permission" role="status">
-        <Icon name="info" size={19} />
-        {#if inputDisplay.permission}
-          {inputDisplay.permission === 'local' ? t('input_permission_local') : t('input_permission_peer').replace('{device}', () => inputDisplay.platform || peerName)}
-        {:else if canRetryPermission}
-          {t('input_permission_retry_help')}
-        {:else}
-          {t(snapshot.code === 'desktop_recovery_waiting' ? 'desktop_recovery_waiting' : 'desktop_reconnecting')}
-        {/if}
-      </p>
-    {/if}
     <div class="screens">
       {#if shownEdge === 'LEFT'}
         {@render deviceScreen(inputDisplay.platform || peerName, false, 'left', peerName)}
@@ -556,6 +551,7 @@
   .screen-content strong { font-size:32px; font-weight:600; }
   .screen-content span { font-size:13px; color:var(--muted); }
   .input-permission { display:flex; align-items:center; gap:10px; margin:0; padding:10px 14px; background:#382e21; border:1px solid #88673b; color:#ffe3b5; border-radius:8px; font-size:14px; }
+  .connection-progress { background:#212731; border-color:#4a5567; color:#e3e9f5; }
   .input-permission :global(.icon) { flex-shrink:0; }
   .input-indicator { flex:0 0 90px; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; text-align:center; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
   .input-indicator.active { color:#d1b6ff; }

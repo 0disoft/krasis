@@ -106,6 +106,33 @@ func TestProtectedInputDoesNotSendManualDisconnectFrame(t *testing.T) {
 	}
 }
 
+func TestMaintenanceStopPreservesPeerReconnect(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		maintenance bool
+		wantFrames  int
+	}{
+		{name: "application update", maintenance: true},
+		{name: "user disconnect", wantFrames: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := &disconnectTestConnection{}
+			operations := testOperations(t, func(ctx context.Context, _ string, _ agent.SupervisorObserver) error {
+				<-ctx.Done()
+				connection := &disconnectConnection{Connection: raw, intent: ctx}
+				return errors.Join(ctx.Err(), connection.Close())
+			})
+			if result, err := operations.Connect(t.Context(), localapi.OperationRequest{PeerAlias: "peer"}); err != nil || result.Status != "COMPLETED" {
+				t.Fatal(result, err)
+			}
+			result, err := operations.Disconnect(t.Context(), localapi.OperationRequest{MaintenanceStop: tc.maintenance})
+			if err != nil || result.Status != "COMPLETED" || raw.closed != 1 || len(raw.frames) != tc.wantFrames {
+				t.Fatalf("stop=%+v error=%v closed=%d frames=%v", result, err, raw.closed, raw.frames)
+			}
+		})
+	}
+}
+
 func TestRemoteDisconnectPublishesLocalAndPreservesCleanupErrors(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, cleanupErr := range []error{nil, context.DeadlineExceeded, errors.New("release failed")} {

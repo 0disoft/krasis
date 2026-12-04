@@ -310,20 +310,22 @@ func (s *WorkspaceService) runReleaseUpdater() {
 				continue
 			}
 			explicit := s.takeExplicitInstall()
-			apply := s.managed.ApplyReleaseUpdate
-			if explicit {
-				apply = s.managed.ApplyReleaseUpdateNow
-			}
-			applied = apply(generation, revision, func() error {
+			launch := func(peer productpanel.BridgePeer) error {
 				ready, m, bundle, err := releaseupdate.ReadReadyForLaunch(base, releaseupdate.PublicKey, localapi.AgentGeneration)
 				if err != nil || ready != directory || m.Revision != revision || m.Generation != generation {
 					launchFailed = true
 					return releaseupdate.ErrInvalid
 				}
-				err = productpanel.LaunchReleaseWorkspaceUpdate(directory, revision, bundle)
+				s.setRelease("APPLYING", generation)
+				err = productpanel.LaunchReleaseWorkspaceUpdate(directory, revision, bundle, peer)
 				launchFailed = err != nil
 				return err
-			})
+			}
+			if explicit {
+				applied = s.managed.ApplyReleaseUpdateNow(generation, revision, launch)
+			} else {
+				applied = s.managed.ApplyReleaseUpdate(generation, revision, func() error { return launch(productpanel.BridgePeer{}) })
+			}
 			s.settingsGate.Unlock()
 			if launchFailed {
 				// Preserve disk evidence, but require a fresh explicit/periodic

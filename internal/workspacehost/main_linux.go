@@ -42,6 +42,12 @@ func (s *WorkspaceService) live() bool         { return s.raw != nil && s.pairs 
 func (s *WorkspaceService) WindowVersion() int { return localapi.AgentGeneration }
 func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot {
 	v := s.raw.Refresh()
+	switch s.PackageUpdateStatus().State {
+	case "INSTALLING":
+		v.UpdateStage = "INSTALLING"
+	case "RESTARTING":
+		v.UpdateStage = "RESTARTING"
+	}
 	if v.State == "UNKNOWN" && s.waitingForDesktop.Load() {
 		v.Code = "desktop_recovery_waiting"
 	}

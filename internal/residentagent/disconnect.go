@@ -12,6 +12,7 @@ import (
 )
 
 var errLocalDisconnect = errors.New("local disconnect requested")
+var errMaintenancePause = errors.New("local input paused for maintenance")
 
 // Only the authenticated product connection carries user-stop intent. EOF,
 // trust expiry, crashes and lifecycle cancellation keep their existing policy.

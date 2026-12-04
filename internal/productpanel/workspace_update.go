@@ -19,6 +19,15 @@ type WorkspaceUpdateLaunch struct {
 	WaitPID         uint32
 }
 
+func replacementWorkspaceArgs(revision, pid string, peer BridgePeer) ([]string, error) {
+	args := []string{"--release-build", revision, "--wait-pid", pid}
+	if peer.Alias != "" {
+		args = []string{"--updated-peer", peer.Alias, "--expected-build", revision, "--wait-pid", pid, "--peer-fingerprint", peer.Fingerprint}
+	}
+	_, err := ParseWorkspaceUpdateLaunch(args)
+	return args, err
+}
+
 // Only the verified updater supplies these arguments. Paths and commands are
 // never accepted, and the expected build is checked again before reconnecting.
 func ParseWorkspaceUpdateLaunch(args []string) (WorkspaceUpdateLaunch, error) {
@@ -252,7 +261,7 @@ func (b *DesktopLifecycle) ApplyReleaseUpdate(generation int, revision string, l
 
 // An explicit install permits a temporary disconnect. Preserve the saved
 // selection and use the same authenticated claim as unattended installs.
-func (b *DesktopLifecycle) ApplyReleaseUpdateNow(generation int, revision string, launch func() error) bool {
+func (b *DesktopLifecycle) ApplyReleaseUpdateNow(generation int, revision string, launch func(BridgePeer) error) bool {
 	if launch == nil || !b.gate.TryLock() {
 		return false
 	}
@@ -283,7 +292,7 @@ func (b *DesktopLifecycle) ApplyReleaseUpdateNow(generation int, revision string
 	default:
 		return false
 	}
-	if b.applyReleaseUpdate(ctx, generation, revision, launch) {
+	if b.applyReleaseUpdate(ctx, generation, revision, func() error { return launch(previous) }) {
 		return true
 	}
 	if previous.Fingerprint != "" && ctx.Err() == nil && bridge.Refresh().State == "LOCAL" {

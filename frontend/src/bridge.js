@@ -32,6 +32,7 @@ export function createBridge(binding) {
       if (latest && value.revision > 0 && value.revision < latest.revision) return copy(latest);
       const result = { schema: value.schema, state: value.state, peerAlias: value.peerAlias,
         code: value.code, notice: value.notice,
+        updateStage: ['INSTALLING','RESTARTING'].includes(value.updateStage) ? value.updateStage : '',
 		inputPermissionExpired: value.state === 'LOCAL' && value.stopReason === 'input_permission_expired',
 		resumeState: ['SAVED','FAILED'].includes(value.resumeState) ? value.resumeState : 'UNKNOWN',
 		inputRefreshCode: value.inputRefreshCode === undefined ? '' : refreshCodes.has(value.inputRefreshCode) ? value.inputRefreshCode : 'unknown',

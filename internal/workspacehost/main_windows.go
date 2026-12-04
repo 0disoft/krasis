@@ -148,6 +148,7 @@ func Run() {
 	}
 	service := &WorkspaceService{raw: bridge, ctx: ctx, cancel: cancel, control: paths.Control, title: fmt.Sprintf("Krasis · g%d", localapi.AgentGeneration)}
 	service.clipboardWake = make(chan struct{}, 1)
+	service.resumeAfterUpdate = updated.Revision != ""
 	service.startAtLogin = startAtLogin || resumeAfterInstall || (updated.Revision != "" && updated.Alias == "")
 	matchedUITakeover := false
 	if !smoke {
@@ -216,6 +217,7 @@ func Run() {
 		if err := service.managed.SetUpdatedWorkspaceResume(updated); err != nil {
 			os.Exit(1)
 		}
+		service.managed.UpdateResumeStarted = service.requestUpdatedPeerConnection
 		service.managed.StartupMaintenanceNeeded = startup.LaunchMaintenanceNeeded
 		service.managed.StartupMaintenance = startup.RefreshProtectedInputAtLaunch
 		base := os.Getenv("LOCALAPPDATA")

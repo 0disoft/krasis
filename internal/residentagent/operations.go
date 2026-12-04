@@ -413,7 +413,12 @@ func (operations *Operations) disconnect(ctx context.Context, forget bool) (loca
 	}
 	operations.sessionState = "DISCONNECTING"
 	operations.log.Event("disconnect_requested")
-	stop(errLocalDisconnect)
+	stopCause := errLocalDisconnect
+	if !forget {
+		// Keep the paired supervisor eligible for reconnect after maintenance.
+		stopCause = errMaintenancePause
+	}
+	stop(stopCause)
 	operations.mu.Unlock()
 	shutdown, cancel := context.WithTimeout(ctx, DefaultSessionStopTimeout)
 	defer cancel()

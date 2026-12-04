@@ -25,29 +25,24 @@ func LaunchReceivedWorkspaceUpdate(directory, revision, alias string) error {
 	})
 }
 
-func LaunchReleaseWorkspaceUpdate(directory, revision string, authenticated *updatebundle.Bundle) error {
+func LaunchReleaseWorkspaceUpdate(directory, revision string, authenticated *updatebundle.Bundle, peer BridgePeer) error {
 	if authenticated == nil {
 		return updatebundle.ErrInvalid
 	}
-	return launchWorkspaceReplacement(directory, revision, authenticated)
-}
-
-func launchWorkspaceReplacement(directory, revision string, authenticated *updatebundle.Bundle) error {
-	return launchReceivedUpdate(directory, revision, "", localapi.AgentGeneration, authenticated, func(command *exec.Cmd) error {
-		command.Args = []string{command.Path, "--release-build", revision, "--wait-pid", strconv.Itoa(os.Getpid())}
-		return launchrecord.StartIndependent(command)
-	})
+	return launchWorkspaceReplacement(directory, revision, authenticated, peer)
 }
 
 func LaunchRequestedWorkspaceUpdate(directory, revision, alias, fingerprint string) error {
-	if alias == "" {
-		return launchWorkspaceReplacement(directory, revision, nil)
-	}
-	return launchReceivedUpdate(directory, revision, alias, localapi.AgentGeneration, nil, func(command *exec.Cmd) error {
-		command.Args = append(command.Args, "--wait-pid", strconv.Itoa(os.Getpid()), "--peer-fingerprint", fingerprint)
-		if _, err := ParseWorkspaceUpdateLaunch(command.Args[1:]); err != nil {
+	return launchWorkspaceReplacement(directory, revision, nil, BridgePeer{Alias: alias, Fingerprint: fingerprint})
+}
+
+func launchWorkspaceReplacement(directory, revision string, authenticated *updatebundle.Bundle, peer BridgePeer) error {
+	return launchReceivedUpdate(directory, revision, peer.Alias, localapi.AgentGeneration, authenticated, func(command *exec.Cmd) error {
+		args, err := replacementWorkspaceArgs(revision, strconv.Itoa(os.Getpid()), peer)
+		if err != nil {
 			return err
 		}
+		command.Args = append([]string{command.Path}, args...)
 		return launchrecord.StartIndependent(command)
 	})
 }

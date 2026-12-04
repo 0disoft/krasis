@@ -4,10 +4,12 @@ package workspacehost
 
 import (
 	"context"
+	"os"
+	"time"
+
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/productpanel"
-	"os"
 )
 
 type AppSettingsSnapshot struct {
@@ -177,10 +179,27 @@ func (s *WorkspaceService) resumeSavedConnection(ctx context.Context, v productp
 	v = productpanel.ResumeAtLogin(ctx, v,
 		func() (appsettings.Resume, error) { return appsettings.LoadResume(os.Getenv("LOCALAPPDATA")) },
 		func(alias, fingerprint string) productpanel.BridgeSnapshot {
-			return productpanel.NewDesktopBridge(ctx, func() (productpanel.Client, error) { return localapi.OpenClient(s.control) }).Resume(alias, fingerprint)
+			resumed := productpanel.NewDesktopBridge(ctx, func() (productpanel.Client, error) { return localapi.OpenClient(s.control) }).Resume(alias, fingerprint)
+			if s.resumeAfterUpdate {
+				s.requestUpdatedPeerConnection(ctx, resumed, fingerprint)
+			}
+			return resumed
 		})
 	if v.Code == "startup_resume_settings_invalid" || v.Code == "startup_resume_settings_unavailable" {
 		s.log.Event(v.Code)
 	}
 	return v
+}
+
+// A g584 or older retiring agent may have ended the other supervisor. Use the
+// existing paired connection request, authorized by that device, to wake it.
+func (s *WorkspaceService) requestUpdatedPeerConnection(ctx context.Context, value productpanel.BridgeSnapshot, fingerprint string) {
+	if value.Code != "ok" || (value.State != "CONNECTING" && value.State != "RECONNECTING") {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if client, err := localapi.OpenClient(s.control); err == nil {
+		_, _ = client.OpenApp(ctx, localapi.AppOpenRequest{Action: "CONNECT", Peer: fingerprint})
+	}
 }

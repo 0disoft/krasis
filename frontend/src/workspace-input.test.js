@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { workspaceInputDisplay } from './workspace-input.js';
+import { workspaceConnectionNotice, workspaceInputDisplay } from './workspace-input.js';
 
 const ready = inputState => ({ state: 'CONNECTED', inputState });
 const ubuntu = inputState => ({ platform: 'ubuntu', inputState });
@@ -25,4 +25,15 @@ test('shows who can approve, without treating a generic connection wait as a pro
   });
   assert.equal(workspaceInputDisplay(ready('SEND_RECEIVE'), ubuntu('WAITING_PERMISSION'), 'LEFT').permission, undefined);
   assert.equal(workspaceInputDisplay({ ...requesting, state: 'DISCONNECTING' }, ubuntu('WAITING_PERMISSION'), 'LEFT').permission, undefined);
+});
+
+test('distinguishes local installation, peer wait, and which PC needs approval', () => {
+  const waiting = { state: 'RECONNECTING' };
+  assert.equal(workspaceConnectionNotice({ ...waiting, updateStage: 'INSTALLING' }, {}, false, true), 'workspace_update_installing');
+  assert.equal(workspaceConnectionNotice({ ...waiting, updateStage: 'RESTARTING' }, {}, false, true), 'workspace_update_restarting');
+  assert.equal(workspaceConnectionNotice(waiting, {}, false, true), 'workspace_peer_waiting');
+  assert.equal(workspaceConnectionNotice(waiting, { permission: 'peer' }, false, true), 'input_permission_peer');
+  assert.equal(workspaceConnectionNotice(waiting, { permission: 'local' }, false, true), 'input_permission_local');
+  assert.equal(workspaceConnectionNotice({ state: 'LOCAL' }, {}, true, true), 'input_permission_retry_help');
+  assert.equal(workspaceConnectionNotice({ state: 'CONNECTED' }, {}, false, true), '');
 });
