@@ -116,12 +116,16 @@ func krasisAPTCandidate(packages []packageEvent, current int) (string, int, erro
 		if !ok {
 			return "", 0, errPackageTransaction
 		}
-		raw, ok := strings.CutSuffix(version, "-1")
+		raw, debRevision, ok := strings.Cut(version, "-")
 		n, err := strconv.Atoi(raw)
-		if !ok || err != nil || n < 1 || n > 1000000 || raw != strconv.Itoa(n) {
+		rev, revErr := strconv.Atoi(debRevision)
+		if !ok || err != nil || n < 1 || n > 1000000 || raw != strconv.Itoa(n) ||
+			revErr != nil || rev < 1 || rev > 99 || debRevision != strconv.Itoa(rev) {
 			return "", 0, errPackageTransaction
 		}
-		if n <= current {
+		// GetUpdates only lists upgrades over the version installed by APT.
+		// Higher Debian revisions may retain the same Krasis generation.
+		if n < current {
 			continue
 		}
 		if id != "" && id != p.ID {

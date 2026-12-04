@@ -3,6 +3,10 @@ set -eu
 cd "$(dirname "$0")/.."
 arch=$(dpkg --print-architecture)
 generation=$(sed -n 's/^const AgentGeneration = //p' internal/localapi/runtime.go)
+revision=${KRASIS_DEB_REVISION:-1}
+case "$revision" in [1-9]|[1-9][0-9]) ;; *) exit 2 ;; esac
+suffix=
+if [ "$revision" != 1 ]; then suffix="-r$revision"; fi
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 root="$stage/package"
@@ -31,7 +35,7 @@ if [ "$arch" = amd64 ]; then
 fi
 cat > "$root/DEBIAN/control" <<END
 Package: krasis-workspace
-Version: 0.9.4~preview.g$generation-1
+Version: 0.9.4~preview.g$generation-$revision
 Architecture: $arch
 Section: utils
 Priority: optional
@@ -43,4 +47,4 @@ Description: Krasis desktop workspace and tray for Linux
  Manage paired computers and share input and clipboard with your selected peer.
 END
 chmod -R go-w "$root"
-dpkg-deb --root-owner-group -Zxz -z3 --build "$root" "dist/linux/krasis-workspace-g${generation}_${arch}.deb"
+dpkg-deb --root-owner-group -Zxz -z3 --build "$root" "dist/linux/krasis-workspace-g${generation}${suffix}_${arch}.deb"

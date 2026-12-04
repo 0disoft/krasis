@@ -21,6 +21,19 @@ import (
 // lookup. Its private API credentials and runtime response establish readiness;
 // a successful fork alone does not mean that the agent initialized successfully.
 func EnsureAgent(ctx context.Context, localData, executable string) error {
+	return ensureLinuxAgent(ctx, localData, executable, "")
+}
+
+// EnsureAgentAfterUpgrade waits for the retiring agent to release ownership,
+// even if its endpoint disappeared before the process finished shutting down.
+func EnsureAgentAfterUpgrade(ctx context.Context, localData, executable, retiringInstance string) error {
+	if retiringInstance == "" {
+		return os.ErrInvalid
+	}
+	return ensureLinuxAgent(ctx, localData, executable, retiringInstance)
+}
+
+func ensureLinuxAgent(ctx context.Context, localData, executable, retiringInstance string) error {
 	if ctx == nil || !filepath.IsAbs(localData) || !filepath.IsAbs(executable) {
 		return os.ErrInvalid
 	}
@@ -47,27 +60,28 @@ func EnsureAgent(ctx context.Context, localData, executable string) error {
 		}
 	}
 	defer startup.Close()
-	if ready, err := agentReady(ctx, paths.Control); ready || err != nil {
-		return err
-	}
-	lease, err := agentinstance.Acquire()
-	if err != nil && !errors.Is(err, agentinstance.ErrAlreadyRunning) {
-		return err
-	}
-	if lease != nil {
-		if err := lease.Close(); err != nil {
-			return err
-		}
-		if err := startSiblingAgent(executable, localData); err != nil {
-			return err
-		}
-	}
+	started := false
 	for {
+		if ready, err := agentReady(ctx, paths.Control, retiringInstance); ready || err != nil {
+			return err
+		}
+		if !started {
+			lease, err := agentinstance.Acquire()
+			if err != nil && !errors.Is(err, agentinstance.ErrAlreadyRunning) {
+				return err
+			}
+			if lease != nil {
+				if err := lease.Close(); err != nil {
+					return err
+				}
+				if err := startSiblingAgent(executable, localData); err != nil {
+					return err
+				}
+				started = true
+			}
+		}
 		if err := startupPause(ctx); err != nil {
 			return errors.Join(localapi.ErrUnavailable, err)
-		}
-		if ready, err := agentReady(ctx, paths.Control); ready || err != nil {
-			return err
 		}
 	}
 }
@@ -83,7 +97,7 @@ func startupPause(ctx context.Context) error {
 	}
 }
 
-func agentReady(ctx context.Context, control string) (bool, error) {
+func agentReady(ctx context.Context, control, retiringInstance string) (bool, error) {
 	client, err := localapi.OpenClient(control)
 	if err == nil {
 		probe, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
@@ -94,7 +108,7 @@ func agentReady(ctx context.Context, control string) (bool, error) {
 			if info.Protocol != localapi.AgentProtocol {
 				return false, localapi.ErrProtocol
 			}
-			return true, nil
+			return info.Instance != retiringInstance, nil
 		}
 	}
 	if errors.Is(err, localapi.ErrUnavailable) || errors.Is(err, localapi.ErrTransport) || errors.Is(err, os.ErrNotExist) {

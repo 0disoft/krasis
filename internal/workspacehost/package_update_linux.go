@@ -212,24 +212,12 @@ func (s *WorkspaceService) preparePackagedAgent() {
 	}
 	resume := len(os.Args) == 2 && os.Args[1] == "--package-resume"
 	revision := buildinfo.Read().Revision
-	if i.Generation < localapi.AgentGeneration {
+	if i.Generation <= localapi.AgentGeneration && i.Build != revision {
 		result, err := c.StopForUpgrade(ctx, i.Instance, localapi.AgentGeneration, revision)
 		if err != nil || result.Status != "COMPLETED" {
 			return
 		}
-		// On Linux the response precedes actual endpoint retirement.
-		for ctx.Err() == nil {
-			live, err := c.Runtime(ctx)
-			if err != nil || live.Instance != i.Instance {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(100 * time.Millisecond):
-			}
-		}
-		if launcher.EnsureAgent(ctx, s.base, s.self) != nil {
+		if launcher.EnsureAgentAfterUpgrade(ctx, s.base, s.self, i.Instance) != nil {
 			return
 		}
 		c, err = localapi.OpenClient(s.control)

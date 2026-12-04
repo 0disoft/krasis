@@ -9,7 +9,7 @@ func TestKrasisAPTCandidate(t *testing.T) {
 	events := []packageEvent{
 		{ID: "krasis-workspace;0.9.4~preview.g999-1;amd64;other-origin"},
 		{ID: "krasis-workspace;0.9.4~preview.g999-1;arm64;" + krasisAPTOrigin},
-		{ID: "krasis-workspace;0.9.4~preview.g581-1;amd64;" + krasisAPTOrigin},
+		{ID: "krasis-workspace;0.9.4~preview.g580-1;amd64;" + krasisAPTOrigin},
 		{ID: next},
 	}
 	id, generation, err := krasisAPTCandidate(events, 581)
@@ -19,8 +19,12 @@ func TestKrasisAPTCandidate(t *testing.T) {
 	if _, _, err := krasisAPTCandidate(append(events, packageEvent{ID: "krasis-workspace;0.9.4~preview.g583-1;amd64;" + krasisAPTOrigin}), 581); err == nil {
 		t.Fatal("ambiguous preview candidate accepted")
 	}
-	if id, _, err := krasisAPTCandidate(events, 582); err != nil || id != "" {
-		t.Fatalf("unexpected update at g582: %q %v", id, err)
+	if id, _, err := krasisAPTCandidate(events, 583); err != nil || id != "" {
+		t.Fatalf("unexpected update at g583: %q %v", id, err)
+	}
+	const packageRevision = "krasis-workspace;0.9.4~preview.g582-2;amd64;" + krasisAPTOrigin
+	if id, generation, err := krasisAPTCandidate([]packageEvent{{ID: packageRevision}}, 582); err != nil || id != packageRevision || generation != 582 {
+		t.Fatalf("same-generation Debian revision: %q, %d, %v", id, generation, err)
 	}
 }
 
