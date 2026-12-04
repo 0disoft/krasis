@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -100,6 +101,34 @@ func TestServerRejectsUnknownTrailingAndOversizedRequestsBeforeDispatch(t *testi
 type stubOperations struct {
 	mu           sync.Mutex
 	connectCalls int
+}
+
+type workspaceStatusOperations struct{ stubOperations }
+
+func (*workspaceStatusOperations) WorkspaceStatus(context.Context) (Status, error) {
+	return Status{SchemaVersion: StatusSchemaVersion, State: "CONNECTING", WorkspaceInput: &WorkspaceInput{State: "WAITING_PERMISSION"}}, nil
+}
+
+func TestWorkspaceStatusIsAuthenticatedAndOptIn(t *testing.T) {
+	token := strings.Repeat("a", 64)
+	h := &handler{token: token, operations: &workspaceStatusOperations{}}
+	for _, tc := range []struct {
+		path, token string
+		status      int
+		workspace   bool
+	}{
+		{"/v1/status", token, http.StatusOK, false},
+		{"/v1/status?workspaceInput=1", token, http.StatusOK, true},
+		{"/v1/status?workspaceInput=1", strings.Repeat("b", 64), http.StatusUnauthorized, false},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+tc.token)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != tc.status || strings.Contains(res.Body.String(), `"workspaceInput"`) != tc.workspace {
+			t.Fatalf("%s: status %d, body %s", tc.path, res.Code, res.Body.String())
+		}
+	}
 }
 
 func (*stubOperations) Status(context.Context) (Status, error) {

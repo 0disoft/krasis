@@ -22,6 +22,7 @@ type BridgeSnapshot struct {
 	ReconnectCode    string       `json:"reconnectCode,omitempty"`
 	ResumeState      string       `json:"resumeState,omitempty"`
 	BoundaryBlocked  string       `json:"boundaryBlocked,omitempty"`
+	InputState       string       `json:"inputState,omitempty"`
 	InputSetup       string       `json:"inputSetup,omitempty"`
 	InputBackend     string       `json:"inputBackend"`
 	Revision         uint64       `json:"revision,omitempty"`
@@ -37,6 +38,8 @@ type BridgeSnapshot struct {
 type BridgePeer struct {
 	Alias       string `json:"alias"`
 	Fingerprint string `json:"fingerprint"`
+	InputState  string `json:"inputState,omitempty"`
+	Platform    string `json:"platform,omitempty"`
 }
 
 // DesktopBridge is owned by the native window, not the input worker. Its host
@@ -137,9 +140,17 @@ func (b *DesktopBridge) execute(action, alias, fingerprint string) BridgeSnapsho
 	if result.State == "FAULTED" && result.Code != "unavailable" && result.Code != "outcome_unknown" {
 		result.Code = "recovery_required"
 	}
+	if guard.workspaceInput != nil {
+		result.InputState = guard.workspaceInput.State
+	}
 	for _, name := range view.Peers {
 		if fp := view.Fingerprints[name]; len(fp) == 64 {
-			result.Peers = append(result.Peers, BridgePeer{Alias: name, Fingerprint: fp})
+			p := BridgePeer{Alias: name, Fingerprint: fp}
+			if guard.workspaceInput != nil {
+				input := guard.workspaceInput.Peers[fp]
+				p.InputState, p.Platform = input.State, input.Platform
+			}
+			result.Peers = append(result.Peers, p)
 		}
 	}
 	return result
@@ -160,6 +171,7 @@ type bridgeClient struct {
 	resumeState                                         string
 	inputBackend                                        string
 	boundaryBlocked                                     string
+	workspaceInput                                      *localapi.WorkspaceInput
 	fingerprint                                         string
 	stale                                               bool
 	trustFailed                                         bool
@@ -177,7 +189,17 @@ func (c *bridgeClient) Trust(ctx context.Context) (localapi.Trust, error) {
 }
 
 func (c *bridgeClient) Status(ctx context.Context) (localapi.Status, error) {
-	v, err := c.Client.Status(ctx)
+	status := c.Client.Status
+	if workspace, ok := c.Client.(interface {
+		WorkspaceStatus(context.Context) (localapi.Status, error)
+	}); ok {
+		status = workspace.WorkspaceStatus
+	}
+	v, err := status(ctx)
+	c.workspaceInput = nil
+	if err == nil {
+		c.workspaceInput = v.WorkspaceInput
+	}
 	// A successful command followed by an unreadable status is not a safe
 	// pre-send failure. Retain uncertainty rather than invite another command.
 	if err != nil && c.attempted && !c.rejected {

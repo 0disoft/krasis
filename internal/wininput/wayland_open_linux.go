@@ -20,7 +20,7 @@ func IsWaylandSession() bool {
 	return strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland") || os.Getenv("WAYLAND_DISPLAY") != ""
 }
 
-func OpenWaylandPointer(ctx context.Context, edge control.ScreenEdge, rearm int32) (*WaylandPointer, error) {
+func OpenWaylandPointer(ctx context.Context, edge control.ScreenEdge, rearm int32, permission func(bool)) (*WaylandPointer, error) {
 	if !IsWaylandSession() {
 		return nil, nil
 	}
@@ -42,6 +42,9 @@ func OpenWaylandPointer(ctx context.Context, edge control.ScreenEdge, rearm int3
 	cmd.Args[0] = image.Name()
 	cmd.ExtraFiles = []*os.File{image}
 	cmd.Stderr = os.Stderr
+	if permission != nil {
+		cmd.Env = append(cmd.Environ(), "KRASIS_WAYLAND_REPORT_PERMISSION=1")
+	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		stop()
@@ -80,20 +83,47 @@ func OpenWaylandPointer(ctx context.Context, edge control.ScreenEdge, rearm int3
 		}
 		p.err = errors.Join(p.err, scanner.Err(), cmd.Wait())
 	}()
-	select {
-	case m := <-p.events:
-		if m.kind == "ready" && m.x > int64(rearm) && m.x >= 3 && m.x <= 32767 && m.y >= 3 && m.y <= 32767 {
-			p.size = DisplayGeometry{Count: 1, Width: int32(m.x), Height: int32(m.y)}
-			return p, nil
-		}
-		err = ErrDisplayGeometryChanged
-	case <-p.done:
-		err = errors.Join(errors.New("Wayland capture unavailable or permission denied"), p.err)
-	case <-ctx.Done():
-		err = ctx.Err()
-	case <-time.After(2 * time.Minute):
-		err = errors.New("Wayland pointer permission timed out")
+	timer := time.NewTimer(2 * time.Minute)
+	defer timer.Stop()
+	if err := p.waitForWaylandReady(ctx, timer.C, permission); err != nil {
+		p.Close()
+		return nil, err
 	}
-	p.Close()
-	return nil, err
+	return p, nil
+}
+
+func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan time.Time, permission func(bool)) error {
+	waiting := false
+	report := func(pending bool) {
+		if permission != nil && waiting != pending {
+			permission(pending)
+		}
+		waiting = pending
+	}
+	defer report(false)
+	for {
+		select {
+		case m := <-p.events:
+			switch m.kind {
+			case "permission_pending":
+				report(true)
+			case "permission_finished":
+				report(false)
+			case "ready":
+				if m.x <= int64(p.rearm) || m.x < 3 || m.x > 32767 || m.y < 3 || m.y > 32767 {
+					return ErrDisplayGeometryChanged
+				}
+				p.size = DisplayGeometry{Count: 1, Width: int32(m.x), Height: int32(m.y)}
+				return nil
+			default:
+				return ErrDisplayGeometryChanged
+			}
+		case <-p.done:
+			return errors.Join(errors.New("Wayland capture unavailable or permission denied"), p.err)
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timeout:
+			return errors.New("Wayland pointer permission timed out")
+		}
+	}
 }

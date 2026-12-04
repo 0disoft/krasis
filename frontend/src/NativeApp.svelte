@@ -24,6 +24,7 @@
   import { createPairingController } from './pairing-controller.js';
   import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
   import { createTrayLocaleSync } from './tray-locale.js';
+  import { workspaceInputDisplay } from './workspace-input.js';
   const linux = import.meta.env.VITE_KRASIS_PLATFORM === 'linux';
   let saved;
   try { saved = localStorage.getItem('krasis.workspace.locale'); } catch {}
@@ -149,6 +150,10 @@
 	const fileTransferLabel = $derived(fileTransfer ? t(clipboardTransferLabelKey(fileTransfer)) : '');
   const canDisconnect = $derived(['CONNECTING','CONNECTED','RECONNECTING'].includes(snapshot.state));
   const shownEdge = $derived(layoutPeer && layoutPeer === selected ? layout.edge : null);
+  const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
+  const localPlatform = linux ? 'Ubuntu' : 'Windows';
+  const peerName = $derived(snapshot.peerAlias || selectedPeer?.alias || '—');
+  const indicatorIcons = { both: 'arrows-horizontal', left: 'arrow-left', right: 'arrow-right', waiting: 'wait' };
   const canPlace = $derived(snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !busy);
   const canPair = $derived(snapshot.state === 'LOCAL' && !pairing.job && !busy && !pairBusy);
   async function runDiagnostics(action, background = false) {
@@ -333,6 +338,16 @@
   });
 </script>
 
+{#snippet deviceScreen(name, isLocal, side, alias)}
+  <div class="screen" class:peer={!isLocal} title={alias || undefined}>
+    <img class="monitor-art" src={monitor} alt="" />
+    <div class="screen-content">
+      <strong class="peer-name" dir="auto">{name}</strong>
+      <span>{t(isLocal ? 'local' : 'peer')}{#if side} · {t(side)}{/if}</span>
+    </div>
+  </div>
+{/snippet}
+
 <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
 <main class="workspace">
   <h1 class="sr-only">{t('workspace')}</h1>
@@ -340,17 +355,17 @@
     <div class="device-controls">
       <label class="device-select">{t('peer')}<select bind:value={selected} disabled={busy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option>{#each snapshot.peers as peer (peer.fingerprint)}<option value={peer.fingerprint}>{peer.alias}</option>{/each}</select></label>
 {#if !linux}      {#key selectedPeer?.fingerprint}<PeerAppButton bridge={appOpenBridge} peer={selectedPeer} {locale} compact />{/key}{/if}
-      {#if snapshot.peers.length}<button class="icon-button" aria-label={t('pair')} title={t('pair')} aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} /></button>{/if}
+      {#if snapshot.peers.length}<button class="add-device" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('addDevice')}</button>{/if}
     </div>
     <div class="connection-controls">
-    <span class="connection" class:fault={snapshot.state !== 'CONNECTED'} role="status" aria-atomic="true"><span class="status-dot"></span>{t(snapshot.state)}</span>
+    <span class="connection" class:fault={snapshot.state !== 'CONNECTED'} role="status" aria-atomic="true"><span class="status-dot"></span>{t(inputDisplay.permission ? 'input_permission_waiting' : snapshot.state)}</span>
     <button class="icon-button" aria-label={t('refresh')} title={t('refresh')} disabled={busy || !bridge} onclick={() => run('recheck')}><Icon name="arrows-clockwise" size={18} /></button>
     {#if snapshot.state === 'LOCAL'}
       <button class="primary" disabled={busy || !selectedPeer || !!pairing.job} onclick={() => run('connect')}>{t('connect')}</button>
     {:else if snapshot.state === 'FAULTED' || snapshot.state === 'UNKNOWN'}
       <button disabled={busy || !bridge} onclick={() => run('restart')}>{t('restart')}</button>
     {:else}
-      <button disabled={busy || !canDisconnect} onclick={() => run('disconnect')}>{t('disconnect')}</button>
+      <button disabled={busy || !canDisconnect} onclick={() => run('disconnect')}>{t(snapshot.state === 'CONNECTING' || snapshot.state === 'RECONNECTING' ? 'cancelConnection' : 'disconnect')}</button>
     {/if}
     </div>
   </section>
@@ -377,20 +392,38 @@
         <button class="primary" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('welcome_start')}</button>
       </div>
     {:else}
-    <div class="screens" class:reversed={shownEdge === 'LEFT'}>
-      <div class="screen"><img class="monitor-art" src={monitor} alt="" /><div class="screen-content"><strong>{t('local')}</strong>{#if shownEdge}<span>{t(shownEdge === 'LEFT' ? 'right' : 'left')}</span>{/if}</div></div>
-      <div class="screen peer"><img class="monitor-art" src={monitor} alt="" /><div class="screen-content"><strong class="peer-name" dir="auto">{snapshot.peerAlias || selectedPeer?.alias || '—'}</strong>{#if shownEdge}<span>{t(shownEdge === 'LEFT' ? 'left' : 'right')}</span>{/if}</div></div>
+    {#if inputDisplay.permission}
+      <p class="input-permission" role="status">
+        <Icon name="info" size={19} />
+        {inputDisplay.permission === 'local' ? t('input_permission_local') : t('input_permission_peer').replace('{device}', () => inputDisplay.platform || peerName)}
+      </p>
+    {/if}
+    <div class="screens">
+      {#if shownEdge === 'LEFT'}
+        {@render deviceScreen(inputDisplay.platform || peerName, false, 'left', peerName)}
+      {:else}
+        {@render deviceScreen(localPlatform, true, shownEdge && 'left', '')}
+      {/if}
+      {#if inputDisplay.indicator}
+        <div class="input-indicator" class:active={['both', 'left', 'right'].includes(inputDisplay.indicator)} role="status">
+          {#if indicatorIcons[inputDisplay.indicator]}<Icon name={indicatorIcons[inputDisplay.indicator]} size={27} />{/if}
+          <span>{t('input_direction_' + inputDisplay.indicator)}</span>
+        </div>
+      {/if}
+      {#if shownEdge === 'LEFT'}
+        {@render deviceScreen(localPlatform, true, 'right', '')}
+      {:else}
+        {@render deviceScreen(inputDisplay.platform || peerName, false, shownEdge && 'right', peerName)}
+      {/if}
     </div>
     {/if}
   </section>
   <section class="workspace-actions" aria-label={t('workspace_actions')}>
     <div class="clipboard-control">
       <Icon name="clipboard" size={20} />
-      <div class="clipboard-copy">
-        <span class="clipboard-label">{t('clipboard')}</span>
-        <span id="clipboard-state" class="utility-state" aria-live="polite">{t(!clipboardKnown ? 'clipboard_unknown' : clipboardEnabled ? 'clipboard_enabled' : 'clipboard_disabled')}{#if clipboardEnabled && clipboardAlias} · {clipboardAlias}{/if}</span>
-      </div>
+      <span class="clipboard-label">{t('clipboard')}</span>
       <button type="button" class="switch" role="switch" aria-checked={clipboardEnabled} aria-label={t('clipboard')} aria-describedby="clipboard-state" disabled={clipBusy || !clipboardKnown || (!clipboardEnabled && !selectedPeer)} onclick={toggleClipboard}><span></span></button>
+      <span id="clipboard-state" class="utility-state" aria-live="polite">{t(!clipboardKnown ? 'clipboard_unknown' : clipboardEnabled ? 'clipboard_enabled' : 'clipboard_disabled')}{#if clipboardEnabled && clipboardAlias} · {clipboardAlias}{/if}</span>
     </div>
     <div class="utility-actions">
       <button aria-haspopup="dialog" onclick={openUpdates}><Icon name="arrows-clockwise" size={18} />{t('update')}</button>
@@ -479,18 +512,24 @@
   .device-select select { width:160px; font-size:14px; min-width:0; }
   .workspace button { font-size:14px; min-height:36px; padding:8px 12px; }
   .workspace .icon-button { width:36px; padding:0; flex-shrink:0; }
+  .add-device { white-space:nowrap; }
   .connection { gap:7px; font-size:13px; margin-inline-end:8px; }
   .status-dot { width:8px; height:8px; }
-  .workspace-canvas { padding:28px 24px; min-height:0; background:#1d2027; border-color:#30343e; border-radius:16px; }
+  .workspace-canvas { padding:16px 24px; min-height:0; background:#1d2027; border-color:#30343e; border-radius:16px; }
   .workspace-canvas::before { display:none; }
-  .screens { gap:32px; }
-  .screen { width:38%; max-width:280px; }
+  .screens { gap:clamp(8px, 1.7vw, 20px); padding-block:42px; }
+  .input-permission + .screens { padding-block-start:24px; }
+  .screen { width:42%; max-width:365px; }
   .screen-content { gap:8px; }
-  .screen-content strong { font-size:26px; font-weight:600; }
-  .screen-content span { font-size:12px; color:var(--muted); }
+  .screen-content strong { font-size:32px; font-weight:600; }
+  .screen-content span { font-size:13px; color:var(--muted); }
+  .input-permission { display:flex; align-items:center; gap:10px; margin:0; padding:10px 14px; background:#382e21; border:1px solid #88673b; color:#ffe3b5; border-radius:8px; font-size:14px; }
+  .input-permission :global(.icon) { flex-shrink:0; }
+  .input-indicator { flex:0 0 90px; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; text-align:center; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+  .input-indicator.active { color:#d1b6ff; }
+  .input-indicator.active :global(.icon) { filter:brightness(0) saturate(100%) invert(70%) sepia(42%) saturate(624%) hue-rotate(213deg) brightness(107%); }
   .workspace-actions { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:16px; padding:8px 0; }
   .clipboard-control { display:flex; align-items:center; gap:10px; min-width:0; }
-  .clipboard-copy { display:flex; align-items:center; gap:8px; min-width:0; }
   .clipboard-label { font-size:14px; font-weight:600; white-space:nowrap; }
   .utility-state { font-size:12px; }
   .clipboard-control .switch { flex:0 0 50px; width:50px; margin:0; padding:0; min-height:36px; height:36px; }
@@ -523,17 +562,17 @@
     .device-select { gap:6px; font-size:12px; }
     .device-select select { width:125px; }
     .connection { margin-inline-end:0; }
-    .workspace-canvas { padding:24px 16px; }
-    .screens { gap:20px; }
+    .workspace-canvas { padding:14px 16px; }
+    .screens { padding-block:28px; }
+    .input-permission + .screens { padding-block-start:18px; }
+    .input-indicator { flex-basis:74px; }
     .screen-content strong { font-size:24px; }
-    .clipboard-copy { gap:6px; }
     .utility-actions { gap:2px; }
     .workspace-actions { gap:8px; }
   }
   @media (max-width:650px) {
     .workspace-toolbar, .workspace-actions { flex-wrap:wrap; }
     .connection-controls, .utility-actions { margin-inline-start:auto; }
-    .clipboard-copy { flex-wrap:wrap; }
   }
   .peer-select { display:flex; align-items:center; gap:20px; margin:20px 0; flex-wrap:wrap; }
   .peer-select select, .peer-select input { min-width:min(220px,100%); max-width:100%; }

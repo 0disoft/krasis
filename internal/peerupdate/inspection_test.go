@@ -6,6 +6,27 @@ import (
 	"time"
 )
 
+func TestInputObservationIsPeerScopedAndExpires(t *testing.T) {
+	m := &Manager{}
+	m.observePeer("ubuntu", PeerInfo{Protocol: 2, Generation: 579, Platform: "linux", UpdateChannel: "APT", InputState: InputWaitingPermission})
+	now := time.Now()
+	if state, platform := m.InspectInput("ubuntu", now); state != InputWaitingPermission || platform != "ubuntu" {
+		t.Fatalf("fresh input = %q, %q", state, platform)
+	}
+	for _, check := range []struct {
+		peer string
+		at   time.Time
+	}{{"other", now}, {"ubuntu", now.Add(7 * time.Second)}} {
+		if state, platform := m.InspectInput(check.peer, check.at); state != "" || platform != "" {
+			t.Fatalf("unconfirmed input = %q, %q", state, platform)
+		}
+	}
+	m.observePeer("ubuntu", PeerInfo{Protocol: 2, Generation: 579, Platform: "linux", UpdateChannel: "APT"})
+	if state, _ := m.InspectInput("ubuntu", time.Now()); state != "" {
+		t.Fatalf("cleared portal request is still reported: %q", state)
+	}
+}
+
 func TestPeerInspectionIsFreshScopedAndReadOnly(t *testing.T) {
 	peer, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	now := time.Now()

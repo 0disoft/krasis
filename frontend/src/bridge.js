@@ -2,6 +2,8 @@ const states = new Set(['LOCAL', 'CONNECTING', 'CONNECTED', 'RECONNECTING', 'DIS
 const inputSetupStates = new Set(['NOT_INSTALLED','UPDATE_REQUIRED','READY','UPDATING','CANCELLED','FAILED','PENDING','UNKNOWN','SERVICE_STOPPED','SERVICE_RECOVERY_REQUIRED']);
 const refreshCodes = new Set(['ok','input_refresh_cancelled','input_refresh_pending','input_refresh_failed','busy']);
 const reconnectCodes = new Set(['not_attempted','ok','unavailable','outcome_unknown','cancelled','stale_peer','invalid_peer','rejected','recovery_required','agent_incompatible','busy','input_refresh_wait_expired','input_refresh_restore_failed']);
+const inputStates = new Set(['WAITING_PERMISSION', 'SEND_ONLY', 'SEND_RECEIVE']);
+const platforms = new Set(['ubuntu', 'linux', 'windows']);
 
 // Only a native-owned binding is accepted. This module never discovers endpoint
 // files, makes HTTP calls, stores tokens, or silently falls back to mock success.
@@ -37,8 +39,11 @@ export function createBridge(binding) {
         boundaryBlocked: value.state === 'CONNECTED' && ['LOCAL_MENU','MOUSE_CAPTURE','PRESSED_INPUT','MOVE_SIZE'].includes(value.boundaryBlocked) ? value.boundaryBlocked : '',
 		inputBackend: ['PROTECTED','PORTABLE'].includes(value.inputBackend) ? value.inputBackend : 'UNKNOWN',
         inputSetup: inputSetupStates.has(value.inputSetup) ? value.inputSetup : 'UNKNOWN',
+        ...(inputStates.has(value.inputState) ? { inputState: value.inputState } : {}),
         ...(value.revision > 0 ? { revision: value.revision } : {}),
-        peers: value.peers.map(p => ({ alias: p.alias, fingerprint: p.fingerprint })) };
+        peers: value.peers.map(p => ({ alias: p.alias, fingerprint: p.fingerprint,
+          ...(inputStates.has(p.inputState) ? { inputState: p.inputState } : {}),
+          ...(platforms.has(p.platform) ? { platform: p.platform } : {}) })) };
       if (result.revision > 0) latest = copy(result);
       return result;
     } catch (error) {

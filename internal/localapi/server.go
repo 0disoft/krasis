@@ -37,14 +37,15 @@ type Status struct {
 	ResumeState     string `json:"resumeState,omitempty"`
 	BoundaryBlocked string `json:"boundaryBlocked,omitempty"`
 	// InputBackend reports the selected runner path, not input authority or lease readiness.
-	InputBackend       string   `json:"inputBackend,omitempty"`
-	SchemaVersion      string   `json:"schemaVersion"`
-	State              string   `json:"state"`
-	PeerAlias          string   `json:"peerAlias,omitempty"`
-	StopReason         string   `json:"stopReason,omitempty"`
-	Actions            []string `json:"actions"`
-	DeviceFingerprint  string   `json:"deviceFingerprint"`
-	IdentityGeneration uint64   `json:"identityGeneration"`
+	InputBackend       string          `json:"inputBackend,omitempty"`
+	SchemaVersion      string          `json:"schemaVersion"`
+	State              string          `json:"state"`
+	PeerAlias          string          `json:"peerAlias,omitempty"`
+	StopReason         string          `json:"stopReason,omitempty"`
+	Actions            []string        `json:"actions"`
+	DeviceFingerprint  string          `json:"deviceFingerprint"`
+	IdentityGeneration uint64          `json:"identityGeneration"`
+	WorkspaceInput     *WorkspaceInput `json:"workspaceInput,omitempty"`
 }
 
 type OperationRequest struct {
@@ -250,7 +251,15 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			writeMethodNotAllowed(response)
 			return
 		}
-		value, err := handler.operations.Status(request.Context())
+		status := handler.operations.Status
+		if request.URL.RawQuery == "workspaceInput=1" {
+			if workspace, ok := handler.operations.(interface {
+				WorkspaceStatus(context.Context) (Status, error)
+			}); ok {
+				status = workspace.WorkspaceStatus
+			}
+		}
+		value, err := status(request.Context())
 		if err != nil {
 			writeInternalFailure(response)
 			return

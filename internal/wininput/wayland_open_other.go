@@ -8,6 +8,6 @@ import (
 	"github.com/0disoft/krasis/internal/control"
 )
 
-func OpenWaylandPointer(context.Context, control.ScreenEdge, int32) (*WaylandPointer, error) {
+func OpenWaylandPointer(context.Context, control.ScreenEdge, int32, func(bool)) (*WaylandPointer, error) {
 	return nil, nil
 }

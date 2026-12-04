@@ -177,6 +177,7 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			}
 			updates.OpenUI = operations.openUIForPeer
 			updates.ConnectPeer = operations.connectForPeer
+			updates.PeerInputState = operations.peerInputState
 			updates.UIReady = operations.uiReadySince
 			defer updates.Close()
 			managementCtx, stopManagement := context.WithCancel(operations.Context())

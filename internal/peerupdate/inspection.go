@@ -2,6 +2,36 @@ package peerupdate
 
 import "time"
 
+const (
+	InputWaitingPermission = "WAITING_PERMISSION"
+	InputSendOnly          = "SEND_ONLY"
+	InputSendReceive       = "SEND_RECEIVE"
+)
+
+// InspectInput has a shorter freshness window than version inspection because
+// permission prompts and connected input can change on the next status poll.
+func (m *Manager) InspectInput(peer string, now time.Time) (state, platform string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	observation, ok := m.peers[peer]
+	age := now.Sub(observation.at)
+	if !ok || age < 0 || age > 6*time.Second {
+		return "", ""
+	}
+	switch observation.info.InputState {
+	case InputWaitingPermission, InputSendOnly, InputSendReceive:
+		state = observation.info.InputState
+	}
+	switch observation.info.Platform {
+	case "windows", "linux":
+		platform = observation.info.Platform
+		if platform == "linux" && observation.info.UpdateChannel == "APT" {
+			platform = "ubuntu"
+		}
+	}
+	return state, platform
+}
+
 // PeerInspection is a read-only observation of the authenticated management
 // channel. An absent or expired observation is never evidence of being offline.
 type PeerInspection struct {

@@ -5,13 +5,17 @@
   import warning from '@phosphor-icons/core/assets/regular/warning-circle.svg?url';
   import info from '@phosphor-icons/core/assets/regular/info.svg?url';
   import arrows from '@phosphor-icons/core/assets/regular/arrows-left-right.svg?url';
+  import arrowBoth from '@phosphor-icons/core/assets/regular/arrows-horizontal.svg?url';
+  import arrowLeft from '@phosphor-icons/core/assets/regular/arrow-left.svg?url';
+  import arrowRight from '@phosphor-icons/core/assets/regular/arrow-right.svg?url';
+  import wait from '@phosphor-icons/core/assets/regular/circle-dashed.svg?url';
   import plus from '@phosphor-icons/core/assets/regular/plus.svg?url';
   import clipboard from '@phosphor-icons/core/assets/regular/clipboard.svg?url';
   import update from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?url';
   import file from '@phosphor-icons/core/assets/regular/file-text.svg?url';
   import shield from '@phosphor-icons/core/assets/regular/shield-check.svg?url';
   import globe from '@phosphor-icons/core/assets/regular/globe.svg?url';
-  const assets = { monitor, laptop, 'gear-six': gear, 'warning-circle': warning, info, 'arrows-left-right': arrows, plus, clipboard, 'arrows-clockwise': update, 'file-text': file, 'shield-check': shield, globe };
+  const assets = { monitor, laptop, 'gear-six': gear, 'warning-circle': warning, info, 'arrows-left-right': arrows, 'arrows-horizontal': arrowBoth, 'arrow-left': arrowLeft, 'arrow-right': arrowRight, wait, plus, clipboard, 'arrows-clockwise': update, 'file-text': file, 'shield-check': shield, globe };
   let { name, size = 24 } = $props();
   let src = $derived(assets[name]);
 </script>

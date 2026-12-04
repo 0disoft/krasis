@@ -68,6 +68,7 @@ type Operations struct {
 	guardExitDone        <-chan struct{}
 	sessionState         string
 	inputBackend         string
+	workspaceInput       sessionWorkspaceInput
 	boundaryBlocked      string
 	boundaryBlockedAt    time.Time
 	sessionFaulted       bool
@@ -195,6 +196,10 @@ func (operations *Operations) Context() context.Context {
 func (operations *Operations) Status(context.Context) (localapi.Status, error) {
 	operations.mu.Lock()
 	defer operations.mu.Unlock()
+	return operations.statusLocked(), nil
+}
+
+func (operations *Operations) statusLocked() localapi.Status {
 	state := operations.stateLocked()
 	actions := []string{"PAIR", "SAFE_STOP"}
 	if operations.sessionDone != nil {
@@ -215,7 +220,7 @@ func (operations *Operations) Status(context.Context) (localapi.Status, error) {
 		Actions:            actions,
 		DeviceFingerprint:  operations.identity.Fingerprint,
 		IdentityGeneration: operations.identity.Generation,
-	}, nil
+	}
 }
 
 func (operations *Operations) Connect(requestContext context.Context, request localapi.OperationRequest) (localapi.OperationResult, error) {
@@ -313,6 +318,7 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 	operations.sessionDone = done
 	operations.sessionState = "CONNECTING"
 	operations.inputBackend = "UNKNOWN"
+	operations.workspaceInput = sessionWorkspaceInput{}
 	operations.boundaryBlocked, operations.boundaryBlockedAt = "", time.Time{}
 	operations.peerAlias = request.PeerAlias
 	operations.sessionFingerprint = request.Fingerprint
@@ -502,6 +508,7 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 		operations.sessionOutcome = nil
 		operations.sessionState = ""
 		operations.inputBackend = "UNKNOWN"
+		operations.workspaceInput = sessionWorkspaceInput{}
 		operations.boundaryBlocked, operations.boundaryBlockedAt = "", time.Time{}
 		operations.sessionFaulted = operations.sessionFaulted || outcome.failed
 		if displayChanged && !outcome.failed {

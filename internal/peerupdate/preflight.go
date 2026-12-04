@@ -5,6 +5,7 @@ import (
 	"github.com/0disoft/krasis/internal/keyboardstate"
 	"io"
 	"net/http"
+	"runtime"
 	"time"
 )
 
@@ -25,6 +26,8 @@ type PeerInfo struct {
 	Generation        int                  `json:"generation"`
 	Revision          string               `json:"revision"`
 	UpdateChannel     string               `json:"updateChannel,omitempty"`
+	InputState        string               `json:"inputState,omitempty"`
+	Platform          string               `json:"platform,omitempty"`
 	Allowed           bool                 `json:"allowed"`
 }
 type peerObservation struct {
@@ -37,6 +40,10 @@ func (m *Manager) info(peer string) PeerInfo {
 	info := PeerInfo{Protocol: 2, Generation: m.generation, Revision: m.revision, Allowed: m.permitted(peer), Clipboard: allowed, ClipboardID: id, ClipboardSize: size, ClipboardFormat: format}
 	if PackageUpdateChannel == "APT" {
 		info.UpdateChannel = PackageUpdateChannel
+	}
+	info.Platform = runtime.GOOS
+	if m.PeerInputState != nil {
+		info.InputState = m.PeerInputState(peer)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

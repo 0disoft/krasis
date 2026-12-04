@@ -58,6 +58,7 @@ func (operations *Operations) runWithProtectedRecovery(ctx context.Context, alia
 		}
 		observer.retrying = true
 		operations.sessionState = "RECONNECTING"
+		operations.workspaceInput = sessionWorkspaceInput{}
 		code := "protected_input_reconnecting"
 		if trustExpired {
 			code = "session_trust_reconnecting"

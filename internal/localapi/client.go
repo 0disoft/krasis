@@ -39,8 +39,16 @@ func OpenClient(controlDirectory string) (*Client, error) {
 }
 
 func (client *Client) Status(ctx context.Context) (Status, error) {
+	return client.readStatus(ctx, "/v1/status")
+}
+
+func (client *Client) WorkspaceStatus(ctx context.Context) (Status, error) {
+	return client.readStatus(ctx, "/v1/status?workspaceInput=1")
+}
+
+func (client *Client) readStatus(ctx context.Context, path string) (Status, error) {
 	var value Status
-	err := client.get(ctx, "/v1/status", &value)
+	err := client.get(ctx, path, &value)
 	if err == nil && value.SchemaVersion != StatusSchemaVersion {
 		err = ErrProtocol
 	}

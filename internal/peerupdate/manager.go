@@ -64,6 +64,7 @@ type Manager struct {
 	appOpen           appOpenState
 	peerConnect       peerConnectState
 	ConnectPeer       func(context.Context, string) string
+	PeerInputState    func(string) string
 	OpenUI            func(string) string
 	UIReady           func(time.Time) bool
 	clipboard         clipboardState

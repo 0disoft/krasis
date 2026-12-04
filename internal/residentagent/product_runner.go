@@ -110,7 +110,12 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if err != nil {
 			return err
 		}
-		pointer, err := wininput.OpenWaylandPointer(parent, control.ScreenEdge(prepared.profile.Edge), prepared.profile.Rearm())
+		fingerprint := prepared.peer.CertificateSHA256
+		var permission func(bool)
+		if reporter, ok := observer.(interface{ ObserveInputPermission(string, bool) }); ok {
+			permission = func(waiting bool) { reporter.ObserveInputPermission(fingerprint, waiting) }
+		}
+		pointer, err := wininput.OpenWaylandPointer(parent, control.ScreenEdge(prepared.profile.Edge), prepared.profile.Rearm(), permission)
 		if err != nil {
 			return err
 		}
@@ -372,6 +377,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				defer worker.close(nil)
 				return agent.RunSession(ctx, config, dependencies)
 			}
+		}
+		if reporter, ok := observer.(interface{ ObserveInputCapabilities(string, bool) }); ok {
+			reporter.ObserveInputCapabilities(fingerprint, pointer == nil)
 		}
 		return agent.RunSupervisor(ctx, agent.SupervisorConfig{Session: config, Backoff: backoff, Now: time.Now, Wait: network.Wait, Observer: observer}, agent.SupervisorDependencies{
 			Source: source, Hook: sessionHook, Input: boundaryInput, Effects: agent.RuntimeEffects{}, Authorizer: authorizer, RunSession: runSession,

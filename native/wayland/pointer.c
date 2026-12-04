@@ -13,7 +13,7 @@ static XdpInputCaptureSession *session;
 static struct ei *receiver;
 static guint width, height, activation;
 static gint left, top;
-static gboolean right_edge, enabled, granted;
+static gboolean right_edge, enabled, granted, report_permission;
 static guint held_buttons, held_keys;
 static gboolean key_down[KEY_CNT];
 static int rearm;
@@ -201,6 +201,8 @@ static void barriers_ready(GObject *source, GAsyncResult *res, gpointer unused) 
 static void session_ready(GObject *source, GAsyncResult *res, gpointer unused) {
     GError *error = NULL;
     session = xdp_portal_create_input_capture_session_finish(XDP_PORTAL(source), res, &error);
+    if (report_permission)
+        puts("permission_finished 0 0");
     if (!session)
         fail("input capture permission denied or unavailable");
     GList *zones = xdp_input_capture_session_get_zones(session);
@@ -244,6 +246,9 @@ int main(int argc, char **argv) {
     GIOChannel *in = g_io_channel_unix_new(0);
     g_io_add_watch(in, G_IO_IN | G_IO_HUP | G_IO_ERR, command, NULL);
     XdpPortal *portal = xdp_portal_new();
+    report_permission = g_strcmp0(g_getenv("KRASIS_WAYLAND_REPORT_PERMISSION"), "1") == 0;
+    if (report_permission)
+        puts("permission_pending 0 0");
     xdp_portal_create_input_capture_session(portal, NULL, XDP_INPUT_CAPABILITY_POINTER | XDP_INPUT_CAPABILITY_KEYBOARD, NULL,
                                             session_ready, NULL);
     g_main_loop_run(g_main_loop_new(NULL, FALSE));
