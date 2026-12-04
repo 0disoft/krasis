@@ -7,12 +7,12 @@ export function appSettingsNoticeCode(settings, busy) {
   return busy ? 'checking' : settings.code;
 }
 const releaseNotices = {
-  ko: {IDLE:'',CHECKING:'업데이트 확인 중',UNCONFIGURED:'공개 배포 준비 중',FAILED:'업데이트 확인 실패',CANCELLED:'자동 업데이트 중지됨',CURRENT:'최신 버전',AVAILABLE:'새 버전 있음',DOWNLOADING:'업데이트 다운로드 중'},
-  en: {IDLE:'',CHECKING:'Checking for updates',UNCONFIGURED:'Public releases not configured',FAILED:'Update check failed',CANCELLED:'Automatic updating stopped',CURRENT:'Up to date',AVAILABLE:'Update available',DOWNLOADING:'Downloading update'}
+  ko: {IDLE:'',CHECKING:'업데이트 확인 중',UNCONFIGURED:'공개 배포 준비 중',FAILED:'업데이트 확인 실패',CANCELLED:'자동 업데이트 중지됨',CURRENT:'최신 버전',AVAILABLE:'새 버전 있음',DOWNLOADING:'업데이트 다운로드 중',APPLYING:'업데이트 설치 중',INSTALL_FAILED:'업데이트를 시작하지 못했습니다'},
+  en: {IDLE:'',CHECKING:'Checking for updates',UNCONFIGURED:'Public releases not configured',FAILED:'Update check failed',CANCELLED:'Automatic updating stopped',CURRENT:'Up to date',AVAILABLE:'Update available',DOWNLOADING:'Downloading update',APPLYING:'Installing update',INSTALL_FAILED:'Could not start the update'}
 };
 export function appReleaseNotice(state, settings, locale = 'ko', readyGeneration = 0) {
   const ko = locale === 'ko';
-  if (state !== 'READY' && readyGeneration > 0) {
+  if (!['READY','APPLYING'].includes(state) && readyGeneration > 0) {
     const retained = ko ? '다운로드한 업데이트 보관 중' : 'Downloaded update retained';
     return `${releaseNotices[ko ? 'ko' : 'en'][state] ?? ''} · ${retained}`;
   }
@@ -41,7 +41,7 @@ export function createAppSettingsBridge(binding) {
     } catch { return emptyAppSettings(); }
     finally { busy = false; }
   }
-  const releaseStates = new Set(['IDLE','CHECKING','UNCONFIGURED','FAILED','CANCELLED','CURRENT','AVAILABLE','DOWNLOADING','READY']);
+  const releaseStates = new Set(['IDLE','CHECKING','UNCONFIGURED','FAILED','CANCELLED','CURRENT','AVAILABLE','DOWNLOADING','READY','APPLYING','INSTALL_FAILED']);
   async function release(method) {
     try {
       const value=await binding[method]();
@@ -58,5 +58,5 @@ export function createAppSettingsBridge(binding) {
     const actual=await call('AppSettings');
     return {...actual,code:result.code};
   }
-  return {status:()=>call('AppSettings'),set,release:()=>release('ReleaseStatus'),check:()=>release('CheckRelease')};
+  return {status:()=>call('AppSettings'),set,release:()=>release('ReleaseStatus'),check:()=>release('CheckRelease'),install:()=>release('InstallRelease')};
 }

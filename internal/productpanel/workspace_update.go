@@ -250,6 +250,48 @@ func (b *DesktopLifecycle) ApplyReleaseUpdate(generation int, revision string, l
 	return b.applyReleaseUpdate(ctx, generation, revision, launch)
 }
 
+// An explicit install permits a temporary disconnect. Preserve the saved
+// selection and use the same authenticated claim as unattended installs.
+func (b *DesktopLifecycle) ApplyReleaseUpdateNow(generation int, revision string, launch func() error) bool {
+	if launch == nil || !b.gate.TryLock() {
+		return false
+	}
+	defer b.gate.Unlock()
+	if b.updateHandedOff || b.pendingInput != nil {
+		return false
+	}
+	ctx, cancel := b.operationBudget(30 * time.Second)
+	defer cancel()
+	bridge := NewDesktopBridge(ctx, b.open)
+	view := bridge.Refresh()
+	if view.Code != "ok" {
+		return false
+	}
+	var previous BridgePeer
+	switch view.State {
+	case "LOCAL":
+	case "CONNECTING", "CONNECTED", "RECONNECTING":
+		for _, p := range view.Peers {
+			if p.Alias == view.PeerAlias {
+				previous = p
+				break
+			}
+		}
+		if previous.Fingerprint == "" || bridge.PauseForMaintenance().Code != "ok" {
+			return false
+		}
+	default:
+		return false
+	}
+	if b.applyReleaseUpdate(ctx, generation, revision, launch) {
+		return true
+	}
+	if previous.Fingerprint != "" && ctx.Err() == nil && bridge.Refresh().State == "LOCAL" {
+		b.save(b.recoveryResume(bridge, previous.Alias, previous.Fingerprint))
+	}
+	return false
+}
+
 // Caller owns gate. The agent-side claim still fences CLI/pairing races.
 func (b *DesktopLifecycle) applyReleaseUpdate(ctx context.Context, generation int, revision string, launch func() error) bool {
 	view := NewDesktopBridge(ctx, b.open).Refresh()

@@ -1,0 +1,149 @@
+//go:build linux
+
+package workspacehost
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+)
+
+const (
+	packageKit                = "org.freedesktop.PackageKit"
+	packageTransaction        = packageKit + ".Transaction"
+	pkOnlyTrusted      uint64 = 1 << 1
+	pkSimulate         uint64 = 1 << 2
+	pkUpdating         uint32 = 11
+)
+
+var errPackageTransaction = errors.New("PackageKit transaction failed")
+
+type packageEvent struct {
+	Info    uint32
+	ID      string
+	Summary string
+}
+
+func packageKitTransaction(ctx context.Context, bus *dbus.Conn, method string, interactive bool, args ...any) ([]packageEvent, error) {
+	var owner string
+	if err := bus.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.StartServiceByName", 0, packageKit, uint32(0)).Err; err != nil {
+		return nil, err
+	}
+	if err := bus.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.GetNameOwner", 0, packageKit).Store(&owner); err != nil {
+		return nil, err
+	}
+	var path dbus.ObjectPath
+	if err := bus.Object(owner, "/org/freedesktop/PackageKit").CallWithContext(ctx, packageKit+".CreateTransaction", 0).Store(&path); err != nil {
+		return nil, err
+	}
+	transaction := bus.Object(owner, path)
+	match := []dbus.MatchOption{dbus.WithMatchSender(owner), dbus.WithMatchObjectPath(path), dbus.WithMatchInterface(packageTransaction)}
+	signals := make(chan *dbus.Signal, 64)
+	bus.Signal(signals)
+	defer bus.RemoveSignal(signals)
+	if err := bus.AddMatchSignalContext(ctx, match...); err != nil {
+		return nil, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = bus.RemoveMatchSignalContext(cleanup, match...)
+	}()
+	if err := transaction.CallWithContext(ctx, packageTransaction+".SetHints", 0, []string{"interactive=" + strconv.FormatBool(interactive)}).Err; err != nil {
+		return nil, err
+	}
+	if err := transaction.CallWithContext(ctx, packageTransaction+"."+method, 0, args...).Err; err != nil {
+		return nil, err
+	}
+	var packages []packageEvent
+	failed := false
+	for {
+		select {
+		case <-ctx.Done():
+			cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+			_ = transaction.CallWithContext(cleanup, packageTransaction+".Cancel", 0).Err
+			cancel()
+			return nil, ctx.Err()
+		case event, ok := <-signals:
+			if !ok {
+				return nil, errPackageTransaction
+			}
+			if event.Sender != owner || event.Path != path {
+				continue
+			}
+			switch event.Name {
+			case packageTransaction + ".Package":
+				var p packageEvent
+				if dbus.Store(event.Body, &p.Info, &p.ID, &p.Summary) != nil {
+					return nil, errPackageTransaction
+				}
+				packages = append(packages, p)
+			case packageTransaction + ".Packages":
+				var batch []packageEvent
+				if dbus.Store(event.Body, &batch) != nil {
+					return nil, errPackageTransaction
+				}
+				packages = append(packages, batch...)
+			case packageTransaction + ".ErrorCode":
+				failed = true
+			case packageTransaction + ".Finished":
+				if failed || len(event.Body) != 2 || event.Body[0] != uint32(1) {
+					return nil, errPackageTransaction
+				}
+				return packages, nil
+			}
+		}
+	}
+}
+
+// PackageKit reports APT origin and suite in the fourth field. Keep this
+// explicit action limited to the product's installed, signed preview channel.
+const krasisAPTOrigin = "krasisubuntupreview-ubuntu-preview-"
+
+func krasisAPTCandidate(packages []packageEvent, current int) (string, int, error) {
+	var id string
+	var generation int
+	for _, p := range packages {
+		fields := strings.Split(p.ID, ";")
+		if len(fields) != 4 || fields[0] != "krasis-workspace" || fields[2] != "amd64" || fields[3] != krasisAPTOrigin {
+			continue
+		}
+		version, ok := strings.CutPrefix(fields[1], "0.9.4~preview.g")
+		if !ok {
+			return "", 0, errPackageTransaction
+		}
+		raw, ok := strings.CutSuffix(version, "-1")
+		n, err := strconv.Atoi(raw)
+		if !ok || err != nil || n < 1 || n > 1000000 || raw != strconv.Itoa(n) {
+			return "", 0, errPackageTransaction
+		}
+		if n <= current {
+			continue
+		}
+		if id != "" && id != p.ID {
+			return "", 0, errPackageTransaction
+		}
+		id, generation = p.ID, n
+	}
+	return id, generation, nil
+}
+
+func krasisOnlyUpgrade(packages []packageEvent, id string) bool {
+	upgrade := false
+	for _, p := range packages {
+		switch p.Info {
+		case pkUpdating:
+			if p.ID != id {
+				return false
+			}
+			upgrade = true
+		case 12, 13, 14, 15, 19, 20: // install, remove, cleanup, obsolete, reinstall, downgrade
+			return false
+		}
+	}
+	return upgrade
+}

@@ -25,12 +25,21 @@
     if (!disposed) { value=next; busy=false; }
   }
   async function checkRelease() {
-    if (!bridge || checking || disposed || ['CHECKING','DOWNLOADING'].includes(release.state)) return;
+    if (!bridge || checking || disposed || ['CHECKING','DOWNLOADING','APPLYING'].includes(release.state)) return;
     checking = true;
     const epoch = ++releaseEpoch;
     release = {state:'CHECKING',generation:0,readyGeneration:release.readyGeneration ?? 0};
     try {
       const next = await bridge.check();
+      if (!disposed && epoch === releaseEpoch) release = next;
+    } finally { if (!disposed) checking = false; }
+  }
+  async function installRelease() {
+    if (!bridge || checking || disposed || !value.autoUpdate || release.state !== 'READY') return;
+    const epoch = ++releaseEpoch;
+    checking = true;
+    try {
+      const next = await bridge.install();
       if (!disposed && epoch === releaseEpoch) release = next;
     } finally { if (!disposed) checking = false; }
   }
@@ -41,7 +50,7 @@
       try {
         const { Call } = await import(/* @vite-ignore */ '/wails/runtime.js');
         const name='github.com/0disoft/krasis/internal/workspacehost.WorkspaceService.';
-        bridge=createAppSettingsBridge({AppSettings:()=>Call.ByName(name+'AppSettings'),SetAppSettings:(startup,update)=>Call.ByName(name+'SetAppSettings',startup,update),ReleaseStatus:()=>Call.ByName(name+'ReleaseStatus'),CheckRelease:()=>Call.ByName(name+'CheckRelease')});
+        bridge=createAppSettingsBridge({AppSettings:()=>Call.ByName(name+'AppSettings'),SetAppSettings:(startup,update)=>Call.ByName(name+'SetAppSettings',startup,update),ReleaseStatus:()=>Call.ByName(name+'ReleaseStatus'),CheckRelease:()=>Call.ByName(name+'CheckRelease'),InstallRelease:()=>Call.ByName(name+'InstallRelease')});
         const next=await bridge.status();
         if(!disposed)value=next;
         if(!disposed)void pollRelease();
@@ -55,7 +64,8 @@
   <label><input type="checkbox" checked={value.startAtLogin} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(e.currentTarget.checked,value.autoUpdate)} />{ko?'Windows 시작 시 실행':'Start with Windows'}</label>
   <label><input type="checkbox" checked={value.autoUpdate} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(value.startAtLogin,e.currentTarget.checked)} />{ko?'자동 업데이트':'Automatic updates'}</label>
   {#if !busy && !value.preferencesKnown}<span role="status">{ko?'설정값 확인 불가':'Preferences unavailable'}</span>{/if}
-  <button disabled={!bridge || checking || ['CHECKING','DOWNLOADING'].includes(release.state)} onclick={checkRelease}>{ko?'업데이트 확인':'Check for updates'}</button>
+  <button disabled={!bridge || checking || ['CHECKING','DOWNLOADING','APPLYING'].includes(release.state)} onclick={checkRelease}>{ko?'업데이트 확인':'Check for updates'}</button>
+  {#if release.state === 'READY' && value.autoUpdate}<button disabled={checking} onclick={installRelease}>{ko?'연결을 잠시 끊고 지금 업데이트':'Disconnect briefly and update now'}</button>{/if}
   {#if release.state !== 'IDLE'}<span role="status">{appReleaseNotice(release.state, busy ? null : value, locale, release.readyGeneration)}</span>{/if}
   {#if !busy}
   {#if value.code === 'start_menu_failed'}<span role="status">{ko?'시작 메뉴 등록 실패':'Start menu registration failed'}</span>

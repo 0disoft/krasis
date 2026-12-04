@@ -1,5 +1,6 @@
 <script>
   import { onMount, tick } from 'svelte';
+  import PackageUpdate from './PackageUpdate.svelte';
   import { emptyUpdateSettings, emptyUpdateTransfer, transferActive } from './update-settings-bridge.js';
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
@@ -103,12 +104,13 @@
   </label>
   <section class="upd-send" aria-label={t('upd_send')}>
     <div class="upd-cards">
-      <div class="upd-card"><strong>{t('upd_local_version')}</strong>{current.localGeneration ? `g${current.localGeneration}` : t('upd_version_unknown')}</div>
+      <div class="upd-card"><strong>{t('upd_local_version')}</strong>{current.localGeneration ? `g${current.localGeneration}` : t('upd_version_unknown')}{#if current.appGeneration && current.appGeneration !== current.localGeneration}<small>{t('upd_app_version')} g{current.appGeneration}</small>{/if}</div>
       <div class="upd-card"><strong>{t('upd_peer_version')}</strong>{current.peerGeneration ? `g${current.peerGeneration}` : t('upd_version_unknown')}</div>
     </div>
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     {#if ubuntu}
       <p>{locale === 'ko' ? 'Ubuntu 앱은 APT 자동 업데이트로, Windows 앱은 Windows의 Krasis 업데이트로 받습니다.' : 'Ubuntu updates through APT. Windows updates through its Krasis app.'}</p>
+      <PackageUpdate {locale} />
     {:else if peerUsesAPT}
       <p role="status">{t('upd_peer_apt')}</p>
     {:else}

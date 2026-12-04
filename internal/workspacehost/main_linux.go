@@ -27,6 +27,7 @@ import (
 type WorkspaceService struct {
 	diagnostics         *productpanel.DiagnosticsBridge
 	updates             *productpanel.UpdateSettingsBridge
+	packages            packageUpdate
 	ctx                 context.Context
 	control, base, self string
 	raw                 *productpanel.DesktopBridge
@@ -50,13 +51,16 @@ func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot { return s.r
 func (s *WorkspaceService) Connect(alias, fp string) productpanel.BridgeSnapshot {
 	v := s.raw.Connect(alias, fp)
 	if v.Code == "ok" {
-		ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
-		defer cancel()
-		if c, e := localapi.OpenClient(s.control); e == nil {
-			_, _ = c.OpenApp(ctx, localapi.AppOpenRequest{Action: "CONNECT", Peer: fp})
-		}
+		s.requestPeerConnection(fp)
 	}
 	return v
+}
+func (s *WorkspaceService) requestPeerConnection(fp string) {
+	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
+	defer cancel()
+	if c, err := localapi.OpenClient(s.control); err == nil {
+		_, _ = c.OpenApp(ctx, localapi.AppOpenRequest{Action: "CONNECT", Peer: fp})
+	}
 }
 func (s *WorkspaceService) SetTrayLocale(locale string) bool {
 	if locale != "ko" && locale != "en" {
@@ -132,6 +136,7 @@ func Run() error {
 	tray.SetMenu(menu)
 	tray.OnClick(show)
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) { win.Hide(); e.Cancel() })
+	go s.preparePackagedAgent()
 	go s.followInstalledPackage()
 	return app.Run()
 }

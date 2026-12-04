@@ -38,6 +38,7 @@ Priority: optional
 Installed-Size: $(du -sk "$root" | cut -f1)
 Maintainer: Krasis <noreply@github.com>
 Depends: libgtk-4-1, libwebkitgtk-6.0-4, libportal1 (>= 0.8), libei1, libx11-6, libglib2.0-0t64
+Recommends: packagekit
 Description: Krasis desktop workspace and tray for Linux
  Manage paired computers and share input and clipboard with your selected peer.
 END

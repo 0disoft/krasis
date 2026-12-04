@@ -27,6 +27,7 @@ type releaseState struct {
 	wake                chan struct{}
 	cancel              context.CancelFunc
 	checkPending        bool
+	installPending      bool
 	cancelledByUser     bool
 	recheckAfterCancel  bool
 }
@@ -44,6 +45,9 @@ func (s *WorkspaceService) ReleaseStatus() ReleaseSnapshot {
 func (s *WorkspaceService) CheckRelease() ReleaseSnapshot {
 	s.release.gate.Lock()
 	defer s.release.gate.Unlock()
+	if s.release.value.State == "APPLYING" {
+		return s.release.value
+	}
 	if s.release.wake == nil {
 		return ReleaseSnapshot{State: "FAILED"}
 	}
@@ -69,6 +73,33 @@ func (s *WorkspaceService) CheckRelease() ReleaseSnapshot {
 	s.release.cancelledByUser = false
 	return ReleaseSnapshot{State: "CHECKING", ReadyGeneration: s.release.readyGeneration}
 }
+func (s *WorkspaceService) InstallRelease() ReleaseSnapshot {
+	s.settingsGate.Lock()
+	defer s.settingsGate.Unlock()
+	settings, err := appsettings.Load(os.Getenv("LOCALAPPDATA"))
+	if err != nil || !settings.AutoUpdate {
+		return s.ReleaseStatus()
+	}
+	s.release.gate.Lock()
+	defer s.release.gate.Unlock()
+	value := s.release.value
+	value.ReadyGeneration = s.release.readyGeneration
+	if value.State == "READY" && value.ReadyGeneration > 0 && !s.release.checkPending {
+		s.release.installPending = true
+		s.release.value.State = "APPLYING"
+		value.State = "APPLYING"
+	}
+	return value
+}
+
+func (s *WorkspaceService) takeExplicitInstall() bool {
+	s.release.gate.Lock()
+	defer s.release.gate.Unlock()
+	pending := s.release.installPending
+	s.release.installPending = false
+	return pending
+}
+
 func (s *WorkspaceService) setRelease(state string, generation int) {
 	s.release.gate.Lock()
 	s.release.value = ReleaseSnapshot{State: state, Generation: generation}
@@ -260,23 +291,30 @@ func (s *WorkspaceService) runReleaseUpdater() {
 			if status.State == "CHECKING" || status.State == "DOWNLOADING" || status.ReadyGeneration == 0 {
 				continue
 			}
-			settings, err := appsettings.Load(os.Getenv("LOCALAPPDATA"))
-			if err != nil || !settings.AutoUpdate {
-				continue
-			}
 			pairing := s.pairs.Status()
 			if pairing.Code != "ok" || pairing.Job != "" {
+				if s.takeExplicitInstall() {
+					s.setRelease("INSTALL_FAILED", status.ReadyGeneration)
+				}
 				continue
 			}
 			directory, revision, generation := s.readyRelease()
 			launchFailed := false
 			s.settingsGate.Lock()
-			settings, err = appsettings.Load(os.Getenv("LOCALAPPDATA"))
+			settings, err := appsettings.Load(os.Getenv("LOCALAPPDATA"))
 			if err != nil || !settings.AutoUpdate {
+				if s.takeExplicitInstall() {
+					s.setRelease("INSTALL_FAILED", generation)
+				}
 				s.settingsGate.Unlock()
 				continue
 			}
-			applied = s.managed.ApplyReleaseUpdate(generation, revision, func() error {
+			explicit := s.takeExplicitInstall()
+			apply := s.managed.ApplyReleaseUpdate
+			if explicit {
+				apply = s.managed.ApplyReleaseUpdateNow
+			}
+			applied = apply(generation, revision, func() error {
 				ready, m, bundle, err := releaseupdate.ReadReadyForLaunch(base, releaseupdate.PublicKey, localapi.AgentGeneration)
 				if err != nil || ready != directory || m.Revision != revision || m.Generation != generation {
 					launchFailed = true
@@ -297,6 +335,9 @@ func (s *WorkspaceService) runReleaseUpdater() {
 			}
 			if applied {
 				return
+			}
+			if explicit && !launchFailed {
+				s.setRelease("INSTALL_FAILED", generation)
 			}
 		}
 	}

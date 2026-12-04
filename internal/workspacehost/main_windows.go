@@ -148,7 +148,7 @@ func Run() {
 	}
 	service := &WorkspaceService{raw: bridge, ctx: ctx, cancel: cancel, control: paths.Control, title: fmt.Sprintf("Krasis · g%d", localapi.AgentGeneration)}
 	service.clipboardWake = make(chan struct{}, 1)
-	service.startAtLogin = startAtLogin || resumeAfterInstall
+	service.startAtLogin = startAtLogin || resumeAfterInstall || (updated.Revision != "" && updated.Alias == "")
 	matchedUITakeover := false
 	if !smoke {
 		self, selfErr := os.Executable()

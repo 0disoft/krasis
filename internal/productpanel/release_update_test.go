@@ -68,3 +68,41 @@ func TestStandaloneReleaseArgumentsDoNotRequirePeer(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitReleaseUpdatePausesOnceAndRecoversOnLaunchFailure(t *testing.T) {
+	for _, successful := range []bool{false, true} {
+		fake := &fakeClient{state: "CONNECTED", peers: []localapi.TrustedPeer{{Alias: "peer", Fingerprint: strings.Repeat("a", 64)}}}
+		client := &activeReleaseClient{releaseClient: releaseClient{fakeClient: fake}}
+		b := NewDesktopLifecycle(t.Context(), func() (Client, error) { return client, nil }, nil, nil)
+		launches := 0
+		applied := b.ApplyReleaseUpdateNow(582, strings.Repeat("b", 40), func() error {
+			launches++
+			if fake.state != "LOCAL" || !client.claimed {
+				t.Fatal("launch before pausing and claiming the release")
+			}
+			if !successful {
+				return errors.New("replacement did not start")
+			}
+			return nil
+		})
+		if applied != successful || fake.disconnects != 1 || launches != 1 {
+			t.Fatalf("applied=%v pauses=%d launches=%d", applied, fake.disconnects, launches)
+		}
+		if !successful && (fake.connects != 1 || client.claimed) {
+			t.Fatal("failed launch did not resume the paused peer")
+		}
+		if successful && fake.connects != 0 {
+			t.Fatal("retiring app attempted a second connection")
+		}
+	}
+}
+
+type activeReleaseClient struct{ releaseClient }
+
+func (c *activeReleaseClient) Status(ctx context.Context) (localapi.Status, error) {
+	status, err := c.fakeClient.Status(ctx)
+	if status.State == "CONNECTED" {
+		status.PeerAlias = "peer"
+	}
+	return status, err
+}
