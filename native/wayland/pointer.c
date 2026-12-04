@@ -13,7 +13,7 @@ static XdpInputCaptureSession *session;
 static struct ei *receiver;
 static guint width, height, activation;
 static gint left, top;
-static gboolean right_edge, enabled, granted, report_permission;
+static gboolean right_edge, enabled, granted, report_permission, configure_for_enable, pause_after_barrier;
 static guint held_buttons, held_keys;
 static gboolean key_down[KEY_CNT];
 static int rearm;
@@ -22,6 +22,7 @@ static int frame_steps_x, frame_steps_y;
 static double fraction_x, fraction_y, scroll_x, scroll_y;
 static guint lease_timer;
 static XdpInputCapturePointerBarrier *configured_barrier;
+static void configure_barrier(void);
 
 static void fail(const char *reason) {
     fprintf(stderr, "Krasis Wayland: %s\n", reason);
@@ -39,7 +40,10 @@ static void stop_timer(void) {
 static void activated(XdpInputCaptureSession *s, guint id, GVariant *options, gpointer unused) {
     guint barrier = 0;
     double x, y;
-    if (!enabled || activation || !id || !g_variant_lookup(options, "barrier_id", "u", &barrier) ||
+    // An activation signal can already be queued when the resident pauses.
+    if (!enabled)
+        return;
+    if (activation || !id || !g_variant_lookup(options, "barrier_id", "u", &barrier) ||
         barrier != 1 || !g_variant_lookup(options, "cursor_position", "(dd)", &x, &y) ||
         !isfinite(y))
         fail("unexpected barrier activation");
@@ -57,6 +61,10 @@ static void deactivated(XdpInputCaptureSession *s, guint id, GVariant *options, 
         fail("capture revoked by compositor");
 }
 static void invalidated(gpointer unused, ...) { fail("portal session or display zones changed"); }
+static void disabled(gpointer unused, ...) {
+    if (enabled)
+        fail("capture disabled by compositor");
+}
 
 static void delta(const char *kind, double dx, double dy, double *rx, double *ry) {
     *rx += dx;
@@ -71,8 +79,7 @@ static void delta(const char *kind, double dx, double dy, double *rx, double *ry
 }
 static void input_event(struct ei_event *event) {
     enum ei_event_type type = ei_event_get_type(event);
-    if (type == EI_EVENT_DISCONNECT || type == EI_EVENT_SEAT_REMOVED ||
-        type == EI_EVENT_DEVICE_REMOVED)
+    if (type == EI_EVENT_DISCONNECT || type == EI_EVENT_SEAT_REMOVED)
         fail("compositor input device disconnected");
     if (type == EI_EVENT_SEAT_ADDED) {
         ei_seat_bind_capabilities(ei_event_get_seat(event), EI_DEVICE_CAP_POINTER,
@@ -86,7 +93,8 @@ static void input_event(struct ei_event *event) {
         ei_device_set_user_data(device, GUINT_TO_POINTER(ei_event_emulating_get_sequence(event)));
         return;
     }
-    if (type == EI_EVENT_DEVICE_STOP_EMULATING || type == EI_EVENT_DEVICE_PAUSED) {
+    if (type == EI_EVENT_DEVICE_STOP_EMULATING || type == EI_EVENT_DEVICE_PAUSED ||
+        type == EI_EVENT_DEVICE_REMOVED) {
         if (activation && GPOINTER_TO_UINT(ei_device_get_user_data(device)) == activation)
             fail("active input device stopped");
         ei_device_set_user_data(device, NULL);
@@ -169,9 +177,23 @@ static gboolean command(GIOChannel *channel, GIOCondition flags, gpointer unused
         exit(0);
     guint id;
     int y;
-    if (session && !enabled && strcmp(line, "enable\n") == 0) {
-        enabled = TRUE;
-        xdp_input_capture_session_enable(session);
+    if (session && !enabled && !configured_barrier && strcmp(line, "enable\n") == 0) {
+        configure_for_enable = TRUE;
+        configure_barrier();
+    } else if (session && strcmp(line, "pause\n") == 0) {
+        // Disable removes compositor-owned barriers and releases any active grab.
+        configure_for_enable = FALSE;
+        if (enabled) {
+            enabled = FALSE;
+            stop_timer();
+            activation = 0;
+            granted = FALSE;
+            xdp_input_capture_session_disable(session);
+        }
+        if (configured_barrier)
+            pause_after_barrier = TRUE;
+        else
+            puts("paused 0 0");
     } else if (sscanf(line, "grant %u", &id) == 1 && id && activation == id) {
         if (granted || held_buttons || held_keys)
             fail("input held or duplicate capture grant");
@@ -196,8 +218,29 @@ static void barriers_ready(GObject *source, GAsyncResult *res, gpointer unused) 
     g_clear_object(&configured_barrier);
     if (error || failed || !active)
         fail("pointer barrier rejected");
-    printf("ready %u %u\n", width, height);
+    if (pause_after_barrier) {
+        pause_after_barrier = FALSE;
+        puts("paused 0 0");
+    } else if (configure_for_enable) {
+        configure_for_enable = FALSE;
+        enabled = TRUE;
+        xdp_input_capture_session_enable(session);
+        puts("enabled 0 0");
+    } else if (unused == NULL) {
+        printf("ready %u %u\n", width, height);
+    }
 }
+
+static void configure_barrier(void) {
+    gint x = left + (right_edge ? (gint)width : 0);
+    GObject *barrier = g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER, "id", 1u, "x1", x, "y1",
+                                    top, "x2", x, "y2", top + (gint)height - 1, NULL);
+    configured_barrier = XDP_INPUT_CAPTURE_POINTER_BARRIER(barrier);
+    GList *barriers = g_list_append(NULL, barrier);
+    xdp_input_capture_session_set_pointer_barriers(session, barriers, NULL, barriers_ready,
+                                                  GINT_TO_POINTER(configure_for_enable));
+}
+
 static void session_ready(GObject *source, GAsyncResult *res, gpointer unused) {
     GError *error = NULL;
     session = xdp_portal_create_input_capture_session_finish(XDP_PORTAL(source), res, &error);
@@ -214,7 +257,7 @@ static void session_ready(GObject *source, GAsyncResult *res, gpointer unused) {
         fail("unsupported display geometry");
     g_signal_connect(session, "activated", G_CALLBACK(activated), NULL);
     g_signal_connect(session, "deactivated", G_CALLBACK(deactivated), NULL);
-    g_signal_connect_swapped(session, "disabled", G_CALLBACK(invalidated), NULL);
+    g_signal_connect_swapped(session, "disabled", G_CALLBACK(disabled), NULL);
     g_signal_connect_swapped(session, "zones-changed", G_CALLBACK(invalidated), NULL);
     g_signal_connect_swapped(xdp_input_capture_session_get_session(session), "closed",
                              G_CALLBACK(invalidated), NULL);
@@ -225,13 +268,7 @@ static void session_ready(GObject *source, GAsyncResult *res, gpointer unused) {
     if (!receiver || ei_setup_backend_fd(receiver, fd) != 0)
         fail("EIS setup failed");
     g_unix_fd_add(ei_get_fd(receiver), G_IO_IN | G_IO_ERR | G_IO_HUP, dispatch_ei, NULL);
-    gint x = left + (right_edge ? (gint)width : 0);
-    GObject *barrier = g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER, "id", 1u, "x1", x, "y1",
-                                    top, "x2", x, "y2", top + (gint)height - 1, NULL);
-    configured_barrier = XDP_INPUT_CAPTURE_POINTER_BARRIER(barrier);
-    GList *barriers = g_list_append(NULL, barrier);
-    xdp_input_capture_session_set_pointer_barriers(session, barriers, NULL, barriers_ready, NULL);
-    // Keep the barrier alive until the asynchronous call completes.
+    configure_barrier();
 }
 int main(int argc, char **argv) {
     if (argc != 3 || (strcmp(argv[1], "LEFT") && strcmp(argv[1], "RIGHT")))

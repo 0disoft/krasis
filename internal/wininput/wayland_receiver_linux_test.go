@@ -74,9 +74,16 @@ func TestWaylandReceiverStagesEntryUntilCommitAndReturnsAtPhysicalEdge(t *testin
 	default:
 		t.Fatal("cursor did not return at the edge after rearming")
 	}
-	r.DisarmReturn(intent)
+	if err := r.ResetAfterSession(); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.Move(ctx, 1, 0); err == nil {
 		t.Fatal("retired lease accepted input")
+	}
+	arm()
+	r.CommitEntry()
+	if err := r.Move(ctx, -20, 0); err != nil {
+		t.Fatal("new transport could not receive input:", err)
 	}
 }
 

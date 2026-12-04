@@ -213,6 +213,21 @@ func (r *WaylandReceiver) DisarmReturn(intent control.ReturnIntent) {
 	}
 }
 
+// RunSession has already drained the old lease and released pressed input.
+// Return the cursor model to idle before accepting a new transport attempt.
+func (r *WaylandReceiver) ResetAfterSession() error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.root), 500*time.Millisecond)
+	defer cancel()
+	if err := r.gate.LockContext(ctx); err != nil {
+		return err
+	}
+	defer r.gate.Unlock()
+	r.InputAdapter.DisarmReturn(r.intent)
+	r.pending, r.active = false, false
+	r.intent = control.ReturnIntent{}
+	return nil
+}
+
 func (r *WaylandReceiver) send(ctx context.Context, kind string, x, y int32) error {
 	if err := ctx.Err(); err != nil {
 		return err

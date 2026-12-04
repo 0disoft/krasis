@@ -407,6 +407,18 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				return agent.RunSession(ctx, config, dependencies)
 			}
 		}
+		if receiver != nil {
+			runSession = func(ctx context.Context, config agent.Config, dependencies agent.Dependencies) (agent.Result, error) {
+				result, err := agent.RunSession(ctx, config, dependencies)
+				if errors.Is(err, agent.ErrRecoveryUnverified) {
+					return result, err
+				}
+				if resetErr := receiver.ResetAfterSession(); resetErr != nil {
+					return result, errors.Join(agent.ErrRecoveryUnverified, err, resetErr)
+				}
+				return result, err
+			}
+		}
 		if reporter, ok := observer.(interface{ ObserveInputCapabilities(string, bool) }); ok {
 			reporter.ObserveInputCapabilities(fingerprint, pointer == nil || receiver != nil)
 		}

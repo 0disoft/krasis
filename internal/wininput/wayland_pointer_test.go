@@ -1,10 +1,13 @@
 package wininput
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"testing"
+	"time"
 
 	"github.com/0disoft/krasis/internal/control"
 )
@@ -83,5 +86,62 @@ func TestWaylandMouseLeaseAndReturn(t *testing.T) {
 				t.Fatal("accepted overlapping activation")
 			}
 		})
+	}
+}
+
+func TestWaylandCaptureRearmsAfterTransportAttemptWithoutClosingPortal(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	p := &WaylandPointer{input: writer, done: make(chan struct{}), events: make(chan pointerMessage), stop: stop}
+	commands := make(chan string, 8)
+	go func() {
+		defer close(p.done)
+		defer reader.Close()
+		send := func(m pointerMessage) {
+			select {
+			case p.events <- m:
+			case <-ctx.Done():
+			}
+		}
+		scanner := bufio.NewScanner(reader)
+		for scanner.Scan() {
+			command := scanner.Text()
+			commands <- command
+			switch command {
+			case "enable":
+				send(pointerMessage{kind: "enabled"})
+			case "pause":
+				// The previous transport may still have a queued activation.
+				send(pointerMessage{kind: "edge", x: 3, y: 44})
+				send(pointerMessage{kind: "paused"})
+			}
+		}
+	}()
+	for range 2 {
+		transport, cancel := context.WithCancel(ctx)
+		result := make(chan error, 1)
+		go func() {
+			result <- p.RunWithBoundary(transport, nil, nil, cancel)
+		}()
+		select {
+		case err := <-result:
+			if err != context.Canceled {
+				t.Fatalf("transport retirement returned %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("transport retirement did not finish")
+		}
+		cancel()
+		if got := <-commands; got != "enable" {
+			t.Fatalf("unexpected startup command %q", got)
+		}
+		if got := <-commands; got != "pause" {
+			t.Fatalf("unexpected retirement command %q", got)
+		}
+		if ctx.Err() != nil {
+			t.Fatal("transport retirement closed the portal owner")
+		}
 	}
 }

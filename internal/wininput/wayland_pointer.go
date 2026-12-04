@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/0disoft/krasis/internal/control"
 )
@@ -97,11 +98,34 @@ func (p *WaylandPointer) DeactivateProfile(ctx context.Context) {
 	p.emergency.reset()
 }
 
-func (p *WaylandPointer) RunWithBoundary(ctx context.Context, s *SourceSession, b BoundaryObserver, ready func()) error {
-	defer p.stop()
-	if _, err := fmt.Fprintln(p.input, "enable"); err != nil {
+func (p *WaylandPointer) RunWithBoundary(ctx context.Context, s *SourceSession, b BoundaryObserver, ready func()) (err error) {
+	// The outer runner owns the approved portal. Each transport attempt only
+	// arms capture, then drains its events up to the pause fence on retirement.
+	if _, err = fmt.Fprintln(p.input, "enable"); err != nil {
+		p.stop()
 		return err
 	}
+	defer func() {
+		if pauseErr := p.pauseCapture(); pauseErr != nil {
+			p.stop()
+			err = errors.Join(err, pauseErr)
+		}
+	}()
+	armed := time.NewTimer(2 * time.Second)
+	defer armed.Stop()
+	select {
+	case m := <-p.events:
+		if m != (pointerMessage{kind: "enabled"}) {
+			return ErrSourceSession
+		}
+	case <-p.done:
+		return errors.Join(errors.New("Wayland pointer capture ended"), p.err)
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-armed.C:
+		return errors.New("Wayland capture enable timed out")
+	}
+	armed.Stop()
 	if ready != nil {
 		ready()
 	}
@@ -118,6 +142,32 @@ func (p *WaylandPointer) RunWithBoundary(ctx context.Context, s *SourceSession, 
 		}
 	}
 }
+
+func (p *WaylandPointer) pauseCapture() error {
+	p.mu.Lock()
+	_, err := fmt.Fprintln(p.input, "pause")
+	p.id, p.granted, p.buttons = 0, false, 0
+	p.emergency.reset()
+	p.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case m := <-p.events:
+			if m == (pointerMessage{kind: "paused"}) {
+				return nil
+			}
+		case <-p.done:
+			return errors.Join(errors.New("Wayland capture closed before pause"), p.err)
+		case <-timer.C:
+			return errors.New("Wayland capture pause timed out")
+		}
+	}
+}
+
 func (p *WaylandPointer) observe(s *SourceSession, b BoundaryObserver, m pointerMessage) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()

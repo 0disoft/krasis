@@ -12,3 +12,5 @@ func OpenWaylandReceiver(context.Context, DisplayGeometry, int32, func(bool)) (*
 }
 func (*WaylandReceiver) Close()                {}
 func (*WaylandReceiver) Done() <-chan struct{} { return nil }
+
+func (*WaylandReceiver) ResetAfterSession() error { return nil }
