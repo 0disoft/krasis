@@ -56,6 +56,36 @@ done
 	}
 }
 
+func TestWaylandDistinguishesExpiredPermissionFromOtherPreparationFailures(t *testing.T) {
+	for _, inputCapture := range []bool{true, false} {
+		for _, pending := range []bool{true, false} {
+			timeout := make(chan time.Time, 1)
+			events := make(chan pointerMessage, 1)
+			if pending {
+				events <- pointerMessage{kind: "permission_pending"}
+			} else {
+				timeout <- time.Now()
+			}
+			permission := func(waiting bool) {
+				if waiting {
+					timeout <- time.Now()
+				}
+			}
+			var err error
+			if inputCapture {
+				pointer := &WaylandPointer{events: events}
+				err = pointer.waitForWaylandReady(t.Context(), timeout, permission)
+			} else {
+				receiver := &WaylandReceiver{messages: events}
+				err = receiver.waitForWaylandReady(t.Context(), timeout, permission)
+			}
+			if err == nil || (err == ErrWaylandPermissionExpired) != pending {
+				t.Fatalf("capture=%v pending=%v: %v", inputCapture, pending, err)
+			}
+		}
+	}
+}
+
 func TestWaylandPermissionObservationEndsBeforeReadyOrOnCancellation(t *testing.T) {
 	for _, exit := range []string{"ready", "cancel", "legacy"} {
 		t.Run(exit, func(t *testing.T) {

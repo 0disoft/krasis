@@ -101,8 +101,12 @@ func OpenWaylandReceiver(ctx context.Context, geometry DisplayGeometry, rearm in
 }
 
 func (r *WaylandReceiver) awaitReady(ctx context.Context, permission func(bool)) error {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
+	timer := time.NewTimer(2 * time.Minute)
+	defer timer.Stop()
+	return r.waitForWaylandReady(ctx, timer.C, permission)
+}
+
+func (r *WaylandReceiver) waitForWaylandReady(ctx context.Context, timeout <-chan time.Time, permission func(bool)) error {
 	waiting := false
 	report := func(pending bool) {
 		if permission != nil && pending != waiting {
@@ -131,6 +135,14 @@ func (r *WaylandReceiver) awaitReady(ctx context.Context, permission func(bool))
 			return errors.New("Wayland remote input unavailable or declined")
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-timeout:
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if waiting {
+				return ErrWaylandPermissionExpired
+			}
+			return errors.New("Wayland remote input preparation timed out")
 		}
 	}
 }

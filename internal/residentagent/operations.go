@@ -265,6 +265,11 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 	if requestContext.Err() != nil || operations.root.Err() != nil {
 		return rejected("operation_cancelled"), nil
 	}
+	if operations.lastStopReason == localapi.StopReasonInputPermissionExpired {
+		if _, remote := requestContext.Value(peerConnectPermissionKey{}).(string); remote || request.AutomaticResume {
+			return rejected(localapi.StopReasonInputPermissionExpired), nil
+		}
+	}
 	if request.AutomaticResume && operations.manualStop {
 		return rejected("resume_cancelled"), nil
 	}
@@ -526,7 +531,11 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 		}
 	}
 	displayChanged = displayChanged && outcome.connected && !operations.manualStop && operations.root.Err() == nil
-	cancelled = cancelled || displayChanged
+	// This exact error is returned only during portal preparation, after its
+	// helpers have exited and before the transport owns any input lease.
+	timedOut := err == wininput.ErrWaylandPermissionExpired && !outcome.connected
+	permissionExpired := timedOut && !cancelled && !operations.manualStop && operations.root.Err() == nil && operations.sessionState != "DISCONNECTING"
+	cancelled = cancelled || displayChanged || timedOut
 	outcome.failed = !cancelled || operations.sessionFaulted
 	if operations.sessionDone == done {
 		if outcome.failed && !cancelled {
@@ -544,12 +553,17 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 		operations.workspaceInput = sessionWorkspaceInput{}
 		operations.boundaryBlocked, operations.boundaryBlockedAt = "", time.Time{}
 		operations.sessionFaulted = operations.sessionFaulted || outcome.failed
-		if displayChanged && !outcome.failed {
+		if permissionExpired && !outcome.failed {
+			operations.lastStopReason = localapi.StopReasonInputPermissionExpired
+			operations.recordLocked(localapi.StopReasonInputPermissionExpired)
+		} else if displayChanged && !outcome.failed {
 			operations.lastStopReason = "display_change"
 		} else {
 			operations.lastStopReason = ""
 		}
-		operations.peerAlias = ""
+		if operations.lastStopReason != localapi.StopReasonInputPermissionExpired {
+			operations.peerAlias = ""
+		}
 		if outcome.failed {
 			operations.recordLocked("session_failed")
 		} else {

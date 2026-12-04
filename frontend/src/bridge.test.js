@@ -4,6 +4,15 @@ import { createBridge } from './bridge.js';
 
 const peer = { alias: 'B', fingerprint: 'a'.repeat(64) };
 const snapshot = state => ({ schema: 'krasis.desktop/v1', state, peerAlias: '', peers: [peer], code: 'ok', notice: '' });
+test('only a settled input permission expiry offers a fresh request', async () => {
+  for (const [state, stopReason, expected] of [
+    ['LOCAL', 'input_permission_expired', true], ['LOCAL', 'display_change', false],
+    ['FAULTED', 'input_permission_expired', false], ['CONNECTING', 'input_permission_expired', false],
+  ]) {
+    const bridge = createBridge({ Refresh: () => ({ ...snapshot(state), stopReason }), Connect() {}, Disconnect() {} });
+    assert.equal((await bridge.refresh()).inputPermissionExpired, expected);
+  }
+});
 test('confirmed stopped and unconfirmed cleanup remain distinct health observations', async () => {
   for (const inputSetup of ['SERVICE_STOPPED','SERVICE_RECOVERY_REQUIRED']) {
     const bridge=createBridge({Refresh:async()=>({...snapshot('LOCAL'),inputSetup}),Connect(){},Disconnect(){}});

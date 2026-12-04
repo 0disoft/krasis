@@ -128,6 +128,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 			if allowed {
 				receiver, err = wininput.OpenWaylandReceiver(parent, pointer.Geometry(), prepared.profile.Rearm(), permission)
+				if err == wininput.ErrWaylandPermissionExpired {
+					pointer.Close()
+					return err
+				}
 				if err != nil {
 					log.Event("wayland_inbound_unavailable")
 				}

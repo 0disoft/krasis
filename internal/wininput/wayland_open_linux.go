@@ -129,7 +129,13 @@ func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-timeout:
-			return errors.New("Wayland pointer permission timed out")
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if waiting {
+				return ErrWaylandPermissionExpired
+			}
+			return errors.New("Wayland pointer preparation timed out")
 		}
 	}
 }

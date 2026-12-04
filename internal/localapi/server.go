@@ -33,6 +33,8 @@ const (
 	maxRequestBytes      = 64 << 10
 )
 
+const StopReasonInputPermissionExpired = "input_permission_expired"
+
 type Status struct {
 	ResumeState     string `json:"resumeState,omitempty"`
 	BoundaryBlocked string `json:"boundaryBlocked,omitempty"`

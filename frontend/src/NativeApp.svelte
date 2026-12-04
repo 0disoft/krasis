@@ -165,6 +165,7 @@
   const canDisconnect = $derived(['CONNECTING','CONNECTED','RECONNECTING'].includes(snapshot.state));
   const shownEdge = $derived(layoutPeer && layoutPeer === selected ? layout.edge : null);
   const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
+  const canRetryPermission = $derived(linux && snapshot.inputPermissionExpired && !!selectedPeer && selectedPeer.alias === snapshot.peerAlias);
   const localPlatform = linux ? 'Ubuntu' : 'Windows';
   const peerName = $derived(snapshot.peerAlias || selectedPeer?.alias || '—');
   const indicatorIcons = { both: 'arrows-horizontal', left: 'arrow-left', right: 'arrow-right', waiting: 'wait' };
@@ -373,10 +374,10 @@
       {#if snapshot.peers.length}<button class="add-device" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('addDevice')}</button>{/if}
     </div>
     <div class="connection-controls">
-    <span class="connection" class:fault={snapshot.state !== 'CONNECTED'} role="status" aria-atomic="true"><span class="status-dot"></span>{t(inputDisplay.permission ? 'input_permission_waiting' : snapshot.state)}</span>
+    <span class="connection" class:fault={snapshot.state !== 'CONNECTED'} role="status" aria-atomic="true"><span class="status-dot"></span>{t(inputDisplay.permission ? 'input_permission_waiting' : canRetryPermission ? 'input_permission_expired' : snapshot.state)}</span>
     <button class="icon-button" aria-label={t('refresh')} title={t('refresh')} disabled={busy || !bridge} onclick={() => run('recheck')}><Icon name="arrows-clockwise" size={18} /></button>
     {#if snapshot.state === 'LOCAL'}
-      <button class="primary" disabled={busy || !selectedPeer || !!pairing.job} onclick={() => run('connect')}>{t('connect')}</button>
+      <button class="primary" disabled={busy || !selectedPeer || !!pairing.job} onclick={() => run('connect')}>{t(canRetryPermission ? 'input_permission_retry' : 'connect')}</button>
     {:else if snapshot.state === 'FAULTED' || snapshot.state === 'UNKNOWN'}
       <button disabled={busy || !bridge} onclick={() => run('restart')}>{t('restart')}</button>
     {:else}
@@ -407,11 +408,13 @@
         <button class="primary" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('welcome_start')}</button>
       </div>
     {:else}
-    {#if inputDisplay.permission || snapshot.code === 'desktop_recovery_waiting' || snapshot.state === 'RECONNECTING'}
+    {#if inputDisplay.permission || canRetryPermission || snapshot.code === 'desktop_recovery_waiting' || snapshot.state === 'RECONNECTING'}
       <p class="input-permission" role="status">
         <Icon name="info" size={19} />
         {#if inputDisplay.permission}
           {inputDisplay.permission === 'local' ? t('input_permission_local') : t('input_permission_peer').replace('{device}', () => inputDisplay.platform || peerName)}
+        {:else if canRetryPermission}
+          {t('input_permission_retry_help')}
         {:else}
           {t(snapshot.code === 'desktop_recovery_waiting' ? 'desktop_recovery_waiting' : 'desktop_reconnecting')}
         {/if}

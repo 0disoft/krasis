@@ -3,13 +3,68 @@ package residentagent
 import (
 	"context"
 	"errors"
-	"github.com/0disoft/krasis/internal/wininput"
+	"strings"
 	"testing"
 	"testing/synctest"
 
 	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/truststore"
+	"github.com/0disoft/krasis/internal/wininput"
 )
+
+func TestWaylandPermissionExpiryAllowsExplicitRetryOnTheSameAgent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		fp := strings.Repeat("b", 64)
+		attempts := 0
+		o := testOperations(t, func(ctx context.Context, alias string, observer agent.SupervisorObserver) error {
+			attempts++
+			if alias != "B" || localapi.PeerFingerprint(ctx) != fp {
+				t.Error("connection did not retain the paired identity")
+			}
+			if attempts == 1 {
+				return wininput.ErrWaylandPermissionExpired
+			}
+			observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorActive})
+			<-ctx.Done()
+			return context.Cause(ctx)
+		})
+		o.trust = &stubTrustStore{document: truststore.Document{Peers: []truststore.PeerRecord{{Alias: "B", Fingerprint: fp}}}}
+		request := localapi.OperationRequest{PeerAlias: "B", Fingerprint: fp}
+		if result, err := o.Connect(ctx, request); err != nil || result.Code != "connect_started" {
+			t.Fatalf("first connection = %+v, %v", result, err)
+		}
+		synctest.Wait()
+		if status, _ := o.Status(ctx); status.State != "LOCAL" || status.StopReason != localapi.StopReasonInputPermissionExpired || status.PeerAlias != "B" {
+			t.Fatalf("expired connection = %+v", status)
+		}
+		automatic := request
+		automatic.AutomaticResume = true
+		if result, err := o.Connect(ctx, automatic); err != nil || result.Code != localapi.StopReasonInputPermissionExpired {
+			t.Fatalf("automatic request = %+v, %v", result, err)
+		}
+		remote := context.WithValue(ctx, peerConnectPermissionKey{}, fp)
+		if result, err := o.Connect(remote, request); err != nil || result.Code != localapi.StopReasonInputPermissionExpired {
+			t.Fatalf("remote request = %+v, %v", result, err)
+		}
+		changed := request
+		changed.Fingerprint = strings.Repeat("c", 64)
+		if result, err := o.Connect(ctx, changed); err != nil || result.Code != "selected_peer_changed" {
+			t.Fatalf("changed peer = %+v, %v", result, err)
+		}
+		if result, err := o.Connect(ctx, request); err != nil || result.Code != "connect_started" {
+			t.Fatalf("explicit retry = %+v, %v", result, err)
+		}
+		synctest.Wait()
+		if status, _ := o.Status(ctx); status.State != "CONNECTED" || status.StopReason != "" || attempts != 2 {
+			t.Fatalf("retried connection = %+v after %d attempts", status, attempts)
+		}
+		if _, err := o.Disconnect(ctx, localapi.OperationRequest{}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
 
 func TestDisplayChangeStopReasonRequiresCleanPreviouslyConnectedSession(t *testing.T) {
 	for _, test := range []struct {
