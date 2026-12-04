@@ -34,12 +34,19 @@ type WorkspaceService struct {
 	pairs               *productpanel.PairingBridge
 	clipGate            sync.Mutex
 	clipEpoch           atomic.Uint64
+	waitingForDesktop   atomic.Bool
 	labels              func(string)
 }
 
-func (s *WorkspaceService) live() bool                              { return s.raw != nil && s.pairs != nil }
-func (s *WorkspaceService) WindowVersion() int                      { return localapi.AgentGeneration }
-func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot    { return s.raw.Refresh() }
+func (s *WorkspaceService) live() bool         { return s.raw != nil && s.pairs != nil }
+func (s *WorkspaceService) WindowVersion() int { return localapi.AgentGeneration }
+func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot {
+	v := s.raw.Refresh()
+	if v.State == "UNKNOWN" && s.waitingForDesktop.Load() {
+		v.Code = "desktop_recovery_waiting"
+	}
+	return v
+}
 func (s *WorkspaceService) RefreshNow() productpanel.BridgeSnapshot { return s.Refresh() }
 func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
 	if err := launcher.EnsureAgent(s.ctx, s.base, s.self); err != nil {
@@ -147,7 +154,21 @@ func Run() error {
 	tray.SetMenu(menu)
 	tray.OnClick(show)
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) { win.Hide(); e.Cancel() })
-	go s.preparePackagedAgent()
+	go func() {
+		s.preparePackagedAgent()
+		if s.self == packagedWorkspace {
+			err := launcher.WatchPackagedAgent(ctx, s.base, s.self, func() bool {
+				switch s.PackageUpdateStatus().State {
+				case "CHECKING", "INSTALLING", "RESTARTING":
+					return false
+				}
+				return true
+			}, s.waitingForDesktop.Store)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Krasis desktop recovery watcher unavailable:", err)
+			}
+		}
+	}()
 	go s.followInstalledPackage()
 	return app.Run()
 }

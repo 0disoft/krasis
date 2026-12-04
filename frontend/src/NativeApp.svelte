@@ -240,7 +240,7 @@
     if (value.code === 'busy') { error = 'busy'; return; }
     snapshot = value;
     selected = workspacePeerSelection(value, selected);
-    error = value.code === 'ok' || value.code.startsWith('input_refresh_') ? '' : value.code;
+    error = ['ok', 'desktop_recovery_waiting'].includes(value.code) || value.code.startsWith('input_refresh_') ? '' : value.code;
     if (action === 'input' && (value.code === value.inputRefreshCode || value.code === value.reconnectCode)) error = '';
   }
   async function refreshInput() {
@@ -407,10 +407,14 @@
         <button class="primary" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('welcome_start')}</button>
       </div>
     {:else}
-    {#if inputDisplay.permission}
+    {#if inputDisplay.permission || snapshot.code === 'desktop_recovery_waiting' || snapshot.state === 'RECONNECTING'}
       <p class="input-permission" role="status">
         <Icon name="info" size={19} />
-        {inputDisplay.permission === 'local' ? t('input_permission_local') : t('input_permission_peer').replace('{device}', () => inputDisplay.platform || peerName)}
+        {#if inputDisplay.permission}
+          {inputDisplay.permission === 'local' ? t('input_permission_local') : t('input_permission_peer').replace('{device}', () => inputDisplay.platform || peerName)}
+        {:else}
+          {t(snapshot.code === 'desktop_recovery_waiting' ? 'desktop_recovery_waiting' : 'desktop_reconnecting')}
+        {/if}
       </p>
     {/if}
     <div class="screens">

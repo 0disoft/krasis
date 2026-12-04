@@ -41,7 +41,7 @@ func (emitter *BoundaryIntentEmitter) ObserveHeight(action InputAction, pointerX
 	if emitter == nil || emitter.detector == nil || emitter.intents == nil {
 		return errors.New("boundary intent emitter is not initialized")
 	}
-	intent, fired, err := emitter.detector.Observe(action, pointerX)
+	intent, fired, err := emitter.detector.observe(action, pointerX, height)
 	if err != nil || !fired {
 		return err
 	}

@@ -31,6 +31,8 @@ type watchClient interface {
 }
 
 type watchDependencies struct {
+	restartOnly    bool
+	mayRecover     func() bool
 	available      func(context.Context) (bool, error)
 	loadResume     func(string) (appsettings.Resume, error)
 	recoveryPaused func(string) (bool, error)
@@ -70,6 +72,25 @@ func runLinuxWatch(ctx context.Context, localData string, _ bool, ensure func(co
 	return runWatchLoop(watchContext, localData, executable, defaultWatchDependencies(ensure))
 }
 
+// WatchPackagedAgent repairs a missing graphical agent. An existing agent owns
+// transport retries and explicit peer disconnects, including maintenance.
+func WatchPackagedAgent(ctx context.Context, localData, executable string, mayRecover func() bool, waitingForDesktop func(bool)) error {
+	lease, err := agentinstance.AcquireWatch()
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
+	dependencies := defaultWatchDependencies(EnsureAgent)
+	dependencies.restartOnly = true
+	dependencies.mayRecover = mayRecover
+	dependencies.available = func(ctx context.Context) (bool, error) {
+		ready, err := winlifecycle.LinuxSessionReady(ctx)
+		waitingForDesktop(!ready && err == nil)
+		return ready, err
+	}
+	return runWatchLoop(ctx, localData, executable, dependencies)
+}
+
 // A watcher polls the resident agent while logind remains safe so a clean peer
 // EOF is recoverable without a local lifecycle transition. Probe and action
 // failures back off monotonically. A failed dispatched resume is confirmed with
@@ -82,6 +103,7 @@ func runWatchLoop(ctx context.Context, localData, executable string, dependencie
 	resumeArmed := true
 	resumeRetryPending := false
 	resumeAttempts := 0
+	restarted := false
 	backoff := watchPollInterval
 	for {
 		if err := ctx.Err(); err != nil {
@@ -91,6 +113,7 @@ func runWatchLoop(ctx context.Context, localData, executable string, dependencie
 		if err != nil || !ready {
 			safe, resumeArmed = false, true
 			resumeRetryPending, resumeAttempts = false, 0
+			restarted = false
 			if err != nil {
 				backoff *= 2
 				if backoff > watchMaxBackoff {
@@ -101,7 +124,7 @@ func runWatchLoop(ctx context.Context, localData, executable string, dependencie
 			if !safe {
 				safe, resumeArmed = true, true
 			}
-			state, resumed, actionErr := reconcileWatch(ctx, localData, executable, resumeArmed, dependencies)
+			state, resumed, actionErr := reconcileWatch(ctx, localData, executable, resumeArmed, dependencies, &restarted)
 			if resumed {
 				resumeArmed = false
 				resumeAttempts++
@@ -114,6 +137,7 @@ func runWatchLoop(ctx context.Context, localData, executable string, dependencie
 			if state != "" && state != "LOCAL" {
 				resumeArmed = true
 				resumeRetryPending, resumeAttempts = false, 0
+				restarted = false
 			} else if !resumed && state == "LOCAL" && resumeRetryPending && resumeAttempts < watchResumeAttempts {
 				resumeArmed = true
 				resumeRetryPending = false
@@ -141,9 +165,13 @@ func runWatchLoop(ctx context.Context, localData, executable string, dependencie
 	}
 }
 
-func reconcileWatch(ctx context.Context, localData, executable string, allowResume bool, dependencies watchDependencies) (string, bool, error) {
+func reconcileWatch(ctx context.Context, localData, executable string, allowResume bool, dependencies watchDependencies, restarted *bool) (string, bool, error) {
 	actionContext, cancel := context.WithTimeout(ctx, watchActionBudget)
 	defer cancel()
+	if dependencies.mayRecover != nil && !dependencies.mayRecover() {
+		*restarted = false
+		return "", false, nil
+	}
 	peer, err := dependencies.loadResume(localData)
 	if err != nil || peer.ManualStop || peer.Alias == "" || peer.Fingerprint == "" {
 		return "", false, err
@@ -156,11 +184,11 @@ func reconcileWatch(ctx context.Context, localData, executable string, allowResu
 	if err != nil {
 		return "", false, err
 	}
-	client, status, err := readyWatchClient(actionContext, localData, executable, control, dependencies)
+	client, status, err := readyWatchClient(actionContext, localData, executable, control, dependencies, restarted)
 	if err != nil || client == nil {
 		return status.State, false, err
 	}
-	if status.State != "LOCAL" {
+	if status.State != "LOCAL" || (dependencies.restartOnly && !*restarted) {
 		return status.State, false, nil
 	}
 	trust, err := client.Trust(actionContext)
@@ -170,7 +198,7 @@ func reconcileWatch(ctx context.Context, localData, executable string, allowResu
 	if ready, err := dependencies.available(actionContext); err != nil || !ready {
 		return status.State, false, err
 	}
-	if !allowResume {
+	if !allowResume || (dependencies.mayRecover != nil && !dependencies.mayRecover()) {
 		return status.State, false, nil
 	}
 	resumeContext := localapi.WithPeerFingerprint(actionContext, peer.Fingerprint)
@@ -178,7 +206,7 @@ func reconcileWatch(ctx context.Context, localData, executable string, allowResu
 	return status.State, true, err
 }
 
-func readyWatchClient(ctx context.Context, localData, executable, control string, dependencies watchDependencies) (watchClient, localapi.Status, error) {
+func readyWatchClient(ctx context.Context, localData, executable, control string, dependencies watchDependencies, restarted *bool) (watchClient, localapi.Status, error) {
 	client, status, err := openWatchClient(ctx, control, dependencies.open)
 	if err == nil {
 		return client, status, nil
@@ -189,9 +217,13 @@ func readyWatchClient(ctx context.Context, localData, executable, control string
 	if ready, probeErr := dependencies.available(ctx); probeErr != nil || !ready {
 		return nil, localapi.Status{}, probeErr
 	}
+	if dependencies.mayRecover != nil && !dependencies.mayRecover() {
+		return nil, localapi.Status{}, nil
+	}
 	if err := dependencies.ensure(ctx, localData, executable); err != nil {
 		return nil, localapi.Status{}, err
 	}
+	*restarted = true
 	if ready, probeErr := dependencies.available(ctx); probeErr != nil || !ready {
 		return nil, localapi.Status{}, probeErr
 	}

@@ -309,7 +309,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}()
 		defer func() { cancel(); <-protectedDone }()
-		config := agent.DefaultConfig(control.BoundaryConfig{Edge: control.ScreenEdge(prepared.profile.Edge), ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, RearmDistance: prepared.profile.Rearm()})
+		config := agent.DefaultConfig(control.BoundaryConfig{Edge: control.ScreenEdge(prepared.profile.Edge), ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true})
 		physicalWidth, physicalHeight, awareness := uint32(diagnostics.Display.Width), uint32(diagnostics.Display.Height), int32(0)
 		if pointer == nil {
 			physicalWidth, physicalHeight, awareness = wininput.DisplayCoordinates()

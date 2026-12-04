@@ -51,7 +51,7 @@ func (p *preparationBoundary) ObserveHeight(action control.InputAction, x int32,
 	if err := wininput.ObserveBoundaryHeight(p.next, action, x, height); err != nil {
 		return err
 	}
-	if action.Kind != control.InputPointerMove {
+	if action.Kind != control.InputPointerMove || !p.config.AllowsEntryHeight(height) {
 		return nil
 	}
 	p.offerPreparation(action, x, time.Now())

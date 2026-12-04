@@ -233,8 +233,10 @@ static void barriers_ready(GObject *source, GAsyncResult *res, gpointer unused) 
 
 static void configure_barrier(void) {
     gint x = left + (right_edge ? (gint)width : 0);
+    // Match the shared boundary guard and let GNOME own its hot corners.
+    gint inset = (gint)(height / 50u);
     GObject *barrier = g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER, "id", 1u, "x1", x, "y1",
-                                    top, "x2", x, "y2", top + (gint)height - 1, NULL);
+                                    top + inset, "x2", x, "y2", top + (gint)height - 1 - inset, NULL);
     configured_barrier = XDP_INPUT_CAPTURE_POINTER_BARRIER(barrier);
     GList *barriers = g_list_append(NULL, barrier);
     xdp_input_capture_session_set_pointer_barriers(session, barriers, NULL, barriers_ready,

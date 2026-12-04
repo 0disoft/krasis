@@ -62,7 +62,7 @@ func TestWatchReconcileResumesOnlySavedTrustedPeer(t *testing.T) {
 	ensured := 0
 	dependencies := watchTestDependencies(base, client, func(context.Context) (bool, error) { return true, nil })
 	dependencies.ensure = func(context.Context, string, string) error { ensured++; return nil }
-	if _, _, err := reconcileWatch(context.Background(), base, "/opt/krasis-cli", true, dependencies); err != nil {
+	if _, _, err := reconcileWatch(context.Background(), base, "/opt/krasis-cli", true, dependencies, new(bool)); err != nil {
 		t.Fatal(err)
 	}
 	if ensured != 0 || client.resumeCalls != 1 || client.fingerprint != fingerprint {
@@ -71,6 +71,47 @@ func TestWatchReconcileResumesOnlySavedTrustedPeer(t *testing.T) {
 	stored, err := appsettings.LoadResume(base)
 	if err != nil || stored.Alias != "B" || stored.Fingerprint != fingerprint || stored.ManualStop {
 		t.Fatalf("saved resume changed: %+v, %v", stored, err)
+	}
+}
+
+func TestPackagedWatchResumesOnlyAfterAgentRecovery(t *testing.T) {
+	base := t.TempDir()
+	fingerprint := strings.Repeat("a", 64)
+	if err := appsettings.SaveResume(base, appsettings.Resume{Alias: "B", Fingerprint: fingerprint}); err != nil {
+		t.Fatal(err)
+	}
+	client := &fakeWatchClient{
+		status: localapi.Status{State: "LOCAL"},
+		trust:  localapi.Trust{Peers: []localapi.TrustedPeer{{Alias: "B", Fingerprint: fingerprint}}},
+	}
+	dependencies := watchTestDependencies(base, client, func(context.Context) (bool, error) { return true, nil })
+	dependencies.restartOnly = true
+	maintenance := false
+	dependencies.mayRecover = func() bool { return !maintenance }
+	ensured := 0
+	dependencies.ensure = func(context.Context, string, string) error {
+		ensured++
+		client.statusErr = nil
+		return nil
+	}
+	restarted := false
+	check := func(wantEnsures, wantResumes int) {
+		t.Helper()
+		if _, _, err := reconcileWatch(t.Context(), base, "/opt/krasis", true, dependencies, &restarted); err != nil {
+			t.Fatal(err)
+		}
+		if ensured != wantEnsures || client.resumeCalls != wantResumes {
+			t.Fatalf("ensured %d, resumed %d", ensured, client.resumeCalls)
+		}
+	}
+	check(0, 0) // An existing agent owns intentional disconnects.
+	maintenance = true
+	client.statusErr = localapi.ErrUnavailable
+	check(0, 0)
+	maintenance = false
+	check(1, 1)
+	if client.fingerprint != fingerprint {
+		t.Fatal("replacement agent did not receive the saved peer identity")
 	}
 }
 
@@ -101,7 +142,7 @@ func TestWatchReconcileStartsTrustedSiblingAndStopsOnNewLock(t *testing.T) {
 	}
 	ensured := 0
 	dependencies.ensure = func(context.Context, string, string) error { ensured++; return nil }
-	if _, _, err := reconcileWatch(context.Background(), base, "/opt/krasis-cli", true, dependencies); err != nil {
+	if _, _, err := reconcileWatch(context.Background(), base, "/opt/krasis-cli", true, dependencies, new(bool)); err != nil {
 		t.Fatal(err)
 	}
 	if ensured != 1 || client.resumeCalls != 0 {
@@ -135,7 +176,7 @@ func TestWatchReconcileHonorsManualStopAndSafeStopPause(t *testing.T) {
 			dependencies := watchTestDependencies(base, client, func(context.Context) (bool, error) { return true, nil })
 			dependencies.open = func(string) (watchClient, error) { opened++; return client, nil }
 			dependencies.ensure = func(context.Context, string, string) error { ensured++; return nil }
-			if _, _, err := reconcileWatch(context.Background(), base, "/opt/krasis-cli", true, dependencies); err != nil {
+			if _, _, err := reconcileWatch(context.Background(), base, "/opt/krasis-cli", true, dependencies, new(bool)); err != nil {
 				t.Fatal(err)
 			}
 			if opened != 0 || ensured != 0 || client.resumeCalls != 0 {
@@ -161,7 +202,7 @@ func TestWatchReconcileRejectsRevokedOrChangedTrust(t *testing.T) {
 		}
 		client := &fakeWatchClient{status: localapi.Status{State: "LOCAL"}, trust: localapi.Trust{Peers: []localapi.TrustedPeer{peer}}}
 		dependencies := watchTestDependencies(base, client, func(context.Context) (bool, error) { return true, nil })
-		if _, _, err := reconcileWatch(context.Background(), base, "/opt/krasis-cli", true, dependencies); err != nil {
+		if _, _, err := reconcileWatch(context.Background(), base, "/opt/krasis-cli", true, dependencies, new(bool)); err != nil {
 			t.Fatal(err)
 		}
 		if client.resumeCalls != 0 {

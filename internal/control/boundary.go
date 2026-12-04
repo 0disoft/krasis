@@ -21,6 +21,7 @@ type BoundaryConfig struct {
 	ScreenWidth   int32
 	ActivationGap int32
 	RearmDistance int32
+	AvoidCorners  bool
 }
 
 type BoundaryIntent struct {
@@ -58,6 +59,10 @@ func NewBoundaryDetector(config BoundaryConfig) (*BoundaryDetector, error) {
 }
 
 func (detector *BoundaryDetector) Observe(action InputAction, pointerX int32) (BoundaryIntent, bool, error) {
+	return detector.observe(action, pointerX, 0)
+}
+
+func (detector *BoundaryDetector) observe(action InputAction, pointerX int32, height EdgeHeight) (BoundaryIntent, bool, error) {
 	if detector == nil {
 		return BoundaryIntent{}, false, errors.New("boundary detector is required")
 	}
@@ -80,11 +85,18 @@ func (detector *BoundaryDetector) Observe(action InputAction, pointerX int32) (B
 		return BoundaryIntent{}, false, nil
 	}
 	detector.rearm(pointerX)
-	if !detector.armed || detector.pressed.Count() != 0 || !detector.reached(pointerX, action.DeltaX) {
+	if !detector.armed || detector.pressed.Count() != 0 || !detector.reached(pointerX, action.DeltaX) || !detector.config.AllowsEntryHeight(height) {
 		return BoundaryIntent{}, false, nil
 	}
 	detector.armed = false
 	return BoundaryIntent{Edge: detector.config.Edge, X: pointerX}, true, nil
+}
+
+// Keep the outer two percent of the edge available to the local desktop.
+// A source without vertical coordinates retains its existing behavior.
+func (config BoundaryConfig) AllowsEntryHeight(height EdgeHeight) bool {
+	const margin = EdgeHeight(edgeHeightScale / 50)
+	return !config.AvoidCorners || height == 0 || (height > margin && height <= EdgeHeight(edgeHeightScale+1)-margin)
 }
 
 func (detector *BoundaryDetector) Armed() bool {

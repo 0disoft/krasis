@@ -5,6 +5,48 @@ import (
 	"testing"
 )
 
+func TestCornerGuardKeepsTheEdgeArmedUntilThePointerLeavesTheCorner(t *testing.T) {
+	for _, tc := range []struct {
+		edge ScreenEdge
+		x    int32
+		dx   int32
+	}{
+		{ScreenEdgeLeft, -100, -1}, {ScreenEdgeRight, 899, 1},
+	} {
+		detector, err := NewBoundaryDetector(BoundaryConfig{
+			Edge: tc.edge, ScreenLeft: -100, ScreenWidth: 1000, RearmDistance: 32, AvoidCorners: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		emitter, err := NewBoundaryIntentEmitter(detector)
+		if err != nil {
+			t.Fatal(err)
+		}
+		move := InputAction{Kind: InputPointerMove, DeltaX: tc.dx}
+		for _, corner := range []int32{0, 15, 1064, 1079} {
+			if err := emitter.ObserveHeight(move, tc.x, NormalizeEdgeHeight(corner, 0, 1080)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !detector.Armed() || len(emitter.Intents()) != 0 {
+			t.Fatalf("%s corner consumed the next crossing", tc.edge)
+		}
+		height := NormalizeEdgeHeight(60, 0, 1080)
+		if err := emitter.ObserveHeight(move, tc.x, height); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case intent := <-emitter.Intents():
+			if intent.Edge != tc.edge || intent.Height != height {
+				t.Fatalf("wrong crossing: %+v", intent)
+			}
+		default:
+			t.Fatalf("%s interior crossing was suppressed", tc.edge)
+		}
+	}
+}
+
 func TestBoundaryDetectorFiresOnceAtConfiguredEdge(t *testing.T) {
 	detector := newRightBoundaryDetector(t)
 	intent, fired, err := detector.Observe(InputAction{Kind: InputPointerMove, DeltaX: 4}, 99)
