@@ -3,10 +3,58 @@ package wininput
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/0disoft/krasis/internal/control"
 )
+
+func TestWaylandParentCancellationLetsCapturePauseBeforeHelperExit(t *testing.T) {
+	imagePath := filepath.Join(t.TempDir(), "capture")
+	if err := os.WriteFile(imagePath, []byte(`#!/bin/sh
+printf 'ready 1920 1080\n'
+while IFS= read -r command; do
+    case "$command" in
+        enable) printf 'enabled 0 0\n';;
+        pause) printf 'paused 0 0\n';;
+        *) exit 1;;
+    esac
+done
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	image, err := os.Open(imagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer image.Close()
+	parent, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	pointer, err := openWaylandPointer(parent, image, control.ScreenEdgeRight, 32, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pointer.Close()
+	err = pointer.RunWithBoundary(parent, nil, nil, func() {
+		cancel()
+		// Give the subprocess watcher a chance to react before asking it to pause.
+		select {
+		case <-pointer.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
+	})
+	if err != context.Canceled {
+		t.Fatalf("capture retirement returned %v", err)
+	}
+	select {
+	case <-pointer.Done():
+		t.Fatal("the helper exited before the capture owner closed it")
+	default:
+	}
+}
 
 func TestWaylandPermissionObservationEndsBeforeReadyOrOnCancellation(t *testing.T) {
 	for _, exit := range []string{"ready", "cancel", "legacy"} {

@@ -31,13 +31,19 @@ func OpenWaylandPointer(ctx context.Context, edge control.ScreenEdge, rearm int3
 	if err != nil {
 		return nil, err
 	}
-	root, stop := context.WithCancel(ctx)
 	image, err := securefs.OpenTrustedExecutable(filepath.Dir(exe), "krasis-wayland-pointer")
 	if err != nil {
-		stop()
 		return nil, fmt.Errorf("open Wayland pointer helper: %w", err)
 	}
 	defer image.Close()
+	return openWaylandPointer(ctx, image, edge, rearm, permission)
+}
+
+func openWaylandPointer(ctx context.Context, image *os.File, edge control.ScreenEdge, rearm int32, permission func(bool)) (*WaylandPointer, error) {
+	// The session cancels first and waits for its input workers to release the
+	// lease and pause the barrier. Close retires the helper after that cleanup.
+	// Killing the helper on parent cancellation races the pause acknowledgement.
+	root, stop := context.WithCancel(context.WithoutCancel(ctx))
 	cmd := exec.CommandContext(root, "/proc/self/fd/3", string(edge), strconv.Itoa(int(rearm)))
 	cmd.Args[0] = image.Name()
 	cmd.ExtraFiles = []*os.File{image}
