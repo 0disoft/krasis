@@ -131,33 +131,43 @@ func activePackageSession(state string) bool {
 
 func (s *WorkspaceService) restartPackagedWorkspace(ctx context.Context, explicit bool) bool {
 	c, err := localapi.OpenClient(s.control)
-	if err != nil {
+	if err != nil || s.pairs.Status().Job != "" {
 		return false
 	}
-	status, err := c.Status(ctx)
-	if err != nil {
-		return false
-	}
-	paused := false
-	if explicit && activePackageSession(status.State) {
-		result, err := c.PauseForMaintenance(ctx)
-		if err != nil || result.Status != "COMPLETED" {
-			return false
-		}
-		paused = true
-	}
-	view, err := c.Status(ctx)
-	if err == nil && view.State == "LOCAL" && s.pairs.Status().Job == "" {
-		args := []string{packagedWorkspace}
-		if paused {
-			args = append(args, "--package-resume")
-		}
-		_ = syscall.Exec(packagedWorkspace, args, os.Environ())
+	replace, paused := preparePackageHandoff(ctx, c, explicit)
+	if replace && s.pairs.Status().Job == "" {
+		// The replacement verifies the running agent and the saved peer before
+		// reconnecting. This is also needed if the retiring agent has faulted.
+		_ = syscall.Exec(packagedWorkspace, []string{packagedWorkspace, "--package-resume"}, os.Environ())
 	}
 	if paused {
 		s.resumePackagePeer(ctx)
 	}
 	return false
+}
+
+type packageSession interface {
+	Status(context.Context) (localapi.Status, error)
+	PauseForMaintenance(context.Context) (localapi.OperationResult, error)
+}
+
+func preparePackageHandoff(ctx context.Context, client packageSession, explicit bool) (replace, paused bool) {
+	status, err := client.Status(ctx)
+	if err != nil {
+		return false, false
+	}
+	if explicit && activePackageSession(status.State) {
+		result, err := client.PauseForMaintenance(ctx)
+		if err != nil || (result.Status != "COMPLETED" && result.Code != "session_failed") {
+			return false, false
+		}
+		paused = result.Status == "COMPLETED"
+		status, err = client.Status(ctx)
+		if !paused {
+			return err == nil && status.State == "FAULTED", false
+		}
+	}
+	return err == nil && (status.State == "LOCAL" || status.State == "FAULTED"), paused
 }
 
 // A scheduled APT update can be picked up while idle. An explicit update may
@@ -194,8 +204,8 @@ func (s *WorkspaceService) followInstalledPackage() {
 	}
 }
 
-// This runs in the replacement app. Check the actual running agent before
-// resuming. Same-generation mismatches and rejected upgrades remain untouched.
+// This runs in the replacement app. Replacing a faulted agent is subject to the
+// same session, crash-guard, pairing, and runtime identity checks as an idle one.
 func (s *WorkspaceService) preparePackagedAgent() {
 	if s.self != packagedWorkspace {
 		return
@@ -213,8 +223,7 @@ func (s *WorkspaceService) preparePackagedAgent() {
 	resume := len(os.Args) == 2 && os.Args[1] == "--package-resume"
 	revision := buildinfo.Read().Revision
 	if i.Generation <= localapi.AgentGeneration && i.Build != revision {
-		result, err := c.StopForUpgrade(ctx, i.Instance, localapi.AgentGeneration, revision)
-		if err != nil || result.Status != "COMPLETED" {
+		if !retirePackagedAgent(ctx, c, i.Instance, revision) {
 			return
 		}
 		if launcher.EnsureAgentAfterUpgrade(ctx, s.base, s.self, i.Instance) != nil {
@@ -233,6 +242,31 @@ func (s *WorkspaceService) preparePackagedAgent() {
 	if resume && i.Generation == localapi.AgentGeneration && i.Build == revision {
 		s.resumePackagePeer(ctx)
 	}
+}
+
+func retirePackagedAgent(ctx context.Context, client interface {
+	StopForUpgrade(context.Context, string, int, string) (localapi.OperationResult, error)
+}, instance, revision string) bool {
+	for attempt := 0; attempt < 5; attempt++ {
+		if ctx.Err() != nil {
+			return false
+		}
+		result, err := client.StopForUpgrade(ctx, instance, localapi.AgentGeneration, revision)
+		if err != nil || result.Code != "guard_exit_pending" {
+			return err == nil && result.Status == "COMPLETED" && result.Code == "upgrade_stop_requested"
+		}
+		if attempt == 4 {
+			break
+		}
+		timer := time.NewTimer(250 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+	}
+	return false
 }
 
 func (s *WorkspaceService) resumePackagePeer(ctx context.Context) {
