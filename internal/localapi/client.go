@@ -113,6 +113,10 @@ func (client *Client) Pair(ctx context.Context, request OperationRequest) (Opera
 	return client.operation(ctx, "/v1/pair", request)
 }
 
+func (client *Client) SetInboundControl(ctx context.Context, fingerprint string, allow bool) (OperationResult, error) {
+	return client.operation(ctx, "/v1/trust/inbound", OperationRequest{SchemaVersion: OperationSchemaVersion, Fingerprint: fingerprint, AllowInboundControl: &allow})
+}
+
 func (client *Client) RevokeTrust(ctx context.Context, fingerprint string) (OperationResult, error) {
 	return client.operation(ctx, "/v1/trust/revoke", OperationRequest{SchemaVersion: OperationSchemaVersion, Fingerprint: fingerprint})
 }

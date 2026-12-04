@@ -122,6 +122,39 @@ func (operations *Operations) Trust(context.Context) (localapi.Trust, error) {
 	return result, nil
 }
 
+// Change only the incoming input policy of an existing paired device.
+// The next connection will request compositor consent if required.
+func (operations *Operations) SetInboundControl(ctx context.Context, request localapi.OperationRequest) (localapi.OperationResult, error) {
+	operations.mu.Lock()
+	defer operations.mu.Unlock()
+	if ctx.Err() != nil || operations.root.Err() != nil {
+		return rejected("operation_cancelled"), nil
+	}
+	if request.AllowInboundControl == nil || operations.updateApplying || operations.sessionDone != nil {
+		return rejected("active_session_requires_disconnect"), nil
+	}
+	if pairing, ok := operations.pairing.(interface{ Active() bool }); ok && pairing.Active() {
+		return rejected("pairing_already_active"), nil
+	}
+	store, ok := operations.trust.(interface {
+		SetInboundControl(string, bool, time.Time) (truststore.PeerRecord, error)
+	})
+	if !ok {
+		return rejected("not_configured"), nil
+	}
+	_, err := store.SetInboundControl(request.Fingerprint, *request.AllowInboundControl, operations.now().UTC())
+	switch {
+	case errors.Is(err, truststore.ErrPeerNotFound), errors.Is(err, truststore.ErrPeerRevoked), errors.Is(err, truststore.ErrStoreNotFound):
+		return rejected("peer_not_found"), nil
+	case errors.Is(err, truststore.ErrStoreBusy):
+		return failed("trust_store_busy"), nil
+	case err != nil:
+		return localapi.OperationResult{}, err
+	default:
+		return completed("inbound_control_saved"), nil
+	}
+}
+
 func (operations *Operations) RevokeTrust(_ context.Context, request localapi.OperationRequest) (localapi.OperationResult, error) {
 	operations.mu.Lock()
 	defer operations.mu.Unlock()

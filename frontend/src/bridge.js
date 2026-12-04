@@ -42,6 +42,7 @@ export function createBridge(binding) {
         ...(inputStates.has(value.inputState) ? { inputState: value.inputState } : {}),
         ...(value.revision > 0 ? { revision: value.revision } : {}),
         peers: value.peers.map(p => ({ alias: p.alias, fingerprint: p.fingerprint,
+          ...(p.allowInboundControl === true ? { allowInboundControl: true } : {}),
           ...(inputStates.has(p.inputState) ? { inputState: p.inputState } : {}),
           ...(platforms.has(p.platform) ? { platform: p.platform } : {}) })) };
       if (result.revision > 0) latest = copy(result);

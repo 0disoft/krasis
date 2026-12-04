@@ -1,0 +1,89 @@
+//go:build linux
+
+package wininput
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/0disoft/krasis/internal/control"
+)
+
+func TestWaylandReceiverStagesEntryUntilCommitAndReturnsAtPhysicalEdge(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	commands := make(chan string, 10)
+	r := &WaylandReceiver{root: ctx, stop: cancel, done: make(chan struct{}), input: writer, messages: make(chan pointerMessage), geometry: DisplayGeometry{Count: 1, Width: 1920, Height: 1080}}
+	go func() {
+		defer close(r.done)
+		defer reader.Close()
+		scanner := bufio.NewScanner(reader)
+		for scanner.Scan() {
+			commands <- scanner.Text()
+			select {
+			case r.messages <- pointerMessage{kind: "ok"}:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	var err error
+	r.InputAdapter, err = NewInputAdapterWithInjection(32, 1920, (*waylandDevice)(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := control.ReturnIntent{SessionID: "test", Epoch: "one"}
+	arm := func() {
+		t.Helper()
+		if err := r.ArmReturn(intent, control.ScreenEdgeLeft); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.PrepareEntry(ctx, control.ScreenEdgeLeft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	arm()
+	if _, err := r.RollbackEntry(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.DisarmReturn(intent)
+	if len(commands) != 0 {
+		t.Fatal("uncommitted lease moved the pointer")
+	}
+	arm()
+	r.CommitEntry()
+	if got := <-commands; !strings.HasPrefix(got, "move 1918 ") {
+		t.Fatalf("unexpected entry: %s", got)
+	}
+	if err := r.Move(ctx, -70, 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Move(ctx, 200, 0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case actual := <-r.ReturnIntents():
+		if actual.SessionID != intent.SessionID || actual.Epoch != intent.Epoch || actual.Height == 0 {
+			t.Fatalf("wrong return intent: %+v", actual)
+		}
+	default:
+		t.Fatal("cursor did not return at the edge after rearming")
+	}
+	r.DisarmReturn(intent)
+	if err := r.Move(ctx, 1, 0); err == nil {
+		t.Fatal("retired lease accepted input")
+	}
+}
+
+func TestWaylandReceiveScanCodesArePhysicalKeys(t *testing.T) {
+	for scan, evdev := range map[uint32]uint32{30: 30, 0x1001d: 97, 0x10048: 103, 0x1005b: 125, 0xffff: 0} {
+		if actual := waylandReceiveKey(scan); actual != evdev {
+			t.Fatalf("scan %x = %d, want %d", scan, actual, evdev)
+		}
+	}
+}

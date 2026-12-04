@@ -36,10 +36,11 @@ type BridgeSnapshot struct {
 }
 
 type BridgePeer struct {
-	Alias       string `json:"alias"`
-	Fingerprint string `json:"fingerprint"`
-	InputState  string `json:"inputState,omitempty"`
-	Platform    string `json:"platform,omitempty"`
+	AllowInboundControl bool   `json:"allowInboundControl,omitempty"`
+	Alias               string `json:"alias"`
+	Fingerprint         string `json:"fingerprint"`
+	InputState          string `json:"inputState,omitempty"`
+	Platform            string `json:"platform,omitempty"`
 }
 
 // DesktopBridge is owned by the native window, not the input worker. Its host
@@ -145,7 +146,7 @@ func (b *DesktopBridge) execute(action, alias, fingerprint string) BridgeSnapsho
 	}
 	for _, name := range view.Peers {
 		if fp := view.Fingerprints[name]; len(fp) == 64 {
-			p := BridgePeer{Alias: name, Fingerprint: fp}
+			p := BridgePeer{Alias: name, Fingerprint: fp, AllowInboundControl: guard.inbound[fp]}
 			if guard.workspaceInput != nil {
 				input := guard.workspaceInput.Peers[fp]
 				p.InputState, p.Platform = input.State, input.Platform
@@ -167,6 +168,7 @@ func bridgeInterruption(ctx context.Context, attempted, rejected bool) BridgeSna
 }
 
 type bridgeClient struct {
+	inbound map[string]bool
 	Client
 	resumeState                                         string
 	inputBackend                                        string
@@ -184,6 +186,10 @@ func (c *bridgeClient) Trust(ctx context.Context) (localapi.Trust, error) {
 	v, err := c.Client.Trust(ctx)
 	if err != nil {
 		c.trustFailed = true
+	}
+	c.inbound = make(map[string]bool, len(v.Peers))
+	for _, p := range v.Peers {
+		c.inbound[p.Fingerprint] = p.AllowInboundControl
 	}
 	return v, err
 }

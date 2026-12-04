@@ -245,14 +245,25 @@ func (store *Store) Revoke(fingerprint string, now time.Time) (PeerRecord, error
 	return revoked, err
 }
 
+func (store *Store) SetInboundControl(fingerprint string, allow bool, now time.Time) (PeerRecord, error) {
+	return store.updatePeer(fingerprint, now, func(peer *PeerRecord) { peer.AllowInboundControl = allow })
+}
+
 func (store *Store) Update(fingerprint, alias string, allowInboundControl bool, now time.Time) (PeerRecord, error) {
+	if err := validateAlias(alias); err != nil {
+		return PeerRecord{}, err
+	}
+	return store.updatePeer(fingerprint, now, func(peer *PeerRecord) {
+		peer.Alias = alias
+		peer.AllowInboundControl = allowInboundControl
+	})
+}
+
+func (store *Store) updatePeer(fingerprint string, now time.Time, apply func(*PeerRecord)) (PeerRecord, error) {
 	if store == nil {
 		return PeerRecord{}, errors.New("trust store is not initialized")
 	}
 	if err := validateFingerprint(fingerprint); err != nil {
-		return PeerRecord{}, err
-	}
-	if err := validateAlias(alias); err != nil {
 		return PeerRecord{}, err
 	}
 	if now.IsZero() {
@@ -267,8 +278,7 @@ func (store *Store) Update(fingerprint, alias string, allowInboundControl bool, 
 			if document.Peers[index].RevokedAt != nil {
 				return ErrPeerRevoked
 			}
-			document.Peers[index].Alias = alias
-			document.Peers[index].AllowInboundControl = allowInboundControl
+			apply(&document.Peers[index])
 			updated = document.Peers[index]
 			return nil
 		}

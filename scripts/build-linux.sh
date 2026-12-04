@@ -27,8 +27,10 @@ if "$with_wayland"; then
   libs=${WAYLAND_LIBS:-$(pkg-config --libs libportal libei-1.0 gio-unix-2.0)}
   ${CC:-cc} -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter $cflags \
     native/wayland/pointer.c $libs -lm -o "$out/krasis-wayland-pointer"
+  ${CC:-cc} -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter $cflags \
+    native/wayland/inject.c $libs -o "$out/krasis-wayland-inject"
   go build -trimpath -o "$out/krasis-pair" ./cmd/krasis-pair
-  set -- "$@" krasis-wayland-pointer krasis-pair
+  set -- "$@" krasis-wayland-pointer krasis-wayland-inject krasis-pair
 fi
 cp docs/linux.md "$out/README.md"
 # The resident validates the bundle directory and executable modes before launch.

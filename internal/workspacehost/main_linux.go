@@ -55,6 +55,17 @@ func (s *WorkspaceService) Connect(alias, fp string) productpanel.BridgeSnapshot
 	}
 	return v
 }
+func (s *WorkspaceService) SetInboundControl(fp string, allow bool) bool {
+	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
+	defer cancel()
+	c, err := localapi.OpenClient(s.control)
+	if err != nil {
+		return false
+	}
+	v, err := c.SetInboundControl(ctx, fp, allow)
+	return err == nil && v.Status == "COMPLETED" && v.Code == "inbound_control_saved"
+}
+
 func (s *WorkspaceService) requestPeerConnection(fp string) {
 	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
 	defer cancel()

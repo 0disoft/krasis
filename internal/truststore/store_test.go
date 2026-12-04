@@ -431,3 +431,21 @@ func TestSecurityHelpersProtectStoreFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAllowInboundControlPreservesPairedIdentity(t *testing.T) {
+	store := mustStore(t)
+	peer := testPeer()
+	now := time.Now().UTC()
+	original, err := store.Import(peer, "existing Windows peer", false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := store.SetInboundControl(peer.CertificateSHA256, true, now.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original.AllowInboundControl = true
+	if actual != original {
+		t.Fatalf("changed paired identity: %+v", actual)
+	}
+}

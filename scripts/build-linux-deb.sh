@@ -16,7 +16,7 @@ npm --prefix frontend ci --no-audit --no-fund
 VITE_KRASIS_PLATFORM=linux npm --prefix frontend run build -- --mode native
 sh scripts/build-linux.sh --wayland
 out="dist/linux/$(go env GOARCH)"
-for name in krasis-agent krasis-cli krasis-wayland-pointer; do install -m755 "$out/$name" "$bin/$name"; done
+for name in krasis-agent krasis-cli krasis-wayland-pointer krasis-wayland-inject; do install -m755 "$out/$name" "$bin/$name"; done
 CGO_ENABLED=1 go build -trimpath -tags desktop,production -o "$bin/krasis" ./cmd/krasis
 ln -s ../lib/krasis/krasis "$root/usr/bin/krasis"
 ln -s ../lib/krasis/krasis-cli "$root/usr/bin/krasis-cli"

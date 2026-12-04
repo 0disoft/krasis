@@ -119,6 +119,23 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if err != nil {
 			return err
 		}
+		var receiver *wininput.WaylandReceiver
+		if pointer != nil {
+			allowed, err := trust.InboundControlAllowed(prepared.peer, time.Now())
+			if err != nil {
+				pointer.Close()
+				return err
+			}
+			if allowed {
+				receiver, err = wininput.OpenWaylandReceiver(parent, pointer.Geometry(), prepared.profile.Rearm(), permission)
+				if err != nil {
+					log.Event("wayland_inbound_unavailable")
+				}
+				if receiver != nil {
+					defer receiver.Close()
+				}
+			}
+		}
 		var diagnostics lab.Diagnostics
 		readGeometry := wininput.CurrentDisplayGeometry
 		if pointer != nil {
@@ -172,8 +189,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			input, err = wininput.NewInputAdapterWithInjection(prepared.profile.Rearm(), diagnostics.Display.Width, worker)
 			log.Event("installed_input_selected")
 		} else if pointer != nil {
-			// A Wayland source never injects into Ubuntu. Inbound leases are denied.
-			input, err = wininput.NewInputAdapterWithReturnRearmDistance(prepared.profile.Rearm(), diagnostics.Display.Width)
+			if receiver == nil {
+				input, err = wininput.NewInputAdapterWithReturnRearmDistance(prepared.profile.Rearm(), diagnostics.Display.Width)
+			}
 		} else {
 			input, guard, err = portableProductInput(ctx, prepared.profile.Rearm(), diagnostics.Display.Width)
 		}
@@ -360,13 +378,24 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}
 		var inputGuard productInputGuard = guard
-		if worker != nil {
+		if worker != nil || receiver != nil {
 			inputGuard = workerOwnedPressGuard{}
 		}
-		guarded := &guardedProductInput{InputBoundaryPort: input, guard: inputGuard, log: log, geometry: checkGeometry, protected: protectedActive, stopProtected: stopProtected}
+		var platformInput agent.InputBoundaryPort = input
+		if receiver != nil {
+			platformInput = receiver
+			go func() {
+				select {
+				case <-receiver.Done():
+					cancelCause(errors.New("Wayland remote input closed"))
+				case <-ctx.Done():
+				}
+			}()
+		}
+		guarded := &guardedProductInput{InputBoundaryPort: platformInput, guard: inputGuard, log: log, geometry: checkGeometry, protected: protectedActive, stopProtected: stopProtected}
 		var boundaryInput agent.InputBoundaryPort = guarded
 		var authorizer peer.LeaseAuthorizer = productAuthorizer{policy}
-		if pointer != nil {
+		if pointer != nil && receiver == nil {
 			authorizer = pointerSourceOnly{}
 		}
 		runSession := agent.RunSession
@@ -379,7 +408,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}
 		if reporter, ok := observer.(interface{ ObserveInputCapabilities(string, bool) }); ok {
-			reporter.ObserveInputCapabilities(fingerprint, pointer == nil)
+			reporter.ObserveInputCapabilities(fingerprint, pointer == nil || receiver != nil)
 		}
 		return agent.RunSupervisor(ctx, agent.SupervisorConfig{Session: config, Backoff: backoff, Now: time.Now, Wait: network.Wait, Observer: observer}, agent.SupervisorDependencies{
 			Source: source, Hook: sessionHook, Input: boundaryInput, Effects: agent.RuntimeEffects{}, Authorizer: authorizer, RunSession: runSession,

@@ -60,6 +60,20 @@
   let updatesDlg;
   let settingsDlg;
   let settingsOpen = $state(false);
+  let inboundControl;
+  let inboundBusy = $state(false);
+  let inboundFailed = $state(false);
+  async function setInboundControl(allow) {
+    const peer = selectedPeer;
+    if (!inboundControl || inboundBusy || busy || snapshot.state !== 'LOCAL' || !peer) return;
+    inboundBusy = true;
+    inboundFailed = false;
+    try {
+      if (await inboundControl(peer.fingerprint, allow) !== true) inboundFailed = true;
+      await run('refresh');
+    } catch { if (!disposed) inboundFailed = true; }
+    finally { if (!disposed) inboundBusy = false; }
+  }
   let appSettingsCode = $state('checking');
   let releaseState = $state('IDLE');
   let releasePreferences = $state(emptyAppSettings());
@@ -268,6 +282,7 @@
         const { Call, Window, Events } = await import(/* @vite-ignore */ '/wails/runtime.js');
         if (disposed) return;
         const name = 'github.com/0disoft/krasis/internal/workspacehost.WorkspaceService.';
+        if (linux) inboundControl = (fp, allow) => Call.ByName(name + 'SetInboundControl', fp, allow);
         syncTrayLocale = createTrayLocaleSync(value => Call.ByName(name+'SetTrayLocale', value), failed => { if (!disposed) trayLocaleFailed = failed; });
         windowRuntime = Window;
         for (const event of ['common:WindowMaximise','common:WindowUnMaximise','common:WindowFocus','common:WindowLostFocus']) {
@@ -452,6 +467,16 @@
     </section>
 {#if !linux}    <section class="settings-section"><KeyboardPanel peer={selected} {locale} active={settingsOpen} /></section>{/if}
 {#if !linux}    <section class="settings-section"><h3>{t('app_settings')}</h3><AppSettings {locale} active={settingsOpen} onStatus={(code, state, preferences, readyGeneration) => { appSettingsCode = code; releaseState = state; releasePreferences = preferences; readyReleaseGeneration = readyGeneration; }} /></section>{/if}
+    {#if linux && selectedPeer}
+      <section class="settings-section">
+        <h3>{t('inbound_control')}</h3>
+        <label><input type="checkbox" checked={selectedPeer.allowInboundControl === true}
+          disabled={busy || inboundBusy || snapshot.state !== 'LOCAL'}
+          onchange={e => { const allowed = e.currentTarget.checked; e.currentTarget.checked = selectedPeer.allowInboundControl === true; void setInboundControl(allowed); }} /> {t('inbound_allow').replace('{device}', () => selectedPeer.alias)}</label>
+        <p>{t(snapshot.state === 'LOCAL' ? 'inbound_permission' : 'inbound_disconnect_first')}</p>
+        {#if inboundFailed}<p role="alert">{t('inbound_failed')}</p>{/if}
+      </section>
+    {/if}
     <section class="settings-section"><label class="language-setting">{t('language')}<select bind:value={locale}><option value="ko">한국어</option><option value="en">English</option></select></label>{#if trayLocaleFailed}<p role="status">{t('tray_locale_failed')}</p>{/if}</section>
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => settingsDlg.close()}>{t('close')}</button></div>

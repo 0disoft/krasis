@@ -293,6 +293,15 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			return
 		}
 		writeJSON(response, http.StatusOK, value)
+	case "/v1/trust/inbound":
+		setter, ok := handler.operations.(interface {
+			SetInboundControl(context.Context, OperationRequest) (OperationResult, error)
+		})
+		if !ok {
+			writeMethodNotAllowed(response)
+			return
+		}
+		handler.operation(response, request, "trust-inbound", setter.SetInboundControl)
 	case "/v1/trust/revoke":
 		handler.operation(response, request, "trust-revoke", handler.operations.RevokeTrust)
 	case "/v1/topology":
@@ -407,6 +416,10 @@ func validateOperationRequest(kind string, value OperationRequest) error {
 			}
 		default:
 			return errors.New("pairing action is invalid")
+		}
+	case "trust-inbound":
+		if !validFingerprint(value.Fingerprint) || value.PeerAlias != "" || value.PairingAction != "" || value.PairingID != "" || value.ConfirmationCode != "" || value.AllowInboundControl == nil {
+			return errors.New("trust inbound request is invalid")
 		}
 	case "trust-revoke":
 		if !validFingerprint(value.Fingerprint) || value.PeerAlias != "" || value.PairingAction != "" || value.PairingID != "" || value.ConfirmationCode != "" || value.AllowInboundControl != nil {
