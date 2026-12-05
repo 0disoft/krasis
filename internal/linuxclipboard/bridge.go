@@ -187,9 +187,10 @@ func (p *pump) stepForPeer(ctx context.Context, client api, native clipboard, ex
 	if !validReceipt(result.Value.ID) {
 		return errors.New("invalid clipboard receipt")
 	}
-	if err = validateValue(result.Value); err == nil {
+	value, err := prepareIncomingValue(ctx, result.Value)
+	if err == nil {
 		var installed observation
-		installed, err = native.write(ctx, current.revision, result.Value)
+		installed, err = native.write(ctx, current.revision, value)
 		if err == nil {
 			p.revision, p.pendingAck = installed.revision, result.Value.ID
 			// Do not apply again if the ACK response is lost. The next tick only
