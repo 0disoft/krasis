@@ -317,3 +317,37 @@ func TestClipboardPortalRedactsTokenWhenSelectionFails(t *testing.T) {
 		t.Fatal("session misreported or leaked a token")
 	}
 }
+
+func TestPortalClipboardCanWorkWithoutPrivatePersistenceStorage(t *testing.T) {
+	selected := make(chan options, 1)
+	ctx := newPortalFixture(t, 2, &portalFixture{
+		onSelect: func(opts options) *dbus.Error { selected <- opts; return nil },
+		startResult: func() (uint32, options) {
+			values := clipboardGrant("")
+			values["streams"] = dbus.MakeVariant([]struct {
+				ID    uint32
+				Props options
+			}{})
+			return 0, values
+		},
+	})
+	root := privateTokenRoot(t)
+	if err := os.Chmod(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var warnings []error
+	p, err := openPortal(ctx, root, func(err error) { warnings = append(warnings, err) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.close()
+	if opts := <-selected; len(opts) != 1 || opts["types"].Value() != uint32(0) {
+		t.Fatal("requested persistence without a secure token directory")
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0].Error(), "private storage unavailable") {
+		t.Fatal("missing persistence notification")
+	}
+	if _, err := os.Stat(filepath.Join(root, clipboardRestoreFile)); !os.IsNotExist(err) {
+		t.Fatal("unexpected persisted credential", err)
+	}
+}
