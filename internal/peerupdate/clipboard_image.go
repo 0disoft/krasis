@@ -75,6 +75,20 @@ func clipboardDIBLayout(data []byte) (dibLayout, bool) {
 	if declaredBytes != 0 && declaredBytes < pixelBytes {
 		return dibLayout{}, false
 	}
+	// Windows can synthesize CF_DIBV5 from a legacy CF_DIB by copying
+	// its three bit masks into the V5 header without removing the legacy
+	// copy in front of the pixels. Recognize that exact opaque sRGB layout
+	// rather than interpreting the duplicate masks as the first pixels.
+	if header == 124 && bits == 32 && compression == 3 && offset == 124 &&
+		declaredBytes == pixelBytes && int64(len(data)) == offset+12+pixelBytes &&
+		binary.LittleEndian.Uint32(data[40:44]) == 0x00ff0000 &&
+		binary.LittleEndian.Uint32(data[44:48]) == 0x0000ff00 &&
+		binary.LittleEndian.Uint32(data[48:52]) == 0x000000ff &&
+		binary.LittleEndian.Uint32(data[52:56]) == 0 &&
+		binary.LittleEndian.Uint32(data[56:60]) == 0x73524742 &&
+		bytes.Equal(data[40:52], data[124:136]) {
+		offset += 12
+	}
 	pixelEnd := offset + max(pixelBytes, declaredBytes)
 	if pixelEnd > int64(len(data)) {
 		return dibLayout{}, false

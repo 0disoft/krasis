@@ -72,3 +72,48 @@ func TestDecodeClipboardDIBRejectsInvalidLayoutAndMasks(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeWindowsSynthesizedClipboardDIBV5(t *testing.T) {
+	header := dibHeader(124, 2, 2, 32, 3)
+	binary.LittleEndian.PutUint32(header[20:], 16)
+	for i, mask := range []uint32{0x00ff0000, 0x0000ff00, 0x000000ff, 0, 0x73524742} {
+		binary.LittleEndian.PutUint32(header[40+i*4:], mask)
+	}
+	pixels := []byte{
+		219, 91, 40, 255, 30, 181, 250, 255, // bottom row
+		219, 91, 40, 255, 219, 91, 40, 255, // top row
+	}
+	for _, tc := range []struct {
+		name   string
+		prefix []byte
+		suffix []byte
+	}{
+		{"normal inline masks", nil, nil},
+		{"normal with unrelated tail bytes", nil, make([]byte, 12)},
+		{"Windows synthesized V5 additional legacy masks", header[40:52], nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			packed := append(append([]byte(nil), header...), tc.prefix...)
+			packed = append(append(packed, pixels...), tc.suffix...)
+			if !ValidClipboardImage("dib", packed) {
+				t.Fatal("DIB rejected before transfer")
+			}
+			got, err := DecodeClipboardDIB(t.Context(), packed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fill := color.NRGBA{40, 91, 219, 255}
+			for y := 0; y < 2; y++ {
+				for x := 0; x < 2; x++ {
+					want := fill
+					if x == 1 && y == 1 {
+						want = color.NRGBA{250, 181, 30, 255}
+					}
+					if pixel := got.NRGBAAt(x, y); pixel != want {
+						t.Errorf("pixel (%d,%d) = %v, want %v", x, y, pixel, want)
+					}
+				}
+			}
+		})
+	}
+}
