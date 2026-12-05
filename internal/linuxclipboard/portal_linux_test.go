@@ -8,22 +8,30 @@ import (
 	"image/png"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/godbus/dbus/v5/prop"
 )
 
 type portalFixture struct {
-	conn  *dbus.Conn
-	files map[string]dbus.UnixFD
+	conn        *dbus.Conn
+	files       map[string]dbus.UnixFD
+	onSelect    func(options) *dbus.Error
+	startResult func() (uint32, options)
 }
 
 const fixtureSession = dbus.ObjectPath("/org/freedesktop/portal/desktop/session/krasis/test")
 
 func (f *portalFixture) reply(name string, values options) (dbus.ObjectPath, *dbus.Error) {
+	return f.respond(name, 0, values)
+}
+func (f *portalFixture) respond(name string, code uint32, values options) (dbus.ObjectPath, *dbus.Error) {
 	path := dbus.ObjectPath("/org/freedesktop/portal/desktop/request/krasis/" + name)
-	if err := f.conn.Emit(path, "org.freedesktop.portal.Request.Response", uint32(0), values); err != nil {
+	if err := f.conn.Emit(path, "org.freedesktop.portal.Request.Response", code, values); err != nil {
 		return "", dbus.MakeFailedError(err)
 	}
 	return path, nil
@@ -35,10 +43,19 @@ func (f *portalFixture) SelectDevices(path dbus.ObjectPath, opts options) (dbus.
 	if path != fixtureSession || opts["types"].Value() != uint32(0) {
 		return "", dbus.NewError("org.test.Invalid", nil)
 	}
+	if f.onSelect != nil {
+		if err := f.onSelect(opts); err != nil {
+			return "", err
+		}
+	}
 	return f.reply("select", options{})
 }
 func (f *portalFixture) Start(path dbus.ObjectPath, parent string, opts options) (dbus.ObjectPath, *dbus.Error) {
-	return f.reply("start", options{"clipboard_enabled": dbus.MakeVariant(true)})
+	if f.startResult != nil {
+		code, values := f.startResult()
+		return f.respond("start", code, values)
+	}
+	return f.reply("start", clipboardGrant(""))
 }
 func (f *portalFixture) RequestClipboard(path dbus.ObjectPath, opts options) *dbus.Error { return nil }
 func (f *portalFixture) SelectionRead(path dbus.ObjectPath, mime string) (dbus.UnixFD, *dbus.Error) {
@@ -51,13 +68,14 @@ func (f *portalFixture) SelectionRead(path dbus.ObjectPath, mime string) (dbus.U
 
 // A private session bus exercises actual D-Bus variants, signal order and fd
 // passing. It cannot contact the user's desktop or read its clipboard.
-func TestPortalClipboardSelection(t *testing.T) {
+func newPortalFixture(t *testing.T, version uint32, f *portalFixture) context.Context {
+	t.Helper()
 	daemon, err := exec.LookPath("dbus-daemon")
 	if err != nil {
 		t.Skip("private D-Bus unavailable")
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 8*time.Second)
-	defer stop()
+	t.Cleanup(stop)
 	cmd := exec.CommandContext(ctx, daemon, "--session", "--nofork", "--print-address=1")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -66,7 +84,7 @@ func TestPortalClipboardSelection(t *testing.T) {
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { stop(); cmd.Wait() }()
+	t.Cleanup(func() { stop(); _ = cmd.Wait() })
 	address, err := bufio.NewReader(stdout).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
@@ -76,15 +94,40 @@ func TestPortalClipboardSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer bus.Close()
+	t.Cleanup(func() { _ = bus.Close() })
 	if _, err = bus.RequestName(desktop, dbus.NameFlagDoNotQueue); err != nil {
 		t.Fatal(err)
 	}
-	var pngBytes bytes.Buffer
-	if err = png.Encode(&pngBytes, image.NewRGBA(image.Rect(0, 0, 2, 1))); err != nil {
+	f.conn = bus
+	for _, iface := range []string{remoteDesktop, "org.freedesktop.portal.Clipboard"} {
+		if err = bus.Export(f, portalPath, iface); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = prop.Export(bus, portalPath, prop.Map{
+		remoteDesktop: {"version": &prop.Prop{Value: version}},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	f := &portalFixture{bus, map[string]dbus.UnixFD{}}
+	return ctx
+}
+
+func clipboardGrant(token string) options {
+	values := options{"clipboard_enabled": dbus.MakeVariant(true), "devices": dbus.MakeVariant(uint32(0))}
+	if token != "" {
+		values["restore_token"] = dbus.MakeVariant(token)
+	}
+	return values
+}
+
+func TestPortalClipboardSelection(t *testing.T) {
+	f := &portalFixture{files: map[string]dbus.UnixFD{}}
+	ctx := newPortalFixture(t, 2, f)
+	bus := f.conn
+	var pngBytes bytes.Buffer
+	if err := png.Encode(&pngBytes, image.NewRGBA(image.Rect(0, 0, 2, 1))); err != nil {
+		t.Fatal(err)
+	}
 	samples := map[string][]byte{textMime: []byte("두 노트북"), "image/png": pngBytes.Bytes()}
 	for mime, b := range samples {
 		// Portal transfers use pipes so that budgets and cancellation can stop I/O.
@@ -99,12 +142,7 @@ func TestPortalClipboardSelection(t *testing.T) {
 		w.Close()
 		f.files[mime] = dbus.UnixFD(r.Fd())
 	}
-	for _, iface := range []string{"org.freedesktop.portal.RemoteDesktop", "org.freedesktop.portal.Clipboard"} {
-		if err = bus.Export(f, portalPath, iface); err != nil {
-			t.Fatal(err)
-		}
-	}
-	p, err := openPortal(ctx)
+	p, err := openPortal(ctx, privateTokenRoot(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,5 +171,149 @@ func TestPortalClipboardSelection(t *testing.T) {
 		if _, err = p.read(ctx, before.revision); err != ErrChanged {
 			t.Fatal("stale selection accepted", err)
 		}
+	}
+}
+
+func privateTokenRoot(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "Krasis")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+const testRestoreOne = "11111111-1111-4111-8111-111111111111"
+const testRestoreTwo = "22222222-2222-4222-8222-222222222222"
+
+func TestPortalClipboardRestoresAndRotatesAcrossConnections(t *testing.T) {
+	type reply struct {
+		code   uint32
+		values options
+	}
+	starts := make(chan reply, 1)
+	selected := make(chan options, 1)
+	f := &portalFixture{
+		onSelect:    func(opts options) *dbus.Error { selected <- opts; return nil },
+		startResult: func() (uint32, options) { result := <-starts; return result.code, result.values },
+	}
+	ctx := newPortalFixture(t, 2, f)
+	root := privateTokenRoot(t)
+	file := filepath.Join(root, clipboardRestoreFile)
+	for _, tc := range []struct {
+		name, sent, granted, saved string
+		deny                       bool
+	}{
+		{name: "initial approval", granted: testRestoreOne, saved: testRestoreOne},
+		{name: "replacement agent", sent: testRestoreOne, granted: testRestoreTwo, saved: testRestoreTwo},
+		{name: "portal declines restored permission", sent: testRestoreTwo, deny: true},
+		{name: "new approval without persistence"},
+		{name: "portal emits invalid replacement", granted: "invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := reply{values: clipboardGrant(tc.granted)}
+			if tc.deny {
+				result = reply{code: 1, values: options{}}
+			}
+			starts <- result
+			p, err := openPortal(ctx, root, nil)
+			if tc.deny == (err == nil) {
+				t.Fatalf("unexpected portal outcome: %v", err)
+			}
+			if p != nil {
+				p.close()
+			}
+			opts := <-selected
+			sent, _ := opts["restore_token"].Value().(string)
+			if opts["persist_mode"].Value() != uint32(2) || opts["types"].Value() != uint32(0) || sent != tc.sent {
+				t.Fatal("unexpected persistence or device options")
+			}
+			data, err := os.ReadFile(file)
+			if tc.saved == "" {
+				if !os.IsNotExist(err) {
+					t.Fatal("unapproved, invalid, or consumed token remained on disk")
+				}
+				return
+			}
+			if err != nil || string(data) != tc.saved {
+				t.Fatal("portal did not persist the latest token", err)
+			}
+			info, err := os.Stat(file)
+			if err != nil || info.Mode().Perm() != 0o600 {
+				t.Fatal("token file is not owner-only", err)
+			}
+		})
+	}
+}
+
+func TestPortalClipboardRejectsBroaderGrant(t *testing.T) {
+	for _, kind := range []string{"devices", "streams", "malformed devices", "malformed streams", "clipboard not allowed"} {
+		t.Run(kind, func(t *testing.T) {
+			values := clipboardGrant(testRestoreOne)
+			switch kind {
+			case "devices":
+				values["devices"] = dbus.MakeVariant(uint32(3))
+			case "streams":
+				values["streams"] = dbus.MakeVariant([]struct {
+					ID    uint32
+					Props options
+				}{{23, options{}}})
+			case "malformed devices":
+				values["devices"] = dbus.MakeVariant("0")
+			case "malformed streams":
+				values["streams"] = dbus.MakeVariant([]string{})
+			case "clipboard not allowed":
+				values["clipboard_enabled"] = dbus.MakeVariant(false)
+			}
+			ctx := newPortalFixture(t, 2, &portalFixture{startResult: func() (uint32, options) { return 0, values }})
+			root := privateTokenRoot(t)
+			p, err := openPortal(ctx, root, nil)
+			if p != nil || err == nil {
+				t.Fatal("unexpected grant accepted")
+			}
+			if _, err := os.Stat(filepath.Join(root, clipboardRestoreFile)); !os.IsNotExist(err) {
+				t.Fatal("unexpected grant persisted", err)
+			}
+		})
+	}
+}
+
+func TestPortalClipboardOldVersionDoesNotUsePersistence(t *testing.T) {
+	selected := make(chan options, 1)
+	ctx := newPortalFixture(t, 1, &portalFixture{
+		onSelect:    func(opts options) *dbus.Error { selected <- opts; return nil },
+		startResult: func() (uint32, options) { return 0, clipboardGrant(testRestoreTwo) },
+	})
+	root := privateTokenRoot(t)
+	file := filepath.Join(root, clipboardRestoreFile)
+	if err := os.WriteFile(file, []byte(testRestoreOne), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := openPortal(ctx, root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.close()
+	if opts := <-selected; len(opts) != 1 || opts["types"].Value() != uint32(0) {
+		t.Fatal("old portal received persistence options")
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != testRestoreOne {
+		t.Fatal("old portal modified saved permission", err)
+	}
+}
+
+func TestClipboardPortalRedactsTokenWhenSelectionFails(t *testing.T) {
+	ctx := newPortalFixture(t, 2, &portalFixture{
+		onSelect: func(opts options) *dbus.Error {
+			return dbus.NewError("org.test.SelectError", []any{opts["restore_token"].Value()})
+		},
+	})
+	root := privateTokenRoot(t)
+	file := filepath.Join(root, clipboardRestoreFile)
+	if err := os.WriteFile(file, []byte(testRestoreOne), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := openPortal(ctx, root, nil); p != nil || err == nil || strings.Contains(err.Error(), testRestoreOne) {
+		t.Fatal("session misreported or leaked a token")
 	}
 }

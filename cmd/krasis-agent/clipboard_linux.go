@@ -22,7 +22,7 @@ func startDesktopServices(parent context.Context, base string) func() {
 			return
 		}
 		if wininput.IsWaylandSession() {
-			linuxclipboard.RunWayland(ctx, paths.Control, func(err error) { fmt.Fprintln(os.Stderr, "clipboard_unavailable:", err) })
+			linuxclipboard.RunWayland(ctx, paths.Control, paths.Root, func(err error) { fmt.Fprintln(os.Stderr, "clipboard_portal:", err) })
 			return
 		}
 		for ctx.Err() == nil {
