@@ -150,6 +150,16 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 	operations.localAppData = localAppData
 	if dependencies.productAdapters {
 		lifecycle.SetSessionTransitionHandler(operations.handleProtectedTransition)
+		operations.inputGate = lifecycle.InputGate()
+		if operations.inputGate != nil {
+			operations.inputGate.SetObserver(func(ready bool) {
+				code := "desktop_input_monitor_unavailable"
+				if ready {
+					code = "desktop_input_monitor_recovered"
+				}
+				dependencies.log.Event(code)
+			})
+		}
 		operations.preflight = func(alias string) error { _, err := prepareProductConnection(identities, trust, alias); return err }
 		operations.credentials = identities
 		updates, updateErr := peerupdate.Open(paths.Root, localapi.AgentGeneration)

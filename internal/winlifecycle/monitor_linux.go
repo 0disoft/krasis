@@ -26,6 +26,8 @@ const (
 	busName                             = "org.freedesktop.DBus"
 	busPath             dbus.ObjectPath = "/org/freedesktop/DBus"
 	linuxCallBudget                     = 2 * time.Second
+	linuxSafetyPoll                     = 15 * time.Second
+	linuxSafetyRetry                    = time.Second
 )
 
 type loginBus interface {
@@ -41,6 +43,7 @@ type loginBus interface {
 type LinuxMonitor struct {
 	bus              loginBus
 	locker           *desktopLocker
+	input            *agentlifecycle.InputGate
 	owner, sessionID string
 	session          dbus.ObjectPath
 	uid              uint32
@@ -60,7 +63,7 @@ func StartMonitor() (agentlifecycle.Monitor, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Linux lifecycle requires the system logind bus: %w", err)
 	}
-	monitor, err := startLinuxMonitor(ctx, bus, os.Getenv("XDG_SESSION_ID"), uint32(os.Getpid()), uint32(os.Geteuid()), os.Getenv("DBUS_SESSION_BUS_ADDRESS"))
+	monitor, err := startLinuxMonitorWithInput(ctx, bus, os.Getenv("XDG_SESSION_ID"), uint32(os.Getpid()), uint32(os.Geteuid()), os.Getenv("DBUS_SESSION_BUS_ADDRESS"), agentlifecycle.NewInputGate())
 	if err != nil {
 		_ = bus.close()
 		return nil, err
@@ -69,7 +72,11 @@ func StartMonitor() (agentlifecycle.Monitor, error) {
 }
 
 func startLinuxMonitor(ctx context.Context, bus loginBus, sessionID string, pid, uid uint32, sessionBusAddress string) (*LinuxMonitor, error) {
-	m := &LinuxMonitor{bus: bus, uid: uid, events: make(chan agentlifecycle.Event, 16), done: make(chan struct{})}
+	return startLinuxMonitorWithInput(ctx, bus, sessionID, pid, uid, sessionBusAddress, nil)
+}
+
+func startLinuxMonitorWithInput(ctx context.Context, bus loginBus, sessionID string, pid, uid uint32, sessionBusAddress string, input *agentlifecycle.InputGate) (*LinuxMonitor, error) {
+	m := &LinuxMonitor{bus: bus, input: input, uid: uid, events: make(chan agentlifecycle.Event, 16), done: make(chan struct{})}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	fail := func(err error) (*LinuxMonitor, error) {
 		m.cancel()
@@ -137,6 +144,8 @@ func startLinuxMonitor(ctx context.Context, bus loginBus, sessionID string, pid,
 	if state != "" {
 		m.initial = state
 		m.events <- state
+	} else if m.input != nil {
+		m.input.SetReady(true)
 	}
 	go m.run()
 	return m, nil
@@ -197,8 +206,9 @@ func probeLinuxSession(startContext, cancelContext context.Context, bus loginBus
 	return ready, nil
 }
 
-func (m *LinuxMonitor) Events() <-chan agentlifecycle.Event { return m.events }
-func (m *LinuxMonitor) Done() <-chan struct{}               { return m.done }
+func (m *LinuxMonitor) Events() <-chan agentlifecycle.Event  { return m.events }
+func (m *LinuxMonitor) InputGate() *agentlifecycle.InputGate { return m.input }
+func (m *LinuxMonitor) Done() <-chan struct{}                { return m.done }
 func (m *LinuxMonitor) Close() error {
 	if m == nil {
 		return nil
@@ -281,6 +291,12 @@ func sessionEvent(p map[string]dbus.Variant) (agentlifecycle.Event, error) {
 }
 
 func (m *LinuxMonitor) run() {
+	timer := time.NewTimer(linuxSafetyPoll)
+	defer timer.Stop()
+	m.watch(timer.C, func(delay time.Duration) { timer.Reset(delay) })
+}
+
+func (m *LinuxMonitor) watch(tick <-chan time.Time, schedule func(time.Duration)) {
 	defer close(m.done)
 	defer close(m.events)
 	defer m.cancel()
@@ -288,10 +304,12 @@ func (m *LinuxMonitor) run() {
 	if m.locker != nil {
 		defer func() { m.err = errors.Join(m.err, m.locker.close()) }()
 	}
+	if m.input != nil {
+		defer m.input.Close()
+	}
 	// Signals provide immediate revocation; periodic authoritative reads also
 	// catch invalidated properties and a session silently disappearing.
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
+	recovering := false
 	var lockerSignals <-chan *dbus.Signal
 	var lockerDone <-chan struct{}
 	if m.locker != nil {
@@ -326,12 +344,28 @@ func (m *LinuxMonitor) run() {
 				return
 			}
 			event, err = m.locker.signalEvent(signal)
-		case <-ticker.C:
+		case <-tick:
 			event, err = m.sessionState(m.ctx)
 			if err == nil && event == "" {
-				// A locker can stall while acquiring its grab, before publishing
-				// ActiveChanged. A failed bounded read must also revoke input.
+				// A locker can stall before publishing ActiveChanged. A failed
+				// read immediately retires input but need not stop the local API.
 				event, err = m.locker.state(m.ctx)
+				if m.input != nil && err != nil && m.ctx.Err() == nil {
+					m.input.SetReady(false)
+					recovering = true
+					schedule(linuxSafetyRetry)
+					continue
+				}
+			}
+			if recovering && err == nil && event == "" && m.ctx.Err() == nil &&
+				len(m.bus.signals()) == 0 && len(lockerSignals) == 0 && !monitorEnded(m.bus.done()) && !monitorEnded(lockerDone) {
+				m.input.SetReady(true)
+				recovering = false
+			}
+			if recovering {
+				schedule(linuxSafetyRetry)
+			} else {
+				schedule(linuxSafetyPoll)
 			}
 		}
 		if err != nil {
@@ -341,6 +375,9 @@ func (m *LinuxMonitor) run() {
 			return
 		}
 		if event != "" {
+			if m.input != nil {
+				m.input.SetReady(false)
+			}
 			select {
 			case m.events <- event:
 			default:
@@ -348,6 +385,15 @@ func (m *LinuxMonitor) run() {
 				return
 			}
 		}
+	}
+}
+
+func monitorEnded(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
 	}
 }
 

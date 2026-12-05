@@ -64,6 +64,14 @@ func (owner *Owner) Context() context.Context {
 	return owner.context
 }
 
+// InputGate returns the platform's recoverable input-only lifecycle boundary.
+func (owner *Owner) InputGate() *InputGate {
+	if monitor, ok := owner.monitor.(interface{ InputGate() *InputGate }); ok {
+		return monitor.InputGate()
+	}
+	return nil
+}
+
 func (owner *Owner) Event() Event {
 	if owner == nil {
 		return ""

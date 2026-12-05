@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
+	"github.com/0disoft/krasis/internal/agentlifecycle"
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/crashguard"
 	"github.com/0disoft/krasis/internal/localapi"
@@ -53,6 +54,7 @@ type Operations struct {
 	stopAgent              context.CancelCauseFunc
 	identity               productidentity.PublicIdentity
 	runner                 SessionRunner
+	inputGate              *agentlifecycle.InputGate
 	preflight              func(string) error
 	credentials            *productidentity.Store
 	pairing                PairWorkflow

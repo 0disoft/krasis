@@ -79,6 +79,9 @@ func init() {
 	}
 	allowed["protected_input_detected"] = true
 	allowed["protected_input_reconnecting"] = true
+	for _, code := range []string{"desktop_input_monitor_unavailable", "desktop_input_monitor_recovered", "desktop_input_monitor_reconnecting"} {
+		allowed[code] = true
+	}
 	allowed["session_trust_reconnecting"] = true
 	allowed["protected_input_inspection_failed"] = true
 	allowed["protected_inspection_reconnecting"] = true
