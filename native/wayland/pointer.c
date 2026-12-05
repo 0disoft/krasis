@@ -1,5 +1,7 @@
 // Pointer and keyboard InputCapture client. The resident owns peer trust and leases.
 // stdin/stdout are private pipes to the resident, never a network listener.
+#define _GNU_SOURCE
+#include <dlfcn.h>
 #include <glib-unix.h>
 #include <libei.h>
 #include <libportal/inputcapture.h>
@@ -8,7 +10,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "restore-token.h"
 
+static struct {
+    int (*version)(XdpPortal *, GCancellable *, GError **);
+    void (*create)(XdpPortal *, GCancellable *, GAsyncReadyCallback, gpointer);
+    XdpInputCaptureSession *(*create_finish)(XdpPortal *, GAsyncResult *, GError **);
+    void (*set_persistence)(XdpInputCaptureSession *, guint);
+    void (*set_token)(XdpInputCaptureSession *, const char *);
+    const char *(*get_token)(XdpInputCaptureSession *);
+    void (*start)(XdpInputCaptureSession *, XdpParent *, XdpInputCapability,
+                  GCancellable *, GAsyncReadyCallback, gpointer);
+    gboolean (*start_finish)(XdpInputCaptureSession *, GAsyncResult *, GError **);
+} capture_v2;
+static const XdpInputCapability capture_devices = XDP_INPUT_CAPABILITY_POINTER | XDP_INPUT_CAPABILITY_KEYBOARD;
+static char *token_path;
 static XdpInputCaptureSession *session;
 static struct ei *receiver;
 static guint width, height, activation;
@@ -243,9 +259,8 @@ static void configure_barrier(void) {
                                                   GINT_TO_POINTER(configure_for_enable));
 }
 
-static void session_ready(GObject *source, GAsyncResult *res, gpointer unused) {
+static void session_ready(void) {
     GError *error = NULL;
-    session = xdp_portal_create_input_capture_session_finish(XDP_PORTAL(source), res, &error);
     if (report_permission)
         puts("permission_finished 0 0");
     if (!session)
@@ -272,6 +287,46 @@ static void session_ready(GObject *source, GAsyncResult *res, gpointer unused) {
     g_unix_fd_add(ei_get_fd(receiver), G_IO_IN | G_IO_ERR | G_IO_HUP, dispatch_ei, NULL);
     configure_barrier();
 }
+static void capture_v1_ready(GObject *source, GAsyncResult *result, gpointer unused) {
+    session = xdp_portal_create_input_capture_session_finish(XDP_PORTAL(source), result, NULL);
+    session_ready();
+}
+
+static void capture_v2_started(GObject *source, GAsyncResult *result, gpointer unused) {
+    if (!capture_v2.start_finish(session, result, NULL))
+        fail("input capture permission denied or unavailable");
+    save_restore_token(token_path, capture_v2.get_token(session));
+    session_ready();
+}
+
+static void capture_v2_created(GObject *source, GAsyncResult *result, gpointer unused) {
+    session = capture_v2.create_finish(XDP_PORTAL(source), result, NULL);
+    if (!session)
+        fail("cannot create input capture session");
+    g_autofree char *previous = load_restore_token(token_path);
+    if (token_path)
+        capture_v2.set_persistence(session, 2); // persist until revoked in the portal
+    if (previous)
+        capture_v2.set_token(session, previous);
+    if (report_permission)
+        puts("permission_pending 0 0");
+    capture_v2.start(session, NULL, capture_devices, NULL, capture_v2_started, NULL);
+}
+
+static gboolean supports_capture_v2(XdpPortal *portal) {
+    capture_v2.version = dlsym(RTLD_DEFAULT, "xdp_portal_get_input_capture_version_sync");
+    capture_v2.create = dlsym(RTLD_DEFAULT, "xdp_portal_create_input_capture_session2");
+    capture_v2.create_finish = dlsym(RTLD_DEFAULT, "xdp_portal_create_input_capture_session2_finish");
+    capture_v2.set_persistence = dlsym(RTLD_DEFAULT, "xdp_input_capture_session_set_session_persistence");
+    capture_v2.set_token = dlsym(RTLD_DEFAULT, "xdp_input_capture_session_set_restore_token");
+    capture_v2.get_token = dlsym(RTLD_DEFAULT, "xdp_input_capture_session_get_restore_token");
+    capture_v2.start = dlsym(RTLD_DEFAULT, "xdp_input_capture_session_start");
+    capture_v2.start_finish = dlsym(RTLD_DEFAULT, "xdp_input_capture_session_start_finish");
+    return capture_v2.version && capture_v2.create && capture_v2.create_finish && capture_v2.set_persistence &&
+           capture_v2.set_token && capture_v2.get_token && capture_v2.start && capture_v2.start_finish &&
+           capture_v2.version(portal, NULL, NULL) >= 2;
+}
+
 int main(int argc, char **argv) {
     if (argc != 3 || (strcmp(argv[1], "LEFT") && strcmp(argv[1], "RIGHT")))
         return 2;
@@ -286,10 +341,14 @@ int main(int argc, char **argv) {
     g_io_add_watch(in, G_IO_IN | G_IO_HUP | G_IO_ERR, command, NULL);
     XdpPortal *portal = xdp_portal_new();
     report_permission = g_strcmp0(g_getenv("KRASIS_WAYLAND_REPORT_PERMISSION"), "1") == 0;
-    if (report_permission)
-        puts("permission_pending 0 0");
-    xdp_portal_create_input_capture_session(portal, NULL, XDP_INPUT_CAPABILITY_POINTER | XDP_INPUT_CAPABILITY_KEYBOARD, NULL,
-                                            session_ready, NULL);
+    if (supports_capture_v2(portal)) {
+        token_path = restore_path("wayland-capture.restore");
+        capture_v2.create(portal, NULL, capture_v2_created, NULL);
+    } else {
+        if (report_permission)
+            puts("permission_pending 0 0");
+        xdp_portal_create_input_capture_session(portal, NULL, capture_devices, NULL, capture_v1_ready, NULL);
+    }
     g_main_loop_run(g_main_loop_new(NULL, FALSE));
     return 0;
 }

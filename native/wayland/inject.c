@@ -1,5 +1,6 @@
 // Input-only RemoteDesktop portal client. The resident owns the authenticated
 // lease. This process owns the virtual devices and dies when its pipe closes.
+#define _GNU_SOURCE
 #include <glib-unix.h>
 #include <libei.h>
 #include <libportal/portal.h>
@@ -7,8 +8,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "restore-token.h"
 
 static XdpSession *session;
+static char *token_path;
 static struct ei *sender;
 static struct ei_device *pointer, *buttons, *scroll, *keyboard;
 static unsigned width, height;
@@ -122,6 +125,8 @@ static void started(GObject *source, GAsyncResult *result, gpointer data) {
         (xdp_session_get_devices(session) & (XDP_DEVICE_POINTER | XDP_DEVICE_KEYBOARD)) !=
          (XDP_DEVICE_POINTER | XDP_DEVICE_KEYBOARD))
         failed("keyboard and pointer permission not granted");
+    g_autofree char *token = xdp_session_get_restore_token(session);
+    save_restore_token(token_path, token);
     int fd = xdp_session_connect_to_eis(session, &error);
     sender = ei_new_sender(NULL);
     if (fd < 0 || !sender || ei_setup_backend_fd(sender, fd) != 0)
@@ -144,8 +149,11 @@ int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     g_io_add_watch(g_io_channel_unix_new(0), G_IO_IN | G_IO_ERR | G_IO_HUP, input, NULL);
     XdpPortal *portal = xdp_portal_new();
-    xdp_portal_create_remote_desktop_session(portal, XDP_DEVICE_POINTER | XDP_DEVICE_KEYBOARD,
-        XDP_OUTPUT_NONE, XDP_REMOTE_DESKTOP_FLAG_NONE, XDP_CURSOR_MODE_HIDDEN, NULL, created, NULL);
+    token_path = restore_path("wayland-receiver.restore");
+    g_autofree char *previous = load_restore_token(token_path);
+    xdp_portal_create_remote_desktop_session_full(portal, XDP_DEVICE_POINTER | XDP_DEVICE_KEYBOARD,
+        XDP_OUTPUT_NONE, XDP_REMOTE_DESKTOP_FLAG_NONE, XDP_CURSOR_MODE_HIDDEN,
+        token_path ? XDP_PERSIST_MODE_PERSISTENT : XDP_PERSIST_MODE_NONE, previous, NULL, created, NULL);
     g_main_loop_run(g_main_loop_new(NULL, FALSE));
     return 0;
 }
