@@ -362,6 +362,15 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		geometry := wininput.DisplayGeometry{Count: diagnostics.Display.MonitorCount, Left: diagnostics.Display.Left, Top: diagnostics.Display.Top, Width: diagnostics.Display.Width, Height: diagnostics.Display.Height}
 		checkGeometry := displayGeometryGuard(ctx, geometry, readGeometry, func() { log.Event("lifecycle_display_change"); cancelCause(wininput.ErrDisplayGeometryChanged) })
 		hook := wininput.NewSourceHook(progress)
+		if x11, ok := any(hook).(interface {
+			SetX11InputOrigin(*wininput.InputAdapter)
+			X11LocalSamples() uint64
+		}); ok && pointer == nil {
+			x11.SetX11InputOrigin(input)
+			if probe, ok := observer.(interface{ observeX11LocalSamples(func() uint64) }); ok {
+				probe.observeX11LocalSamples(x11.X11LocalSamples)
+			}
+		}
 		hook.SetPresentationReporter(log.Presentation)
 		hook.SetAdmissionReporter(log.Event)
 		hook.SetBoundaryGuard(checkGeometry)

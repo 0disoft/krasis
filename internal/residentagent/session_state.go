@@ -126,6 +126,17 @@ type sessionObserver struct {
 	retrying   bool
 }
 
+const x11LocalSamplesCode = "x11_local_samples"
+
+func (observer *sessionObserver) observeX11LocalSamples(read func() uint64) {
+	o := observer.operations
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.sessionDone == observer.done && o.root.Err() == nil {
+		o.x11LocalSamples = read
+	}
+}
+
 func (observer *sessionObserver) ObserveInputBackend(protected bool) {
 	operations := observer.operations
 	operations.mu.Lock()

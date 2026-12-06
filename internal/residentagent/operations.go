@@ -65,6 +65,7 @@ type Operations struct {
 	sessionStop          context.CancelCauseFunc
 	sessionTransition    context.CancelCauseFunc
 	sessionSourceRefresh *sourceRefreshSlot
+	x11LocalSamples      func() uint64
 	desktopChanging      bool
 	sessionDone          chan struct{}
 	guardExitDone        <-chan struct{}
@@ -473,6 +474,9 @@ func (operations *Operations) Diagnostics(context.Context) (localapi.Diagnostics
 	for key, value := range operations.counters {
 		counters[key] = value
 	}
+	if operations.x11LocalSamples != nil {
+		counters[x11LocalSamplesCode] = operations.x11LocalSamples()
+	}
 	if operations.log.Failed() {
 		counters["log_incomplete"] = 1
 	}
@@ -554,6 +558,7 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 		}
 		operations.sessionStop = nil
 		operations.sessionDone = nil
+		operations.x11LocalSamples = nil
 		operations.sessionOutcome = nil
 		operations.sessionState = ""
 		operations.inputBackend = "UNKNOWN"

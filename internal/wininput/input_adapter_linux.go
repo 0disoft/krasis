@@ -16,6 +16,31 @@ type linuxInjection struct {
 	desktop        *x11desktop.Desktop
 	releaseDesktop *x11desktop.Desktop // recovery only; never admits new input
 	closed         bool
+	motion         linuxInjectedMotion
+}
+
+// X11's ungrabbed source polls the same server pointer that the inbound
+// adapter moves. A sample must not be taken between injection and recording
+// its position, or a remote return can become a new outbound intent.
+type linuxInjectedMotion struct {
+	mu      sync.Mutex
+	x, y    int32
+	pending bool
+}
+
+func (m *linuxInjectedMotion) record(x, y int32) {
+	m.x, m.y, m.pending = x, y, true
+}
+
+func (m *linuxInjectedMotion) sample(ctx context.Context, d *x11desktop.Desktop, lastX, lastY int32) (x, y, baseX, baseY int32, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	x, y, err = d.Position(ctx)
+	if err == nil && m.pending {
+		lastX, lastY = m.x, m.y
+		m.pending = false
+	}
+	return x, y, lastX, lastY, err
 }
 
 func (p *linuxInjection) get(ctx context.Context) (*x11desktop.Desktop, error) {
@@ -78,7 +103,13 @@ func (p *linuxInjection) MoveWithPosition(ctx context.Context, x, y int32) (int3
 	if err != nil {
 		return 0, 0, err
 	}
-	return d.Move(ctx, x, y)
+	p.motion.mu.Lock()
+	defer p.motion.mu.Unlock()
+	px, py, err := d.Move(ctx, x, y)
+	if err == nil {
+		p.motion.record(px, py)
+	}
+	return px, py, err
 }
 func (p *linuxInjection) Wheel(ctx context.Context, x, y int32) error {
 	d, err := p.get(ctx)
@@ -99,7 +130,13 @@ func (p *linuxInjection) SetCursorPosition(ctx context.Context, x, y int32) erro
 	if err != nil {
 		return err
 	}
-	return d.SetPosition(ctx, x, y)
+	p.motion.mu.Lock()
+	defer p.motion.mu.Unlock()
+	if err = d.SetPosition(ctx, x, y); err != nil {
+		return err
+	}
+	p.motion.record(x, y)
+	return nil
 }
 func (p *linuxInjection) displayGeometry(ctx context.Context) (DisplayGeometry, error) {
 	d, err := p.get(ctx)

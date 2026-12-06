@@ -244,3 +244,96 @@ func TestLinuxReturnHeightAfterEarlyUngrab(t *testing.T) {
 		})
 	}
 }
+
+func TestLinuxInboundCursorMotionDoesNotStartOutboundHandoff(t *testing.T) {
+	if os.Getenv("KRASIS_X11_TEST") != "1" {
+		t.Skip("requires isolated Xvfb")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	d, err := x11desktop.Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	g := d.Dimensions()
+	input, closeInput, err := OpenLinuxInput(ctx, 32, g.Width)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeInput()
+	injection := input.injection.(*linuxInjection)
+	s, err := NewSourceSession(8, &recordingSourceSink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detector, err := control.NewBoundaryDetector(control.BoundaryConfig{
+		Edge: control.ScreenEdgeLeft, ScreenWidth: g.Width, RearmDistance: 32,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emitter, err := control.NewBoundaryIntentEmitter(detector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cx, cy := d.Center()
+	if err := d.SetPosition(ctx, cx, cy); err != nil {
+		t.Fatal(err)
+	}
+	hook := &SourceHook{desktop: d, session: s, root: ctx, lastX: cx, lastY: cy}
+	hook.SetX11InputOrigin(input)
+	tick := func() {
+		t.Helper()
+		if err := hook.tickLocked(ctx, s, emitter); err != nil {
+			t.Fatal(err)
+		}
+	}
+	noIntent := func() {
+		t.Helper()
+		select {
+		case intent := <-emitter.Intents():
+			t.Fatalf("injected cursor motion created an outbound intent: %+v", intent)
+		default:
+		}
+	}
+
+	if err := input.Move(ctx, -cx, 0); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	noIntent()
+	if hook.lastX != 0 {
+		t.Fatalf("remote move did not reach the native left edge: %d", hook.lastX)
+	}
+
+	if err := injection.SetCursorPosition(ctx, cx, cy); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	if err := injection.SetCursorPosition(ctx, 0, cy); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	noIntent()
+
+	// The test client stands in for a physical move after the native
+	// injection, but before the source hook has polled again. Both samples
+	// of the net position are identical, so only the injected baseline can
+	// distinguish this real outward movement from no movement.
+	if err := injection.SetCursorPosition(ctx, cx, cy); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.Move(ctx, -cx, 0); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	select {
+	case intent := <-emitter.Intents():
+		if intent.Edge != control.ScreenEdgeLeft {
+			t.Fatalf("local motion produced the wrong edge: %+v", intent)
+		}
+	default:
+		t.Fatal("local edge motion after injection was lost")
+	}
+}

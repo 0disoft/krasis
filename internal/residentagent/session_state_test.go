@@ -208,3 +208,28 @@ func TestReconnectReasonCountersIgnoreStaleAndStoppingObservers(t *testing.T) {
 		t.Fatal("stale or stopping observer recorded a retry")
 	}
 }
+
+func TestX11LocalSampleCounterBelongsOnlyToCurrentSession(t *testing.T) {
+	o := testOperations(t, nil)
+	done := make(chan struct{})
+	o.sessionDone = done
+	current := &sessionObserver{operations: o, done: done}
+	old := &sessionObserver{operations: o, done: make(chan struct{})}
+	samples := uint64(0)
+	current.observeX11LocalSamples(func() uint64 { return samples })
+	old.observeX11LocalSamples(func() uint64 { return 42 })
+	read := func(want uint64, present bool) {
+		t.Helper()
+		diagnostics, err := o.Diagnostics(t.Context())
+		got, ok := diagnostics.Counters[x11LocalSamplesCode]
+		if got != want || ok != present || err != nil {
+			t.Fatalf("X11 local samples = %d, present=%t, err=%v, want %d, present=%t", got, ok, err, want, present)
+		}
+	}
+	read(0, true)
+	samples = 3
+	read(3, true)
+	o.finishSession(done, &sessionOutcome{}, context.Canceled, true, false)
+	current.observeX11LocalSamples(func() uint64 { return 99 })
+	read(0, false)
+}

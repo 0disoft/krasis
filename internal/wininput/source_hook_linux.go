@@ -9,6 +9,7 @@ import (
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,6 +19,8 @@ const linuxEventBatch = 256
 type SourceHook struct {
 	mu                     sync.Mutex
 	boundaryGuard          func() error
+	injectedMotion         *linuxInjectedMotion
+	localSamples           atomic.Uint64
 	desktop                *x11desktop.Desktop
 	session                *SourceSession
 	root                   context.Context
@@ -36,7 +39,30 @@ func (h *SourceHook) SetPresentationReporter(r SourcePresentationReporter) { h.r
 func (*SourceHook) SetAdmissionReporter(func(string))                      {}
 func (h *SourceHook) SourceCapture() SourceActivation                      { return h }
 func (h *SourceHook) Active() bool                                         { h.mu.Lock(); defer h.mu.Unlock(); return h.active }
-func (h *SourceHook) Activate() error                                      { return h.ActivateProfile(context.Background()) }
+
+// SetX11InputOrigin links the paired X11 injection owner before starting the
+// hook. Wayland and other injection implementations do not use this tracker.
+func (h *SourceHook) SetX11InputOrigin(input *InputAdapter) {
+	if input != nil {
+		if injection, ok := input.injection.(*linuxInjection); ok {
+			h.injectedMotion = &injection.motion
+		}
+	}
+}
+
+// X11LocalSamples counts completed ungrabbed polls, without reporting cursor
+// coordinates or input contents.
+func (h *SourceHook) X11LocalSamples() uint64 { return h.localSamples.Load() }
+
+func (h *SourceHook) sampleLocalPointer(ctx context.Context, d *x11desktop.Desktop) (x, y, baseX, baseY int32, err error) {
+	if h.injectedMotion != nil {
+		return h.injectedMotion.sample(ctx, d, h.lastX, h.lastY)
+	}
+	x, y, err = d.Position(ctx)
+	return x, y, h.lastX, h.lastY, err
+}
+
+func (h *SourceHook) Activate() error { return h.ActivateProfile(context.Background()) }
 func (h *SourceHook) ActivateProfile(ctx context.Context) error {
 	if h.boundaryGuard != nil {
 		if err := h.boundaryGuard(); err != nil {
@@ -162,11 +188,12 @@ func (h *SourceHook) RunWithBoundary(ctx context.Context, s *SourceSession, b Bo
 			result = cleanupresult.Confirm(result)
 		}
 	}()
-	x, y, err := d.Position(ctx)
+	h.mu.Lock()
+	x, y, _, _, err := h.sampleLocalPointer(ctx, d)
 	if err != nil {
+		h.mu.Unlock()
 		return err
 	}
-	h.mu.Lock()
 	if h.desktop != nil {
 		h.mu.Unlock()
 		return errors.New("source hook already running")
@@ -247,11 +274,11 @@ func (h *SourceHook) tickLocked(ctx context.Context, s *SourceSession, b Boundar
 				h.returnHidden = false
 			}
 		}
-		x, y, err := h.desktop.Position(ctx)
+		x, y, baseX, baseY, err := h.sampleLocalPointer(ctx, h.desktop)
 		if err != nil {
 			return err
 		}
-		dx, dy := x-h.lastX, y-h.lastY
+		dx, dy := x-baseX, y-baseY
 		h.lastX, h.lastY = x, y
 		if dx != 0 || dy != 0 {
 			h.awaitingReturnHeight = false
@@ -276,6 +303,7 @@ func (h *SourceHook) tickLocked(ctx context.Context, s *SourceSession, b Boundar
 			g := h.desktop.Dimensions()
 			routePhysicalAction(s, b, control.InputAction{Kind: control.InputPointerMove, DeltaX: dx, DeltaY: dy}, x, control.NormalizeEdgeHeight(y, 0, g.Height))
 		}
+		h.localSamples.Add(1)
 		return nil
 	}
 	for i := 0; i < linuxEventBatch; i++ {

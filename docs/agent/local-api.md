@@ -27,6 +27,10 @@ executable paths, raw errors, or input contents.
 The diagnostics counter `log_incomplete = 1` indicates a file-write failure or overflow of the log
 queue. The log is local. The API response schema and persistent device trust format are unchanged.
 
+The optional `x11_local_samples` counter reports completed ungrabbed source polls for the current
+X11 session. It contains no pointer coordinates or input contents. It is absent outside that
+session and does not indicate that input sharing or a control lease is active.
+
 The agent writes the `krasis.local-api-endpoint/v1` endpoint to
 `%LOCALAPPDATA%\Krasis\control\endpoint.json` and a 64-character lowercase hexadecimal token to
 `auth-token`. Only the current user and `SYSTEM` may access these files. The agent deletes them when
