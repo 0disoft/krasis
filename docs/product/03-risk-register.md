@@ -1,38 +1,38 @@
-# 위험 등록부
+# Risk register
 
-- 상태: Draft
-- 책임자: cherr
+- Status: Draft
+- Owner: cherr
 
-| 우선순위 | 위험 | 실패 모습 | 먼저 할 검증 | 기본 대응 |
+| Priority | Risk | Failure mode | First verification | Baseline response |
 | --- | --- | --- | --- | --- |
-| Critical | source 입력이 억제된 채 복구되지 않음 | 사용자가 현재 노트북을 조작할 수 없음 | 프로세스 강제 종료와 adapter 장애 | 준비 확인 전 억제 금지, watchdog, `LOCAL` 복귀 |
-| Critical | 원격 기기에 키나 버튼이 눌린 채 남음 | 단축키 오작동, 계속 드래그됨 | 패킷 유실과 전원 차단 | 눌림 journal, `ReleaseAll`, 새 세션 |
-| Critical | 합성 입력이 다시 전달됨 | 입력 폭주 또는 무한 루프 | 주입 표식 누락과 hook 재진입 | 합성 입력 식별, fail-open |
-| Critical | source boundary observer panic이 hook callback을 이탈함 | 현재 입력이 사라지거나 agent process가 종료됨 | observer panic과 민감한 panic payload 테스트 | 고정 오류로 변환, 현재 event 로컬 통과, source generation 폐기 |
-| Critical | source mapper panic이 hook callback을 이탈함 | 현재 입력이 사라지거나 agent process가 종료됨 | mapper panic과 민감한 panic payload 테스트 | remote enqueue 전 고정 오류로 변환, 현재 event 로컬 통과, source generation 폐기 |
-| High | wire codec와 runtime의 discrete code domain이 다름 | 인증된 peer의 잘못된 frame이 destination session fault를 유발함 | encoder와 decoder의 invalid key/button code 계약 테스트 | `PressedToken.Validate`를 단일 code-domain source로 사용 |
-| High | unauthenticated TLS client가 listener를 독점함 | 정상 peer 연결과 재연결이 지연됨 | partial TLS record, source burst, rotating address와 정상 mTLS 연결의 경합 테스트 | 5초 timeout, pre-auth 동시성 4개, 전역 16/s burst 32, source별 4/s burst 8, 최대 256개 idle-expiring source; trusted-private policy만 허용 |
-| High | 두 기기가 동시에 제어권을 가짐 | 충돌, 순서 역전 | 동시 경계 진입 | 단일 lease와 epoch |
-| High | revoke 뒤 낡은 heartbeat가 기록됨 | 정상 복귀 직후 connection fault와 불필요한 재연결 | heartbeat/revoke 순서 강제 테스트 | ADR 0005 semantic write coordinator 선행 |
-| High | timeout 뒤 늦은 heartbeat가 만료 세션을 되살림 | 끊긴 peer가 살아 있다고 판단해 원격 입력 상태가 남음 | deadline 경계의 heartbeat 수신 경합 테스트 | 수신 coordinator 안에서 갱신 전 deadline 판정 |
-| High | component 자체 취소를 정상 teardown으로 오인함 | 한 worker만 죽고 agent session과 입력 owner가 남음 | 독립 deadline worker 종료 테스트 | 부모 context가 살아 있으면 전체 session failure로 승격 |
-| High | terminal supervisor가 `ACTIVE` snapshot이나 부분 connection을 남김 | tray가 죽은 agent를 활성으로 표시하거나 transport owner가 누수됨 | unsafe/clean return과 partial acquire 테스트 | 모든 terminal return을 `STOPPED`로 수렴하고 부분 connection 회수 |
-| High | connection과 listener Close 실패를 삼킴 | 포트나 transport가 남은 채 재시작·retry하고 원래 장애만 보고됨 | 중복 Close와 close-error 결합 테스트 | close-once owner와 원인 보존 오류 결합, 불확실한 close 뒤 retry 금지 |
-| High | peer session 직접 호출이 Close를 중복 실행하고 오류를 버림 | EOF나 취소 원인이 가려지거나 cleanup 뒤 transport 상태가 불확실함 | EOF/cancellation과 Close 실패 동시 테스트 | session-local close-once owner와 종료 원인 결합 |
-| High | cleanup coordinator timeout이 원래 fault를 가림 | active runtime이 남았는데 timeout만 보여 최초 장애를 진단하지 못함 | coordinator 점유 중 bounded cleanup timeout 테스트 | runtime 무변경, 원래 cause와 deadline 오류 결합, reconnect 중단 |
-| Critical | 부분 `ReleaseAll` 실패 뒤 재시도 가능한 token 상태를 버림 | 원격 기기에 일부 키나 버튼이 계속 눌린 채 남음 | transient/지속 release 실패 recovery 테스트 | 같은 coordinator에서 fault recovery 한 번, 성공 token 제외, 지속 실패는 `FAULT` 유지 |
-| Critical | network write가 source sender를 막아 fault cleanup도 멈춤 | suppression은 꺼졌지만 destination held input이 남음 | blocked send 중 queue overflow 테스트 | sender/lifecycle 분리, connection 선제 close, bounded cleanup |
-| High | 공용 Wi-Fi가 peer 통신을 차단 | 발견 또는 연결 실패 | 스터디카페 실망 테스트 | public listener를 열지 않고 개인 hotspot 또는 사용자 통제 사설망으로 전환 |
-| High | 높은 polling rate 또는 터치패드에서 hook 지연 | 커서 끊김, 입력 누락 | 실제 장비 부하 측정 | 최소 작업 hook, native fallback 판단 |
-| High | Precision Touchpad wheel이 low-level hook과 Raw Input payload 경로를 우회함 | pointer와 click은 원격에서 동작하지만 scroll은 source local window에 남음 | foreground touchpad-capable window의 source/destination aggregate와 실제 화면 동작 | ADR 0023 window owner 적용; S-B→S-A `601 sent = 601 injected` 통과, 가로 scroll·외장 mouse·다른 장비는 계속 검증 |
-| High | 절전과 잠금 뒤 낡은 세션이 살아남음 | 엉뚱한 기기로 입력 전달 | Modern Standby와 잠금 반복 | 세션 폐기 후 명시적 재연결 |
-| High | 관리자 앱 또는 보안 화면 기대가 어긋남 | 일부 창에서 입력 불가 | 권한 수준별 테스트 | MVP 제한을 UI와 문서에 명시 |
-| Medium | Win32 제품 GUI의 고배율·접근성 또는 수명 처리 불일치 | 조작 불가 또는 오래된 상태 표시 | 실제 GUI와 DPI·키보드 탐색 확인 | UI를 core에서 격리하고 #15에서 남은 검증 추적 |
-| Medium | 진단 로그가 사용자 입력을 노출 | 개인정보 유출 | 지원 번들 검토 | allowlist 로그와 민감값 redaction |
-| High | 제품 trust·PIN 등록·철회 UX의 실제 장비 검증 부족 | 잘못된 상대 등록 또는 갱신·철회 혼동 | import/list/revoke, PIN 실패·취소, 손상·lock·DACL과 실제 GUI 확인 | protected 제품 경로·PIN GUI·등록 해제는 구현됨; 실기기 UX와 key rotation UX 검증은 계속 필요 |
-| High | press 주입 결과 확실성 분류가 실제 Windows 동작과 어긋남 | 유령 token 또는 실제 held input 누락 | zero·partial·불가능 count, 반복 press, guard cancel과 실제 장비 failure-injection 테스트 | `NOT_APPLIED`인 새 기록만 rollback하고 partial·unknown·기존 반복 token은 guard와 journal에 유지; protocol v2와 aggregate failure evidence 구현됨 |
-| Medium | cursor entry rollback이 최신 물리 cursor 이동과 경합함 | 실패 복구가 사용자의 새 위치를 덮어쓰거나 cursor가 화면 끝에 남음 | entry 성공 뒤 runtime/write 실패, entry 이후 물리 이동과 실제 두 장비 경합 테스트 | prepare·commit·conditional rollback과 restored/not-restored/failed aggregate evidence 구현됨; 현재 좌표가 확인된 entry 좌표와 같을 때만 snapshot 복원, 불확실하면 덮어쓰지 않음 |
-| Medium | 복사된 Windows private key가 넓은 ACL이나 reparse path에 놓임 | 다른 로컬 계정이 key를 읽거나 교체함 | inherited DACL·non-regular key·역할별 복사 후 재보호 테스트 | 생성·명시적 재보호 시 현재 사용자와 `SYSTEM` 전용 protected DACL 강제, load-time DACL·reparse 검증 구현됨; 이미 노출된 key는 폐기 |
-| High | Windows lifecycle message가 누락되거나 monitor cleanup이 멈춤 | stale lease나 geometry가 resume 뒤 남음 | OS message fault-injection, Modern Standby와 실제 장비 반복 | 숨겨진 window owner가 잠금·절전·복귀·로그오프·shutdown·display 변경을 terminal cancel하고 source·guard·monitor를 close-once 종료함; 다음 실행에서만 재진단·rearm |
+| Critical | Source input stays suppressed after a failure | The user loses control of the current laptop | Force process exit and trigger adapter faults | Do not suppress before readiness, use a watchdog, and return to `LOCAL` |
+| Critical | Keys or buttons remain held on a remote device | Unexpected shortcuts or continued dragging | Drop packets and cut power | Journal held inputs, run `ReleaseAll`, and start a new session |
+| Critical | Synthetic input is forwarded again | Input flood or endless feedback loop | Missing injection marker and hook reentry | Identify synthetic input and let local input pass on failure |
+| Critical | A panic in the source edge observer escapes the hook callback | Current input disappears or the agent exits | Panic in the observer and test a sensitive panic payload | Emit a fixed error, pass the current event locally, and retire the source generation |
+| Critical | A panic in the source mapper escapes the hook callback | Current input disappears or the agent exits | Panic in the mapper and test a sensitive panic payload | Emit a fixed error before remote enqueue, pass the current event locally, and retire the source generation |
+| High | Wire codec and runtime disagree on valid discrete codes | A malformed frame from an authenticated peer faults the destination session | Test invalid key and button codes in both encoder and decoder | Use `PressedToken.Validate` as the single definition of valid codes |
+| High | Unauthenticated TLS clients monopolize the listener | Legitimate connections and reconnections stall | Compete with normal mTLS connections using partial records, bursts, and rotating sources | Use a five-second timeout, four concurrent pre-auth connections, global 16/s with burst 32, per-source 4/s with burst 8, and at most 256 idle-expiring source records. Allow only the trusted-private listener policy |
+| High | Both devices hold control at once | Conflicting events or reversed ordering | Enter the screen edge at the same time | Use one lease and an epoch |
+| High | A stale heartbeat is written after revocation | A connection faults or reconnects unnecessarily just after a clean return | Force heartbeat and revoke ordering | Apply the semantic write coordinator from ADR 0005 |
+| High | A late heartbeat revives an expired session | The peer is treated as live and remote input state persists | Race a heartbeat against its deadline | Check the deadline before renewal within the receive coordinator |
+| High | A component's own cancellation is mistaken for normal teardown | A worker dies while the session and input owner remain | Stop a worker with an independent deadline | Escalate to session failure if the parent context is still alive |
+| High | A terminating supervisor leaves an `ACTIVE` snapshot or partially acquired connection | The tray shows a dead agent as active or transport ownership leaks | Verify unsafe and clean returns and partial acquisition | End every terminal return in `STOPPED` and release partial connections |
+| High | Connection or listener close errors are discarded | Restart or retry leaves an open port or transport and reports only the earlier error | Test duplicate closes and joined close errors | Use a close-once owner, retain the original cause, and do not retry an uncertain close |
+| High | Direct peer-session calls close the transport twice and discard the error | The EOF or cancellation cause is obscured, or transport cleanup remains uncertain | Trigger a close failure together with EOF or cancellation | Use a session-local close-once owner and retain both termination causes |
+| High | A cleanup deadline masks the original fault | The runtime stays active while only the timeout is reported | Hold the coordinator and verify bounded cleanup | Leave the runtime unchanged, join the original cause with the timeout, and stop reconnecting |
+| Critical | A partial `ReleaseAll` failure discards input tokens that could still be released | Some remote keys or buttons remain held | Test transient and persistent release failures | Attempt one recovery in the same coordinator, exclude released tokens, and keep persistent failures in `FAULT` |
+| Critical | A network write blocks the source sender and fault cleanup | Suppression ends but destination inputs stay held | Trigger queue overflow during a blocked send | Separate sender and lifecycle, close the connection first, and bound cleanup |
+| High | Public Wi-Fi blocks peer traffic | Discovery or connection fails | Test on the actual venue network | Use a personal hotspot or user-controlled private network without opening a public listener |
+| High | High polling rates or touchpad input slow the hook | Pointer stutter or lost input | Measure the load on physical hardware | Minimize hook work and assess a native fallback |
+| High | Precision Touchpad wheel events bypass low-level hooks and Raw Input payloads | Remote pointer and clicks work while scroll stays in the local window | Compare source and destination aggregates and visible behavior with a foreground touchpad-capable window | Use the window owner in ADR 0023. S-B to S-A passed with `601 sent = 601 injected`. Horizontal scrolling, external mice, and other devices still need verification |
+| High | A stale session survives suspend or lock | Input is sent to the wrong device | Repeat Modern Standby and lock transitions | Discard the session and reconnect explicitly |
+| High | Elevated apps or security screens behave differently from user expectations | Input fails in some windows | Test each privilege level | State MVP limits in the UI and docs |
+| Medium | Windows GUI scaling, accessibility, or lifecycle handling is inconsistent | Controls are unusable or state is stale | Use the real GUI at different DPI settings and navigate by keyboard | Isolate the UI from the core and track remaining verification in #15 |
+| Medium | Diagnostics expose user input | Personal data leaks | Review support bundles | Allowlist logged fields and redact sensitive values |
+| High | Product trust, PIN pairing, and revocation are inadequately verified on physical devices | A wrong peer is enrolled or rotation and revocation are confused | Check real GUI actions for import, list, revoke, PIN failure and cancellation, corruption, locking, and DACLs | Protected data paths, PIN UI, and unenrollment are implemented. Physical UX and key rotation UX still need verification |
+| High | Press injection certainty differs from real Windows behavior | Phantom tokens or genuinely held inputs are omitted | Inject zero, partial and impossible counts, repeat presses, cancel the guard, and inject failures on physical devices | Roll back only new `NOT_APPLIED` entries. Keep partial, unknown, and existing repeat tokens in the guard and journal. Protocol v2 and aggregate failure evidence are implemented |
+| Medium | Cursor entry rollback races newer physical motion | Recovery overwrites the user's new position or leaves the pointer at the edge | Fail after successful entry, move the physical pointer after entry, and test contention across two devices | Prepare, commit, conditional rollback, and restored/not-restored/failed evidence are implemented. Restore only when the current position matches the verified entry position. Do not overwrite on uncertainty |
+| Medium | A copied Windows private key has a broad ACL or a reparse path | Another local account can read or replace the key | Test inherited DACLs, non-regular key files, and reapplying protection after a role-specific copy | Apply a protected DACL for the current user and `SYSTEM` on creation or explicit reprotection. Validate DACLs and reparse paths on load. Retire exposed keys |
+| High | Windows lifecycle messages are lost or monitor cleanup stalls | Stale lease or screen geometry survives resume | Inject OS message faults and repeat Modern Standby on physical hardware | The hidden window owner cancels on lock, suspend, resume, logoff, shutdown, and display change, closing the source, guard, and monitor once. Diagnose and rearm only on the next launch |
 
-정량 임계값은 아직 승인하지 않는다. 지연, soak 시간, 재시도 간격, 경계 감도는 Phase 0 측정 결과로 별도 예산에 확정한다.
+Quantitative thresholds are not approved in this draft. Use Phase 0 measurements to establish separate budgets for latency, soak time, retry intervals, and edge sensitivity.
