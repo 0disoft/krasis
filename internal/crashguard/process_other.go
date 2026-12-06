@@ -3,13 +3,25 @@
 package crashguard
 
 import (
+	"errors"
 	"io"
+	"os"
 	"os/exec"
 )
 
 func configureStdout(command *exec.Cmd) (io.ReadCloser, func(), error) {
-	reader, err := command.StdoutPipe()
-	return reader, func() {}, err
+	if command.Stdout != nil {
+		return nil, nil, errors.New("guard child stdout already configured")
+	}
+	// StdoutPipe lets Cmd.Wait close the read end as soon as the child
+	// exits, even while the protocol owner is reading its final ACK.
+	// Keep the reader owned by Process and let the child writer deliver EOF.
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	command.Stdout = writer
+	return reader, func() { _ = writer.Close() }, nil
 }
 
 func confirmedExitAbort(err error, _ bool) error { return err }
