@@ -18,22 +18,16 @@ Security baseline covers authentication, authorization, tenant boundaries, input
 
 ## Enforced Phase 0 Baseline
 
-- peer transport는 TLS 1.3 mTLS와 `krasis/1` ALPN을 모두 통과해야 하며 system root fallback을
-  사용하지 않는다.
-- inbound control은 인증서 fingerprint, 역할, 명시적 capability와 폐기 상태를 protected trust
-  store에서 검사한다. reload 오류는 이전 allowlist로 되돌아가지 않고 fail-closed한다.
-- 역할별 private key와 trust store는 현재 Windows 사용자와 `SYSTEM` 전용 protected DACL을
-  사용하고 load 전에 reparse path와 file type을 검증한다.
-- crash guard IPC와 report에는 normalized pressed token 또는 aggregate counter만 허용하며 원시 key,
-  입력 문자열, pointer 좌표·trajectory, clipboard와 화면 내용은 금지한다.
-- report output은 기존 file을 덮어쓰지 않고 부모 path의 symlink·Windows reparse point를 거부한다.
-- 인증서 만료는 새 handshake와 credential load를 막지만 disk의 private key를 자동 삭제하지 않는다.
-  Phase 0 local-data 삭제 책임은 `docs/desktop/local-data.md`를 따른다.
+- Peer transport requires TLS 1.3 mutual authentication and the `krasis/1` ALPN. It does not fall back to the system trust roots.
+- For inbound control, the protected trust store checks certificate fingerprint, role, explicit capability, and revocation status. A reload error fails closed instead of falling back to an old allowlist.
+- Role-specific private keys and the trust store use a protected DACL restricted to the current Windows user and `SYSTEM`. Before loading, validate the file type and reject reparse paths.
+- Crash guard IPC and reports allow normalized pressed tokens or aggregate counters only. Raw keys, typed text, pointer coordinates or trajectories, clipboard contents, and screen contents are prohibited.
+- Report output does not overwrite existing files and rejects symlinks and Windows reparse points in parent paths.
+- Certificate expiration prevents new handshakes and credential loads but does not automatically erase private keys on disk. See [Desktop local data](../desktop/local-data.md) for Phase 0 deletion responsibilities.
 
 ## Deferred Product Decisions
 
-정식 pairing 승인 UI, installer ACL, code signing, update trust, firewall rule, elevation과 active lease의
-관리자 강제 폐기는 아직 `UNDECIDED`다. 이 문서의 Phase 0 baseline을 제품 지원 계약으로 승격하지 않는다.
+At the time of this Phase 0 baseline, product pairing approval UI, installer ACLs, code signing, update trust, firewall rules, elevation, and administrative revocation of an active lease remained `UNDECIDED`. Do not treat the Phase 0 baseline as a product support contract.
 
 ## Review Blockers
 
