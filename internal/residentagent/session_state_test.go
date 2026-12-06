@@ -9,6 +9,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/truststore"
 	"github.com/0disoft/krasis/internal/wininput"
 )
@@ -39,6 +40,9 @@ func TestWaylandPermissionExpiryAllowsExplicitRetryOnTheSameAgent(t *testing.T) 
 		if status, _ := o.Status(ctx); status.State != "LOCAL" || status.StopReason != localapi.StopReasonInputPermissionExpired || status.PeerAlias != "B" {
 			t.Fatalf("expired connection = %+v", status)
 		}
+		if tried, other := o.peerInputState(fp), o.peerInputState(strings.Repeat("a", 64)); tried != peerupdate.InputPermissionExpired || other != "" {
+			t.Fatalf("expired input shown to paired peer = %q, unrelated = %q", tried, other)
+		}
 		automatic := request
 		automatic.AutomaticResume = true
 		if result, err := o.Connect(ctx, automatic); err != nil || result.Code != localapi.StopReasonInputPermissionExpired {
@@ -59,6 +63,9 @@ func TestWaylandPermissionExpiryAllowsExplicitRetryOnTheSameAgent(t *testing.T) 
 		synctest.Wait()
 		if status, _ := o.Status(ctx); status.State != "CONNECTED" || status.StopReason != "" || attempts != 2 {
 			t.Fatalf("retried connection = %+v after %d attempts", status, attempts)
+		}
+		if state := o.peerInputState(fp); state == peerupdate.InputPermissionExpired {
+			t.Fatal("an explicit retry did not clear the timeout")
 		}
 		if _, err := o.Disconnect(ctx, localapi.OperationRequest{}); err != nil {
 			t.Fatal(err)

@@ -50,11 +50,17 @@ func (observer *sessionObserver) ObserveInputCapabilities(peer string, canReceiv
 	}
 }
 
+func (o *Operations) peerPermissionExpiredLocked(peer string) bool {
+	return peer != "" && o.sessionFingerprint == peer && o.stateLocked() == "LOCAL" &&
+		o.lastStopReason == localapi.StopReasonInputPermissionExpired
+}
+
 func (o *Operations) peerInputState(peer string) string {
 	o.mu.Lock()
 	input, connection, done := o.workspaceInput, o.stateLocked(), o.sessionDone
+	expired := o.peerPermissionExpiredLocked(peer)
 	o.mu.Unlock()
-	if input.peer != peer || (!workspaceConnecting(connection) && connection != "CONNECTED") {
+	if !expired && (input.peer != peer || (!workspaceConnecting(connection) && connection != "CONNECTED")) {
 		return ""
 	}
 	record, trusted := o.updatePeer(peer)
@@ -63,6 +69,12 @@ func (o *Operations) peerInputState(peer string) string {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if expired {
+		if o.peerPermissionExpiredLocked(peer) {
+			return peerupdate.InputPermissionExpired
+		}
+		return ""
+	}
 	if o.sessionDone != done || o.workspaceInput != input {
 		return ""
 	}

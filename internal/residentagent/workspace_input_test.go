@@ -9,6 +9,7 @@ import (
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/truststore"
+	"github.com/0disoft/krasis/internal/wininput"
 )
 
 func TestWorkspaceInputFollowsPortalAndCurrentPeerAuthority(t *testing.T) {
@@ -52,4 +53,38 @@ func TestWorkspaceInputFollowsPortalAndCurrentPeerAuthority(t *testing.T) {
 	now := time.Now()
 	store.document.Peers[0].RevokedAt = &now
 	check("")
+}
+
+func TestPermissionExpiryUsesOnlyTheResolvedAndStillTrustedPeer(t *testing.T) {
+	now := time.Now()
+	for _, check := range []struct {
+		name, requested, reported, want string
+		revoked, cancelled              bool
+	}{
+		{"exact resolved peer for alias-only request", "", "original", peerupdate.InputPermissionExpired, false, false},
+		{"explicit fingerprint is authoritative", "original", "other", peerupdate.InputPermissionExpired, false, false},
+		{"no guessed alias", "", "", "", false, false},
+		{"revoked peer", "", "original", "", true, false},
+		{"cancelled permission request", "", "original", "", false, true},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			o := testOperations(t, nil)
+			peers := []truststore.PeerRecord{{Alias: "B", Fingerprint: "original"}, {Alias: "C", Fingerprint: "other"}}
+			if check.revoked {
+				peers[0].RevokedAt = &now
+			}
+			o.trust = &stubTrustStore{document: truststore.Document{Peers: peers}}
+			o.peerAlias, o.sessionFingerprint = "B", check.requested
+			o.sessionDone, o.sessionState = make(chan struct{}), "CONNECTING"
+			reporter := &sessionObserver{operations: o, done: o.sessionDone}
+			if check.reported != "" {
+				reporter.ObserveInputPermission(check.reported, true)
+				reporter.ObserveInputPermission(check.reported, false)
+			}
+			o.finishSession(o.sessionDone, &sessionOutcome{}, wininput.ErrWaylandPermissionExpired, check.cancelled, false)
+			if a, b := o.peerInputState("original"), o.peerInputState("other"); a != check.want || b != "" {
+				t.Fatalf("original %q, unrelated %q, want %q and empty", a, b, check.want)
+			}
+		})
+	}
 }

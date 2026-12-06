@@ -575,6 +575,11 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 		operations.sessionOutcome = nil
 		operations.sessionState = ""
 		operations.inputBackend = "UNKNOWN"
+		if permissionExpired && !outcome.failed && operations.sessionFingerprint == "" {
+			// An alias-only request has no initial fingerprint. Use the exact
+			// peer reported by the runner that prepared the Wayland prompt.
+			operations.sessionFingerprint = operations.workspaceInput.peer
+		}
 		operations.workspaceInput = sessionWorkspaceInput{}
 		operations.boundaryBlocked, operations.boundaryBlockedAt = "", time.Time{}
 		operations.sessionFaulted = operations.sessionFaulted || outcome.failed

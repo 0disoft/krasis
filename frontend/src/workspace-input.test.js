@@ -53,3 +53,20 @@ test('an observed permission prompt takes precedence over the update notice', ()
   assert.equal(workspaceConnectionNotice(restarting, { permission: 'peer' }, false, true), 'input_permission_peer');
   assert.equal(workspaceConnectionNotice(restarting, {}, false, true), 'workspace_update_restarting');
 });
+
+test('a fresh remote expiry identifies the PC that must request permission again', () => {
+  const expired = ubuntu('PERMISSION_EXPIRED');
+  for (const state of ['LOCAL', 'CONNECTING', 'RECONNECTING']) {
+    const snapshot = { state };
+    const display = workspaceInputDisplay(snapshot, expired, 'LEFT');
+    assert.deepEqual(display, { permission: 'peer-expired', platform: 'Ubuntu' });
+    assert.equal(workspaceConnectionBadge(snapshot, display, false), 'input_permission_expired');
+    assert.equal(workspaceConnectionNotice(snapshot, display, false, true), 'input_permission_peer_retry_help');
+    assert.equal(workspaceConnectionNotice(snapshot, display, true, true), 'input_permission_retry_help');
+  }
+  assert.equal(workspaceInputDisplay({ state: 'CONNECTED', inputState: 'SEND_RECEIVE' }, expired, 'LEFT').permission, undefined);
+  assert.equal(workspaceInputDisplay({ state: 'RECONNECTING' }, { ...expired, platform: 'windows' }, 'LEFT').permission, undefined);
+  const waiting = { state: 'RECONNECTING' };
+  assert.equal(workspaceConnectionNotice(waiting, workspaceInputDisplay(waiting, ubuntu(''), 'LEFT'), false, true), 'workspace_peer_waiting');
+  assert.equal(workspaceInputDisplay(waiting, ubuntu('WAITING_PERMISSION'), 'LEFT').permission, 'peer');
+});

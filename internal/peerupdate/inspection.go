@@ -4,6 +4,7 @@ import "time"
 
 const (
 	InputWaitingPermission = "WAITING_PERMISSION"
+	InputPermissionExpired = "PERMISSION_EXPIRED"
 	InputSendOnly          = "SEND_ONLY"
 	InputSendReceive       = "SEND_RECEIVE"
 )
@@ -21,6 +22,10 @@ func (m *Manager) InspectInput(peer string, now time.Time) (state, platform stri
 	switch observation.info.InputState {
 	case InputWaitingPermission, InputSendOnly, InputSendReceive:
 		state = observation.info.InputState
+	case InputPermissionExpired:
+		if observation.info.Platform == "linux" {
+			state = InputPermissionExpired
+		}
 	}
 	switch observation.info.Platform {
 	case "windows", "linux":

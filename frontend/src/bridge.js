@@ -3,6 +3,7 @@ const inputSetupStates = new Set(['NOT_INSTALLED','UPDATE_REQUIRED','READY','UPD
 const refreshCodes = new Set(['ok','input_refresh_cancelled','input_refresh_pending','input_refresh_failed','busy']);
 const reconnectCodes = new Set(['not_attempted','ok','unavailable','outcome_unknown','cancelled','stale_peer','invalid_peer','rejected','recovery_required','agent_incompatible','busy','input_refresh_wait_expired','input_refresh_restore_failed']);
 const inputStates = new Set(['WAITING_PERMISSION', 'SEND_ONLY', 'SEND_RECEIVE']);
+const peerInputStates = new Set([...inputStates, 'PERMISSION_EXPIRED']);
 const platforms = new Set(['ubuntu', 'linux', 'windows']);
 
 // Only a native-owned binding is accepted. This module never discovers endpoint
@@ -45,7 +46,7 @@ export function createBridge(binding) {
         ...(value.revision > 0 ? { revision: value.revision } : {}),
         peers: value.peers.map(p => ({ alias: p.alias, fingerprint: p.fingerprint,
           ...(p.allowInboundControl === true ? { allowInboundControl: true } : {}),
-          ...(inputStates.has(p.inputState) ? { inputState: p.inputState } : {}),
+          ...(peerInputStates.has(p.inputState) ? { inputState: p.inputState } : {}),
           ...(platforms.has(p.platform) ? { platform: p.platform } : {}) })) };
       if (result.revision > 0) latest = copy(result);
       return result;

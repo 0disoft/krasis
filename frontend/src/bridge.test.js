@@ -163,3 +163,18 @@ test('maintenance projections preserve separate outcomes and narrow unknown deta
     assert.equal(value.reconnectCode,expectedReconnect);
   }
 });
+
+test('keeps the optional expiry only on a paired peer, not as a local input state', async () => {
+  const bridge = createBridge({
+    Refresh: () => ({
+      ...snapshot('RECONNECTING'),
+      inputState: 'PERMISSION_EXPIRED',
+      peers: [{ ...peer, platform: 'ubuntu', inputState: 'PERMISSION_EXPIRED' }],
+    }),
+    Connect() {}, Disconnect() {},
+  });
+  const status = await bridge.refresh();
+  assert.equal(status.inputState, undefined);
+  assert.equal(status.inputPermissionExpired, false);
+  assert.equal(status.peers[0].inputState, 'PERMISSION_EXPIRED');
+});

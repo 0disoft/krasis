@@ -1,6 +1,8 @@
 package peerupdate
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -45,5 +47,40 @@ func TestPeerInspectionIsFreshScopedAndReadOnly(t *testing.T) {
 	}
 	if m.InspectPeer(other, now).State != "UNKNOWN" || m.status.State != "READY" || m.status.Peer != other {
 		t.Fatal("inspection changed update state or crossed peers")
+	}
+}
+
+func TestPermissionExpiryIsAnOptionalAuthenticatedInputState(t *testing.T) {
+	m := &Manager{}
+	const paired = "paired"
+	info := PeerInfo{Protocol: 2, Generation: 590, Platform: "linux", UpdateChannel: "APT", InputState: InputPermissionExpired}
+	image, err := json.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := readPeerInfo(bytes.NewReader(image))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.observePeer(paired, decoded)
+	now := time.Now()
+	if state, platform := m.InspectInput(paired, now); state != InputPermissionExpired || platform != "ubuntu" {
+		t.Fatalf("fresh Ubuntu notice = %q, %q", state, platform)
+	}
+	if state, _ := m.InspectInput(paired, now.Add(7*time.Second)); state != "" {
+		t.Fatalf("stale timeout = %q", state)
+	}
+	if state, _ := m.InspectInput("unrelated", now); state != "" {
+		t.Fatalf("timeout for unrelated peer = %q", state)
+	}
+	info.Platform, info.UpdateChannel = "windows", ""
+	m.observePeer(paired, info)
+	if state, _ := m.InspectInput(paired, time.Now()); state != "" {
+		t.Fatalf("timeout asserted by Windows = %q", state)
+	}
+	info.Platform, info.InputState = "linux", ""
+	m.observePeer(paired, info)
+	if state, _ := m.InspectInput(paired, time.Now()); state != "" {
+		t.Fatalf("peer without a refreshed timeout = %q", state)
 	}
 }

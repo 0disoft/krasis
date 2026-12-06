@@ -8,8 +8,13 @@ export function workspaceInputDisplay(snapshot, selectedPeer, edge) {
   if (['CONNECTING', 'RECONNECTING'].includes(snapshot.state) && local === 'WAITING_PERMISSION') {
     return { permission: 'local', indicator: 'waiting', platform };
   }
-  if (['LOCAL', 'CONNECTING', 'RECONNECTING'].includes(snapshot.state) && peer === 'WAITING_PERMISSION') {
-    return { permission: 'peer', indicator: 'waiting', platform };
+  if (['LOCAL', 'CONNECTING', 'RECONNECTING'].includes(snapshot.state)) {
+    if (peer === 'PERMISSION_EXPIRED' && (platform === 'Ubuntu' || platform === 'Linux')) {
+      return { permission: 'peer-expired', platform };
+    }
+    if (peer === 'WAITING_PERMISSION') {
+      return { permission: 'peer', indicator: 'waiting', platform };
+    }
   }
   if (snapshot.state !== 'CONNECTED') return { platform };
   if (!readyStates.has(local) || !readyStates.has(peer)) return { indicator: 'unknown', platform };
@@ -21,15 +26,18 @@ export function workspaceInputDisplay(snapshot, selectedPeer, edge) {
 }
 
 export function workspaceConnectionBadge(snapshot, input, canRetryPermission) {
-  if (input.permission) return 'input_permission_waiting';
-  if (canRetryPermission) return 'input_permission_expired';
+  if (input.permission === 'local') return 'input_permission_waiting';
+  if (canRetryPermission || input.permission === 'peer-expired') return 'input_permission_expired';
+  if (input.permission === 'peer') return 'input_permission_waiting';
   if (snapshot.updateStage) return 'workspace_updating';
   return snapshot.state;
 }
 
 export function workspaceConnectionNotice(snapshot, input, canRetryPermission, hasPeer) {
-  if (input.permission) return input.permission === 'local' ? 'input_permission_local' : 'input_permission_peer';
+  if (input.permission === 'local') return 'input_permission_local';
   if (canRetryPermission) return 'input_permission_retry_help';
+  if (input.permission === 'peer-expired') return 'input_permission_peer_retry_help';
+  if (input.permission === 'peer') return 'input_permission_peer';
   if (snapshot.updateStage === 'INSTALLING') return 'workspace_update_installing';
   if (snapshot.updateStage === 'RESTARTING') return 'workspace_update_restarting';
   if (snapshot.code === 'desktop_recovery_waiting') return 'desktop_recovery_waiting';
