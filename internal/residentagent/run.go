@@ -149,6 +149,7 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 	operations.log = dependencies.log
 	operations.localAppData = localAppData
 	if dependencies.productAdapters {
+		go operations.desktopIdle.watch(lifecycle.Context())
 		lifecycle.SetSessionTransitionHandler(operations.handleProtectedTransition)
 		operations.inputGate = lifecycle.InputGate()
 		if operations.inputGate != nil {
@@ -188,6 +189,8 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			updates.OpenUI = operations.openUIForPeer
 			updates.ConnectPeer = operations.connectForPeer
 			updates.PeerInputState = operations.peerInputState
+			updates.MaintenanceIdle = operations.advertiseMaintenanceIdle
+			operations.peerMaintenanceIdle = updates.PeerMaintenanceIdle
 			updates.UIReady = operations.uiReadySince
 			defer updates.Close()
 			managementCtx, stopManagement := context.WithCancel(operations.Context())

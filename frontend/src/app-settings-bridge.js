@@ -23,7 +23,7 @@ export function appReleaseNotice(state, settings, locale = 'ko', readyGeneration
   if (!settings.autoUpdate) {
     return ko ? '다운로드 완료 · 자동 업데이트를 켜면 적용' : 'Downloaded · Enable automatic updates to apply';
   }
-  return ko ? '연결 해제 후 자동 적용' : 'Will apply after disconnecting';
+  return ko ? '입력을 쉬거나 연결이 해제되면 자동 적용' : 'Applies automatically when input is idle or disconnected';
 }
 export function createAppSettingsBridge(binding) {
   let busy = false;

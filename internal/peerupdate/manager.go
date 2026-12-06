@@ -65,6 +65,7 @@ type Manager struct {
 	peerConnect       peerConnectState
 	ConnectPeer       func(context.Context, string) string
 	PeerInputState    func(string) string
+	MaintenanceIdle   func(string) bool
 	OpenUI            func(string) string
 	UIReady           func(time.Time) bool
 	clipboard         clipboardState

@@ -35,7 +35,7 @@ test('registration query uncertainty preserves known preferences and release gui
     const read=await b.status();
     assert.deepEqual(read,value);
     assert.equal(appSettingsNoticeCode(read,false),code);
-    assert.equal(appReleaseNotice('READY',read,'en'),'Will apply after disconnecting');
+    assert.equal(appReleaseNotice('READY',read,'en'),'Applies automatically when input is idle or disconnected');
     assert.equal(appReleaseNotice('READY',{...read,autoUpdate:false},'en'),'Downloaded · Enable automatic updates to apply');
   }
 });
@@ -79,7 +79,7 @@ test('cancellation and check failure retain a separately validated download',asy
 test('downloaded release guidance follows confirmed automatic update preferences',()=>{
   const settings = {schema:'krasis.app-settings/v1',code:'ok',startAtLogin:true,autoUpdate:true,preferencesKnown:true};
   for (const locale of ['ko','en']) {
-    const enabled = locale === 'ko' ? '연결 해제 후 자동 적용' : 'Will apply after disconnecting';
+    const enabled = locale === 'ko' ? '입력을 쉬거나 연결이 해제되면 자동 적용' : 'Applies automatically when input is idle or disconnected';
     const retained = locale === 'ko' ? '다운로드 완료 · 자동 업데이트를 켜면 적용' : 'Downloaded · Enable automatic updates to apply';
     const unknown = locale === 'ko' ? '다운로드 완료 · 자동 업데이트 설정 확인 필요' : 'Downloaded · Verify automatic update settings';
     assert.equal(appReleaseNotice('READY',settings,locale),enabled);

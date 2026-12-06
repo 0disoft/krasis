@@ -71,7 +71,7 @@ func peerAndLocalStopLeavesOnly(err error, manualLocalStop bool) bool {
 
 func cancellationOnly(err, cause error) bool {
 	transition, lifecycleStop := cause.(*agentlifecycle.TransitionError)
-	if lifecycleStop && transition != nil && transition.Event.Validate() == nil {
+	if cause == agent.ErrIdleMaintenance || lifecycleStop && transition != nil && transition.Event.Validate() == nil {
 		_, clean := recoveredLifecycleOnly(err, cause)
 		return clean
 	}

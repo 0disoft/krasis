@@ -324,7 +324,7 @@ func (s *WorkspaceService) runReleaseUpdater() {
 			if explicit {
 				applied = s.managed.ApplyReleaseUpdateNow(generation, revision, launch)
 			} else {
-				applied = s.managed.ApplyReleaseUpdate(generation, revision, func() error { return launch(productpanel.BridgePeer{}) })
+				applied = s.managed.ApplyReleaseUpdateWhenIdle(generation, revision, launch)
 			}
 			s.settingsGate.Unlock()
 			if launchFailed {

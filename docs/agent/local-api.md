@@ -49,7 +49,7 @@ line, logs, reports, clipboard, environment, or UI.
 | `POST` | `/v1/connect` | Start configured shared-core session runner |
 | `POST` | `/v1/connection` | Saving or retrieving connection settings of trusted peers; Session start and detach |
 | `POST` | `/v1/credential` | Role-specific local certificate public information lookup or explicit update specifying expected fingerprint |
-| `POST` | `/v1/disconnect` | Active runner cancel and wait up to 5 seconds |
+| `POST` | `/v1/disconnect` | Retire the current connection and wait for input cleanup |
 | `POST` | `/v1/pair` | `LISTEN`, `DIAL`, `STATUS`, `CONFIRM`, `CANCEL` product pairing workflow |
 | `GET` | `/v1/diagnostics` | Aggregate counter and final state for each stable code |
 | `POST` | `/v1/diagnostic-collection` | Collect diagnostics on both devices. START uses the trusted peer fingerprint, and STATUS uses the request ID |
@@ -58,6 +58,13 @@ line, logs, reports, clipboard, environment, or UI.
 | `POST` | `/v1/trust/revoke` | Atomic local revocation of inactive trusted fingerprint |
 | `GET` | `/v1/topology` | Connection status and non-revoked peer list; If there is no saved layout, `UNCONFIGURED` |
 | `POST` | `/v1/safe-stop` | agent root cancellation request |
+
+Disconnection with `maintenanceStop: true` retains the saved pairing. The optional lowercase SHA-256
+`idleMaintenancePeer` is accepted only on this maintenance request. It binds an unattended pause to the
+exact active peer. The agent requires recent idle evidence from both devices and obtains the local
+input-admission gate before cancellation. An `idle_maintenance_busy` refusal leaves the session
+unchanged. Unsupported agents reject the request, and update clients do not fall back to an ordinary
+disconnect.
 
 The optional `inputBackend` in g138 is the `PROTECTED` or `PORTABLE` actually selected by the runner.
 Before ending a session or starting a new connection, it is `UNKNOWN`, and omission of the previous
@@ -85,7 +92,7 @@ execution request, and actual window preparation is classified as `window_ready`
 
 The mutation body schema excluding connection and upgrade-stop is `krasis.agent.operation/v1`, and the
 result is `krasis.agent.operation-result/v1`. All bodies are strict JSON under 64KiB. `connect` only
-allows aliases, `disconnect` allows no additional fields, and pair actions only allow alias/capability or
+allows an alias and optional exact fingerprint, and pair actions only allow alias/capability or
 pairing ID/code required for the action. The trust revoke only allows one lowercase SHA-256 fingerprint.
 Pair LISTEN/DIAL requires an alias, explicit inbound capability, and private/loopback `address`. CLI's
 `--allow-inbound-control` and `--deny-inbound-control` convey `allowInboundControl: true` and `false`,

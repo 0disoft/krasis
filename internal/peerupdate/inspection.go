@@ -32,6 +32,15 @@ func (m *Manager) InspectInput(peer string, now time.Time) (state, platform stri
 	return state, platform
 }
 
+// PeerMaintenanceIdle is a short-lived hint from the authenticated status exchange.
+func (m *Manager) PeerMaintenanceIdle(peer string, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.peers[peer]
+	age := now.Sub(v.idleAt)
+	return ok && !v.idleAt.IsZero() && v.info.MaintenanceIdle && age >= 0 && age < 4*time.Second
+}
+
 // PeerInspection is a read-only observation of the authenticated management
 // channel. An absent or expired observation is never evidence of being offline.
 type PeerInspection struct {

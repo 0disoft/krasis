@@ -1,0 +1,106 @@
+package residentagent
+
+import (
+	"context"
+	"sync/atomic"
+	"time"
+
+	"github.com/0disoft/krasis/internal/agent"
+	"github.com/0disoft/krasis/internal/localapi"
+)
+
+const maintenanceIdleMinimum = time.Minute
+const maintenanceSampleAge = 1500 * time.Millisecond
+
+type desktopIdleEvidence struct {
+	sample atomic.Pointer[time.Time]
+}
+
+func (e *desktopIdleEvidence) run(ctx context.Context, measure func(context.Context) (time.Duration, bool)) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	defer e.sample.Store(nil)
+	for ctx.Err() == nil {
+		// Bound age from the start of measurement, not from a late response.
+		at := time.Now()
+		idle, known := measure(ctx)
+		if known && idle >= maintenanceIdleMinimum {
+			e.sample.Store(&at)
+		} else {
+			e.sample.Store(nil)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (e *desktopIdleEvidence) fresh(now time.Time) bool {
+	at := e.sample.Load()
+	return at != nil && now.Sub(*at) >= 0 && now.Sub(*at) <= maintenanceSampleAge
+}
+
+// Only the paired peer of the current input session receives a readiness bit.
+// Missing evidence is false. We do not exchange input events or idle times.
+func (o *Operations) advertiseMaintenanceIdle(peer string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.maintenanceSessionLocked(peer) && o.maintenanceLeaseIdle != nil && o.maintenanceLeaseIdle()
+}
+
+func (o *Operations) maintenanceSessionLocked(peer string) bool {
+	if p, ok := o.pairing.(interface{ Active() bool }); ok && p.Active() {
+		return false
+	}
+	return peer != "" && o.sessionFingerprint == peer && o.sessionDone != nil &&
+		o.sessionStop != nil && o.sessionState == "CONNECTED" && o.resumeState == "SAVED" && o.root.Err() == nil &&
+		!o.manualStop && !o.desktopChanging && !o.updateApplying && !o.sessionFaulted &&
+		o.desktopIdle.fresh(time.Now())
+}
+
+func (o *Operations) idleMaintenancePause(ctx context.Context, peer string) (localapi.OperationResult, error) {
+	if ctx == nil || ctx.Err() != nil {
+		return rejected("invalid_request"), nil
+	}
+	// The claim can never refer to a new alias, unpaired device, or another
+	// connection. Trust revocation and the selected session are also fenced by
+	// the ordinary session owner and the authenticated management channel.
+	if _, ok := o.updatePeer(peer); !ok {
+		return rejected("idle_maintenance_busy"), nil
+	}
+	o.mu.Lock()
+	if !o.maintenanceSessionLocked(peer) || o.maintenanceLeasePause == nil || o.peerMaintenanceIdle == nil ||
+		!o.peerMaintenanceIdle(peer, time.Now()) {
+		o.mu.Unlock()
+		return rejected("idle_maintenance_busy"), nil
+	}
+	done, outcome := o.sessionDone, o.sessionOutcome
+	paused := false
+	o.maintenanceLeasePause(func() {
+		// Recheck after acquiring the input lease gate, just before cancelling.
+		if ctx.Err() != nil || !o.desktopIdle.fresh(time.Now()) || !o.peerMaintenanceIdle(peer, time.Now()) {
+			return
+		}
+		o.lastStopReason = ""
+		o.sessionState = "DISCONNECTING"
+		o.sessionStop(agent.ErrIdleMaintenance)
+		paused = true
+	})
+	o.mu.Unlock()
+	if !paused {
+		return rejected("idle_maintenance_busy"), nil
+	}
+	o.log.Event("idle_maintenance_pause")
+	return o.awaitDisconnect(ctx, done, outcome, nil)
+}
+
+func (observer *sessionObserver) observeMaintenanceLease(idle func() bool, pause func(func()) bool) {
+	o := observer.operations
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.sessionDone == observer.done {
+		o.maintenanceLeaseIdle, o.maintenanceLeasePause = idle, pause
+	}
+}

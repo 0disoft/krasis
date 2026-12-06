@@ -4,8 +4,10 @@ package workspacehost
 
 import (
 	"context"
+	"strings"
 	"testing"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 )
 
@@ -89,4 +91,50 @@ func (stub *packageRetirementStub) StopForUpgrade(_ context.Context, instance st
 	result := stub.results[0]
 	stub.results = stub.results[1:]
 	return result, nil
+}
+
+type idlePackageFixture struct {
+	status localapi.Status
+	result localapi.OperationResult
+	peer   string
+}
+
+func (f *idlePackageFixture) Status(context.Context) (localapi.Status, error) { return f.status, nil }
+func (f *idlePackageFixture) PauseIdleForMaintenance(_ context.Context, peer string) (localapi.OperationResult, error) {
+	f.peer = peer
+	if f.result.Code == "disconnected" {
+		f.status.State = "LOCAL"
+	}
+	return f.result, nil
+}
+
+func TestBackgroundPackageHandoffNeedsIdleProofAndSavedPair(t *testing.T) {
+	orig := appsettings.Resume{Alias: "peer", Fingerprint: strings.Repeat("a", 64)}
+	for _, tc := range []struct {
+		name, alias, state string
+		manual, approve    bool
+		call               bool
+	}{
+		{"idle paired", "peer", "CONNECTED", false, true, true},
+		{"busy peer", "peer", "CONNECTED", false, false, true},
+		{"different session", "other", "CONNECTED", false, false, false},
+		{"not established", "peer", "CONNECTING", false, false, false},
+		{"manual stop", "peer", "CONNECTED", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := orig
+			v.ManualStop = tc.manual
+			c := &idlePackageFixture{
+				status: localapi.Status{State: tc.state, PeerAlias: tc.alias, ResumeState: "SAVED"},
+				result: localapi.OperationResult{Status: "REJECTED", Code: "idle_maintenance_busy"},
+			}
+			if tc.approve {
+				c.result = localapi.OperationResult{Status: "COMPLETED", Code: "disconnected"}
+			}
+			replace, paused := prepareIdlePackageHandoff(t.Context(), c, v)
+			if replace != tc.approve || paused != tc.approve || (c.peer == orig.Fingerprint) != tc.call {
+				t.Fatalf("unexpected result replace=%v paused=%v peer requested=%v", replace, paused, c.peer != "")
+			}
+		})
+	}
 }

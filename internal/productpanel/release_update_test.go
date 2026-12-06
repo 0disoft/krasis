@@ -125,3 +125,52 @@ func (c *activeReleaseClient) Status(ctx context.Context) (localapi.Status, erro
 	}
 	return status, err
 }
+
+type unattendedReleaseClient struct {
+	activeReleaseClient
+	idle     bool
+	attempts int
+	peer     string
+}
+
+func (c *unattendedReleaseClient) PauseIdleForMaintenance(ctx context.Context, peer string) (localapi.OperationResult, error) {
+	c.attempts++
+	c.peer = peer
+	if !c.idle {
+		return localapi.OperationResult{Status: "REJECTED", Code: "idle_maintenance_busy"}, nil
+	}
+	result, err := c.Disconnect(ctx)
+	result.Code = "disconnected"
+	return result, err
+}
+
+func TestIdleReleaseOnlyPausesAfterAgentApprovalAndKeepsPeer(t *testing.T) {
+	for _, launchOK := range []bool{false, true} {
+		fp := strings.Repeat("a", 64)
+		fake := &fakeClient{state: "CONNECTED", peers: []localapi.TrustedPeer{{Alias: "peer", Fingerprint: fp}}}
+		c := &unattendedReleaseClient{activeReleaseClient: activeReleaseClient{releaseClient{fakeClient: fake}}}
+		b := NewDesktopLifecycle(t.Context(), func() (Client, error) { return c, nil }, nil, nil)
+		launches := 0
+		launch := func(peer BridgePeer) error {
+			launches++
+			if !c.claimed || peer.Fingerprint != fp || fake.state != "LOCAL" {
+				t.Fatal("idle handoff did not preserve the pairing and claim the release")
+			}
+			if !launchOK {
+				return errors.New("launch failed")
+			}
+			return nil
+		}
+		gen, rev := localapi.AgentGeneration+1, strings.Repeat("b", 40)
+		if b.ApplyReleaseUpdateWhenIdle(gen, rev, launch) || c.attempts != 1 || c.peer != fp || fake.disconnects != 0 || launches != 0 {
+			t.Fatal("an idle refusal fell back to an ordinary disconnect or launched the update")
+		}
+		c.idle = true
+		if got := b.ApplyReleaseUpdateWhenIdle(gen, rev, launch); got != launchOK || c.attempts != 2 || fake.disconnects != 1 || launches != 1 {
+			t.Fatalf("unexpected handoff=%v pauses=%d launches=%d", got, fake.disconnects, launches)
+		}
+		if !launchOK && (fake.connects != 1 || c.claimed) {
+			t.Fatal("failed idle update did not resume the original pairing")
+		}
+	}
+}

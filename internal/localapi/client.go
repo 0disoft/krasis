@@ -108,6 +108,11 @@ func (client *Client) PauseForMaintenance(ctx context.Context) (OperationResult,
 	return client.operation(ctx, "/v1/disconnect", OperationRequest{SchemaVersion: OperationSchemaVersion, MaintenanceStop: true})
 }
 
+// PauseIdleForMaintenance never falls back to an ordinary disconnect.
+func (client *Client) PauseIdleForMaintenance(ctx context.Context, peer string) (OperationResult, error) {
+	return client.operation(ctx, "/v1/disconnect", OperationRequest{SchemaVersion: OperationSchemaVersion, MaintenanceStop: true, IdleMaintenancePeer: peer})
+}
+
 func (client *Client) Pair(ctx context.Context, request OperationRequest) (OperationResult, error) {
 	request.SchemaVersion = OperationSchemaVersion
 	return client.operation(ctx, "/v1/pair", request)

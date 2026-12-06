@@ -86,7 +86,7 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 			if !authorized() {
 				continue
 			}
-			statusData, _ := json.Marshal(m.info(peer))
+			statusData, _ := json.Marshal(m.maintenanceStatusInfo(peer, false))
 			statusCtx, cancelStatus := context.WithTimeout(ctx, 6*time.Second)
 			statusRequest, _ := http.NewRequestWithContext(statusCtx, http.MethodPost, "https://"+address+"/v2/status", bytes.NewReader(statusData))
 			statusRequest.Header.Set("Content-Type", "application/json")
@@ -291,9 +291,9 @@ func (m *Manager) statusHTTP(w http.ResponseWriter, r *http.Request, peer string
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	m.observePeer(peer, info)
+	m.observePeerExchange(peer, info, time.Time{}, true)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(m.info(peer))
+	_ = json.NewEncoder(w).Encode(m.maintenanceStatusInfo(peer, true))
 }
 
 func (m *Manager) bundleHTTP(w http.ResponseWriter, r *http.Request, peer string) {

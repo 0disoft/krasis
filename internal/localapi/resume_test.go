@@ -111,3 +111,23 @@ func TestAutomaticResumeFlagIsRestrictedToConnect(t *testing.T) {
 		}
 	}
 }
+
+func TestIdlePauseRequiresMaintenanceDisconnectAndExactPeer(t *testing.T) {
+	fp := strings.Repeat("a", 64)
+	if err := validateOperationRequest("disconnect", OperationRequest{MaintenanceStop: true, IdleMaintenancePeer: fp}); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []OperationRequest{
+		{IdleMaintenancePeer: fp},
+		{MaintenanceStop: true, IdleMaintenancePeer: "unverified"},
+		{MaintenanceStop: true, IdleMaintenancePeer: fp, PeerAlias: "an-old-alias"},
+		{MaintenanceStop: true, IdleMaintenancePeer: fp, AutomaticResume: true},
+	} {
+		if err := validateOperationRequest("disconnect", r); err == nil {
+			t.Fatal("accepted an unfenced maintenance disconnect")
+		}
+	}
+	if err := validateOperationRequest("connect", OperationRequest{MaintenanceStop: true, IdleMaintenancePeer: fp, PeerAlias: "peer"}); err == nil {
+		t.Fatal("accepted an idle pause on connect")
+	}
+}

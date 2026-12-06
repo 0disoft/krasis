@@ -131,17 +131,28 @@ func activePackageSession(state string) bool {
 
 func (s *WorkspaceService) restartPackagedWorkspace(ctx context.Context, explicit bool) bool {
 	c, err := localapi.OpenClient(s.control)
-	if err != nil || s.pairs.Status().Job != "" {
+	if err != nil {
+		return false
+	}
+	pairing := s.pairs.Status()
+	if pairing.Job != "" || !explicit && pairing.Code != "ok" {
 		return false
 	}
 	replace, paused := preparePackageHandoff(ctx, c, explicit)
+	if !explicit && !replace && ctx.Err() == nil {
+		if resume, err := appsettings.LoadResume(s.base); err == nil {
+			replace, paused = prepareIdlePackageHandoff(ctx, c, resume)
+		}
+	}
 	if replace && s.pairs.Status().Job == "" {
 		// The replacement verifies the running agent and the saved peer before
 		// reconnecting. This is also needed if the retiring agent has faulted.
 		_ = syscall.Exec(packagedWorkspace, []string{packagedWorkspace, "--package-resume"}, os.Environ())
 	}
 	if paused {
-		s.resumePackagePeer(ctx)
+		resumeCtx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
+		defer cancel()
+		s.resumePackagePeer(resumeCtx)
 	}
 	return false
 }
@@ -170,8 +181,29 @@ func preparePackageHandoff(ctx context.Context, client packageSession, explicit 
 	return err == nil && (status.State == "LOCAL" || status.State == "FAULTED"), paused
 }
 
-// A scheduled APT update can be picked up while idle. An explicit update may
-// retire an active session only after the package installation has completed.
+type idlePackageSession interface {
+	Status(context.Context) (localapi.Status, error)
+	PauseIdleForMaintenance(context.Context, string) (localapi.OperationResult, error)
+}
+
+func prepareIdlePackageHandoff(ctx context.Context, client idlePackageSession, resume appsettings.Resume) (replace, paused bool) {
+	if resume.ManualStop || resume.Alias == "" || resume.Fingerprint == "" {
+		return false, false
+	}
+	status, err := client.Status(ctx)
+	if err != nil || status.State != "CONNECTED" || status.PeerAlias != resume.Alias || status.ResumeState != "SAVED" {
+		return false, false
+	}
+	result, err := client.PauseIdleForMaintenance(ctx, resume.Fingerprint)
+	if err != nil || result.Status != "COMPLETED" || result.Code != "disconnected" {
+		return false, false
+	}
+	status, err = client.Status(ctx)
+	return err == nil && status.State == "LOCAL", true
+}
+
+// A scheduled APT update can be picked up after a verified idle pause.
+// Both update paths wait until the package installation has completed.
 func (s *WorkspaceService) followInstalledPackage() {
 	if s.self != packagedWorkspace {
 		return

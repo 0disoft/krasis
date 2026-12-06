@@ -14,25 +14,32 @@ var PackageUpdateChannel string
 
 // PeerInfo is exchanged only inside the pinned mutually authenticated channel.
 type PeerInfo struct {
-	Keyboard          *keyboardstate.State `json:"keyboard,omitempty"`
-	KeyboardAgeMillis int64                `json:"keyboardAgeMillis,omitempty"`
-	UpdateID          string               `json:"updateID,omitempty"`
-	UpdateState       string               `json:"updateState,omitempty"`
-	Clipboard         bool                 `json:"clipboard,omitempty"`
-	ClipboardID       string               `json:"clipboardID,omitempty"`
-	ClipboardSize     int                  `json:"clipboardSize,omitempty"`
-	ClipboardFormat   string               `json:"clipboardFormat,omitempty"`
-	Protocol          int                  `json:"protocol"`
-	Generation        int                  `json:"generation"`
-	Revision          string               `json:"revision"`
-	UpdateChannel     string               `json:"updateChannel,omitempty"`
-	InputState        string               `json:"inputState,omitempty"`
-	Platform          string               `json:"platform,omitempty"`
-	Allowed           bool                 `json:"allowed"`
+	Keyboard             *keyboardstate.State `json:"keyboard,omitempty"`
+	KeyboardAgeMillis    int64                `json:"keyboardAgeMillis,omitempty"`
+	UpdateID             string               `json:"updateID,omitempty"`
+	UpdateState          string               `json:"updateState,omitempty"`
+	Clipboard            bool                 `json:"clipboard,omitempty"`
+	ClipboardID          string               `json:"clipboardID,omitempty"`
+	ClipboardSize        int                  `json:"clipboardSize,omitempty"`
+	ClipboardFormat      string               `json:"clipboardFormat,omitempty"`
+	Protocol             int                  `json:"protocol"`
+	Generation           int                  `json:"generation"`
+	Revision             string               `json:"revision"`
+	UpdateChannel        string               `json:"updateChannel,omitempty"`
+	InputState           string               `json:"inputState,omitempty"`
+	MaintenanceIdle      bool                 `json:"maintenanceIdle,omitempty"`
+	MaintenanceChallenge string               `json:"maintenanceChallenge,omitempty"`
+	MaintenanceEcho      string               `json:"maintenanceEcho,omitempty"`
+	Platform             string               `json:"platform,omitempty"`
+	Allowed              bool                 `json:"allowed"`
 }
 type peerObservation struct {
-	info PeerInfo
-	at   time.Time
+	info         PeerInfo
+	at           time.Time
+	idleAt       time.Time
+	challenge    string
+	challengeAt  time.Time
+	responseEcho string
 }
 
 func (m *Manager) info(peer string) PeerInfo {
@@ -44,6 +51,9 @@ func (m *Manager) info(peer string) PeerInfo {
 	info.Platform = runtime.GOOS
 	if m.PeerInputState != nil {
 		info.InputState = m.PeerInputState(peer)
+	}
+	if m.MaintenanceIdle != nil {
+		info.MaintenanceIdle = m.MaintenanceIdle(peer)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -72,6 +82,10 @@ func readPeerInfo(reader io.Reader) (PeerInfo, error) {
 	if json.Unmarshal(data, &info) != nil || info.Protocol != 2 || info.Generation < 21 || info.Generation > 1000000 || (info.Revision != "" && !validID(info.Revision, 40)) {
 		return PeerInfo{}, ErrDenied
 	}
+	if info.MaintenanceChallenge != "" && !validID(info.MaintenanceChallenge, 32) ||
+		info.MaintenanceEcho != "" && !validID(info.MaintenanceEcho, 32) {
+		return PeerInfo{}, ErrDenied
+	}
 	if info.KeyboardAgeMillis < 0 || info.KeyboardAgeMillis > keyboardLifetime.Milliseconds() || (info.Keyboard != nil && !info.Keyboard.Valid()) || (info.Keyboard == nil && info.KeyboardAgeMillis != 0) {
 		return PeerInfo{}, ErrDenied
 	}
@@ -97,13 +111,40 @@ func readPeerInfo(reader io.Reader) (PeerInfo, error) {
 	return info, nil
 }
 func (m *Manager) observePeer(peer string, info PeerInfo) {
+	m.observePeerExchange(peer, info, time.Time{}, false)
+}
+
+func (m *Manager) observePeerExchange(peer string, info PeerInfo, checked time.Time, request bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.peers == nil {
 		m.peers = map[string]peerObservation{}
 	}
-	previous := m.peers[peer].info
-	m.peers[peer] = peerObservation{info: info, at: time.Now()}
+	old := m.peers[peer]
+	previous := old.info
+	now := time.Now()
+	idleAt := old.idleAt
+	// The connector requires a prompt answer to its own request. The listener
+	// requires the challenge it sent in the previous response. Clipboard and
+	// delayed status messages never extend the lifetime of idle evidence.
+	if !info.MaintenanceIdle || previous.Generation != info.Generation || previous.Revision != info.Revision {
+		idleAt = time.Time{}
+	}
+	if !request && !checked.IsZero() {
+		old.responseEcho = info.MaintenanceChallenge
+		if age := now.Sub(checked); info.MaintenanceIdle && age >= 0 && age <= 400*time.Millisecond && !checked.Before(idleAt) {
+			idleAt = checked
+		}
+	}
+	if request && info.MaintenanceEcho != "" && info.MaintenanceEcho == old.challenge {
+		age := now.Sub(old.challengeAt)
+		if info.MaintenanceIdle && age >= 0 && age <= 3*time.Second {
+			idleAt = old.challengeAt
+		}
+		old.challenge, old.challengeAt = "", time.Time{}
+	}
+	old.info, old.at, old.idleAt = info, now, idleAt
+	m.peers[peer] = old
 	if previous.Clipboard != info.Clipboard || previous.ClipboardID != info.ClipboardID || previous.ClipboardFormat != info.ClipboardFormat || previous.ClipboardSize != info.ClipboardSize {
 		m.clipboardChanged()
 	}
@@ -168,6 +209,7 @@ func (r *progressReader) Read(p []byte) (int, error) {
 }
 
 func (m *Manager) exchangeStatus(client *http.Client, request *http.Request, peer string) bool {
+	checked := time.Now()
 	response, err := client.Do(request)
 	if err != nil {
 		m.failOffer(peer, "PEER_UNREACHABLE")
@@ -195,6 +237,6 @@ func (m *Manager) exchangeStatus(client *http.Client, request *http.Request, pee
 		m.failOffer(peer, "PEER_UNSUPPORTED")
 		return false
 	}
-	m.observePeer(peer, info)
+	m.observePeerExchange(peer, info, checked, false)
 	return true
 }

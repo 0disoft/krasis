@@ -326,6 +326,11 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		log.Boundary(boundary.snapshot(false))
 		defer func() { log.Boundary(boundary.snapshot(true)) }()
 		config.SourceObserver = boundary
+		if probe, ok := observer.(interface {
+			observeMaintenanceLease(func() bool, func(func()) bool)
+		}); ok {
+			config.MaintenanceLease = probe.observeMaintenanceLease
+		}
 		if flow, ok := observer.(peer.ControlFlowObserver); ok {
 			config.ControlObserver = flow
 		}

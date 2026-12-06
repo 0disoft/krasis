@@ -12,6 +12,9 @@ import (
 	"github.com/0disoft/krasis/internal/peer"
 )
 
+// ErrIdleMaintenance is used only after the input owner confirms a local lease.
+var ErrIdleMaintenance = errors.New("idle input paused for maintenance")
+
 type recoveredCancellation struct {
 	parent, cause error
 }
@@ -29,9 +32,10 @@ func RecoveredParentCancellation(err, parent error) bool {
 
 func recoveredParentCancellation(ctx context.Context, first error, result Result, cause error) error {
 	r := result.Recovery
-	parent, lifecycleStop := context.Cause(ctx).(*agentlifecycle.TransitionError)
-	if !lifecycleStop || parent == nil || parent.Event.Validate() != nil ||
-		ctx.Err() == nil || !cleanupresult.OnlyCause(first, parent) ||
+	parent := context.Cause(ctx)
+	transition, lifecycleStop := parent.(*agentlifecycle.TransitionError)
+	verifiedStop := parent == ErrIdleMaintenance || lifecycleStop && transition != nil && transition.Event.Validate() == nil
+	if !verifiedStop || ctx.Err() == nil || !cleanupresult.OnlyCause(first, parent) ||
 		cause == nil || errors.Is(cause, ErrRecoveryUnverified) || !shutdownFailuresOnly(cause, context.Cause(ctx)) || result.FinalState != control.StateLocal ||
 		r.DeadlineExceeded || r.ForwardingStopped != RecoveryConfirmed || r.WorkersJoined != RecoveryConfirmed ||
 		r.NativeOwnersReleased != RecoveryConfirmed || r.PressedLedgerEmpty != RecoveryConfirmed {

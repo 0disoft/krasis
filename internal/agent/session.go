@@ -54,6 +54,7 @@ type Config struct {
 	ActivationFailureObserver func(error)
 	TerminationObserver       func(SessionTermination)
 	HandoffProfiles           *handoff.Collector
+	MaintenanceLease          func(func() bool, func(func()) bool)
 }
 
 type SourceActivityObserver interface {
@@ -207,6 +208,19 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	}
 
 	runContext, cancel := context.WithCancelCause(ctx)
+	if config.MaintenanceLease != nil {
+		config.MaintenanceLease(func() bool {
+			return runContext.Err() == nil && runtime.LeaseWatch().State == control.StateLocal
+		}, func(stop func()) bool {
+			return runContext.Err() == nil && runtime.PauseIfLocal(func() {
+				if runContext.Err() == nil {
+					stop()
+				}
+			})
+		})
+		defer config.MaintenanceLease(nil, nil)
+	}
+
 	defer cancel(context.Canceled)
 	var peerTimeout time.Duration
 	if config.Liveness != nil {

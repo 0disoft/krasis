@@ -262,6 +262,16 @@ func (b *DesktopLifecycle) ApplyReleaseUpdate(generation int, revision string, l
 // An explicit install permits a temporary disconnect. Preserve the saved
 // selection and use the same authenticated claim as unattended installs.
 func (b *DesktopLifecycle) ApplyReleaseUpdateNow(generation int, revision string, launch func(BridgePeer) error) bool {
+	return b.applyReleaseWithPause(generation, revision, launch, true)
+}
+
+// ApplyReleaseUpdateWhenIdle can retire a connected link only through the
+// agent's two-device idle check. Old or unsupported agents do not fall back.
+func (b *DesktopLifecycle) ApplyReleaseUpdateWhenIdle(generation int, revision string, launch func(BridgePeer) error) bool {
+	return b.applyReleaseWithPause(generation, revision, launch, false)
+}
+
+func (b *DesktopLifecycle) applyReleaseWithPause(generation int, revision string, launch func(BridgePeer) error, explicit bool) bool {
 	if launch == nil || !b.gate.TryLock() {
 		return false
 	}
@@ -286,7 +296,14 @@ func (b *DesktopLifecycle) ApplyReleaseUpdateNow(generation int, revision string
 				break
 			}
 		}
-		if previous.Fingerprint == "" || bridge.PauseForMaintenance().Code != "ok" {
+		if previous.Fingerprint == "" {
+			return false
+		}
+		if explicit {
+			if bridge.PauseForMaintenance().Code != "ok" {
+				return false
+			}
+		} else if view.State != "CONNECTED" || !pauseIdleRelease(ctx, b.open, previous.Fingerprint) {
 			return false
 		}
 	default:
@@ -295,10 +312,32 @@ func (b *DesktopLifecycle) ApplyReleaseUpdateNow(generation int, revision string
 	if b.applyReleaseUpdate(ctx, generation, revision, func() error { return launch(previous) }) {
 		return true
 	}
-	if previous.Fingerprint != "" && ctx.Err() == nil && bridge.Refresh().State == "LOCAL" {
-		b.save(b.recoveryResume(bridge, previous.Alias, previous.Fingerprint))
+	if previous.Fingerprint != "" {
+		// A failed or timed-out claim must not strand the pairing after a
+		// confirmed pause. Resume still honors a concurrent manual stop.
+		restore, done := b.operationBudget(10 * time.Second)
+		defer done()
+		recover := NewDesktopBridge(restore, b.open)
+		if recover.Refresh().State == "LOCAL" {
+			b.save(b.recoveryResume(recover, previous.Alias, previous.Fingerprint))
+		}
 	}
 	return false
+}
+
+func pauseIdleRelease(ctx context.Context, open func() (Client, error), peer string) bool {
+	client, err := open()
+	if err != nil {
+		return false
+	}
+	action, ok := client.(interface {
+		PauseIdleForMaintenance(context.Context, string) (localapi.OperationResult, error)
+	})
+	if !ok {
+		return false
+	}
+	r, err := action.PauseIdleForMaintenance(ctx, peer)
+	return err == nil && r.Status == "COMPLETED" && r.Code == "disconnected"
 }
 
 // Caller owns gate. The agent-side claim still fences CLI/pairing races.

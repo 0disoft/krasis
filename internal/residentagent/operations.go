@@ -61,6 +61,11 @@ type Operations struct {
 	trust                  trustStore
 	now                    func() time.Time
 
+	desktopIdle           desktopIdleEvidence
+	peerMaintenanceIdle   func(string, time.Time) bool
+	maintenanceLeaseIdle  func() bool
+	maintenanceLeasePause func(func()) bool
+
 	mu                   sync.Mutex
 	sessionStop          context.CancelCauseFunc
 	sessionTransition    context.CancelCauseFunc
@@ -384,6 +389,9 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 }
 
 func (operations *Operations) Disconnect(ctx context.Context, request localapi.OperationRequest) (localapi.OperationResult, error) {
+	if request.IdleMaintenancePeer != "" {
+		return operations.idleMaintenancePause(ctx, request.IdleMaintenancePeer)
+	}
 	return operations.disconnect(ctx, !request.MaintenanceStop)
 }
 
@@ -423,6 +431,10 @@ func (operations *Operations) disconnect(ctx context.Context, forget bool) (loca
 	}
 	stop(stopCause)
 	operations.mu.Unlock()
+	return operations.awaitDisconnect(ctx, done, outcome, resumeErr)
+}
+
+func (operations *Operations) awaitDisconnect(ctx context.Context, done chan struct{}, outcome *sessionOutcome, resumeErr error) (localapi.OperationResult, error) {
 	shutdown, cancel := context.WithTimeout(ctx, DefaultSessionStopTimeout)
 	defer cancel()
 	select {
@@ -559,6 +571,7 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 		operations.sessionStop = nil
 		operations.sessionDone = nil
 		operations.x11LocalSamples = nil
+		operations.maintenanceLeaseIdle, operations.maintenanceLeasePause = nil, nil
 		operations.sessionOutcome = nil
 		operations.sessionState = ""
 		operations.inputBackend = "UNKNOWN"
