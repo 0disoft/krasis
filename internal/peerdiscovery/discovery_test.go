@@ -49,3 +49,17 @@ func TestDiscoveryRejectsStaleOrPublicHints(t *testing.T) {
 		}
 	}
 }
+
+func TestAdvertiseBindFailureReturnsNoCloser(t *testing.T) {
+	addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: Port}
+	bound, bindErr := net.ListenUDP("udp4", addr)
+	if bindErr == nil {
+		defer bound.Close()
+	} else {
+		t.Logf("discovery address is already unavailable: %v", bindErr)
+	}
+	closer, err := Advertise(t.Context(), "127.0.0.1:24810")
+	if err == nil || closer != nil {
+		t.Fatalf("failed advertisement returned closer %T and error %v", closer, err)
+	}
+}

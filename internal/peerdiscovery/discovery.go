@@ -57,7 +57,12 @@ func Advertise(ctx context.Context, inputAddress string) (io.Closer, error) {
 	if err != nil || inputPort < 1 || inputPort >= 65535 || ip.To4() == nil || (!ip.IsPrivate() && !ip.IsLoopback()) {
 		return nil, errors.New("invalid discovery listener")
 	}
-	return advertiseAt(ctx, inputPort, &net.UDPAddr{IP: ip, Port: Port})
+	ad, err := advertiseAt(ctx, inputPort, &net.UDPAddr{IP: ip, Port: Port})
+	if err != nil {
+		// A nil *advertisement would still be a non-nil io.Closer.
+		return nil, err
+	}
+	return ad, nil
 }
 
 func advertiseAt(ctx context.Context, inputPort int, address *net.UDPAddr) (*advertisement, error) {
