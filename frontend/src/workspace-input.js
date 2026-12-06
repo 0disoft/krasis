@@ -20,11 +20,18 @@ export function workspaceInputDisplay(snapshot, selectedPeer, edge) {
   return { indicator: towardRight ? 'right' : 'left', platform };
 }
 
+export function workspaceConnectionBadge(snapshot, input, canRetryPermission) {
+  if (input.permission) return 'input_permission_waiting';
+  if (canRetryPermission) return 'input_permission_expired';
+  if (snapshot.updateStage) return 'workspace_updating';
+  return snapshot.state;
+}
+
 export function workspaceConnectionNotice(snapshot, input, canRetryPermission, hasPeer) {
   if (input.permission) return input.permission === 'local' ? 'input_permission_local' : 'input_permission_peer';
+  if (canRetryPermission) return 'input_permission_retry_help';
   if (snapshot.updateStage === 'INSTALLING') return 'workspace_update_installing';
   if (snapshot.updateStage === 'RESTARTING') return 'workspace_update_restarting';
-  if (canRetryPermission) return 'input_permission_retry_help';
   if (snapshot.code === 'desktop_recovery_waiting') return 'desktop_recovery_waiting';
   if (hasPeer && (snapshot.state === 'CONNECTING' || snapshot.state === 'RECONNECTING')) return 'workspace_peer_waiting';
   return '';

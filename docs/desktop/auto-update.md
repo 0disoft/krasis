@@ -61,3 +61,8 @@ On the signed Ubuntu amd64 preview, **Device updates → Update now** refreshes 
 After package installation, the new workspace replaces the old one. An automatic replacement uses the same two-device idle check as Windows when the link is connected. An explicit update request can still ask to pause the input session without waiting for idle evidence. If the old agent is still recovering held input, the updater waits for the relevant session and recovery processes to retire. The workspace resumes the saved connection when the new UI and agent builds match. It honors explicit disconnection and preserves trust data. Approve a Wayland prompt if the desktop requests it.
 
 Windows peers use their own update feed. Do not ask an Ubuntu receiver to enable Windows peer updates. Windows can offer **Disconnect briefly and update now** when a signed bundle is ready. Both devices need an idle-aware agent before automatic pause is available. Use the existing update flow once to get older builds onto the first idle-aware version. Neither automatic nor explicit replacement bypasses desktop permission prompts.
+
+
+## Desktop permission after restart
+
+A verified update completing does not establish that input sharing has resumed. If Ubuntu asks for input permission, approve it in the system dialog on Ubuntu. A permission timeout leaves the pairing saved and does not keep opening the system dialog. Use **Request permission again** on Ubuntu when ready.

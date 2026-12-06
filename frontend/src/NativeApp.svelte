@@ -24,7 +24,7 @@
   import { createPairingController } from './pairing-controller.js';
   import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
   import { createTrayLocaleSync } from './tray-locale.js';
-  import { workspaceConnectionNotice, workspaceInputDisplay } from './workspace-input.js';
+  import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceInputDisplay } from './workspace-input.js';
   const linux = import.meta.env.VITE_KRASIS_PLATFORM === 'linux';
   let saved;
   try { saved = localStorage.getItem('krasis.workspace.locale'); } catch {}
@@ -375,7 +375,7 @@
       {#if snapshot.peers.length}<button class="add-device" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('addDevice')}</button>{/if}
     </div>
     <div class="connection-controls">
-    <span class="connection" class:fault={snapshot.state !== 'CONNECTED' || !!snapshot.updateStage} role="status" aria-atomic="true"><span class="status-dot"></span>{t(inputDisplay.permission ? 'input_permission_waiting' : snapshot.updateStage ? 'workspace_updating' : canRetryPermission ? 'input_permission_expired' : snapshot.state)}</span>
+    <span class="connection" class:fault={snapshot.state !== 'CONNECTED' || !!snapshot.updateStage} role="status" aria-atomic="true"><span class="status-dot"></span>{t(workspaceConnectionBadge(snapshot, inputDisplay, canRetryPermission))}</span>
     <button class="icon-button" aria-label={t('refresh')} title={t('refresh')} disabled={busy || !bridge} onclick={() => run('recheck')}><Icon name="arrows-clockwise" size={18} /></button>
     {#if snapshot.state === 'LOCAL'}
       <button class="primary" disabled={busy || !selectedPeer || !!pairing.job} onclick={() => run('connect')}>{t(canRetryPermission ? 'input_permission_retry' : 'connect')}</button>
