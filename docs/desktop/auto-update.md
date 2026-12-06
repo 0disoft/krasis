@@ -1,167 +1,63 @@
-# 기기 업데이트
+# Device updates
 
-- 상태: 승인한 peer를 통한 개발 빌드 전달·자동 적용 구현
-- 기준: `docs/product/02-spec.md`, `internal/peerupdate`, 관리 앱의 update controller
+This is the implementation reference for development-bundle delivery, signed Windows release updates, and Ubuntu APT updates. For installation instructions, see [Windows and Ubuntu updates](updates-guide.md). The product contract is [the product specification](../product/02-spec.md). Implementation lives in `internal/peerupdate` and the workspace update controllers.
 
-양쪽 기기를 명시적으로 페어링한 뒤, 받는 PC가 상대의 업데이트 수신을 허용해야 한다.
-입력 제어 권한과는 별도이며 철회할 수 있다. 송신자는 UI의 ‘업데이트 보내기’ 또는
-`krasis-cli update send ALIAS`로 현재 배포 폴더를 전달한다.
+## Paired development bundles
 
-관리 채널은 기존 인증서를 pin한 mTLS와 현재 trust를 확인한다. 묶음의 manifest,
-generation/revision, SHA-256 및 파일 구성을 검증해 별도 폴더에 저장한다. 관리 앱의
-자동 적용은 입력 연결을 안전하게 끝내고 새 UI와 agent를 시작한다. 이전 파일과
-페어링 정보는 보존한다. 받는 PC의 관리 앱은 창 또는 트레이에서 실행 중이어야 한다.
-에이전트도 종료됐다면 원격 명령을 받을 수 없으므로 해당 PC의 고정 복구 CLI를 사용한다.
+The devices must already be paired. The receiver must separately allow updates from that peer. Input consent does not imply update consent, and the receiver can revoke either one. Use **Send update** in the workspace, or `krasis-cli update send ALIAS`, to send the current distribution folder.
 
-g585부터 업데이트를 위한 일시 정지 뒤에도 상대의 재연결은 계속된다. 업데이트로
-앱과 에이전트가 바뀌면 기존 페어링을 확인해 연결을 이어간다. 사용자가 직접 연결을
-해제하면 양쪽 연결을 종료한다. 모니터 위에 이 PC의 설치 진행, 상대 기기 연결 대기,
-시스템 권한을 승인할 기기를 각각 표시한다.
+The management channel authenticates both sides with pinned mTLS and rechecks current trust. The receiver verifies the manifest, generation and revision, file list, and SHA-256 digests, then stages the bundle in a new folder. Applying an update safely retires the input session before starting the paired UI and agent. Pairing data and older files are retained. The receiving workspace must be running in a window or tray. If the agent itself is stopped, start it on that PC through the fixed recovery CLI rather than waiting for a remote command.
 
-작업 공간에서 상대 기기를 고른 뒤 ‘상대 앱 열기’를 누르면 기존 관리 채널로
-상대의 마지막 검증된 Krasis 실행 파일을 연다. 입력 연결을 해제한 상태에서도
-사용할 수 있다. 상대의 입력 제어 허용을 확인하며 실행 경로나 명령을 전달하지 않는다.
-요청은 한 번만 보내고 같은 요청의 응답을 확인한다. 실행 요청 수락과 실제 창 표시를
-구분하며, 상대 에이전트도 종료됐다면 응답을 받을 수 없다.
-`window_ready`는 검증한 상대 UI 프로세스가 창 준비를 보고한 상태다.
-g478부터 실행 기록의 generation과 revision이 실행 중인 에이전트와 모두 일치해야
-`window_ready`로 인정한다. 기록이 이전 버전이면 로컬 updates의 고정 32자리 hex
-폴더만 최대 1024개 검사하고, 에이전트와 정확히 같은 빌드의 전체 묶음을 검증해
-관리 창을 연다. 경로·인수는 원격에서 받지 않는다. 폴더 이름 변경과 실행 파일·
-메타데이터 교체를 막은 상태로 실행 직전에 권한을 다시 확인한다. 일치하는 묶음이
-없거나 검증에 실패하면 이전 창으로 우회하지 않고 실패를 반환한다.
-새 관리 창은 기존의 검증된 구버전 창 인계와 시작 성공 후 실행 기록 등록 절차를
-사용한다. 보호 입력 서비스 복구에 필요한 Windows 관리자 확인은 해당 PC에서 받는다.
-`launch_accepted`는 실행 작업 수락, `launch_requested`는 실행 요청 성공이다.
-두 상태에서는 같은 요청을 계속 조회하고, 창 준비를 확인하지 못하면
-`window_unconfirmed`로 표시한다. 관리 화면을 다시 열어도 진행 중인 요청 ID로만 조회한다.
-자동 시작을 켠 상대에서는 로컬 예약 작업이 종료된 에이전트를 복구한 뒤 다시 요청할 수 있다.
-g189부터 응답이 없는 요청은 20초 후 `peer_unresponsive`로 끝내고 더 이상 전달하지 않는다.
-이 결과만으로 상대 앱의 종료 여부를 단정하지 않는다. 수락 응답 이후 창 준비 확인은
-요청 시작부터 최대 1분까지 계속하며, 화면에도 ‘상대 앱을 여는 중’으로 전환한다.
-g190에서 앱 열기와 `/v2/status`는 파일·클립보드·진단 전송과 별도의 HTTP client,
-worker와 서버 gate를 사용한다. 느린 실행 작업도 `launch_accepted`를 먼저 응답하며,
-완료 결과를 같은 요청 ID로 조회한다. 상대가 반환한 `busy`는 거부 결과이고 로컬 조회
-경합인 `query_busy`만 계속 조회한다. 창을 다시 표시하거나 에이전트가 바뀌면 UI 준비를
-다시 보고한다. 예약 복구는 g188 이상을 상대 PC에서
-한 번 실행해 자동 시작을 등록해야 작동하며, g186 에이전트가 꺼진 상태를 원격에서 복구하지는 못한다.
+Since g585, a pause for updating keeps the peer's reconnection intent. When the workspace and agent change, the saved pairing is used to resume. An explicit user disconnect still ends both sides. The status above the monitor cards distinguishes installation on this PC, waiting for the peer, and the device that needs desktop permission.
 
-`queued`는 시작, `DELIVERED`는 수신 확인, `UPDATED`는 상대의 정확한 새 agent 빌드
-관측이다. 수신과 적용 완료를 동일시하지 않는다. `update wait ALIAS ID`는 작업 ID를
-고정해 적용 확인 또는 실패까지 기다린다. 확인이 끊기면 자동으로 다시 전송하지 않는다.
-g190에서 peer 업데이트의 APPLYING 예약은 5분 뒤 같은 ID·peer가 여전히 적용 중일
-때만 실패로 종료하고 잠금을 해제한다. 공개 배포의 3분 예약과는 별개다.
+`queued` means a request is queued. `DELIVERED` confirms receipt. `UPDATED` means the exact new remote agent build was observed. The first two states do not prove application. `update wait ALIAS ID` follows one request without retransmitting it if confirmation stops. A peer update still applying after five minutes is expired only when its original request ID and peer still own the reservation. The signed release path has a separate three-minute reservation.
 
-개발 EXE의 checksum 검증은 배포자 코드 서명이 아니다. 공개 배포 경로는 아래의
-별도 배포 서명을 확인한다. 실제 외부 배포는 release policy의 승인 조건을 따른다.
-g140부터 이미 설치한 보호 입력의 갱신도 새 버전 시작 과정에 포함된다. 해당 PC의
-Windows 관리자 확인은 자동 승인하지 않는다. 취소하면 일반 입력으로 앱을 열고,
-화면의 보호 입력 갱신 버튼으로 다시 요청할 수 있다. 최초 설치·불확실한 설치 상태를
-자동 갱신으로 처리하지 않으며, 설치 결과가 미확인이면 agent 시작을 보류한다.
-g190은 PENDING 설치 결과를 다시 확인하지만 관리자 동의창을 자동으로 다시 열지 않는다.
-같은 generation의 다른 revision 에이전트는 불일치로 거부하고 실행 중인 프로세스를 유지한다.
-새 버전 앱이 기존 창에 전달되면 전체 묶음을 검증·저장하고 연결과 페어링이 끝난 뒤
-교체한다. 대기 중에는 제목에 ‘새 버전 대기’를 표시한다.
+When protected input is already installed, a verified replacement bundle can request a matching protected-input upgrade. Windows administrator consent is local to that PC. Canceling lets the user open the ordinary input workspace and request protected input later. A first installation is not an automatic upgrade. An uncertain protected-install result prevents a new agent launch, and its pending result is queried without opening another elevation prompt automatically. An already-running agent of the same generation but a different revision is not replaced solely on that match. A new workspace received by the old window verifies and stages the complete bundle, then waits until input and pairing activity are idle.
 
-고정 복구 경로는 에이전트 시작 확인 뒤 갱신한다. 실패한 새 버전이 정상 복구 경로를
-덮어쓰지 않으며 이전 실행 기록은 `launch/previous.json`에 보존한다. 자동 시작 상태는
-등록값과 실제 예약 작업을 대조한다. 자동 업데이트 옵션만 바꾸면 시작 등록은 건드리지 않는다.
-`krasis-cli app recovery-status --json`으로 예약 작업과 마지막 자동 복구 결과를 확인한다.
-g191부터 설정·재연결 대상·복구 일시 중지 상태 조회는 읽기 전용으로 폴더를 연다.
-예약 CLI가 고정 복구 폴더에서 실행 중이어도 삭제 권한을 요청하지 않으므로 설정
-읽기의 공유 충돌을 피한다. 파일이 없으면 기본값을 반환하며 조회만으로 폴더를 만들지 않는다.
-파일 ACL·링크·크기·JSON 검증은 유지한다.
-g192부터 1분 주기의 예약 복구는 기록된 GUI `krasis.exe --background-recovery`로
-실행한다. 기존 콘솔형 CLI 직접 실행은 최초 g192 실행 때 같은 사용자 소유의 작업에
-한해서 전환한다. 자동 복구는 창·트레이·renderer를 만들지 않고 기존 `app ensure`
-동작과 진단 receipt를 사용한다. 정상 에이전트가 있으면 종료하고, 없을 때만 마지막
-검증된 앱을 연다. 터미널용 `krasis-cli.exe`의 출력과 실행 방식은 유지한다.
-새 버전의 실행 기록을 갱신하면 예약 작업 경로도 맞추며, 이전 실행 기록과 일치하는
-기존 경로만 변경한다. 다른 실행 파일·인자·소유자·권한의 예약 작업은 덮어쓰지 않는다.
+## Open a paired workspace
 
-g195 예약 복구는 실제 상태 응답의 `agentState`를 기록한다. `FAULTED`는
-`agent_faulted`로 구분하지만 프로세스를 임의로 교체하지 않는다. API 응답 없이
-소유권만 확인한 경우 상태는 `UNKNOWN`이며 연결 정상으로 표시하지 않는다.
+**Open peer app** uses the authenticated management channel to request the last verified Krasis workspace on the paired computer. It works without an active input connection, checks the peer's input-control consent, and does not accept a remote path or arguments. It submits one request, then polls that request ID. A stopped agent cannot respond.
 
-진단에는 버전·집계 상태·실패 코드만 사용하며 raw 입력, PIN, clipboard 내용과
-peer 주소를 기록하지 않는다. 설치·자동 적용의 실기기 증거와 외부 배포 승인은
-각각 기록한다.
-g199부터 복구 기록의 `lastFailure`에 마지막 실패의 시각·코드·버전·에이전트 상태를
-보존한다. 이후 정상 확인이나 사용자의 복구 중지는 해당 실패를 지우지 않는다.
-현재 상태와 마지막 실패는 같은 파일에서 함께 교체하며 양쪽 진단 전송에도 포함한다.
-복구 기록의 JSON이 손상됐으면 원본을 `recovery-corrupt-1.json`에 보존한 뒤
-새 결과를 기록한다. 손상본은 최근 4개만 유지하고 진단 전송에는 포함하지 않는다.
-이후 기록의 `historyIncomplete:true`는 이전 실패 이력을 완전히 읽지 못했음을 나타낸다.
-파일 접근·권한·보존 실패는 손상으로 간주하지 않고 저장 실패로 반환한다.
-손상본 보존 전에 검증된 `recovery-pending.json`을 저장한다. 중간 실패 뒤 다음
-저장에서 교체를 마무리하며, 읽기 전용 조회는 미완료 저장을 성공으로 표시하지 않는다.
+- `launch_accepted` means the launch operation was accepted. `launch_requested` means the launch was requested successfully. Neither confirms that a window is visible.
+- `window_ready` requires a verified UI process reporting readiness. Since g478, the launch record and running agent must match both generation and revision. If the record is stale, the local search verifies at most 1,024 fixed 32-character hexadecimal directories under `updates` and launches only a complete matching bundle. The previous window is not used as a fallback when verification fails.
+- If the peer does not acknowledge the request within 20 seconds, report `peer_unresponsive` without resending. The result does not establish that the app is stopped. After acceptance, continue checking for readiness for up to one minute from the original request, then report `window_unconfirmed`.
+- A remote `busy` is a denial. A local polling conflict (`query_busy`) can be checked again using the same request ID.
 
-## 공개 배포 자동 업데이트
+The launch path pins the folder and executable metadata against replacement and rechecks authorization immediately before starting the process. Local protected-input repair can still require Windows administrator consent. From g190, peer app launch and `/v2/status` use a separate client, worker, and server gate from file, clipboard, and diagnostic transfers. The UI reports readiness again when shown or when the agent changes. Scheduled local recovery requires an eligible version to have enabled start-at-login on the peer. It cannot start an older, stopped agent remotely.
 
-앱 아래쪽 ‘자동 업데이트’는 기본으로 켜져 있다. 앱 시작 직후와 이후 1시간마다 백그라운드에서
-GitHub의 `releases/latest/download/latest.json`을 확인한다. ‘업데이트 확인’으로
-즉시 확인할 수 있다. 옵션을 끄면 주기 확인·다운로드·자동 적용을 멈춘다.
-수동 확인은 새 버전의 존재만 확인한다.
-g197부터 설정 파일이 없는 최초 실행에만 기본값을 적용한다. 빈 파일·`{}`·`null`·
-필수 옵션 누락은 설정 오류로 처리하고, 자동 시작·업데이트·복구를 임의로 켜지 않는다.
-확인·다운로드가 연속으로 실패하면 1분·5분·15분 간격으로 재시도한 뒤 1시간 주기로 돌아간다. READY 묶음이 있으면
-피드 확인 실패에도 보존하고, 더 새 버전이 있는지는 계속 확인한다.
+## Windows recovery
 
-피드는 Ed25519로 서명한 base64 payload와 signature다. payload에는 generation,
-revision, Windows 플랫폼, ZIP 주소·크기·SHA-256을 담는다. 빌드에 내장한 공개키로
-서명을 검증하고, 고정 GitHub 저장소의 새 generation만 받는다. 다운로드 후 기존
-updatebundle 검증·별도 폴더 저장·앱/에이전트 교체를 재사용한다.
+The fixed recovery path is replaced only after the new agent starts successfully. An unsuccessful update does not displace the last working path. The previous launch record is `launch/previous.json`. Changing the automatic update setting does not change start-at-login. Use `krasis-cli app recovery-status --json` to check registration and the last automatic recovery result.
 
-연결 중에는 다운로드까지만 진행한다. 연결과 페어링을 끝낸 뒤 자동으로 적용한다.
-상대 PC가 없는 단독 설치에서도 적용할 수 있다. 인터넷 오류나 잘못된 서명은 현재
-앱을 종료하지 않는다. peer 업데이트와 공개 업데이트의 적용은 같은 잠금으로 직렬화한다.
-적용 직전 자동 업데이트 설정을 다시 확인하고, 에이전트의 같은 잠금에서 적용을
-예약한다. 예약 이후 CLI 연결·페어링·다른 업데이트는 거부한다. 실행 실패 시 같은
-요청 ID의 예약을 해제하며 관리 앱이 중단되면 3분 뒤 예약이 만료된다.
+- g191 reads settings, saved-peer data, and recovery suspension state without requesting directory-delete access. Missing settings use their documented defaults. Reads do not create folders and still enforce size, JSON, ACL, and link checks.
+- g192 schedules `krasis.exe --background-recovery` once per minute. It creates no window, tray, or renderer, uses the existing recovery logic and receipts, and only relaunches the last verified app when an agent is not active. The console CLI is unchanged. Migration changes only a previously verified registered path under the current user's ownership and never replaces a task with unexpected binary, arguments, ownership, or privileges.
+- g195 records `FAULTED` as `agent_faulted` without forcibly replacing the process. An instance lease without an API reply is `UNKNOWN`.
+- g199 keeps the last failure time, code, version, and agent state in the same atomic record as the current state. Success or a user-initiated pause does not erase that failure. Invalid JSON is retained in a numbered `recovery-corrupt-1.json` series, with only the four most recent corrupt files kept and none sent as diagnostics. `historyIncomplete:true` indicates incomplete prior history. Permission, I/O, and retention errors are storage failures, not corrupt JSON. A verified `recovery-pending.json` is saved before preserving a corrupt file, so a later write can finish an interrupted replacement. Reads do not report a pending write as success.
 
-다운로드한 원본 ZIP과 서명된 피드를 사용자 전용 경로에 저장한다. 재실행할 때
-서명·ZIP 해시·배포 메타데이터·스테이징 파일을 다시 대조한 뒤 READY를 복원한다.
-g196부터 원본 ZIP은 전체 SHA-256을 포함한 이름으로 저장하고, 저장·flush·close가
-끝난 뒤 준비 목록을 원자적으로 교체한다. ZIP 저장 또는 목록 교체가 실패하면
-이전 목록과 ZIP으로 READY를 복원할 수 있다. 목록에 등록되지 않은 새 파일은
-자동 적용하지 않으며, 재시도는 같은 묶음의 ZIP·폴더를 재사용한다.
-기존 고정 이름 ZIP은 새 이름의 ZIP이 없을 때만 읽고 동일한 검증을 수행한다.
-새 이름의 ZIP 손상이나 접근 오류는 기존 파일로 우회하지 않는다.
-같은 공개 업데이트는 같은 폴더를 재사용한다. 기록된 공개 업데이트의 오래된 폴더는
-대응하는 ZIP과 함께 정리하되 최신 두 폴더, 실행 중인 UI·에이전트와 고정 복구 경로는 유지한다.
-실행 중인 제품 프로세스의 경로를 확인하지 못하면 정리를 보류한다. 공개 배포 정리는
-서명된 기록에 포함된 폴더만 대상으로 한다.
+Diagnostics report versions, aggregate state, and failure codes. They do not record input, PINs, clipboard contents, or peer addresses. Physical installation and recovery evidence is tracked separately from permission to publish a release.
 
-g190은 에이전트 시작 시 `updates` 바로 아래의 32자리 소문자 hex 폴더도 정리한다.
-최근 두 폴더, 24시간 이내 폴더, 모든 세션의 실행 중인 제품 폴더, 현재·이전 복구 경로,
-공개 배포 기록의 폴더와 READY·STAGED·APPLYING 폴더는 보존한다. 네트워크 worker가
-시작됐거나 프로세스·기록 조회가 실패하면 삭제하지 않는다. 최대 1024개만 검사하며
-링크·junction을 따라가지 않는다. 삭제 실패는 숨기지 않고 `doctor`와 새 진단의
-`cleanup`/`cleanupIncomplete`에 남긴다. 파일 경로와 원본 오류는 진단에 포함하지 않는다.
+## Signed Windows release updates
 
-배포 환경에는 `KRASIS_RELEASE_PUBLIC_KEY`(base64 Ed25519 공개키)와
-`KRASIS_RELEASE_PRIVATE_KEY`(PKCS8 PEM 서명키)가 필요하다. 서명키는 GitHub release
-환경의 Secret, 공개키는 Variable로 등록한다. 실제 키가 없으면 ‘공개 배포 준비 중’으로
-표시하고 파일을 실행하지 않는다. 배포 서명은 Windows Authenticode 서명과 별개다.
+The standard Windows release channel checks GitHub's `releases/latest/download/latest.json`. The Wi-Fi preview has its own [signed feed](https://github.com/0disoft/krasis/releases/tag/wifi-preview-feed). Both validate the expected channel and an advancing generation. The ZIP checksum is not a substitute for publisher Authenticode signing.
 
-깨끗한 커밋에서 `KRASIS_RELEASE_PUBLIC_KEY`를 설정하고 `scripts/build-workspace.ps1`로
-만든 폴더를 `node scripts/sign-release.mjs dist/workspace/g숫자`에 전달한다.
-서명기는 실제 EXE의 공개키 내장 여부·패키지 검증을 확인한 뒤 ZIP과 latest.json을 만든다.
-GitHub release 워크플로는 승인된 기존 `g숫자` 태그를 수동 지정할 때만 실행한다.
-평상시 push나 개발 빌드에서는 공개 릴리스를 만들지 않는다.
+Automatic checks run at startup and hourly by default. **Check for updates** runs a check on demand. Disabling automatic updates stops background checks, downloads, and application. A manual check only reports availability. Starting at g197, defaults apply only if the settings file does not exist. An empty file, `{}`, `null`, or missing required options is an error and does not enable update, startup, or recovery behavior. Consecutive failures retry after one, five, and fifteen minutes before returning to the hourly schedule. A ready bundle is retained even if a later feed check fails.
 
-## Ubuntu APT 업데이트
+The feed contains a base64-encoded payload and an Ed25519 signature. The payload binds the generation, commit revision, Windows platform, download URL, size, and SHA-256. The embedded public key authenticates the manifest. Krasis downloads only the pinned GitHub repository's eligible bundles, then uses the existing bundle verification, separate staging, and paired UI/agent replacement.
 
-서명된 Ubuntu amd64 개발판에서는 ‘기기 업데이트 → 지금 업데이트’로 Ubuntu의
-PackageKit을 통해 APT 메타데이터를 갱신하고 `krasis-workspace`를 설치한다.
-설치 전 시뮬레이션으로 해당 패키지 한 개만 변경되는지 확인한다. 다시 빌드한
-동일 세대의 패키지는 새 Debian 리비전으로 배포한다. OS가 요구하는
-인증은 Ubuntu에서 받으며, 기존 APT 예약 업데이트도 사용할 수 있다.
-수동으로 설치를 요청한 경우에만 설치 완료 뒤 활성 입력 세션을 잠시 해제할 수 있다.
-설치가 끝나면 앱을 새 패키지로 교체한다. 입력 정리에 실패한 에이전트는 세션과
-입력 복구 프로세스가 종료된 뒤에 교체한다. 새 앱과 에이전트 빌드가 일치하면
-저장한 기존 상대 기기로 자동 재연결한다. Wayland가 다시 권한을 요청하면 승인해야 한다.
-사용자가 명시적으로 해제한 상태와 기기 신뢰 정보는 유지한다.
+An active connection permits download but delays auto-application until input and pairing are idle. A standalone installation can update without a peer. Network or signature failures do not stop the current app. Signed and paired updates share the same apply lock. The app checks the update preference immediately before reserving the update. CLI connection, pairing, and competing updates are refused while it is reserved. A failed launch releases only its own request ID, and an abandoned release reservation expires in three minutes.
 
-Windows의 서명된 배포 묶음이 준비된 경우 ‘연결을 잠시 끊고 지금 업데이트’를
-선택할 수 있다. 백그라운드 적용은 기존처럼 입력 세션이 비기를 기다린다.
+Original ZIPs and feeds are stored in the user's private directory. On restart, READY is restored only after checking the signature, ZIP digest, release metadata, and staged files again. From g196, the ZIP name includes its full digest. The app flushes and closes the ZIP before atomically replacing the ready list. A failed new write does not invalidate the previous ready ZIP or list, and an unlisted file cannot be applied. A legacy fixed-name ZIP is checked only when no digest-named ZIP exists, not as a fallback for corruption or permission errors.
+
+Repeated delivery of the same public update reuses its directory. Cleanup preserves the two most recent folders, active product processes, and fixed recovery paths. Public cleanup selects only directories recorded in the signed update history, and skips cleanup if it cannot identify a running process path.
+
+At startup, the g190 agent also checks direct children of `updates` whose names are 32 lowercase hexadecimal characters. It preserves at least the two most recent folders, folders less than 24 hours old, product folders in use in any session, current and previous recovery paths, published folders in release history, and READY, STAGED, or APPLYING folders. It inspects at most 1,024 candidates and never follows links or junctions. It skips removal if network workers have begun or if process or record inspection fails. Failures appear as bounded `cleanup` or `cleanupIncomplete` diagnostics, without paths or raw errors.
+
+The publisher uses the environment's `KRASIS_RELEASE_PUBLIC_KEY` variable and `KRASIS_RELEASE_PRIVATE_KEY` secret. Without the registered key, the app reports that release updates are not configured and does not run the ZIP. The regular release workflow uses a selected existing generation tag and `scripts/sign-release.mjs`. The [Wi-Fi preview workflow](../../.github/workflows/wifi-preview.yml) signs the channel-specific manifest for an explicitly selected generation, source revision, and artifact digest. A normal push does not itself publish either release.
+
+## Ubuntu APT
+
+On the signed Ubuntu amd64 preview, **Device updates → Update now** refreshes APT metadata through PackageKit and installs `krasis-workspace`. The installation simulation must affect only that package. Rebuilds of a generation use a new Debian package revision. System authentication belongs to Ubuntu. The normal Ubuntu scheduled update mechanism can also install the package.
+
+Only an explicit update request may pause an active input session as part of application. After package installation, the new workspace replaces the old one. If the old agent is still recovering held input, the updater waits for the relevant session and recovery processes to retire. The workspace resumes the saved connection when the new UI and agent builds match. It honors explicit disconnection and preserves trust data. Approve a Wayland prompt if the desktop requests it.
+
+Windows peers use their own update feed. Do not ask an Ubuntu receiver to enable Windows peer updates. Windows can offer **Disconnect briefly and update now** when a signed bundle is ready. Background application continues to wait until input is idle.
