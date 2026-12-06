@@ -78,17 +78,18 @@ func startPortalWorker(parent context.Context, dir, root, peer string, report fu
 }
 
 type portalClipboard struct {
-	bus       *dbus.Conn
-	obj       dbus.BusObject
-	session   dbus.ObjectPath
-	signals   chan *dbus.Signal
-	owner     string
-	ctx       context.Context
-	cancel    context.CancelFunc
-	mu        sync.Mutex
-	obs       observation
-	formats   []string
-	selection peerupdate.ClipboardValue
+	bus           *dbus.Conn
+	obj           dbus.BusObject
+	session       dbus.ObjectPath
+	signals       chan *dbus.Signal
+	owner         string
+	ctx           context.Context
+	cancel        context.CancelFunc
+	mu            sync.Mutex
+	obs           observation
+	formats       []string
+	selection     peerupdate.ClipboardValue
+	awaitingOwner bool
 	// Bound concurrent pipe writes from local paste clients.
 	slots chan struct{}
 	wg    sync.WaitGroup
@@ -300,7 +301,9 @@ func (p *portalClipboard) listen() {
 				p.mu.Lock()
 				p.obs = observation{revision: p.obs.revision + 1, owned: owned}
 				p.formats = formats
-				if !owned {
+				if owned {
+					p.awaitingOwner = false
+				} else if !p.awaitingOwner {
 					p.selection = peerupdate.ClipboardValue{}
 				}
 				p.mu.Unlock()
@@ -316,7 +319,10 @@ func (p *portalClipboard) listen() {
 				select {
 				case p.slots <- struct{}{}:
 					p.mu.Lock()
-					v := p.selection
+					var v peerupdate.ClipboardValue
+					if p.obs.owned {
+						v = p.selection
+					}
 					p.mu.Unlock()
 					p.wg.Add(1)
 					go func() { defer p.wg.Done(); defer func() { <-p.slots }(); p.transfer(mime, serial, v) }()
@@ -424,7 +430,12 @@ func (p *portalClipboard) write(ctx context.Context, revision uint64, v peerupda
 	if err := p.obj.CallWithContext(ctx, clip+"SetSelection", 0, p.session, options{"mime_types": dbus.MakeVariant(formats)}).Err; err != nil {
 		return observation{}, err
 	}
+	// Owner changes queued during SetSelection are consumed only after
+	// we release the mutex. Until the portal confirms our ownership, an
+	// earlier non-owner signal must not discard the newly published bytes.
+	// Such a signal still stops serving data until ownership is confirmed.
 	p.selection = v
+	p.awaitingOwner = true
 	p.obs = observation{revision: revision + 1, owned: true}
 	return p.obs, nil
 }

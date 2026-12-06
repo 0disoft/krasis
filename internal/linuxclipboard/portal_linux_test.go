@@ -18,10 +18,13 @@ import (
 )
 
 type portalFixture struct {
-	conn        *dbus.Conn
-	files       map[string]dbus.UnixFD
-	onSelect    func(options) *dbus.Error
-	startResult func() (uint32, options)
+	conn           *dbus.Conn
+	files          map[string]dbus.UnixFD
+	onSelect       func(options) *dbus.Error
+	startResult    func() (uint32, options)
+	onSetSelection func() *dbus.Error
+	selectionWrite dbus.UnixFD
+	writeDone      chan bool
 }
 
 const fixtureSession = dbus.ObjectPath("/org/freedesktop/portal/desktop/session/krasis/test")
