@@ -2,6 +2,16 @@
 
 - Status: Draft
 
+## Start here
+
+- [Install and use Krasis](../README.md)
+- [Ubuntu Wayland and Linux X11](linux.md)
+- [Command-line interface](cli/README.md)
+- [Architecture overview](../ARCHITECTURE.md)
+- [Windows and Ubuntu updates](desktop/updates-guide.md)
+
+Historical architecture decisions, test records, and reviews are linked below. Some of these records are still in Korean.
+
 ## Source of Truth
 
 - Product scope source: docs/product/02-spec.md

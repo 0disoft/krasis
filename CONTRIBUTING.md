@@ -5,7 +5,7 @@
 
 ## Scope
 
-Krasis is a Windows peer-input application. Changes can affect whether a user keeps local keyboard and pointer control, so safety-state transitions, input release, authentication, and diagnostic privacy are review-critical.
+Krasis is a peer-input application for Windows and Linux. Changes can affect whether a user keeps local keyboard and pointer control, so safety-state transitions, input release, authentication, and diagnostic privacy are review-critical.
 
 The product contract is `docs/product/02-spec.md`. Accepted decisions live in `docs/adr/`. Runtime ownership and failure flow live in `docs/architecture/02-runtime-flow.md`. Code and deterministic tests are executable evidence; generated files, caches, build output, and unverified hardware reports are not source truth.
 
@@ -23,6 +23,10 @@ Every pull request must state what changed, why, source-of-truth documents, API 
 Changes to session state, lease ownership, input ordering, release behavior, trust authorization, listener exposure, local data, or Windows lifecycle must update the matching tests and accepted ADR or explain why the existing decision still applies.
 
 Physical-device gates in `docs/experiments/` require evidence from the named devices. Unit tests, simulated input, CI runners, and copied historical reports cannot replace those gates.
+
+## Public documentation and releases
+
+Write public documentation, release titles, and release notes in English. Keep localized UI strings and example output in their original language when the exact text matters.
 
 ## Validation
 

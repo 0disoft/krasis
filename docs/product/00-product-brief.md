@@ -1,29 +1,17 @@
-# 제품 개요
+# Product brief
 
-- 상태: Draft
-- 제품명: Krasis
-- 책임자: cherr
+- Status: Draft
+- Product: Krasis
 
-## 한 문장 정의
+Krasis is a local-first software KVM. Two paired computers on a local network can share one keyboard and mouse.
 
-Krasis는 같은 로컬 네트워크에 있는 두 Windows 노트북을 한 벌의 키보드와 마우스로 오가며 조작하는 로컬 우선 소프트웨어 KVM이다.
+## What it promises
 
-## 제품 약속
+- Cross a configured screen edge to move control to the other computer.
+- If the connection breaks or remote input is no longer safe, return control to the local computer.
+- Keep screen contents, clipboard contents, files, and raw keystrokes off the cloud.
+- Keep input safety and recovery in the resident agent, even when the management window is closed.
 
-- 화면 가장자리를 넘어가면 상대 노트북으로 제어권을 넘긴다.
-- 원격 입력이 불확실하거나 연결이 끊기면 로컬 입력을 즉시 되살린다.
-- 화면, 클립보드, 파일, 키 입력 원문을 클라우드로 보내거나 보관하지 않는다.
-- GUI가 꺼져도 입력 agent와 CLI의 안전 계약은 흔들리지 않는다.
+The initial use case is one person working with two side-by-side laptops at each of their work locations. The preview now also covers an Ubuntu Wayland and Windows 11 pair.
 
-## 첫 사용자
-
-집과 스터디카페에 각각 두 대의 Windows 노트북을 두고, 장소별 두 대를 좌우 한 쌍으로 사용하는 단일 사용자다.
-
-## 아직 제품 약속이 아닌 것
-
-- Windows 11 x64만 지원할지
-- 설치와 방화벽 설정에 관리자 권한을 요구할지
-- 키나 마우스 버튼을 누른 상태의 경계 전환을 허용할지
-- 공용 Wi-Fi의 클라이언트 격리를 우회하기 위한 핫스팟 또는 개인 공유기를 운영 조건으로 둘지
-
-이 항목들은 `docs/product/02-spec.md`의 미결정 사항과 Phase 0 검증으로 확정한다.
+Platform support, administrator consent, held-input behavior at an edge, and network requirements are defined in the [product specification](02-spec.md) and its validation records. A restricted Wi-Fi network may require a private router or hotspot.

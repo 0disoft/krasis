@@ -1,104 +1,40 @@
-# Windows 설치
+# Windows installation
 
-- 상태: 개발용 보호 입력 설치기 구현, 서명된 외부 배포는 #16에 남음
-- 기준: ADR 0066, `internal/inputworker`, `cmd/krasis-install`
+- Status: the development protected-input installer is implemented. [Issue #16](https://github.com/0disoft/krasis/issues/16) tracks the remaining requirements for signed external distribution.
+- References: ADR 0066, `internal/inputworker`, and `cmd/krasis-install`.
 
-## 현재 구현
+## Portable preview and protected input
 
-배포 폴더에는 관리 앱 `krasis.exe`, 상주 `krasis-agent.exe`, 터미널용
-`krasis-cli.exe`, 보호 입력 설치기 `krasis-install.exe`가 있다. 기본 앱은 portable로
-실행하며, 관리자 프로그램·Windows PIN 창 제어에는 선택적인 보호 입력 설치가 필요하다.
+The Windows preview bundle includes the management app (`krasis.exe`), the resident agent (`krasis-agent.exe`), the CLI (`krasis-cli.exe`), and the optional protected-input installer (`krasis-install.exe`). The base app runs without installation. Control of elevated Windows applications and the Windows PIN screen requires the separate protected-input installation.
 
-설치기는 관리자 권한의 참석 설치에서 `--install`, `--repair`, `--remove` 중 하나만 받는다.
-이미지와 SHA-256은 설치기에 내장된다. IPC나 받은 manifest가 설치 경로 또는
-실행 인자를 지정할 수 없다. 시스템의 Program Files 아래 고정 `Krasis\Input` 위치에
-agent, input service, `INPUT-INSTALL.json`을 놓고 `KrasisInput` 서비스를 관리한다.
-이 설치기는 전체 앱의 설치·제거 프로그램이 아니다.
+The installer runs with attended administrator consent and accepts exactly one of `--install`, `--repair`, or `--remove`. The images and their SHA-256 digests are embedded. A remote manifest or IPC request cannot choose the destination or command-line arguments. The fixed protected location under Program Files is `Krasis\Input`. The installer places the agent, input service, and `INPUT-INSTALL.json` there and manages the `KrasisInput` service. It is not the whole-app installer or uninstaller.
 
-설치 transaction은 stage, stop, replace, start, commit과 이전 설치 복원을 구분한다.
-중간 checkpoint와 최종 receipt에는 단계·제한된 Win32 오류·복원 결과가 포함된다.
-복원 여부가 불확실하면 `recovery_required`이며 설치 성공으로 바꾸지 않는다.
-`--repair`는 검증된 중지 서비스의 복구도 허용한다. 사용자 데이터 삭제 옵션은 없다.
+The install transaction stages, stops, replaces, starts, and commits the service, or restores the previous installation on failure. The checkpoint and final receipt identify the phase, bounded Win32 error, and rollback outcome. An uncertain rollback is reported as `recovery_required`, not as success. Repair can recover a verified stopped service. None of these commands deletes user data.
 
-일반 권한 UI는 현재 배포본과 설치된 agent의 이미지가 일치할 때 보호 위치의 agent를
-선택한다. agent와 SYSTEM 서비스는 고정 이미지·SCM 설정·실제 pipe process·
-console session 및 승인된 mTLS peer의 새 lease를 검증한다. 서비스 Running만으로
-원격 입력 권한을 부여하지 않는다. ACK 소실 시 입력 재전송이나 backend 전환은 금지한다.
+The unprivileged management app chooses the protected agent only when the installed image matches the current bundle. The agent and SYSTEM service verify the fixed images, service configuration, actual pipe peer, console session, and a fresh lease for an authorized mTLS peer. A running service alone does not authorize remote input. Ambiguous input acknowledgement does not permit replay or switching backends.
 
-g140부터 기존 보호 입력이 검증되고 새 배포본과 다르면, 새 agent를 시작하기 전에
-해당 배포본의 설치기로 갱신을 이어간다. 최초 설치는 앱의 로컬 설치 버튼으로 요청한다.
-관리 앱은 일반 권한으로 유지하며 보호 이미지 교체에는 해당 PC에서 Windows의
-관리자 권한 동의가 필요하다. 설치 파일·내장 agent의 revision과 checksum을 대조하고
-설치기를 실행하는 동안 이미지와 디렉터리의 교체를 막는다.
-갱신 전에 agent의 정상 종료와 단일 실행 lease 해제를 확인한다. 설치 성공은 종료 코드
-0뿐 아니라 설치 agent 해시와 서비스 준비 상태를 다시 확인해야 한다.
-개발 중 설치기를 직접 실행할 때도 `safe_stop_requested` 응답을 프로세스 종료로
-간주하면 안 된다. 기존 UI의 재시작과 설치를 겹치지 않게 하고, 경로를 확인한
-기존 UI, 사용자 agent와 자식 프로세스의 핸들을 보관해 실제 종료를 기다린다.
-종료를 확인한 관찰용 프로세스 핸들도 해제한 뒤 설치를 시작한다.
-종료를 확인할 수 없으면 설치를 시작하지 않는다. 서비스 종료는 설치기의
-검증된 SCM 절차에 맡기며, 파일 pin의 쓰기·삭제 방지는 유지한다.
-PowerShell의 `Start-Process -Wait` 뒤 `ExitCode`가 비어 있으면 실패나 성공으로
-단정하지 않는다. 프로세스 객체에 `WaitForExit()`와 `Refresh()`를 적용한 뒤
-종료 코드와 새 설치 receipt를 대조한다. 실행 중인 설치기에 재시도하지 않는다.
-g426의 실제 종료 대기 후 동일 버전 복구 결과는
-[실기기 기록](../experiments/results/2026-10-21-issue-16-process-exit-repair.md)에 있다.
-취소·종료가 확인된 실패는 일반 입력으로 실행하며 자동으로 관리자 확인을 반복하지 않는다.
-설치 결과를 확인하지 못하면 새 agent 실행과 추가 설치를 보류한다. transaction 복원은
-기존 설치기만 수행하며 앱은 journal 삭제나 별도 서비스 시작으로 우회하지 않는다.
-SHA-256 일치는 배포자 코드 서명과 다른 보장이다. 현재 개발 EXE를 서명된 정식 배포물로
-표시하지 않는다.
+If a previously verified protected installation no longer matches a new bundle, g140 and later use the matching installer before launching the new agent. First-time installation remains a local action in the app. The management app stays unprivileged. Protected images can be changed only after Windows administrator consent on that PC. The app checks the installer and embedded agent revisions and digests, and holds file and directory pins during use.
 
-## 확인된 범위
+A `safe_stop_requested` receipt is not proof that the prior agent exited. Check the relevant process handles and single-instance lease before upgrade, avoid overlapping UI restart with installation, and close observation handles before replacing files. Do not install if process exit cannot be confirmed. The installer retains ownership of verified service stop and recovery. On PowerShell, an empty `ExitCode` after `Start-Process -Wait` is inconclusive. Use the process object's `WaitForExit()` and `Refresh()`, then compare the exit code and the new transaction receipt. Do not rerun an installer that is still active. See the [g426 repair record](../experiments/results/2026-10-21-issue-16-process-exit-repair.md).
 
-업데이트 후 PIN 제어가 끊기면 같은 배포본의 보호 입력 설치를 먼저 확인한다.
-g138은 연결 중 선택된 일반 입력 경로를 화면에 표시한다. B의 한 번 설치와
-실기기 재검증 지시문은 [g138 복구 작업](../experiments/requests/2026-10-03-g138-pin-recovery.md)에 있다.
-앱 업데이트 완료, 설치 성공, 보호 경로 선택, 실제 PIN 제어 성공은 각각 확인한다.
+Confirm the installed agent digest and service readiness as well as the installer's exit status. If the user cancels or a stopped installer has definitively failed, ordinary input may remain available without automatically repeating the elevation prompt. An unknown result blocks both a new agent launch and another install attempt. Only the installer recovers its transaction. Deleting its journal or independently starting the service is not a recovery path. A matching SHA-256 digest is not an Authenticode signature.
 
-HP15↔GRAM13 g116~g118 시험의 사용자 보고에서 설치 성공, 보호 agent·서비스 일치,
-일반 입력, A의 Esc와 마우스 취소 클릭으로 B PIN 창 닫힘이 확인됐다.
-PIN 값 입력은 시험하지 않았다. 전환 지연은 별도 조사 중이며, 이 관측을 모든 Windows
-기기·보안 화면·설치 실패 복구의 검증으로 확대하지 않는다.
+## Verification boundaries
 
-g138에서도 양쪽 보호 입력 설치 후 A의 Esc·마우스 취소 클릭으로 B PIN 창 닫힘이
-다시 확인됐다. [B 시험 결과](../experiments/results/2026-10-03-g138-b-pin-recovery.md)에
-현장 보고와 수신 진단 대조를 구분해 기록했다. 버벅임은 아직 해결되지 않았다.
+If PIN-screen control is missing after updating, first check the protected-input installer from the same bundle. An applied app update, a successful protected-input installation, selection of the protected backend, and actual PIN-screen control are separate results. g138 displays the ordinary-input fallback in its connection UI. See the [g138 recovery procedure](../experiments/requests/2026-10-03-g138-pin-recovery.md) and [observed result](../experiments/results/2026-10-03-g138-b-pin-recovery.md).
 
-## g234: 사용자별 전체 앱 설치
+The g116–g118 and g138 two-device reports observed Escape and a mouse click dismissing the remote PIN screen with a matching protected agent and service. They did not test entering a PIN value, establish latency targets, or establish support for every Windows hardware and failure combination.
 
-`KrasisSetup-g234.exe`는 검증된 배포 묶음을 내장하는 별도 전체 앱 설치본이다.
-`%LOCALAPPDATA%\Krasis\app` 아래 새 폴더에 배치하고 기존 시작 메뉴 진입점과
-Windows 사용자별 앱 목록을 등록한다. 같은 버전의 복구는 기존 이미지를 덮지
-않고 새 폴더를 검증한다. 배포 폴더와 기존 보호 입력 설치기는 그대로 유지한다.
+## Separate per-user full-app installer
 
-제거 전에 앱과 에이전트를 종료해야 한다. 보호 입력이 있으면 기존 로컬 설치기로
-Windows 관리자 확인을 받아 제거한다. 실행·파일 소유권이 불명확하면 중단한다.
-설치 receipt에 명시한 고정 하위 폴더와 파일만 제거하며, 기기 등록·설정·진단은
-보존한다. 제거 작업은 자기 설치 위치 밖의 임시 작업자로 이어가며, 요청 수락과
-최종 제거 결과는 구분한다. 이 설치본의 구현·검증은 공식 서명된 배포 승인이 아니다.
+The development `KrasisSetup-g234.exe` is a separate installer that embeds a verified distribution bundle. It installs into a new folder below `%LOCALAPPDATA%\Krasis\app` and registers Start menu and per-user installed-app entries. Same-version repair validates a replacement folder instead of overwriting the old images in place. The portable bundle and optional protected-input installer remain available separately.
 
-설치본 빌드는 `scripts/build-app-setup.mjs`에서 수행하며, 실행한 시험은 내장 묶음의
-읽기 전용 `--verify --json`이다. 실제 사용자 계정 설치·복구·제거는 별도 검증한다.
+Before uninstalling, stop the app and agent. If protected input is installed, remove it through its local installer with Windows administrator consent. Uninstallation removes only the fixed paths in its installation receipt, preserves pairing data, settings, and diagnostics, and reports the final outcome from a worker outside the install path. It stops if process or file ownership is uncertain. An accepted uninstall request is not a successful removal.
 
-g234의 실제 설치에서는 설치 폴더의 DELETE 권한 핸들과 Go `os.OpenRoot` 사이의
-Windows 공유 충돌이 재현됐다. g235는 폴더 ACL을 설정한 뒤 삭제 권한이 없는
-검증용 핸들을 유지해 staging과 병행한다. 최초 생성·기존 폴더 복구에서 보호 ACL,
-staging과 receipt 교체를 함께 확인하는 Windows 회귀 시험을 추가했다.
+`scripts/build-app-setup.mjs` builds the installer. The read-only `--verify --json` path checks the embedded package. Installation, repair, and removal on actual user accounts remain separate checks.
 
-g235 실제 설치·동일 버전 복구, 시작 메뉴·사용자별 앱 목록 등록과 identity·trust
-보존을 확인했다. 보호 입력 제거 후 콘솔 선택 모드가 최종 JSON 출력을 멈춰
-부모의 150초 대기가 만료되는 경우도 관측됐다. 전체 앱 제거는 실패로 유지했으며
-보호 입력의 완료 receipt와 구분했다. g236부터 앱이 호출하는 보호 입력 설치기의
-콘솔은 숨긴다. Windows 관리자 확인과 프로세스 종료·설치 상태 검증은 유지한다.
+g235 fixed a Windows file-sharing conflict between a directory handle with DELETE access and Go's `os.OpenRoot`. It verifies the restricted ACL, uses an observation handle without DELETE access, and covers staging and receipt replacement in the first-install and repair paths. Native testing confirmed install, same-version repair, Start menu and per-user entries, and preservation of identity and trust. A console selection could stall JSON output during protected-input removal, leaving the whole-app uninstall unconfirmed after the 150-second wait. g236 hides the console when the app invokes its protected-input installer, without dropping administrator consent or process and install verification.
 
-## #16에 남은 작업
+## Remaining release work
 
-- 배포자 Authenticode 서명·검증과 재현 가능한 서명 후보, SBOM, checksum 출처
-- 전체 앱의 설치·업그레이드·복구·제거·시작 등록 정책과 사용자별/기기별 경계
-- Krasis가 소유한 최소 방화벽 설정의 표시·되돌리기·제거
-- 설정, identity·trust, 진단·로그, cache를 나눈 선택적 삭제
-- 지원 Windows·실기기에서 설치 중단, 복원, 제거, 버전 교체 및 안전 입력 해제 확인
-
-코드와 로컬 테스트, 사용자가 확인한 두 기기 결과, 외부 배포 승인은 구분한다.
-#16은 남은 출시 조건을 확인하기 전까지 열어 둔다.
+[Issue #16](https://github.com/0disoft/krasis/issues/16) tracks Authenticode signing and verification, reproducible signing candidates and SBOMs, setup and repair behavior, minimum firewall rule ownership and removal, optional data cleanup, and failure and recovery tests on supported Windows hardware. Code checks, user-observed two-device outcomes, and production release approval are not interchangeable.

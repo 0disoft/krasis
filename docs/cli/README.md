@@ -1,28 +1,14 @@
-# CLI Tool
+# Command-line interface
 
-- Status: Active
-- Executables: `krasis.exe`, `krasis-lab.exe`
-- Owner: repository maintainers
-- ADR: `docs/adr/0037-product-cli-and-local-api-projection.md`
+Use `krasis-cli.exe` on Windows or `krasis-cli` on Linux. The CLI uses the resident agent's authenticated management API for status, diagnostics, pairing, trust, connection management, and safe shutdown. It does not install input hooks, mutate trust files directly, or own the peer session. The desktop app is `krasis.exe` on Windows and `krasis` on Linux.
 
-`krasis.exe`는 실행 중인 resident agent의 authenticated management client다. status, diagnostics,
-topology, connect/disconnect, pairing, trust inspection/revocation과 safe stop을 제공한다. hook, peer
-transport, trust 파일 mutation이나 session lifecycle을 직접 소유하지 않는다.
+The separate `krasis-lab.exe` executable collects Phase 0 evidence. It does not read the product configuration or promise compatibility with the product CLI.
 
-`krasis-lab.exe`는 Phase 0 증거 수집 도구다. 제품 config를 읽지 않고 제품 CLI 명령이나 exit code와
-호환성을 약속하지 않는다.
+Keep the CLI and agent from the same installation. An unsupported local API schema is rejected with exit code `6`. A successful build for another OS version or architecture is not evidence that it is supported.
 
-현재 제품 runtime floor는 limited-beta 정책과 동일한 Windows 11 amd64다. CLI와 agent는 같은 설치
-revision의 `/v1` schema를 사용해야 하며, 예상하지 않은 schema version은 exit `6`으로 거부한다. 다른
-Windows version·architecture는 단순 compile 성공만으로 지원하지 않는다.
+- [Commands and arguments](command-contract.md)
+- [Configuration and precedence](configuration.md)
+- [Output and exit codes](output-and-exit-codes.md)
+- [Shell completion](shell-completion.md)
 
-계약 문서:
-
-- 명령과 argument: `command-contract.md`
-- 설정 우선순위: `configuration.md`
-- human/JSON 출력과 exit code: `output-and-exit-codes.md`
-- completion 정책: `shell-completion.md`
-
-private key, certificate body, token, endpoint, username, absolute control path와 원시 API 오류는 어느 출력
-모드에도 포함하지 않는다. fingerprint와 pairing confirmation code는 해당 사용자가 명시적으로 요청한
-trust/pairing command에서만 표시한다.
+The CLI does not print private keys, certificate bodies, tokens, endpoints, usernames, absolute control paths, or raw API errors. Fingerprints and pairing confirmation codes appear only in commands where the user explicitly requested them.
