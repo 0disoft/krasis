@@ -133,6 +133,79 @@ func TestLinuxLogindInitialStateAndSessionLookup(t *testing.T) {
 	}
 }
 
+func TestLinuxVerifiedLockRevokesInputWithTheProcessStopCause(t *testing.T) {
+	for _, signal := range []struct {
+		name, member string
+		body         []any
+	}{
+		{name: "lock-session", member: loginSession + ".Lock"},
+		{
+			name: "lock-hint", member: propertiesInterface + ".PropertiesChanged",
+			body: []any{loginSession, map[string]dbus.Variant{"LockedHint": dbus.MakeVariant(true)}, []string{}},
+		},
+	} {
+		t.Run(signal.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			bus := newFakeLoginBus()
+			gate := agentlifecycle.NewInputGate()
+			m, err := startLinuxMonitorWithInput(ctx, bus, "c1", 123, 1000, "", gate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.Close()
+
+			input, revoke := context.WithCancelCause(ctx)
+			defer revoke(nil)
+			release, err := gate.Admit(input, revoke)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			bus.queue <- &dbus.Signal{Sender: m.owner, Path: testSession, Name: signal.member, Body: signal.body}
+			// Exercise the scheduling window between logind revocation and the
+			// lifecycle owner processing the event. Input must already be unsafe.
+			select {
+			case <-input.Done():
+			case <-ctx.Done():
+				t.Fatal("logind lock did not revoke input before process shutdown")
+			}
+			firstCause := context.Cause(input)
+			var transition *agentlifecycle.TransitionError
+			if !errors.As(firstCause, &transition) || transition.Event != agentlifecycle.EventSessionLock {
+				t.Fatalf("confirmed lock reported as %v", firstCause)
+			}
+
+			// A late healthy snapshot must not reopen input after a real lock.
+			gate.SetReady(true)
+			blocked, stop := context.WithTimeout(ctx, 20*time.Millisecond)
+			defer stop()
+			replacement, cancelReplacement := context.WithCancelCause(blocked)
+			defer cancelReplacement(nil)
+			if release, err := gate.Admit(replacement, cancelReplacement); !errors.Is(err, context.DeadlineExceeded) {
+				if release != nil {
+					release()
+				}
+				t.Fatalf("admission reopened after a confirmed lock: %v", err)
+			}
+
+			owner, err := agentlifecycle.Start(ctx, func() (agentlifecycle.Monitor, error) { return m, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer owner.Close()
+			select {
+			case <-owner.Context().Done():
+				if cause := context.Cause(owner.Context()); cause != firstCause {
+					t.Fatalf("lock canceled input with %p and process with %p", firstCause, cause)
+				}
+			case <-ctx.Done():
+				t.Fatal("logind lock did not stop the process lifecycle")
+			}
+		})
+	}
+}
+
 func TestLinuxSessionProbeUsesAuthoritativeInitialState(t *testing.T) {
 	for _, test := range []struct {
 		name, key string

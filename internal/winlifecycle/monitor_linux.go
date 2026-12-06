@@ -143,6 +143,9 @@ func startLinuxMonitorWithInput(ctx context.Context, bus loginBus, sessionID str
 	m.locker = locker
 	if state != "" {
 		m.initial = state
+		if m.input != nil {
+			m.input.BlockForTransition(state)
+		}
 		m.events <- state
 	} else if m.input != nil {
 		m.input.SetReady(true)
@@ -376,7 +379,7 @@ func (m *LinuxMonitor) watch(tick <-chan time.Time, schedule func(time.Duration)
 		}
 		if event != "" {
 			if m.input != nil {
-				m.input.SetReady(false)
+				m.input.BlockForTransition(event)
 			}
 			select {
 			case m.events <- event:

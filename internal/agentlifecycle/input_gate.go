@@ -14,6 +14,7 @@ type InputGate struct {
 	mu       sync.Mutex
 	ready    bool
 	closed   bool
+	terminal *TransitionError
 	changed  chan struct{}
 	attempts map[*inputAttempt]struct{}
 	observe  func(bool)
@@ -35,7 +36,7 @@ func (g *InputGate) SetObserver(observe func(bool)) {
 func (g *InputGate) SetReady(ready bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.closed || g.ready == ready {
+	if g.closed || g.terminal != nil || g.ready == ready {
 		return
 	}
 	g.ready = ready
@@ -46,6 +47,31 @@ func (g *InputGate) SetReady(ready bool) {
 	if g.observe != nil {
 		g.observe(ready)
 	}
+}
+
+// BlockForTransition retires input immediately for a verified platform event.
+// The owner uses the same cause for process shutdown, so the input session's
+// cleanup proof is not mistaken for a different cancellation. No later
+// snapshot can readmit input to this retiring lifecycle.
+func (g *InputGate) BlockForTransition(event Event) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed || g.terminal != nil {
+		return
+	}
+	g.terminal = &TransitionError{Event: event}
+	g.ready = false
+	g.revoke(g.terminal)
+	g.broadcast()
+}
+
+func (g *InputGate) transitionCause(event Event) *TransitionError {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.terminal != nil && g.terminal.Event == event {
+		return g.terminal
+	}
+	return nil
 }
 
 func (g *InputGate) Close() {

@@ -81,6 +81,8 @@ Terminal=false
 
 The watcher only works after a graphical login. It requires logind to confirm that the current user's session is active and unlocked. A screensaver reporting active is treated as a lock, and missing or failed session checks are not treated as safe. It does not override a manual disconnect, safe stop, trust revocation, or a mismatch between the saved peer and its current fingerprint.
 
+A confirmed X11 session lock immediately blocks input and stops the agent after it releases held input. A temporary failure to verify the desktop lock state also blocks input, but the agent stays running and waits for fresh safety checks. These are distinct from each other and from a failed input cleanup.
+
 ## Verification and limits
 
 - Physical tests on paired Ubuntu Wayland and Windows 11 laptops covered pointer handoff and return, and image clipboard delivery. The g587 Wayland fix was verified with an image-capable GTK editor after the image arrived from Windows.

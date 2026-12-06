@@ -168,7 +168,13 @@ func (owner *Owner) handleEvent(event Event, monitorStopped bool) bool {
 		owner.event = event
 	}
 	owner.mu.Unlock()
-	owner.cancel(&TransitionError{Event: event})
+	cause := &TransitionError{Event: event}
+	if gate := owner.InputGate(); gate != nil {
+		if inputCause := gate.transitionCause(event); inputCause != nil {
+			cause = inputCause
+		}
+	}
+	owner.cancel(cause)
 	return true
 }
 
