@@ -374,7 +374,7 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 			return active || err != nil // An unknown/late observation cannot rearm.
 		}, agent.Wait)
 		displayChanged := ctx.Err() == nil && displayChangeOnly(err)
-		operations.finishSession(done, outcome, err, (ctx.Err() != nil && cancellationOnly(err, context.Cause(ctx))) || peerDisconnectOnly(err) || protectedInputOnly(err), displayChanged)
+		operations.finishSession(done, outcome, err, (ctx.Err() != nil && cancellationOnly(err, context.Cause(ctx))) || peerDisconnectOnly(err, context.Cause(ctx)) || protectedInputOnly(err), displayChanged)
 	}(request.PeerAlias)
 	if !resumeSaved {
 		return completed("connect_started_resume_save_failed"), nil

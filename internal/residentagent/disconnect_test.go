@@ -161,3 +161,30 @@ func TestRemoteDisconnectPublishesLocalAndPreservesCleanupErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestConcurrentManualAndPeerDisconnectDoNotHideCleanupFailures(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, tc := range []struct {
+			cleanupErr error
+			wantCode   string
+			wantState  string
+		}{
+			{nil, "disconnected", "LOCAL"},
+			{context.DeadlineExceeded, "session_failed", "FAULTED"},
+			{errors.New("release failed"), "session_failed", "FAULTED"},
+		} {
+			o := testOperations(t, func(ctx context.Context, _ string, _ agent.SupervisorObserver) error {
+				<-ctx.Done()
+				return errors.Join(ctx.Err(), peer.ErrPeerDisconnectRequested, tc.cleanupErr)
+			})
+			if _, err := o.Connect(t.Context(), localapi.OperationRequest{PeerAlias: "peer"}); err != nil {
+				t.Fatal(err)
+			}
+			res, err := o.Disconnect(t.Context(), localapi.OperationRequest{})
+			status, statusErr := o.Status(t.Context())
+			if err != nil || statusErr != nil || res.Code != tc.wantCode || status.State != tc.wantState {
+				t.Fatalf("cleanup=%v, disconnect=%+v, status=%+v, errors=%v/%v", tc.cleanupErr, res, status, err, statusErr)
+			}
+		}
+	})
+}

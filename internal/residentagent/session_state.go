@@ -40,27 +40,33 @@ func (operations *Operations) recordSessionFaultLocked(outcome *sessionOutcome, 
 	operations.counters[code]++
 }
 
-// A requested stop must not hide joined cleanup or deadline failures.
-func peerDisconnectOnly(err error) bool {
-	if err == nil {
+// A requested stop must not hide joined cleanup or deadline failures. The
+// supervisor can join the authenticated peer stop with ctx.Err() if a manual
+// local stop wins cancellation while the peer's final frame is dispatched.
+func peerDisconnectOnly(err, localCause error) bool {
+	if !errors.Is(err, peer.ErrPeerDisconnectRequested) {
 		return false
 	}
+	return peerAndLocalStopLeavesOnly(err, localCause == errLocalDisconnect)
+}
+
+func peerAndLocalStopLeavesOnly(err error, manualLocalStop bool) bool {
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		children := joined.Unwrap()
 		if len(children) == 0 {
 			return false
 		}
 		for _, child := range children {
-			if !peerDisconnectOnly(child) {
+			if !peerAndLocalStopLeavesOnly(child, manualLocalStop) {
 				return false
 			}
 		}
 		return true
 	}
 	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return peerDisconnectOnly(wrapped.Unwrap())
+		return peerAndLocalStopLeavesOnly(wrapped.Unwrap(), manualLocalStop)
 	}
-	return err == peer.ErrPeerDisconnectRequested
+	return err == peer.ErrPeerDisconnectRequested || manualLocalStop && (err == context.Canceled || err == errLocalDisconnect)
 }
 
 func cancellationOnly(err, cause error) bool {
