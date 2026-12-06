@@ -1,28 +1,31 @@
-# ADR 0025: local Windows menu loop에서는 원격 전환을 요청하지 않는다
+# ADR 0025: Do not request remote handoff during a local Windows menu loop
 
-- 상태: Accepted
-- 책임자: cherr
-- 범위: Windows source boundary admission, Phase 0 control-flow evidence와 failure code 우선순위
-- 관계: ADR 0024의 boundary 분류를 확장한다. ADR 0023의 touchpad capture owner는 유지한다. 여기서 보류한 two-phase handoff는 ADR 0027이 채택했다.
+- Status: Accepted
+- Owner: cherr
+- Scope: Windows source boundary admission, Phase 0 control-flow evidence and failure code priority
+- Relationship: ADR extends the boundary classification of 0024. The touchpad capture owner of ADR 0023 is
+  maintained. Here, the reserved two-phase handoff was adopted by ADR 0027.
 
-## 맥락
+## Context
 
-2026-07-17 S-B/S-A v15 통제 실행에서 gram13의 local context menu를 열지 않았을 때는 14번의
-boundary intent가 모두 request, grant, source capture activation과 revoke까지 완료됐다. 같은 build와
-장비에서 gram13 context menu를 연 채 8번 시도하자 request와 remote entry는 모두 8번 완료됐지만 source
-capture activation은 8번 모두 실패했고 revoke는 한 번도 완료되지 않았다. HP15는 entry 8건을 commit한
-뒤 input 0건, revoke 0건을 기록했다. 양쪽 crash guard는 clean이었다.
+2026-07-17 S-B/S-A When the local context menu of gram13 was not opened during v15 control execution, all
+boundary intents of 14 were completed, including request, grant, source capture activation, and revoke.
+When I tried 8 times with the gram13 context menu open on the same build and device, both request and
+remote entry were completed 8 times, but source capture activation failed 8 times and revoke was never
+completed. HP15 committed entry 8 and then recorded input 0 and revoke 0. Both crash guards were clean.
 
-따라서 메뉴가 열린 실행의 `insufficient_liveness_evidence`는 최초 원인이 아니었다. Windows foreground
-thread의 modal menu loop가 touchpad-capable capture window의 foreground activation을 막았고, 이미 entry를
-commit한 destination은 source가 준비되지 않은 채 연결 종료를 기다렸다. 네트워크 재시도나 rearm distance
-조정으로 이 순서를 고치면 원인을 숨길 뿐이다.
+Therefore, `insufficient_liveness_evidence` running the menu opened was not the initial cause. The modal
+menu loop of the Windows foreground thread prevented foreground activation of the touchpad-capable capture
+window, and the destination, which had already committed an entry, waited for the connection to terminate
+without the source being ready. Changing this sequence by retrying the network or adjusting the rearm
+distance only hides the cause.
 
-Microsoft의 [`GetGUIThreadInfo`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getguithreadinfo)
-계약은 thread ID `0`에서 foreground thread 정보를 반환하며 `GUI_INMENUMODE`, `GUI_SYSTEMMENUMODE`,
-`GUI_POPUPMENUMODE`로 활성 menu 상태를 노출한다.
+Microsoft's
+[`GetGUIThreadInfo`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getguithreadinfo)
+contract returns foreground thread information from threads ID `0` and exposes the active menu state to
+`GUI_INMENUMODE`, `GUI_SYSTEMMENUMODE`, and `GUI_POPUPMENUMODE`.
 
-## 결정
+## Decision
 
 ### Current bounded dismissal policy
 
@@ -36,51 +39,58 @@ blocked without a cancellation message. Unrecognized custom menus may require
 manual dismissal; they must not justify canceling another application's mode.
 These rules supersede the historical blanket no-dismiss policy below.
 
-- source boundary orchestrator는 outbound readiness 확인 뒤 identity 생성과 request write보다 먼저 Windows
-  foreground GUI thread의 menu 상태를 검사한다.
-- 세 menu flag 중 하나라도 켜져 있으면 해당 intent를 `blockedLocalMenu`로 분류하고 identity를 만들거나
-  peer request를 보내지 않는다. destination cursor entry도 발생하지 않는다.
-- menu 상태 조회 자체가 실패하면 허용하지 않는다. `admissionFailed`로 분류하고 session을 fail-closed로
-  종료한다.
-- Krasis는 local menu를 자동으로 닫거나 foreground를 반복해서 빼앗거나 같은 intent를 blind retry하지
-  않는다. 차단된 intent는 기존 boundary detector의 rearm 규칙을 따르므로 사용자가 cursor를 안쪽으로
-  움직인 뒤 다시 경계에 닿아야 재시도된다.
-- `blockedLocalMenu`는 의도된 안전 차단이며 stage failure나 not-ready drop으로 세지 않는다. boundary
-  conservation은 `admitted + droppedNotReady + blockedLocalMenu + admissionFailed = queued`를 사용한다.
-- strict JSON 계약은 `krasis.lab.agent-session/v16`, pair checker는
-  `krasis.lab.agent-session-check/v13`, Phase 0 aggregate는 `krasis.lab.phase0-check/v13`으로 올린다.
-- report의 대표 failure code는 구조적으로 유효한 control-flow/failure evidence와 stage failure를 먼저
-  평가한 뒤 liveness 부족을 평가한다. capture activation 실패가 heartbeat 표본 부족으로 가려지지 않게
-  한다.
+- After checking outbound readiness, the source boundary orchestrator checks the menu status of the
+  Windows foreground GUI thread before creating identity and writing the request.
+- If any of the three menu flags are turned on, the intent is classified as `blockedLocalMenu` and no
+  identity is created or peer request is sent. Destination cursor entry also does not occur.
+- If the menu status query itself fails, it is not allowed. It is classified as `admissionFailed` and the
+  session is terminated as fail-closed.
+- Krasis does not automatically close local menus, steal the foreground repeatedly, or blindly retry the
+  same intent. Blocked intents follow the rearm rules of the existing boundary detector, so they are
+  retried only when the user moves the cursor inward and reaches the boundary again.
+- `blockedLocalMenu` is an intended safety cutoff and does not count as a stage failure or not-ready drop.
+  For boundary conservation, use
+  `admitted + droppedNotReady + blockedLocalMenu + admissionFailed = queued`.
+- The strict JSON contract is raised to `krasis.lab.agent-session/v16`, the pair checker is raised to
+  `krasis.lab.agent-session-check/v13`, and the phase 0 aggregate is raised to
+  `krasis.lab.phase0-check/v13`.
+- The report's representative failure code first evaluates structurally valid control-flow/failure
+  evidence and stage failure, and then evaluates lack of liveness. Ensures that capture activation
+  failures are not masked by lack of heartbeat samples.
 
-## 결과
+## Results
 
-local context menu가 열린 동안 경계에 닿아도 상대 장비 cursor가 먼저 진입하지 않는다. menu를 닫고
-안쪽으로 rearm한 뒤 다시 경계에 닿으면 정상 handoff를 시도한다. menu query 실패도 원격 half-entry보다
-local failure로 수렴한다.
+Even if the border is touched while the local context menu is open, the other device's cursor does not
+enter first. Close the menu, rearm inward, and attempt a normal handoff when the border is reached again.
+Menu query failures also converge to local failures rather than remote half-entries.
 
-이 결정은 현재 결함의 재현 조건을 막지만 handoff 자체를 원자적으로 만들지는 않는다. menu 조회 직후
-menu가 새로 열리거나 capture activation이 다른 이유로 실패하는 경합은 남는다. source capture readiness를
-destination entry commit보다 앞세우는 prepare/commit 또는 rollback ACK 기반 two-phase handoff는 별도 ADR과
-protocol 변경으로 다룬다.
+This decision prevents the reproduction condition of the current fault, but does not make the handoff
+itself atomic. Contention remains when a new menu is opened immediately after a menu query or when capture
+activation fails for other reasons. Two-phase handoff based on prepare/commit or rollback ACK, which
+prioritizes source capture readiness over destination entry commit, is handled as a separate ADR and
+protocol change.
 
-## 대안
+## Alternatives
 
-- context menu를 자동 dismiss: 사용자 UI 상태를 파괴하고 다른 modal surface에는 일반화되지 않아 기각한다.
-- `SetForegroundWindow` 반복 retry: foreground 규칙을 우회하려는 timing loop가 되고 destination half-entry
-  시간을 늘리므로 기각한다.
-- destination entry 뒤 source activation 실패 시 cursor rollback만 추가: 현재 generation과 사용자 cursor
-  이동을 구분할 protocol ACK가 없어 안전하지 않으므로 보류한다.
-- 즉시 two-phase handoff 도입: 최종 방향은 더 강하지만 control protocol과 recovery semantics가 함께
-  바뀌므로 이번 재현 결함의 bounded fix 범위를 넘는다.
+- Automatically dismiss context menu: destroys user UI state and does not generalize to other modal
+  surfaces.
+- `SetForegroundWindow` Repeated retry: It becomes a timing loop to bypass the foreground rule and
+  increases the destination half-entry time, so it is rejected.
+- Only adds cursor rollback when source activation fails after destination entry: It is not secure as
+  there is no protocol ACK to distinguish between the current generation and user cursor movement, so it
+  is reserved.
+- Immediately introduce a two-phase handoff: the final direction is stronger, but the control protocol and
+  recovery semantics change together, so it is beyond the bounded fix of this reproduction defect.
 
-## 검증 gate
+## Verification gate
 
-- unit test는 세 menu flag 각각이 identity 생성과 `BeginBoundary` 전에 차단되는지 검증한다.
-- menu query 오류는 `admissionFailed`와 fail-closed session error로 분류돼야 한다.
-- report test는 `blockedLocalMenu`가 boundary conservation에 포함되지만 stage failure와 not-ready drop은
-  아닌지 검증한다.
-- failure priority test는 heartbeat가 0이어도 유효한 capture failure evidence가 있으면
-  `control_flow_failure_observed`가 대표 code인지 검증한다.
-- 실제 S-B/S-A 실행은 menu 없음 왕복과 menu-open 차단을 같은 clean v16 build로 각각 수행한다. menu-open
-  실행에서 S-B `blockedLocalMenu>0`, request write 0, S-A entry 0이어야 한다.
+- The unit test verifies that each of the three menu flags is blocked before identity creation and
+  `BeginBoundary`.
+- Menu query errors should be classified as `admissionFailed` and fail-closed session errors.
+- The report test verifies that `blockedLocalMenu` is included in boundary conservation but does not cause
+  stage failure or not-ready drop.
+- The failure priority test verifies whether `control_flow_failure_observed` is the representative code if
+  there is valid capture failure evidence even if the heartbeat is 0.
+- Actual S-B/S-A execution performs menu-free round-tripping and menu-open blocking, respectively, with
+  the same clean v16 build. When running menu-open, it should be S-B `blockedLocalMenu>0`, request write
+  0, and S-A entry 0.

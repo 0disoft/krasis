@@ -1,127 +1,130 @@
-# SYSTEM 입력 시험 — B Codex 작업 지시문
+# SYSTEM Input Test — B Codex Task Instructions
 
-g98에서 UIAccess·입력 데스크톱 연결만으로 PIN 창을 닫지 못했습니다.
-이 시험은 관리자 설치한 **일회성 LocalSystem 서비스**가 현재 콘솔 세션에 SYSTEM·UIAccess
-시험 프로세스를 띄우는 경로를 비교합니다. 서비스와 입력 프로세스는 동일한 EXE입니다.
-g99는 서비스 시작이 오류 740으로 실패해 입력을 시험하지 못했습니다. 다음 시험물은
-서비스 실행 매니페스트를 `asInvoker / uiAccess=false`로 수정합니다. 자식 토큰의 UIAccess는
-서비스가 명시적으로 설정하고, 입력 직전에 실제 부여 여부를 다시 확인합니다.
-기존 `krasis.exe`·에이전트는 일반 권한을 유지합니다. 시험 자체에는 원격 연결이 없습니다.
+In g98, the PIN window failed to close with just a UIAccess·Input Desktop connection. This test compares
+the path where the administrator-installed **One-time LocalSystem service** launches the SYSTEM·UIAccess
+test process in the current console session. The service and input process are the same EXE. g99 failed to
+test input because service startup failed with error 740. The following test piece modifies the service
+execution manifest to `asInvoker / uiAccess=false`. The UIAccess of the child token is explicitly set by
+the service, and it is checked again whether it is actually granted right before input. Existing
+`krasis.exe`·Agents maintain normal privileges. There is no remote connection to the exam itself.
 
-g100은 서비스 시작에 성공했지만 Esc 수락이 0개, Win32 오류가 5였고 PIN 창이 유지됐습니다.
-g101은 서비스 자신의 토큰 대신 Deskflow처럼 현재 콘솔 세션의
-`System32\winlogon.exe` 토큰을 복제합니다. 토큰의 SYSTEM 신원과 세션을 확인하며,
-원래 세션을 변경하지 않습니다. 이 경로도 B에서 UIAccess·세션·데스크톱 검사를 통과했지만,
-Esc 수락이 0개, 오류 5였고 PIN 창이 유지됐습니다.
-g102는 같은 토큰 경로를 유지하면서 데스크톱 메시지 큐와 **절대 표시·활성화하지 않는 창**을
-만들고, 자체 메시지 처리 중 Esc 누름·뗌을 한 이벤트씩 전송합니다.
-토큰 선택이나 창 준비가 실패하면 이전 경로로 대체하지 않습니다.
+g100 succeeded in starting the service, but there were 0 Esc acceptances, 5 Win32 errors, and the PIN
+window remained. g101 clones the current console session's `System32\winlogon.exe` token, like Deskflow,
+instead of the service's own token. It verifies the token's SYSTEM identity and session, and does not
+change the original session. This path also passed UIAccess·Session·Desktop checks in B, but there were 0
+Esc accepts, 5 errors, and PIN windows were retained. g102 creates a desktop message queue and **A window
+that is never displayed or activated** while maintaining the same token path, and sends Esc pressed and
+released events one by one while processing its own messages. If token selection or window preparation
+fails, there is no fallback to the previous path.
 
-g103 계측 시험은 같은 입력 경로를 유지하고 실제 입력 순간의 무결성 RID·상승 여부를
-추가로 확인합니다. Deskflow의 같은 PIN 창 제어는 Computer Use 없는 재시험에서
-System RID 16384·상승 true·UIAccess true 조건으로 성공했습니다. 기존 g102 자식의
-무결성 RID는 미측정이므로 아직 실패 원인을 단정하지 않습니다.
+The g103 measurement test maintains the same input path and further verifies whether the integrity of the
+actual input moment RID·rises. Deskflow's same PIN window control succeeded in a retest without Computer
+Use under the following conditions: System RID 16384·elevated true·UIAccess true. The integrity RID of the
+existing g102 child has not been measured, so the cause of the failure cannot be determined yet.
 
-g103 재시험에서는 입력 순간도 System RID 16384·상승 1·UIAccess 1·세션 1이었지만
-Esc 수락은 0개, 오류는 5였습니다. Computer Use·UI 도구도 호출하지 않았습니다.
-g104 시험은 토큰과 키 이벤트를 유지하고 데스크톱 핸들의 요청 권한에
-`DESKTOP_JOURNALPLAYBACK` 한 비트만 추가합니다. 이는 Deskflow의 `GENERIC_WRITE`에
-포함되지만 g103에는 빠진 권한입니다. 시스템 보안 설정이나 데스크톱 ACL을 변경하지
-않으며, journaling hook을 설치하지도 않습니다. 아직 실제 성공은 미검증입니다.
+In the g103 retest, the input moment was System RID 16384·Rise 1·UIAccess 1·Session 1, but the Esc
+acceptance was 0 and the error was 5. The Computer Use·UI tool was also not called. The g104 test
+preserves the token and key events and adds only one bit, `DESKTOP_JOURNALPLAYBACK`, to the request
+permission on the desktop handle. This is a permission included in Deskflow's `GENERIC_WRITE` but missing
+in g103. It does not change system security settings or desktop ACLs, and does not install any journaling
+hooks. Actual success is yet to be confirmed.
 
-**시험이 끝날 때까지 Computer Use·UI 자동화·화면 캡처·창 텍스트 조회를 호출하지 마세요.**
-PIN 창과 Esc 반응은 제로디가 직접 확인합니다. 결과 JSON과 서비스 상태는 터미널로만
-조회합니다. 서비스 시작 전에 안내를 모두 읽고, 실제 반응 확인 후 결과를 읽으세요.
+**Do not invoke Computer Use·UI Automation·Screen Capture·Window Text Inquiry until the end of the exam.**
+PIN Window and Esc responses are directly checked by Zero D. The resulting JSON and service status are
+only retrieved from the terminal. Read all instructions before starting the service, and check the actual
+reaction and read the results.
 
-g104 기기 업데이트는 기존 수신기와 호환되는 여섯 파일 묶음으로 비교 시험을 전달합니다.
-EXE 파일명은 수신기 호환을 위해 `KrasisUIAccessProbe-TESTSIGNED.exe`를 유지합니다.
-g98의 일반 사용자 시험과 실행·설치 방법이 다르므로 이 안내문을 따르세요.
-g104 EXE SHA-256은 `a42cdc98adee2ed122b0fc3752750264cbf9a0d0fc6a6f20aac122a2fe49a349`,
-인증서 지문은 `272C0E5A14037879CB5C50148C82639D27380C40`입니다.
-만료는 2026-10-07 13:35:50 UTC입니다. B 설치 전 A의 별도 전달값과 대조하세요.
-시험 소스 revision `5d4eaee0dc55`는 A의 빌드 기록이며, B에서는 위 파일 해시로
-해당 시험물과의 일치를 확인합니다. 파일 해시만으로 소스 revision을 추정하지 않습니다.
+The g104 instrument update delivers comparison tests in a bundle of six files compatible with existing
+receivers. The EXE file name remains `KrasisUIAccessProbe-TESTSIGNED.exe` for receiver compatibility.
+Please follow these instructions as the execution/installation method is different from the general user
+test of g98. g104 EXE SHA-256 is `a42cdc98adee2ed122b0fc3752750264cbf9a0d0fc6a6f20aac122a2fe49a349`,
+certificate fingerprint is `272C0E5A14037879CB5C50148C82639D27380C40`. Expiration is 2026-10-07 13:35:50
+UTC. Before installing B, compare it with the separately delivered value of A. The test source revision
+`5d4eaee0dc55` is the build record of A, and in B, it matches the test product with the above file hash.
+Source revision is not estimated based on file hash alone.
 
-시험은 실제 전면 `CredentialUIBroker.exe`와 같은 세션의 Default 데스크톱만 확인하고
-Esc 한 번을 보냅니다. PIN·창 텍스트·클립보드·화면을 읽거나 기록하지 않습니다.
-SYSTEM 프로세스는 창을 표시·활성화하지 않습니다. 준비된 숨은 창은 단일 입력 메시지 처리 후
-데스크톱을 복구하기 전에 제거합니다. 결과는 고정된 코드와 숫자만 JSON으로 저장합니다.
+The test only checks the Default Desktop of the session, such as the actual front
+`CredentialUIBroker.exe`, and sends Esc once. PIN·Window text·Clipboard·Do not read or write screen. The
+SYSTEM process does not display or activate any windows. Staged hidden windows are removed after
+processing a single input message and before recovering the desktop. The results are saved as JSON with
+only fixed codes and numbers.
 
-## B에서 실행
+## Run from B
 
-1. 실행 중인 Krasis의 실제 업데이트 폴더에서 시험 EXE·공개 인증서·지문 기록·이 안내문·
-   `install-test.ps1`·`remove-test.ps1` 여섯 파일을 확인합니다.
-   **A가 별도로 전달한 EXE SHA-256과 인증서 지문**을 파일 및 서명자와 대조합니다.
-   폴더 안의 지문 기록만 믿고 인증서를 설치하지 마세요.
-2. B의 현재 콘솔 사용자로 관리자 PowerShell을 열고, 스크립트 두 개를 읽은 뒤 실행합니다.
+1. In the actual update folder of the running Krasis, check the six files Exam EXE·Public
+   Certificate·Fingerprint Record·This Notice·`install-test.ps1`·`remove-test.ps1`. Matches **EXE SHA-256
+   and certificate fingerprint separately delivered by A** with the file and the signer. Do not install
+   the certificate solely relying on the fingerprint records in the folder.
+2. Open Administrator PowerShell as B's current console user, read the two scripts, and run them.
 
    ```powershell
    & (Join-Path $artifactDirectory 'install-test.ps1') -ArtifactDirectory $artifactDirectory `
-     -ExpectedSHA256 '<A의 EXE SHA-256>' -ExpectedThumbprint '<A의 인증서 지문>'
+     -ExpectedSHA256 '<EXE SHA-256 from A>' -ExpectedThumbprint '<certificate thumbprint from A>'
    ```
 
-   EXE는 `C:\Program Files\KrasisSystemInputTrial`에 설치됩니다.
-   설치 스크립트는 서비스나 입력 시험을 시작하지 않습니다. 설치 후 서명 `Valid`를 확인합니다.
-3. PIN 창을 띄울 준비를 하고 B에서 로컬로 다음 명령을 한 번 실행합니다.
+   The EXE is installed in `C:\Program Files\KrasisSystemInputTrial`. The installation script does not
+   start any services or input tests. After installation, check the signature `Valid`.
+3. Prepare to pop up the PIN window and run the following command once locally on B:
 
    ```powershell
    Start-Service KrasisSystemInputTrial
    ```
 
-   서비스 시작이 오류로 끝나면 즉시 오류 코드와 서비스 상태를 확인하고 중단하세요.
-   프로세스·실행 표시 파일·결과 파일이 모두 없으면 입력 시험 단계에 도달하지 않은 것입니다.
-   이 경우 130초를 기다리거나 PIN 입력 효과를 추정하지 않습니다.
+   If the service starts with an error, immediately check the error code and service status and stop. If
+   there are no process, execution display, or result files, the input testing step has not been reached.
+   In this case, we do not wait 130 seconds or estimate the effect of PIN input.
 
-   **2분 안에** B에서 Chrome 자동완성을 눌러 Windows 보안 PIN 창을 띄우세요.
-   PIN을 입력하지 마세요. 시험 Esc가 창을 닫았는지 현장에서 확인합니다.
-4. `Program Files\KrasisSystemInputTrial\result.json`과 `service-result.json`을 읽습니다.
-   코드, `system`, `consoleSession`, `desktopBound`, `alreadyDefault`, `inputAttempted`,
-   `accepted`, `win32Error`, `releaseAccepted`, `tokenInspected`, `uiAccess`,
-   `tokenSessionMatches`, `winlogonTokenLaunched`, `queueReady`, `hiddenWindowCreated`,
-   `messageHandled`, `downAccepted`, `upAccepted`, 실제 PIN 창 반응을 보고합니다.
-   `accepted`는 누름·뗌 두 호출의 수락 합계이며, `releaseAccepted`는 뗌 실패 후 추가 정리 호출입니다.
-   `winlogonTokenLaunched`는 서비스 결과에서만 자식 생성 성공을 뜻합니다.
-   서비스의 `uiAccess`·데스크톱·입력 값은 서비스 자신의 상태입니다.
-   입력 자식의 실제 값은 `result.json`에서 확인하며, 서비스 값과 합치지 않습니다.
-   새 계측의 `reportProcessToken`은 결과를 쓰는 순간의 프로세스 상태입니다.
-   `inputTokenCaptured`, `inputProcessToken`, `inputEffectiveToken`,
-   `inputEffectiveTokenSource`는 입력 callback에서 읽은 값입니다. callback 계측까지
-   도달하지 못하면 `inputTokenCaptured=false`이며 입력 토큰 필드는 null입니다.
-   계측 후 대상 재확인에서 중단되면 captured=true여도 inputAttempted=false일 수 있습니다.
-   각 토큰의 `integrityRid`, `elevated`, `elevationType`, `uiAccess`, `session`,
-   `restricted`, `appContainer`, `queryError`를 보고하세요. 상태 값 0/1은 false/true이며,
-   null은 조회되지 않았거나 실패한 값입니다. `queryError`는 첫 조회 오류 번호입니다.
-   유효 토큰 source가 `process`이면 스레드 impersonation 토큰이 없어서 프로세스
-   토큰을 사용한 것이고, `thread`이면 그 스레드 토큰을 읽은 것입니다. 오류 시에는
-   `unknown`으로 남깁니다. 특히 `result.json`의 입력 순간 RID를 확인하세요.
-   `configuredDesktopAccessMask`도 보고하세요. g104 시험의 값은 171(0xAB)이며
-   g103 요청값 139(0x8B)에 입력 재생 접근 비트 32만 더한 값입니다. 이 필드는
-   컴파일된 요청 설정이며 서비스가 데스크톱에서 입력했다는 뜻이 아닙니다.
-   `code=0`은 닫힘 후보이며 실제 화면 확인이 필요합니다. `4`는 입력 수락 실패,
-   `5`는 창이 계속 열려 있음, `2`는 UIAccess 없음, `3`은 대상 미관측입니다.
-   서비스 코드 `20~31`이면 세션·토큰·생성·중단·시간 초과 단계에서 실패한 것입니다.
-   `32`는 고정된 winlogon 토큰의 선택·검증·복제 실패입니다.
-   `33~37`은 메시지 창 등록·생성·전송·대기·제거 단계의 실패입니다.
-   Win32 오류 번호만으로 UIPI 등 특정 원인을 확정하지 마세요.
-   입력 결과 파일이 없으면 서비스 결과와 파일 부재를 그대로 보고합니다.
-5. 결과를 확인한 뒤에만 필요하면 B 터치패드로 PIN 창을 닫습니다.
-   수동 닫힘 시점을 결과와 구분합니다. 관리자 PowerShell에서 제거합니다.
+   In **2 within minutes** B, click Chrome Autocomplete to open the Windows Security PIN window. Do not
+   enter your PIN. Test Check on-site whether Esc closed the window.
+4. Read `Program Files\KrasisSystemInputTrial\result.json` and `service-result.json`. Code, `system`,
+   `consoleSession`, `desktopBound`, `alreadyDefault`, `inputAttempted`, `accepted`, `win32Error`,
+   `releaseAccepted`, `tokenInspected`, `uiAccess`, `tokenSessionMatches`, Report `winlogonTokenLaunched`,
+   `queueReady`, `hiddenWindowCreated`, `messageHandled`, `downAccepted`, `upAccepted`, and actual PIN
+   window responses. `accepted` is the acceptance sum of the two press and release calls, and
+   `releaseAccepted` is the additional cleanup call after the release failure. `winlogonTokenLaunched`
+   means child creation success only in service results. The `uiAccess`·Desktop·input value of the service
+   is the state of the service itself. The actual value of the input child is checked at `result.json` and
+   is not combined with the service value. The `reportProcessToken` of the new measurement is the process
+   state at the moment of writing the results. `inputTokenCaptured`, `inputProcessToken`,
+   `inputEffectiveToken`, and `inputEffectiveTokenSource` are the values read from the input callback.
+   If it does not reach the callback instrumentation, it is `inputTokenCaptured=false` and the input token
+   field is null. If captured=true is interrupted by target revalidation after measurement,
+   inputAttempted=false may be present. Report `integrityRid`, `elevated`, `elevationType`, `uiAccess`,
+   `session`, `restricted`, `appContainer`, `queryError` for each token. The status value 0/1 is
+   false/true, where null is a value that was not queried or failed. `queryError` is the first lookup
+   error number. If the valid token source is `process`, there is no thread impersonation token, so a
+   process token was used. If the valid token source is `thread`, the thread token was read. In case of
+   error, it will be left as `unknown`. In particular, check the input instantaneous RID of `result.json`.
+   Also report `configuredDesktopAccessMask`. The value of the g104 test is 171 (0xAB), which is the g103
+   request value 139 (0x8B) plus only the input playback access bit 32. This field is a compiled request
+   setting and does not mean that the service entered it from the desktop. `code=0` is a candidate for
+   closure and requires actual screen confirmation. `4` fails to accept input, `5` shows window still
+   open, `2` has no UIAccess, and `3` has no target. If the service code is `20~31`, the
+   session·token·create·abort·timeout step failed. `32` is a fixed winlogon token
+   selection/verification/replication failure. `33~37` is a failure in the message window registration,
+   creation, transmission, waiting, and removal steps. Do not determine a specific cause, such as UIPI,
+   based on the Win32 error number alone. If there is no input result file, the service result and file
+   absence are reported as is.
+5. Only after checking the results, close the PIN window with the B touchpad if necessary. Separates the
+   timing of manual closure from the outcome. Remove it from Administrator PowerShell.
 
    ```powershell
-   & (Join-Path $artifactDirectory 'remove-test.ps1') -Thumbprint '<A의 인증서 지문>'
+   & (Join-Path $artifactDirectory 'remove-test.ps1') -Thumbprint '<certificate thumbprint from A>'
    ```
 
-   서비스·해당 경로의 프로세스·설치 폴더와 Root·TrustedPublisher의 해당 지문이
-   사라졌는지 확인합니다. 결과 JSON은 제거 전에 읽고 필요한 숫자만 보고하세요.
-   Krasis 본체·다른 인증서·다른 서비스를 제거하지 않습니다.
+   Check whether the service/process/installation folder of the path and the corresponding fingerprint of
+   Root/TrustedPublisher have disappeared. Read the resulting JSON before stripping and report only the
+   numbers you need. It does not remove Krasis main body, other certificates, or other services.
 
-## 범위와 제한
+## Scope and Limitations
 
-서비스는 수동 시작이며 자동 재시작·시작 프로그램 등록이 없습니다. 한 설치에서 한 번만
-실행할 수 있습니다. 대상 대기는 120초, 서비스가 소유한 자식의 전체 수명은 130초입니다.
-서비스 종료·크래시·세션/사용자 변경·시간 초과 때 생성 당시부터 소유한 Job의 자식을 종료합니다.
-서비스 설정·파일 수정·시작·중지는 관리자 또는 SYSTEM만 허용합니다.
-다른 실행 파일·명령·세션·PID를 넘기는 입력이나 원격 IPC는 없습니다.
+The service is started manually and there is no automatic restart or startup program registration. You can
+only run it once per installation. The target wait is 120 seconds, and the total lifetime of children
+owned by the service is 130 seconds. In the event of a service termination, crash, session/user change, or
+timeout, the children of the Job owned from the time of creation are terminated. Only administrators or
+SYSTEM are allowed to set up services, modify files, start, and stop services. There is no input or remote
+IPC passing to other executables, commands, sessions, or PIDs.
 
-이 시험의 성공은 로컬 Esc 경로의 증거입니다. A→B 마우스·키보드, 관리자 PowerShell,
-실제 PIN 입력, 제품 업데이트 중 복구는 별도 검증이 필요합니다. Windows 10 이상만 대상으로 합니다.
+The success of this test is evidence of a local Esc path. A→B mouse/keyboard, administrator PowerShell,
+actual PIN input, and recovery during product update require separate verification. For Windows 10 and
+above only.

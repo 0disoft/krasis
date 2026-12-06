@@ -10,7 +10,7 @@
 - [Architecture overview](../ARCHITECTURE.md)
 - [Windows and Ubuntu updates](desktop/updates-guide.md)
 
-The guides above are available in English. Some engineering references, architecture decisions, and historical test records below still contain Korean.
+The guides below include the current engineering references as well as historical architecture decisions and test records. Historical records describe the builds and test environments named in each document.
 
 ## Source of Truth
 

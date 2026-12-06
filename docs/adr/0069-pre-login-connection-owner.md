@@ -1,435 +1,450 @@
-# ADR 0069: 로그인 전 연결의 서비스 소유권
-
-- 상태: Accepted; runtime integrated in g262, physical reboot acceptance pending
-- 결정일: 2026-10-10
-- 관련: ADR 0036, ADR 0038, ADR 0064, ADR 0066, ADR 0068
-
-기한 있는 v1 승인과 인증서 pin 정책은 기존 승인에 유지한다. g263부터의
-영구 v2 승인·역할 키 기반 인증서 갱신은 ADR 0070이 이 부분을 대체한다.
-
-## 문제
-
-기존 Windows 자동 시작은 HKCU Run의 사용자 로그인 자동 시작이었다. 부팅 시
-자동 시작하는 `KrasisInput` 서비스도 보호 입력만 담당하며 peer 연결을 만들지
-않았다. 로그인 뒤의 Chrome PIN 창 제어 성공과 재부팅 직후 LogonUI 입력은
-서로 다른 수용 기준이다.
-
-[Deskflow Windows watchdog](https://github.com/deskflow/deskflow/blob/master/src/lib/platform/MSWindowsWatchdog.cpp)은
-서비스가 활성 세션의 winlogon 토큰으로 core를 실행하고 세션 변경 때 다시
-관리하는 구조를 사용한다. Krasis도 GUI를 로그인 전에 띄우는 대신 서비스가
-제한된 연결 에이전트를 소유하는 방향으로 확장한다.
-
-## 수명 관리 구현
-
-`internal/loginagent`는 활성 물리 콘솔의 사용자 존재 여부를 읽고 별도의
-서비스 연결 owner를 관리하는 기반이다. WTS 조회는 고정 세션·정보 종류만
-사용하고 반환 버퍼를 해제한다. 사용자 이름은 빈 값 여부만 판단하고 로그,
-진단 또는 반환 구조에 담지 않는다. API 조회 실패를 로그아웃으로 간주하지
-않는다. 사용자 잠금과 UAC는 사용자 세션이며 새 로그인 전 owner를 시작하지 않는다.
-
-g267은 로그인된 활성 세션의 `WTSActive`와 클라이언트가 연결된
-`WTSConnected`를 물리 콘솔 후보로 취급한다. 두 경우 모두 실제 활성 콘솔,
-로컬 프로토콜, 완전한 빈 사용자 값과 조회 전후 동일 세션을 확인해야
-`BeforeLogin`이 된다. 사용자 값이 있으면 기존 사용자 세션으로 취급한다.
-RDP·연결 중·연결 해제·조회 실패는 계속 시작하지 않는다.
-참조: [Microsoft WTS_CONNECTSTATE_CLASS](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/ne-wtsapi32-wts_connectstate_class).
-
-서비스는 고정 보호 경로 `LOGIN-RUNTIME.json`에 시작 시각·최근 콘솔/승인
-판단·마지막 자식 시작 결과·최근 실패 단계와 확보한 Win32 숫자를 기록한다.
-상태 전환 때만 저장하고 사용자 이름·SID·입력·화면·주소는 넣지 않는다.
-기록 실패는 권한 검사를 바꾸지 않는다. 진단은 이 기록을 `loginRuntime`으로
-전송하고 잘못된 값은 incomplete로 구분한다. 로그인 후에도 최근 시작 실패를
-유지한다. 기록은 과거 결정이며 현재 연결이나 실제 입력 성공의 증거가 아니다.
-
-owner는 검증된 기계별 grant 식별자와 로그인 전 콘솔이 모두 있을 때만 시작을
-요청한다. 이 식별자 자체는 실행 또는 입력 권한이 아니다. 실제 시작 backend는
-고정 설치 이미지·기계별 승인·콘솔·자식 토큰을 별도로 검증해야 한다.
-
-로그인, 콘솔 변경, grant 변경·해제, 관측 실패, 호출 취소는 기존 worker의
-수명을 취소한다. 취소되지 않은 5초 정리 문맥으로 Stop을 실행하고 입력·연결
-정리가 끝난 Done을 확인한 뒤에만 다음 worker를 허용한다. 정리 실패는 owner를
-영구 차단한다. 시작 실패 또는 예기치 않은 worker 종료는 같은 grant/콘솔의
-폴링으로 재실행하지 않는다. 시작 전후 콘솔을 다시 읽어 시작 중 로그인도 처리한다.
-
-## 기계별 승인과 현재 정책 읽기
-
-관리자 권한의 `krasis-install --prepare-login PEER`는 실행 계정의 현재
-재연결 대상으로 저장된 한 기기만 선택한다. 사용자·상대 역할·기기 및 transport
-인증서 지문·입력 허용 상한·인증서보다 길지 않은 만료를 고정 승인 기록에 담는다.
-기록에는 개인키·실행 파일·명령·경로가 없고, 설치 버전 지문도 넣지 않는다.
-따라서 코드 업데이트만으로 재승인이 필요해지지는 않는다.
-
-파일은 기존 설치 잠금을 얻은 뒤 `%ProgramFiles%/Krasis/LOGIN-GRANT.json`에
-보호된 pending 파일의 쓰기·동기화·닫기와 원자적 이동으로 저장한다. 기존 보호
-입력이 설치되어 있어야 하며 설치 transaction이 남아 있으면 보류한다.
-파일의 관리자/SYSTEM 소유·DACL·실제 핸들·reparse/hardlink 검증을 재사용한다.
-해제 명령은 동일 잠금 아래 해당 기록만 삭제하고 부재를 확인한다.
-쓰기 이후 검증·닫기 결과가 불명확하면 성공으로 표시하지 않는다.
-부팅 조회에서 pending 파일이 남아 있으면 이전 승인 기록도 사용하지 않는다.
-명시적 설정 해제는 승인 기록과 이 pending 파일만 제거하고 양쪽 부재를 확인한다.
-
-서비스의 프로필 위치는 보호된 Windows ProfileList에서 결정한다. 최초 준비는
-현재 계정의 KnownFolder LocalAppData와 일치해야 하며, 리디렉션된 LocalAppData는
-현재 지원하지 않는다. 원래 사용자/SYSTEM 전용 DACL을 읽기 전용으로 검증한다.
-일반 호출자는 자기 SID만 고를 수 있고, SYSTEM은 보호된 승인 기록에서 고른 SID만
-사용해야 한다. 현재 사용자 검증의 정책을 바꾸거나 다른 사용자에게 접근 권한을
-부여하지 않는다.
-
-원래 identity·trust 잠금 안에서 기존 인증서와 신뢰 정보를 읽는다. 인증서 생성,
-갱신, ACL 수정과 페어링 복원은 하지 않는다. 설정·재연결 파일이 없거나 손상됐으면
-기본값으로 허용하지 않는다. 수동 해제·자동 시작 해제·별칭/지문/역할 변경·신뢰
-철회·키 교체·만료는 부팅 연결을 중단시키며 현재 inbound 허용을 기록의 상한과
-교차한다. 이 검사는 실제 runner가 연결·lease 승인과 관측 루프에 연결해야 한다.
-
-설정 준비 CLI는 `configured`, `active:false`를 반환한다. 설정 저장 결과를
-현재 연결 성공으로 표시하지 않는다. g261부터 서비스가 이 설정을 사용한다.
-현재 사용자 UI에는 아직 로그인 전 연결 옵션을 노출하지 않는다.
-
-## 로그인 전 실행 primitive
-
-서비스 전용 `launchLoginConsole`은 고정 설치·SCM 실행 여부·현재 물리 콘솔·
-보호된 승인 기록·원래 사용자 정책을 시작 전과 자식 resume 직전에 다시 읽는다.
-일반 worker는 계속 `--input-worker` / `winsta0\default`를 사용한다. 로그인 전
-worker는 별도 고정 모드 `--login-worker` / `winsta0\Winlogon`만 선택할 수 있고
-IPC로 실행 경로·명령·데스크톱을 선택할 수 없다. child entry point와 서비스
-루프에 연결했으며 명령 직접 실행만으로 genuine service 인증을 통과할 수 없다.
-로그인 전 child는 전체 고정 설치를 읽어 두 이미지 pin을 독립 확인하고, 일반
-입력 child의 부분 설치 로딩/agent-image 전달 경로와 구분한다.
-
-두 경로 모두 자식을 suspended 상태로 생성하고 생성 시 Job에 넣는다. 자식의
-실제 SYSTEM·UIAccess·System 무결성·세션·이미지를 확인한 뒤 resume한다.
-시작 실패는 소유 Job을 종료하고 실제 프로세스 종료를 기다린다. 종료 또는
-핸들 정리가 미확인이면 recovery 오류를 보존한다. `ConsoleWorker.done`은
-Job·프로세스·이미지 pin 정리가 모두 성공한 후에만 닫는다.
-
-## 제한된 연결 runner
-
-`loginagent.RunConnection`은 service-child bootstrap이 제공하는 보호된 grant
-reader와 데스크톱 입력 port만 받는다. 보호된 grant의 전체 선택 지문과 활성
-로그인 전 콘솔을 확인하고, 기존 프로필에서 읽은 단일 상대와 TLS 1.3 mTLS를
-사용한다. handshake마다 상대 인증서·역할·일반 입력 ALPN·현재 grant·프로필을
-검사하며 session ticket 재개는 허용하지 않는다. 양쪽 역할에 맞는 listener/dial
-경로를 선택한다. 주소는 현재 private/loopback 연결 프로필의 검증을 재사용한다.
-
-수동 해제·승인 삭제/미확인·로그인·세션 변경·신뢰 철회·인증서 변경/만료·
-주소/배치/입력 허용 변경은 새 handshake와 lease를 차단한다. 연결 중에는 1초
-정책 관측으로 세션을 취소하고 supervisor의 기존 입력 정리와 listener 종료를
-기다린다. 정책 파일 읽기는 입력 이벤트마다 수행하지 않는다. 화면 크기 변경도
-연결을 중단한다. pairing·clipboard·update·discovery·사용자 관리 API·trust 수정·
-인증서 갱신을 등록하지 않는다. TLS 키를 진단이나 JSON으로 반환하지 않는다.
-
-`RunInstalledLoginConnection`이 genuine service bootstrap의 session·승인 지문·
-실제 service proof로 Winlogon 입력 port와 source hook을 만들고 이 runner에
-연결한다. 시작·source hook 생성·경계 활성화에서 원래 승인/콘솔을 다시 확인한다.
-
-## 서비스와 자식의 인증·정리 handshake
-
-로그인 전 실행에 전용 SYSTEM-only 파이프 `Krasis.Login.Worker.v1.<pid>`를 사용한다.
-서비스는 suspended 자식을 준비하며 파이프의 최초 인스턴스를 생성하고 실제
-kernel client PID가 소유한 자식과 같은지 확인한다. 자식은 어떠한 제어 프레임을
-읽기 전에 고정 설치 이미지, SCM 설정·PID와 실제 pipe server를 인증한다.
-서비스·자식 모두 활성 로그인 전 콘솔과 원래 정책을 activation 직전에 다시 확인한다.
-세션·승인 선택 지문·32바이트 난수 nonce를 고정 길이 프레임으로 서로 확인한다.
-패킷으로 키·인증 자료·경로·명령·입력 값은 전달하지 않는다.
-
-정리 요청은 runtime 취소를 전달한다. 자식은 runtime의 입력·네트워크 정리가
-반환되고 제어 reader까지 join한 뒤에만 clean receipt를 보낸다. 잘못된 stop,
-파이프 소실, runtime 실패와 정리 실패는 failed 또는 recovery 오류로 남는다.
-서비스도 clean receipt를 받는 것만으로 성공하지 않고 소유 Job·실제 프로세스·
-이미지 pin을 회수한다. 종료 응답은 3초, native 회수 대기는 1초로 제한한다.
-활성화 쓰기 이후 응답이 불명확하거나 이 정리가 실패하면 다음 owner를 차단한다.
-
-`launchLoginConnection`은 서비스 owner의 Start backend이며 EXE의 고정
-`--login-worker` 진입점은 `RunInstalledLoginConnection`에 연결된다. runtime
-종료와 parent 콘솔 관측이 경합해도 정확한 parent가 최대 1초 안에 Stop을
-보내면 정리 receipt를 받을 수 있다. Stop 부재·잘못된 바인딩·파이프 소실은
-실패이며, 자발적 runtime 종료만으로 clean receipt를 보내지 않는다.
-activation 직후 빠른 사용자 로그인이 Winlogon 준비를 중단시킬 수 있다.
-입력/네트워크 callback이 한 번도 시작되지 않았고 desktop cleanup 실패도
-없었던 경우만 전용 no-input preparation 표시를 남긴다. 이 표시도 정확한
-parent의 Stop이 있어야 clean retirement로 처리한다. 실행 중 권한 오류나
-입력 결과 미확인에는 이 표시를 붙이지 않는다.
-
-## 서비스 자동 시작과 사용자 입력 handoff
-
-설치기의 기존 SERVICE_AUTO_START 설정을 유지하며 `runInstalledLoginService`를
-서비스 실행 루프에 연결한다. 서비스는 genuine normal pipe의 첫 인스턴스를
-먼저 소유하고 ready record를 저장한 뒤 login owner를 시작한다. 이 pipe는
-일반 accept 루프에 그대로 넘겨 readiness 저장과 endpoint 소유 사이에 틈을
-만들지 않는다. 기존 설치 이미지·실제 SCM 프로세스·child 인증 검사는 유지한다.
-
-250ms 콘솔/승인 관측과 일반 입력 lease의 admission은 같은 gate에서 직렬화한다.
-일반 agent 인증 이후 user session을 확인하고 pre-login worker의 Stop/Done·
-입력/네트워크/Job 회수를 확인한 뒤 콘솔을 재조회해야 일반 lease를 허용한다.
-관측/승인/start 실패는 로그인 전 실행만 중단하며, 정리 미확인은 일반 lease도
-차단하고 서비스 failed receipt로 이어진다. 서비스 종료도 monitor를 join하고
-owner 정리를 기다린다. 승인 없음은 로그인 전 실행을 허용하지 않는다.
-
-child EXE 진입점은 service bootstrap·Winlogon port·제한된 mTLS runner에 연결한다.
-
-## Winlogon 전용 데스크톱 처리
-
-### 사용자 세션이 이미 준비된 잠금 화면
-
-g269 현장 진단에서는 PIN을 입력하기 전에도 WTS가 `USER_SESSION`을
-보고했고 일반 agent가 연결을 소유했다. 잠금 커튼에서 PIN 화면으로 바뀌면
-`fault_source_pointer_snapshot_failed`와 `lifecycle_desktop_switch`가 기록됐다.
-사용자 값이 있다는 사실만으로 활성 입력 데스크톱을 Default로 간주할 수 없다.
-
-`RunInteractive`는 service/agent 인증을 받은 설치형 입력 전용 worker에만
-연결하는 별도 primitive다. SYSTEM·UIAccess·System 무결성·활성 콘솔 세션을
-검증하고 Windows가 선택한 정확한 Default 또는 Winlogon 핸들만 연다.
-입력마다 기존 scope의 활성 여부를 확인하고, 비활성이면 원래 thread desktop을
-복원하고 핸들을 닫은 다음 새 활성 데스크톱을 연다. 이 thread에는 window나
-hook이 없다. 정리 실패는 worker를 차단하며 입력을 재실행하지 않는다.
-입력 lease와 pressed journal은 한 worker가 계속 소유한다. 데스크톱 전환 뒤의
-key-up도 새로운 입력이 아닌 같은 journal의 해제로 처리한다. portable Run과
-login source hook의 고정 데스크톱 정책은 유지한다.
-
-g270의 실제 연결은 설치된 agent/service의 독립 인증을 통과한 일반 입력
-worker에만 이 primitive를 연결한다. portable 및 test Serve는 Default 전용이다.
-일반 agent가 secure desktop에서 source cursor를 읽을 수 없으면, 설치 backend가
-선택된 연결만 receive-only hook을 사용한다. 로컬 source hook·raw mouse·capture를
-설치하거나 active라고 표시하지 않고, 기존 mTLS/inbound 승인과 service lease로
-들어오는 원격 입력만 유지한다. 일반 source 활성화는 이 상태에서 거부한다.
-Chrome의 Default desktop PIN 경로는 그대로 유지한다.
-
-g270 잠금 시험에서는 `lifecycle_session_lock` 뒤 일반 agent가 종료됐고,
-약 48초 뒤 재시작했다. 이 구간에는 입력 lease가 준비되지 않았다. g271은
-실제 설치 backend가 선택된 활성 연결에 한해 SessionLock/DesktopSwitch를
-프로세스 종료 대신 연결 runner 취소로 처리한다. source hook·입력 해제·worker·
-transport·guard 정리가 모두 반환된 뒤 250ms를 기다리고 현재 데스크톱으로
-새 runner를 준비한다. secure desktop이 유지돼도 receive-only 수신을 시작하며,
-Default로 돌아오면 같은 전환 경로로 로컬 capture를 다시 준비한다.
-
-중복 전환은 정리 중인 runner만 취소하며 별도 worker를 동시에 만들지 않는다.
-정리 오류·시간 초과는 기존 FAULTED 차단을 유지하며 자동 재시작하지 않는다.
-portable/미확인 backend, 수동 해제, 갱신 중에는 기존 프로세스 종료 정책을
-유지한다. 로그오프·세션 해제·절전·종료도 계속 프로세스를 중단한다.
-로그인 전 grant·서비스의 사용자 세션 admission 정책은 바꾸지 않는다.
-
-g272는 검증된 SessionLock/DesktopSwitch 취소에서 완전히 전송된 입력 요청
-한 건의 matching sequence/op 응답만 원래 요청 deadline·lease 만료 중 먼저
-도달하는 시각까지 회수한다. 새 요청, 재전송, heartbeat, 부분 전송에는 적용하지
-않는다. 독립적인 연결 의도 문맥의 수동 해제·종료는 즉시 채널을 닫으며, 실제
-응답이 없거나 잘못됐으면 OUTCOME_UNKNOWN을 유지한다. 취소 콜백까지 join한
-뒤 입력 mutex를 해제하므로 늦은 콜백이 다음 요청을 끊지 않는다.
-
-resident runner는 IPC client와 heartbeat의 정리 결과를 보존하며, 채널 정리
-실패 후 다음 lease open을 차단한다. SYSTEM worker의 최종 recovery receipt를
-확인하는 주체는 계속 서비스 supervisor다. 키 잔여 개수가 0이어도 취소와
-desktop cleanup 실패가 섞인 결과를 성공으로 바꾸지 않는다. ErrCleanup은
-recovery 실패 receipt로 전달하여 서비스의 다음 lease admission을 차단한다.
-채널을 여러 번 닫아도 첫 정리 결과를 보존한다. 로그인 후 경계 진입 차단의
-세부 원인은 별도 현장 관측 대상이며 이 ACK 수정만으로 해결됐다고 판단하지 않는다.
-
-g273은 경계 후보 이후 not-ready·메뉴·mouse capture·키 눌림·move/size·조회
-실패·승인·실제 REQUEST 송신 결과를 고정 코드로 보존한다. UI의 3초 안내가
-사라져도 진단에는 남으며 이전 runner의 늦은 관측은 기록하지 않는다. 키 종류나
-내용·포인터 좌표·창 식별자는 이 코드에 포함하지 않는다. Windows의 키 눌림
-관측을 임의로 무시하거나 모든 키를 자동 해제하는 동작은 추가하지 않는다.
-
-g274는 설치된 보호 입력 경로의 검증된 SessionLock/DesktopSwitch에서 로컬
-source가 유휴이고 물리 입력·local return을 소유하지 않을 때 연결 runner를
-취소하지 않고 native hook·raw mouse·capture 창만 재준비한다. 새 grant는
-물리 입력과 같은 잠금에서 먼저 차단하며 기존 owner의 스레드·창 정리가
-모두 끝난 뒤에만 새 owner를 연다. 수신·heartbeat·입력 worker lease는 같은
-연결에서 유지한다. source가 활성 상태거나 로컬 press가 있으면 기존 전체
-session 정리·재연결을 사용하며, cleanup 오류를 유휴 교체 성공으로 바꾸지 않는다.
-
-보호 데스크톱에서 일반 권한 source는 receive-only 상태를 유지한다. 250ms
-간격으로 읽기 전용 데스크톱 상태를 확인하고 Default로 돌아오면 같은 session의
-source를 다시 준비한다. receiver readiness는 한 번만 알리며 늦은 이전 owner의
-ready는 generation으로 차단한다. 단순 cursor snapshot 실패만 startup race로
-처리하며 함께 발생한 복원·close 실패는 전달한다. 수동 해제·종료·신뢰 변경·
-정리 실패와 활성 source의 전환은 기존 취소·ACK drain 정책을 유지한다.
-
-경계 차단에는 native-only·hook-only·native-and-hook 눌림 여부를 고정 코드로
-추가 기록한다. 키 식별자·입력 내용은 내보내지 않으며, 이 관측만으로 키를
-자동 해제하거나 Windows 눌림 검사를 무시하지 않는다. g274의 연결 유지와
-로그인/PIN 전환 후 로컬 캡처 복귀는 아직 실기기 확인 대상이다.
-
-g275는 worker의 권한·desktop 검사에서 실제 입력 callback을 호출하기 전에
-실패한 결과를 NOT_APPLIED로 보존한다. callback에 진입한 뒤의 partial·unknown
-결과와 정리 오류는 그대로 전달한다. ACK의 기존 timing으로 before-apply,
-after-dispatch, stage-unknown, ACK-unconfirmed를 고정 코드로 구분한다.
-
-설치된 interactive worker는 고정 Default/Winlogon 획득·활성 검사에서만 최대
-100ms 동안 10ms 간격으로 준비를 다시 확인한다. 매번 기존 lease 권한을 재검사하고
-요청의 기존 deadline·scope 종료·권한 철회·cleanup 실패를 존중한다. 다른 desktop,
-토큰 부족, 이름 검증 실패, 실제 입력 실패는 이 대기에 포함하지 않는다. 입력
-callback은 한 번만 실행하며 SendInput을 재전송하지 않는다. PIN 전환 때의 실제
-연결 유지 효과는 양쪽 업데이트 후 현장 시험으로 확인한다.
-
-g276은 receive-only 대기를 검증된 desktop 알림으로 즉시 깨우며 알림은 한 건으로
-합친다. 기존 hook 정리가 끝난 뒤 Default가 준비돼 있으면 고정 250ms 지연 없이
-재준비한다. 알림이 없거나 secure desktop이 유지되면 기존 250ms 상태 검사를
-유지한다. 실제 로그인 직후 지연 전체를 이 대기 하나의 원인으로 단정하지 않는다.
-
-일반 agent의 receive-only 상태에서는 기존 Default의 커서 숨김 창을 사용할 수
-없다. g276은 반환 직전 설치된 입력 worker에서 좌표를 읽고, 반환 완료 후 같은
-agent kernel PID·생성 시각·정확한 직전 lease identity의 일회용 receipt를 사용해
-고정 Winlogon의 passive cursor 창을 연다. receipt admission은 1초이며 숨김은
-최대 60초·원래 lease 만료 중 이른 시각으로 제한한다. KRS1 envelope는 KRL1 입력
-lease와 구분하며 InputPort/입력 decoder로 전달할 수 없다.
-
-좌표가 바뀌었거나 B의 직접 입력이 있으면 숨기지 않는다. 별도 native owner의
-pass-through hook은 첫 로컬 클릭·키를 Windows로 넘기기 전에 숨김 창을 회수하며
-키 내용·화면·좌표를 진단에 남기지 않는다. 새 진입·연결 종료는 이전 채널 open을
-취소하고 join한 뒤 진행한다. 서비스는 이전 child의 창·hook·desktop 정리 receipt를
-받기 전 다음 lease를 승인하지 않으며 ErrCleanup은 복구 실패로 보존한다.
-로그인 화면 종료·권한 철회·agent 종료·제한시간도 숨김을 끝낸다. foreground,
-전역 cursor 자원·ShowCursor count, PIN 입력 내용은 변경하거나 수집하지 않는다.
-커서의 실제 숨김·직접 입력 복원과 로그인 직후 지연 개선은 현장 시험 대상이다.
-
-g277은 passive owner가 서비스 endpoint를 사용하는 동안 선택적 준비 hint를
-생략하여 input admission mutex를 잡은 채 endpoint를 기다리지 않는다. 실제
-진입은 기존 passive open/close를 join한 뒤 승인한다. 입력 channel close가
-실패한 경우 반환 receipt도 폐기하며 그 반환을 숨김 권한으로 사용할 수 없다.
-
-잠금 화면의 LockApp은 Default desktop에 나타날 수 있으므로 커서 표시만
-별도로 서비스 소유 경로로 보낸다. LockApp 분류는 기존 입력 캡처·허용 정책을
-바꾸지 않는다. 서비스의 passive owner는 실제 활성 Default/Winlogon 중 하나에
-한 번만 연결하며 창·hook을 만든 뒤 다른 desktop으로 따라가지 않는다. 토큰·
-채널·반환 receipt 검증과 native 정리 오류 처리는 그대로 유지한다.
-일반 에이전트의 cursor snapshot·show·hide는 고정 결과와 시간 bucket만 기록한다.
-보호 cursor ready는 보조 owner의 준비 응답이며 실제 화면 숨김의 관측값은 아니다.
-
-g278에서 passive cursor owner는 준비된 입력 child를 소비하지 않는다. 서비스는
-아직 승인되지 않은 입력 child 하나와 passive owner 하나만 유지하며, 다음 입력
-lease는 cursor 정리 결과를 받은 뒤 기존 child의 세션·수명·토큰을 다시 검증한다.
-준비 수명은 연장하지 않으며 만료·정리 실패는 기존 거절 규칙을 따른다.
-`installed_input_handoff_timing_<admission|cursor_open|cursor_retire>_<bucket>`은
-각 시도의 프로세스 내 monotonic 경과 시간이다. admission에는 cursor_retire가
-포함되므로 두 값을 합산하지 않는다. 고정 결과와 bucket만 저장하고 입력·PIN·
-경로·좌표는 기록하지 않는다. 상세 profile 수집창 이후에도 이 기록은 남는다.
-
-보호 커서 준비는 기존 KRD startup 응답의 service launch·child connect·bootstrap,
-worker 검증·인증·desktop/window 준비 시간을 고정 bucket으로 남긴다. 부모·자식
-각자의 경과 시간이며 bootstrap에 child 시간이 포함되므로 합산하지 않는다.
-빠른 재진입으로 아직 준비 중인 cursor 요청이 취소되면 cancelled로 구분한다.
-현재 요청이 살아 있는 동안의 실패·시간 초과는 기존 failed 기록을 유지한다.
-
-g279는 서비스 accept에서 요청 종류를 읽기 전에 다음 입력 child를 생성하지
-않는다. 보호 cursor 준비 응답을 전달한 후에만 다음 입력 child 하나를 별도로
-준비한다. passive owner 종료 후 서비스가 이 준비 작업을 join하며, child 소유권은
-한 번만 이전한다. 서비스 취소·5초 준비 기한·native 정리 실패를 확인하고, 정리
-불확실성은 다음 입력 승인을 막는다. 기존 2초 unbound 수명·세션·토큰 검증은
-유지한다. cursor 준비와 입력 준비가 각각 끝났다는 뜻이며, 입력 준비 중 빠른
-재진입의 대기는 실기기 진단으로 별도 확인한다.
-
-`inputdesktop.RunWinlogon`은 authenticated service-child가 별도로 고른 고정
-Winlogon 대상만 연다. 기존 `Run`의 Default 이름 검증은 유지한다. 일반 프로세스가
-권한을 주장하는 callback을 넘겨도 실제 SYSTEM·UIAccess·System 무결성·활성
-물리 콘솔 토큰이 아니면 scope를 열지 않는다. thread impersonation·restricted·
-AppContainer 토큰도 거절한다. 이 검사는 토큰·DACL·정책을 변경하지 않는다.
-
-소유 핸들의 고정 이름과 실제 입력을 받는지(UOI_IO)를 검증하고 전용 OS thread에
-연결한다. 다른 데스크톱이나 비활성 핸들로 대체하지 않는다. callback 종료 후
-원래 borrowed desktop을 복원하고 소유한 핸들만 닫는다. 잘못된 thread의 입력,
-scope 취소, desktop 비활성화와 복원 실패는 기존 scope 규칙대로 거절한다.
-이 API 자체는 입력 권한을 주지 않으며 서비스 인증·peer lease 검증·정리 확인을
-runtime과 결합해야 한다. 실제 Windows 로그인 화면 입력은 아직 시험하지 않았다.
-
-## Winlogon 입력 직렬화와 복구
-
-`inputworker.RunLoginInput`은 인증된 child가 `RunWinlogon`을 열고 제한된
-connection callback에 입력 port를 제공한다. callback은 별도 goroutine에서
-실행하며 모든 key/button·move·wheel·cursor 조회·배치·readback 요청은
-unbuffered mailbox를 통해 같은 데스크톱 소유 thread에서 순서대로 실행한다.
-각 요청의 실행 직전에 scope의 취소·thread·활성 desktop 검사를 수행한다.
-전달 전 취소는 NOT_APPLIED이며 전달 후 취소는 실제 결과를 기다린다. 실행
-중 panic으로 결과가 사라지면 OUTCOME_UNKNOWN이며 재시도 가능한 실패로 바꾸지 않는다.
-
-별도의 pressed journal은 실제 성공 또는 적용 여부 미확인인 press만 보존한다.
-알려진 NOT_APPLIED press는 journal에서 제거하며 소유하지 않은 release는
-native 입력을 보내지 않는다. connection 취소 후 새 press·move·cursor 작업은
-차단하되 소유 key/button release에는 독립 정리 문맥을 허용한다. callback
-종료·panic·Goexit 때도 callback을 join하고 같은 Winlogon scope에서 최대 2초
-release recovery를 수행한다. 비활성화된 desktop의 남은 입력은 ErrRecovery와
-Remaining으로 남기며 Default로 우회하거나 clean handoff로 표시하지 않는다.
-scope 닫기 실패와 callback 실패도 최종 결과에서 보존한다.
-
-`wininput.NewLoginSourceHook`은 별도의 고정 Winlogon 모드다. 시작 관측 thread와
-low-level hook·raw mouse·wheel capture thread 각각을 창/hook 생성 전에
-Winlogon scope에 묶는다. 키·마우스 callback, raw packet, wheel 전달과 capture
-활성화는 현재 thread/desktop을 다시 확인한다. 다른 desktop이면 전달을 중단한다.
-로그인 뒤 비활성 capture를 정리할 때는 소유한 window·touchpad 등록·정확한
-thread attach만 회수하고 이전 foreground 창을 다시 활성화하지 않는다.
-로그인 전에는 사용자 Shell fullscreen COM broker를 시작하지 않는다. native
-정리·desktop 복원 뒤에도 추가 OS-thread lock을 유지해 capture goroutine 종료가
-해당 OS thread를 폐기하게 한다. 이전 Win32 message queue가 다음 capture에
-재사용되지 않으며 일반 source hook의 thread 폐기 정책과 동일하다.
-
-g269부터 destination 경계 복귀 때 커서 숨김의 준비 좌표도 shield window의
-native owner message queue에서 읽는다. 일반 peer worker는 Winlogon에 연결되지
-않았으므로 그 thread의 GetCursorPos를 사용하지 않는다. 조회 대기는 20ms로
-제한하고 요청 ID·local input generation·활성 desktop을 확인한다. 늦은 응답,
-로컬 입력, 새 entry는 오래된 숨김을 취소한다. 전역 cursor·ShowCursor count와
-foreground는 변경하지 않는다.
-
-로그인 child의 종료 실패는 인증된 고정 control pipe에서 한정된 종류만 서비스로
-전달한다. desktop·policy·input·capture·connection·cleanup·unknown은 모두 실패
-receipt이며 clean retirement로 승격하지 않는다. 서비스가 Stop의 실제 결과를
-받은 후 LOGIN-RUNTIME.json의 worker 단계와 reason을 남긴다. launch·pipe·bootstrap·
-activation 시작 실패도 별도 reason을 보존한다. 숫자 native 오류를 확보하지 못한
-경우 known=false를 유지하며 화면·입력·창 이름·사용자 정보는 기록하지 않는다.
-
-입력 port와 hook은 인증된 child runner와 service owner에 결합했다.
-
-## 정상 취소와 정리 실패의 구분
-
-취소된 session이 LOCAL이며 forwarding·worker join·native owner 정리·pressed
-ledger 비움이 모두 확인되고 deadline 초과나 ErrRecoveryUnverified가 없어야
-session의 연결 종료 원인을 정상 취소로 처리한다. 이후 supervisor의 connection/
-source close 오류, Winlogon journal 잔여 입력, desktop 복원 오류와 parent Job
-회수 실패는 계속 보존한다. 단순 errors.Is(Canceled) 검사는 joined cleanup
-실패를 숨길 수 있어 쓰지 않는다. 서비스 StopPending도 기존 파이프의 Stop
-수신을 막지 않으며, 새 입력이나 새 권한을 부여하는 동작은 허용하지 않는다.
-
-## 배포와 실기기 수용 기준
-
-### g280: 로그인한 계정의 잠금 중 입력 캡처
-
-이미 로그인한 계정은 잠금 중에도 USER_SESSION이며 로그인 전 연결 owner를
-추가로 시작하지 않는다. 정상 resident 연결은 mTLS·상대 승인·lease 협상을
-계속 소유한다. Default의 LockApp 또는 Winlogon에서는 인증된 source-only
-child가 로컬 장치를 캡처하고 기존 resident SourceSession으로 전달한다.
-
-서비스는 고정 Source.v1 endpoint 하나를 직렬 소유한다. 입력 endpoint는 KRC1을
-거부하고 source endpoint는 일반 입력·presentation·preparation을 거부한다.
-기존 실제 PID·생성 시각·이미지 pin·SCM·콘솔 세션·SYSTEM/UIAccess 검증과
-Job 소유 bootstrap을 유지한다. child가 선택한 현재 Default/Winlogon에만 native
-후크·창을 만든다. 데스크톱 전환 때 기존 owner를 정리한 뒤 다시 선택한다.
-
-비활성 IPC에는 포인터 경계 관측만 허용하며 키/버튼 내용은 전달하지 않는다.
-활성 action은 별도 캡처 generation에 묶는다. 물리 눌림 검사와 억제는 child의
-실제 데스크톱에서 수행하고 resident의 이전 데스크톱 검사를 대신한다. 이미
-보유한 physical ledger는 지우지 않는다. 큐·쓰기·command ACK·heartbeat·수명은
-유한하며 채널/권위 실패는 세션 복구와 원격 pressed journal 해제를 요구한다.
-
-native owner 종료 ACK는 후크·창·sender 정리가 끝난 후 보낸다. ACK 유실·정리
-실패는 일반 capture로 조용히 전환하지 않는다. cleanup 불확실성은 양쪽 서비스
-endpoint를 정지한다. idle 교체는 기존 연결을 유지하며 활성 전환은 기존 전체
-세션 복구 규칙을 따른다. 실기기 A 잠금→B 전환·PIN·해제 확인은 배포 후 필요하다.
-
-보호 capture owner가 준비돼 있으면 같은 hook thread의 return cursor shield를
-재사용한다. snapshot command의 sequence를 show command가 정확히 참조하고
-한 번만 실행한다. 별도 passive worker와 동시에 소유하지 않는다. 교체·취소·
-restore 후에는 이전 snapshot을 쓸 수 없다. 이 경로가 없으면 기존 passive
-worker fallback을 유지한다. timing은 snapshot/show/restore RPC 왕복이며
-queued는 native 창에 show를 요청했다는 뜻이다. 실제 커서가 화면에서 사라진
-시각으로 해석하지 않는다. 명시적 cursor 거부는 capture 연결을 종료하지 않는다.
-
-g262에 runtime과 고정 child 진입점을 포함한다. UI/사용자 agent는 로그인 후
-기존 자동 시작 경로를 사용한다. 로그인 전에 GUI·관리 API를 열지 않는다.
-사용자 설정의 자동 시작 허용과 관리자 승인 기록이 모두 필요하다. 양쪽에서
-기존 연결을 정상 확인하고 최신 보호 입력 설치를 적용한 뒤, 각 PC의 현재
-상대 별칭으로 `krasis-install --prepare-login PEER`를 관리자 실행해 승인한다.
-해제는 `--disable-login`이며 설정의 기존 만료·철회 규칙을 유지한다.
-
-양쪽 재부팅, 한쪽만 재부팅, 실제 LogonUI 입력, 로그인 후 일반 agent handoff,
-로그아웃·잠금·사용자 전환·네트워크 지연과 grant 만료/철회를 실기기에서
-확인해야 한다. 현재 코드/모의 실패 경로 검증은 완료했지만 실제 부팅 입력
-시험은 아직 하지 않았다. 실제 설치 서비스·승인·인증 자료·실행 중 연결은
-이 구현 작업에서 변경하지 않는다.
+# ADR 0069: Service ownership of pre-sign-in connections
+
+- Status: Accepted; runtime integrated in g262, physical reboot acceptance pending
+- Decision date: 2026-10-10
+- Related: ADR 0036, ADR 0038, ADR 0064, ADR 0066, ADR 0068
+
+Time-limited v1 approvals and certificate pin policies will remain in place for existing approvals. For
+permanent v2 authorization/role key-based certificate renewal from g263, ADR 0070 replaces this part.
+
+## Problem
+
+The existing Windows automatic start was HKCU Run's automatic start upon user login. The `KrasisInput`
+service, which starts automatically upon booting, only handles Protected Input and does not create a peer
+connection. Successful Chrome PIN window control after logging in and entering LogonUI immediately after
+reboot are different acceptance criteria.
+
+[Deskflow Windows watchdog](https://github.com/deskflow/deskflow/blob/master/src/lib/platform/MSWindowsWatchdog.cpp)
+uses a structure where the service runs the core with the winlogon token of the active session and manages
+it again when the session changes. Krasis also expands to own a connection agent with limited services
+instead of launching the GUI before logging in.
+
+## Implement Lifetime Management
+
+`internal/loginagent` is the basis for reading the user presence of an active physical console and
+managing the separate service connection owner. WTS inquiry uses only fixed session/information types and
+releases the return buffer. The user name is only determined as an empty value and is not included in
+logs, diagnostics, or return structures. API Inquiry failure is not considered a logout. User lockout and
+UAC are user sessions and do not start the owner before a new login.
+
+g267 treats `WTSActive` of the logged in active session and `WTSConnected` to which the client is
+connected as physical console candidates. In both cases, you need to check the actual active console,
+local protocol, completely empty user value and the same session before and after the query, resulting in
+`BeforeLogin`. If there is a user value, it is treated as an existing user session. RDP · Connecting ·
+Disconnecting · Inquiry failure continues to not start. Reference:
+[Microsoft WTS_CONNECTSTATE_CLASS](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/ne-wtsapi32-wts_connectstate_class).
+
+The service records the start time, most recent console/authorization decision, last child startup result,
+most recent failure step, and obtained Win32 number in the fixed protection path `LOGIN-RUNTIME.json`. It
+is saved only when changing states and does not include user name, SID, input, screen, or address. Logging
+failures do not change permission checking. Diagnosis transfers this record to `loginRuntime` and
+classifies incorrect values as incomplete. Retains recent startup failures even after logging in. The
+record is a past decision and is not evidence of a current connection or actual entry success.
+
+The owner requests startup only when there is both a verified machine-specific grant identifier and a
+console before logging in. This identifier itself does not have execute or input permissions. The actual
+startup backend must separately verify the fixed installation image, machine-specific authorization,
+console, and child token.
+
+Login, console change, grant change/release, observation failure, and call cancellation cancel the life of
+the existing worker. Stop is executed in the 5 seconds cleanup context that has not been canceled, and the
+next worker is allowed only after confirming that input/connection cleanup is done. Failure to organize
+will permanently block the owner. A startup failure or unexpected worker termination will not result in a
+rerun by polling the same grant/console. It also handles logins during startup by rereading the console
+before and after startup.
+
+## Read machine-specific approvals and current policies
+
+`krasis-install --prepare-login PEER` with administrator privileges selects only one device that is
+currently saved as a reconnection target for the execution account. The user, counterpart role, device,
+and transport certificate fingerprint, input allowable upper limit, and expiration not longer than the
+certificate are stored in the fixed approval record. The record contains no private key, executable file,
+command, or path, and does not include an installation version fingerprint. Therefore, code updates alone
+do not require reapproval.
+
+The file is saved by writing, synchronizing, closing and atomically moving the pending file protected in
+`%ProgramFiles%/Krasis/LOGIN-GRANT.json` after obtaining the existing installation lock. An existing
+Protected Input must be installed, and if an installation transaction remains, it will be put on hold.
+Reuse the file's administrator/SYSTEM ownership·DACL·real handle·reparse/hardlink verification. The
+release command deletes only the corresponding record under the same lock and confirms its absence. If the
+verification/closing result after writing is unclear, it is not marked as successful. If pending files
+remain in the boot query, previous approval records are also not used. Explicit setting cancellation only
+removes the approval record and this pending file and checks for the absence of both.
+
+The profile location of a service is determined by the protected Windows ProfileList. The initial staging
+must match the KnownFolder LocalAppData of the current account; redirected LocalAppData is not currently
+supported. Verify that the original user/SYSTEM-only DACL is read-only. Normal callers can only select
+their own SID, and SYSTEM must only use SIDs selected from the protected authorization record. Do not
+change the current user verification policy or grant access to other users.
+
+Read existing certificate and trust information within the original identity·trust lock. Certificate
+creation, renewal, ACL modification, and pairing restoration are not performed. If the
+configuration/reconnection file is missing or damaged, it is not allowed by default. Manual disable,
+disable autostart, change alias/fingerprint/role, revoke trust, replace key, and expire will break the
+boot connection and cross the current inbound allowance with the upper limit of the record. This test
+requires the actual runner to connect to the connection/lease approval and observation loop.
+
+Setting preparation CLI returns `configured`, `active:false`. The result of saving settings is not
+displayed as the current connection success. Starting with g261, the service uses this setting. Currently,
+the user UI does not yet expose the connection option before logging in.
+
+## Run before login primitive
+
+Service-only `launchLoginConsole` rereads fixed installation, whether SCM is running, current physical
+console, protected authorization records, and original user policy before startup and immediately before
+child resume. Regular workers continue to use `--input-worker` / `winsta0\default`. Before logging in, the
+worker can only select separate fixed mode `--login-worker` / `winsta0\Winlogon` and cannot select the
+execution path, command, or desktop through IPC. It is connected to a child entry point and a service
+loop, and genuine service authentication cannot be passed simply by executing the command directly. Before
+logging in, child reads the entire fixed installation to independently check the two image pins and
+distinguishes them from the general input child's partial installation loading/agent-image delivery path.
+
+In both paths, children are created in a suspended state and placed in Job upon creation. Confirm the
+actual SYSTEM·UIAccess·System integrity·session·image of the child and then resume. A startup failure
+terminates the owning Job and waits for the actual process to terminate. Preserve recovery errors if
+termination or handle cleanup is unconfirmed. `ConsoleWorker.done` closes only after Job, process, and
+image pin organization are all successful.
+
+## Limited connection runner
+
+`loginagent.RunConnection` only receives the protected grant reader and desktop input port provided by
+service-child bootstrap. Check the entire selection fingerprint of the protected grant and the console
+before active login, and use TLS 1.3 mTLS with a single peer read from the existing profile. Each
+handshake checks the partner's certificate, role, general input ALPN, current grant, and profile, and
+session ticket resumption is not allowed. Select the listener/dial path that suits both roles. The address
+reuses the verification of the current private/loopback connection profile.
+
+Manual release/authorization deletion/unconfirmation/login/session change/trust withdrawal/certificate
+change/expiration/address/batch/input permission change blocks new handshakes and leases. During
+connection, the session is canceled by policy observation for 1 second and waits for the supervisor to
+clean up the existing input and terminate the listener. Reading the policy file is not performed for each
+input event. Changing the screen size also breaks the connection. pairing·clipboard·update·discovery·user
+management API·trust modification·Do not register certificate renewal. The TLS key is not returned as
+diagnostics or JSON.
+
+`RunInstalledLoginConnection` creates a Winlogon input port and source hook with the session, approval
+fingerprint, and actual service proof of the genuine service bootstrap and connects to this runner.
+Re-check the original authorization/console in Start, Create source hook, and Activate boundary.
+
+## Service and child authentication/organization handshake
+
+The dedicated SYSTEM-only pipe `Krasis.Login.Worker.v1.<pid>` is used for pre-login execution. The service
+prepares the suspended child, creates the first instance of the pipe, and verifies that the actual kernel
+client PID is the same as the owned child. The child authenticates the static installation image, SCM
+configuration/PID, and actual pipe server before reading any control frames. For both services and
+children, before logging in, check the console and the original policy again just before activation.
+Session·Authorization selection Fingerprint·32 byte random number nonce are confirmed with each other
+using a fixed length frame. Keys, authentication data, paths, commands, and input values are not
+transmitted in packets.
+
+A cleanup request carries a runtime cancellation. The child sends a clean receipt only after the runtime's
+input/network cleanup has been returned and the control reader has also joined. Invalid stops, missing
+pipes, runtime failures, and cleanup failures result in failed or recovery errors. The service does not
+succeed simply by receiving a clean receipt, but also retrieves the owned Job, actual process, and image
+pin. The termination response is limited to 3 seconds, and the native recovery wait is limited to 1
+seconds. If the response after the activation write is unclear or this cleanup fails, the next owner is
+blocked.
+
+`launchLoginConnection` is the Start backend of the service owner, and the EXE's fixed `--login-worker`
+entry point is connected to `RunInstalledLoginConnection`. Even if there is a conflict between runtime
+termination and parent console observation, a cleanup receipt can be received if the correct parent sends
+Stop within up to 1 second. Absence of Stop, incorrect binding, or loss of pipe is a failure, and a clean
+receipt is not sent simply by voluntarily terminating the runtime. A quick user login immediately after
+activation may interrupt Winlogon preparation. A dedicated no-input preparation indication is left only if
+no input/network callbacks were initiated and no desktop cleanup failed. This mark must also have a stop
+of the correct parent to be processed as clean retirement. This mark is not added to permission errors or
+unconfirmed input results during execution.
+
+## Automatic service startup and user input handoff
+
+Maintain the existing SERVICE_AUTO_START settings in the installer and connect `runInstalledLoginService`
+to the service execution loop. The service first owns the first instance of a genuine normal pipe, stores
+a ready record, and then starts the login owner. This pipe is passed straight to the regular accept loop,
+leaving no gap between readiness storage and endpoint ownership. The existing installation image, actual
+SCM process, and child certification inspection are maintained.
+
+250ms Console/acknowledgment observation and general input lease admission are serialized on the same
+gate. After authenticating the general agent, check the user session, check the pre-login worker's
+Stop/Done·input/network/job count, and then recheck the console to allow general lease.
+Observation/approval/start failure only stops execution before logging in, and unconfirmed cleanup blocks
+general leases and leads to service failed receipt. Service termination also joins the monitor and waits
+for the owner to be resolved. No permission does not allow execution before login.
+
+The child EXE entry point connects to service bootstrap·Winlogon port·restricted mTLS runner.
+
+## Winlogon-only desktop processing
+
+### Lock screen with user session already prepared
+
+In the g269 field diagnosis, even before entering the PIN, WTS reported `USER_SESSION` and a generic agent
+owned the connection. When the lock curtain changed to the PIN screen,
+`fault_source_pointer_snapshot_failed` and `lifecycle_desktop_switch` were recorded. The presence of the
+User value does not allow the active input desktop to be considered Default.
+
+`RunInteractive` is a separate primitive that connects only to installed input-only workers certified by
+service/agent. SYSTEM · UIAccess · System Integrity · Verifies active console sessions and opens only the
+correct Default or Winlogon handle selected by Windows. On each input, it checks whether the existing
+scope is active, and if not, restores the original thread desktop, closes the handle, and opens a new
+active desktop. This thread has no window or hook. A cleanup failure blocks the worker and does not
+re-execute input. Input leases and pressed journals remain owned by one worker. Key-up after desktop
+switching is also processed as release of the same journal, not as a new input. The fixed desktop policy
+of portable Run and login source hook is maintained.
+
+The actual connection of g270 connects this primitive only to general input workers that have passed the
+independent authentication of the installed agent/service. portable and test serve are for default use
+only. If the regular agent cannot read the source cursor from the secure desktop, only connections for
+which the installation backend is selected will use the receive-only hook. It does not install local
+source hook·raw mouse·capture or mark it as active, but only maintains existing mTLS/inbound authorization
+and remote input coming through service lease. Normal source activation is rejected in this state.
+Chrome's default desktop PIN path remains the same.
+
+In the g270 lock test, the general agent was terminated after `lifecycle_session_lock` and restarted after
+approximately 48 seconds. Input lease is not ready for this section. g271 processes
+SessionLock/DesktopSwitch as a connection runner cancellation instead of process termination only for
+active connections for which the actual installation backend is selected. After the source hook·input
+release·worker·transport·guard cleanup all returns, it waits for 250ms and prepares a new runner as the
+current desktop. Even if the secure desktop is maintained, receive-only reception begins, and when
+returning to default, local capture is prepared again using the same switching path.
+
+Redundant conversion cancels only the runner being cleaned up and does not create separate workers at the
+same time. Cleanup error/timeout maintains the existing FAULTED blocking and does not automatically
+restart. Maintains existing process termination policy during portable/unconfirmed backend, manual
+release, and update. Logoff, session release, sleep, and shutdown also continue to stop the process. The
+user session admission policy of the grant/service before logging in is not changed.
+
+g272 retrieves only the matching sequence/op response for one fully transmitted input request in the
+verified SessionLock/DesktopSwitch cancellation until the original request deadline/lease expires,
+whichever comes first. It does not apply to new requests, retransmissions, heartbeats, or partial
+transmissions. Manual release/termination of an independent connection intent context immediately closes
+the channel, and if there is no actual response or is incorrect, OUTCOME_UNKNOWN is maintained. Since the
+input mutex is released after joining until the cancellation callback, a late callback does not interrupt
+the next request.
+
+The resident runner preserves the cleanup results of the IPC client and heartbeat, and blocks the next
+lease open after channel cleanup fails. The entity that confirms the final recovery receipt of the SYSTEM
+worker continues to be the service supervisor. Even if the remaining number of keys is 0, the result of a
+mixture of cancellation and desktop cleanup failure is not changed to success. ErrCleanup blocks the next
+lease admission of the service by sending a recovery failure receipt. Even if the channel is closed
+multiple times, the results of the first cleanup are preserved. The detailed cause of border entry
+blocking after logging in is subject to separate on-site observation and is not believed to have been
+resolved with this ACK modification alone.
+
+After the boundary candidate, g273 preserves the results of not-ready·menu·mouse capture·key
+press·move/size·lookup failure·acknowledgment·actual REQUEST transmission in a fixed code. Even if the 3
+second guidance in the UI disappears, it remains in the diagnosis and late observations from previous
+runners are not recorded. Key types, contents, pointer coordinates, and window identifiers are not
+included in this code. It does not add actions that arbitrarily ignore Windows' keypress observations or
+automatically release all keys.
+
+In the verified SessionLock/DesktopSwitch of the installed Protected Input path, g274 does not cancel the
+connection runner when the local source is idle and does not own a physical input/local return, but only
+re-prepare the native hook·raw mouse·capture window. The new grant is first blocked on a lock such as a
+physical input, and the new owner is opened only after all threads and windows of the existing owner have
+been cleaned up. Incoming, heartbeat, and input worker leases are maintained on the same connection. If
+the source is active or there is a local press, cleanup and reconnection of the entire existing session is
+used, and cleanup errors are not changed to idle replacement success.
+
+On a protected desktop, the normal authority source remains receive-only. The status of the read-only
+desktop is checked at 250ms intervals, and when it returns to default, the source for the same session is
+prepared again. Receiver readiness is notified only once, and the readiness of the late previous owner is
+blocked by generation. Only simple cursor snapshot failures are processed through the startup race, and
+restore and close failures that occur together are delivered. Manual release/termination/trust
+change/cleanup failure and switching of active sources maintain the existing cancellation/ACK drain
+policy.
+
+For boundary blocking, whether native-only·hook-only·native-and-hook is pressed is additionally recorded
+with a fixed code. Key identifiers and input content are not exported, and this observation alone does not
+automatically release keys or ignore Windows press detection. Maintaining g274's connection and returning
+to local capture after switching between login/PIN are still subject to physical device confirmation.
+
+g275 preserves failed results in the worker's permission/desktop check as NOT_APPLIED before calling the
+actual input callback. After entering the callback, partial/unknown results and cleanup errors are passed
+as is. With the existing timing of ACK, before-apply, after-dispatch, stage-unknown, and ACK-unconfirmed
+are classified into fixed codes.
+
+The installed interactive worker rechecks readiness at 10ms intervals for a maximum of 100ms only in the
+fixed Default/Winlogon acquisition/activity check. Each time, existing lease permissions are rechecked and
+existing deadlines, scope termination, permission withdrawal, and cleanup failures of the request are
+respected. Other desktops, token shortages, name validation failures, and actual input failures are not
+included in this wait. The input callback is executed only once and SendInput is not retransmitted. The
+actual effect of maintaining connectivity during PIN conversion is confirmed through field testing after
+both updates.
+
+g276 immediately wakes up the receive-only standby with a verified desktop notification and combines the
+notifications into one. After arranging the existing hook, if the default is prepared, the fixed 250ms is
+re-prepared without delay. If there are no notifications or the secure desktop is maintained, the existing
+250ms health check is maintained. Do not attribute the entire delay immediately after actual login to this
+wait.
+
+In the receive-only state of a general agent, the existing default cursor hiding window cannot be used.
+g276 reads the coordinates from the input worker installed just before return, and after completion of
+return, opens the passive cursor window of the fixed Winlogon using the one-time receipt of the same agent
+kernel PID, creation time, and exact immediately preceding lease identity. Receipt admission is 1 second,
+and hiding is limited to a maximum of 60 seconds, or the earlier of the original lease expiration. The
+KRS1 envelope is distinct from the KRL1 input lease and cannot be passed to the InputPort/input decoder.
+
+If the coordinates change or there is direct input from B, it is not hidden. A separate native owner's
+pass-through hook retrieves the hidden window before passing the first local click/key to Windows and does
+not leave key content, screen, or coordinates for diagnosis. New entry/exit connections are performed
+after canceling and joining the previous channel open. The service does not grant the next lease before
+receiving the previous child's window/hook/desktop cleanup receipt, and ErrCleanup is saved as a recovery
+failure. It also ends hiding the login screen, revoking permissions, terminating the agent, and timeout.
+Foreground, global cursor resource·ShowCursor count, PIN input contents are not changed or collected.
+Actual hiding of the cursor, restoration of direct input, and improvement of delay immediately after
+logging in are subject to field testing.
+
+g277 does not wait for the endpoint while holding the input admission mutex by omitting the optional
+preparation hint while the passive owner is using the service endpoint. Actual entry is approved after
+joining the existing passive open/close. If the input channel close fails, the return receipt is also
+discarded and the return cannot be used with hiding permission.
+
+Since LockApp on the lock screen may appear on the Default desktop, only the cursor display is sent
+separately to the service-owned path. LockApp classification does not change the existing input
+capture/acceptance policy. The passive owner of the service only connects to one of the actual active
+Default/Winlogon once and does not create a window or hook and then follow it to another desktop. Token,
+channel, return receipt verification and native cleanup error handling remain the same. The general
+agent's cursor snapshot·show·hide records only fixed results and time buckets. Protected cursor ready is a
+ready response from the secondary owner and is not an observable value of actual screen hiding.
+
+In g278, the passive cursor owner does not consume prepared input children. The service maintains one
+input child that has not yet been approved and only one passive owner, and the next input lease verifies
+the session, lifetime, and token of the existing child again after receiving the cursor cleanup result.
+The staging life is not extended, and expiration and cleanup failure follow existing rejection rules.
+`installed_input_handoff_timing_<admission|cursor_open|cursor_retire>_<bucket>` is the monotonic elapsed
+time within the process for each attempt. Because admission includes cursor_retire, the two values are
+not added together. Only the fixed results and bucket are saved and the input, PIN, path, and coordinates
+are not recorded. This record remains even after the detailed profile collection window.
+
+Protection cursor preparation leaves the service launch·child connect·bootstrap, worker
+verification·authentication·desktop/window preparation time of the existing KRD startup response as a
+fixed bucket. This is the elapsed time of each parent and child, and the child time is included in the
+bootstrap, so it is not added up. If a cursor request that is still being prepared is canceled due to fast
+reentry, it is classified as canceled. Failures/timeouts while the current request is alive maintain the
+existing failed record.
+
+g279 does not create the next input child before reading the request type from service accept. Only after
+passing the protected cursor preparation response, prepare the next input child separately. After the
+passive owner ends, the service joins this preparation work, and child ownership is transferred only once.
+Service cancellation·5 seconds preparation deadline·native cleanup failure is checked, and cleanup
+uncertainty prevents the next input from being accepted. The existing 2 second unbound lifetime, session,
+and token verification are maintained. This means that cursor preparation and input preparation have been
+completed, and waiting for fast re-entry during input preparation is separately confirmed through physical
+device diagnosis.
+
+`inputdesktop.RunWinlogon` only opens fixed Winlogon targets separately selected by the authenticated
+service-child. The default name verification of the existing `Run` is maintained. Even if a general
+process passes a callback claiming authority, the scope is not opened unless it is an actual
+SYSTEM·UIAccess·System Integrity·Active physical console token. Thread
+impersonation·restricted·AppContainer tokens are also rejected. This test does not change the
+token·DACL·policy.
+
+Verify the fixed name of the owning handle and whether it actually receives input (UOI_IO) and connect to
+the dedicated OS thread. Do not replace it with another desktop or inactive handle. After the callback
+ends, the original borrowed desktop is restored and only the owned handle is closed. Entry of an incorrect
+thread, scope cancellation, desktop deactivation, and restoration failure are rejected according to the
+existing scope rules. This API itself does not give input permission, and service authentication, peer
+lease verification, and cleanup verification must be combined with runtime. I haven't tested the actual
+Windows login screen input yet.
+
+## Winlogon input serialization and recovery
+
+As for `inputworker.RunLoginInput`, an authenticated child opens `RunWinlogon` and provides an input port
+for restricted connection callbacks. The callback is executed in a separate goroutine, and all
+key/button·move·wheel·cursor inquiry, placement, and readback requests are executed in order in the same
+desktop-owned thread through an unbuffered mailbox. Immediately before the execution of each request,
+scope cancellation, thread, and active desktop checks are performed. Cancellation before delivery is
+NOT_APPLIED, and cancellation after delivery waits for the actual result. If the result disappears due to
+a panic during execution, it is OUTCOME_UNKNOWN and is not changed to a retryable failure.
+
+A separate pressed journal preserves only presses whose actual success or application has not yet been
+confirmed. Known NOT_APPLIED presses are removed from the journal and unowned releases do not send native
+input. After connection cancellation, new press·move·cursor operations are blocked, but an independent
+cleanup context is allowed for the owned key/button release. Even when callback ends, panic, or goexit, it
+joins the callback and performs release recovery for up to 2 seconds in the same Winlogon scope. The
+remaining input of the deactivated desktop is left as ErrRecovery and Remaining and is not bypassed by
+default or displayed as clean handoff. Scope closing failures and callback failures are also preserved in
+the final result.
+
+`wininput.NewLoginSourceHook` is a separate fixed Winlogon mode. Bind each start observation thread and
+low-level hook·raw mouse·wheel capture thread to the Winlogon scope before creating a window/hook.
+Re-check the current thread/desktop for key/mouse callback, raw packet, wheel transmission, and capture
+activation. If it is a different desktop, delivery is stopped. When cleaning up inactive captures after
+logging in, only the owned window, touchpad registration, and correct thread attach are retrieved, and the
+previous foreground window is not reactivated. Before logging in, do not start the user shell fullscreen
+COM broker. Even after native cleanup and desktop restoration, an additional OS-thread lock is maintained
+so that capture goroutine termination discards the corresponding OS thread. The previous Win32 message
+queue is not reused for the next capture, and the thread disposal policy of a general source hook is the
+same.
+
+Starting from g269, when returning to the destination boundary, the preparation coordinates for cursor
+hiding are also read from the native owner message queue of the shield window. Since regular peer workers
+are not connected to Winlogon, they do not use GetCursorPos from that thread. The inquiry wait is limited
+to 20ms and the request ID·local input generation·active desktop is checked. Late responses, local input,
+and new entries unhide old ones. The global cursor·ShowCursor count and foreground do not change.
+
+If the login child fails to terminate, only a limited number of types are delivered to the service in the
+authenticated fixed control pipe. desktop·policy·input·capture·connection·cleanup·unknown are all failure
+receipts and are not promoted to clean retirement. After the service receives the actual result of Stop,
+it leaves the worker stage and reason of LOGIN-RUNTIME.json. A separate reason is also preserved for
+launch·pipe·bootstrap·activation failure to start. If a numeric native error is not secured, known=false
+is maintained and screen, input, window name, and user information are not recorded.
+
+The input port and hook are bound to the authenticated child runner and service owner.
+
+## Distinguish between normal cancellation and cleanup failure
+
+If the canceled session is LOCAL, forwarding, worker join, native owner cleanup, and emptying of the
+pressed ledger are all confirmed, and there is no deadline exceeded or ErrRecoveryUnverified, the cause of
+the session's connection termination is treated as a normal cancellation. Afterwards, the supervisor's
+connection/source close error, Winlogon journal remaining input, desktop restoration error, and parent job
+recovery failure continue to be preserved. The simple errors.Is(Canceled) check is not used as it can hide
+joined cleanup failures. Service StopPending also does not prevent existing pipes from receiving Stop, and
+does not allow operations that grant new input or new permissions.
+
+## Deployment and physical device acceptance criteria
+
+### G280: Capturing input during lockout of logged in account
+
+An account that has already logged in is USER_SESSION even during lockout, and no additional connection
+owners are started before login. Normal resident connections continue to own mTLS, peer acknowledgment,
+and lease negotiations. In the default LockApp or Winlogon, an authenticated source-only child captures
+the local device and passes it to the existing resident SourceSession.
+
+The service serially owns one fixed Source.v1 endpoint. The input endpoint rejects KRC1, and the source
+endpoint rejects general input/presentation/preparation. Maintain existing actual PID·generation
+time·image pin·SCM·console session·SYSTEM/UIAccess verification and job ownership bootstrap. Creates a
+native hook/window only in the current Default/Winlogon selected by child. When switching desktops, clear
+the existing owner and select it again.
+
+Inactive IPC only allows observation of pointer boundaries and does not carry key/button content. Active
+actions are tied to a separate capture generation. Physical press checking and suppression are performed
+on the child's actual desktop and replace the resident's previous desktop checking. It does not erase
+physical ledgers that are already in place. Queue·Write·command ACK·heartbeat·lifetime is finite, and
+channel/authority failure requires session recovery and remote pressed journal release.
+
+The native owner termination ACK is sent after the hook, window, and sender are organized. ACK loss or
+organization failure does not quietly convert to general capture. Cleanup uncertainty stops both service
+endpoints. Idle replacement maintains existing connections, and active transition follows existing full
+session recovery rules. Physical device A lock → B conversion·PIN·release confirmation is required after
+deployment.
+
+If the protection capture owner is ready, the return cursor shield of the same hook thread is reused. The
+show command accurately references the sequence of the snapshot command and executes it only once. It is
+not owned simultaneously with a separate passive worker. After replacement, cancellation, or restore, the
+previous snapshot cannot be used. If this route does not exist, the existing passive worker fallback is
+maintained. The timing is snapshot/show/restore RPC round trip, and queued means that a show was requested
+in the native window. It is not interpreted as the time when the actual cursor disappears from the screen.
+Explicit cursor rejection does not terminate the capture connection.
+
+Includes runtime and fixed child entry points in g262. UI/User agent uses the existing automatic startup
+path after login. Do not open the GUI·Management API before logging in. Both allowing autostart in user
+settings and recording administrator approval are required. After checking the existing connection on both
+sides and applying the latest Protected Input installation, run `krasis-install --prepare-login PEER` as
+the administrator with the current partner alias of each PC and approve it. The release is
+`--disable-login` and maintains the existing expiration/revocation rules of the setting.
+
+Reboot both sides, reboot only one side, enter the actual LogonUI, check general agent handoff after
+logging in, logout, lock, user switching, network delay, and grant expiration/revocation on the physical
+device. Currently, the code/mock failure path verification has been completed, but the actual boot input
+test has not yet been performed. The actual installation services, authorization, certification materials
+and running connections are not changed in this implementation.

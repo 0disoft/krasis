@@ -1,53 +1,52 @@
-# CLI 명령 계약
+# CLI command contract
 
-## Linux X11 세션 감시
+## Linux X11 session monitoring
 
-`krasis-cli watch`는 명시적으로 실행하는 장기 실행 명령이다. 현재 사용자와
-그래픽 로그인 세션의 logind 상태를 확인하고 안전한 상태에서만 저장된 신뢰
-상대를 기존 automatic-resume API로 복원한다. `--control-dir`는 허용하지 않는다.
-동일 UID의 감시 프로세스는 하나만 허용한다. SIGINT/SIGTERM으로 감시를 끝낼 수
-있으며, 이 명령 자체가 연결 정보를 생성하거나 수동 중지를 해제하지 않는다.
-Linux 로그인 전 서비스나 기본 자동 시작 설정은 추가하지 않는다.
-`watch`는 그래픽 로그인 세션의 `DBUS_SESSION_BUS_ADDRESS`가 필요하다.
-현재 UID의 Unix 버스와 지원 화면 보호기의 상태를 확인할 수 없거나 화면 보호기가
-활성 상태이면 자동 시작·재연결을 보류한다. logind의 잠금 표시만으로 해제를
-추정하지 않는다. 잘못된 버스 설정을 다른 주소로 자동 대체하지 않는다.
+`krasis-cli watch` is an explicitly started, long-running command. It checks logind for the current
+user and graphical login session. It reconnects to the saved trusted peer through the existing
+automatic-resume API only when the session is safe. It does not accept `--control-dir`. Only one
+watch process per UID may run. Stop it with SIGINT or SIGTERM. It does not create connection settings,
+clear manual disconnect intent, add a Linux pre-sign-in service, or enable autostart by default.
+`watch` requires the graphical session's `DBUS_SESSION_BUS_ADDRESS`. It defers automatic startup
+and reconnection when it cannot verify the current UID's Unix bus and supported screen saver state,
+or when the screen saver is active. A logind indication alone does not prove the screen is unlocked.
+The command does not substitute another address for a misconfigured bus.
 
-## 보호 입력 설치기의 로그인 전 설정 준비
+## Preparing pre-login settings for the Protected Input installer
 
 ```text
 krasis-install.exe --prepare-login PEER
 krasis-install.exe --disable-login
 ```
 
-관리자 권한으로 실행한다. 준비는 해당 계정에 이미 저장된 재연결 상대만
-선택하며 보호 입력 설치가 필요하다. 파일·실행 경로·명령·키를 인자로 받지 않는다.
-설치 transaction이 진행 중이거나 미정리이면 준비하지 않는다.
-해제는 만료·손상된 설정에도 사용할 수 있다. 두 명령은 사용자 설정이나
-입력 서비스를 재시작하지 않는다.
+Run with administrator privileges. Preparation only selects reconnection partners already saved in the
+account and requires installation of Protected Input. It does not receive files, execution path, commands,
+or keys as arguments. Preparation does not run while an installation transaction is in progress or has not been cleaned up.
+Disabling also works for expired or damaged settings. Both commands do
+not restart user settings or input services.
 
-g263의 준비는 만료 없는 `krasis.login-grant/v2`를 저장한다. 기존 v1 승인은
-한 번 명시적으로 전환해야 하며 자동 연장하지 않는다. 기존 역할 키로 인증서를
-자동 갱신하고, 신뢰 철회·수동 해제·자동 시작 해제·키 교체를 계속 확인한다.
-실제 재부팅 연결은 별도 검증한다.
-관리 앱에는 아직 이 옵션을 노출하지 않는다. 결과 schema와 종료 코드는
-`output-and-exit-codes.md`가 소유한다.
+Preparation of g263 stores `krasis.login-grant/v2` without expiration. Existing v1 approvals must be
+explicitly converted once and do not automatically renew. Automatically renews certificates with existing
+role keys and continuously checks for trust revocation, manual release, auto-start release, and key
+replacement. The actual reboot connection is verified separately. This option is not yet exposed to
+management apps. The resulting schema and exit code are owned by `output-and-exit-codes.md`.
 
-`credential show`는 `automaticRenewal:true`와 역할 키의 `keyFingerprint`를
-추가로 표시한다. `fingerprint`는 기존 pairing principal이며 notBefore/notAfter는
-현재 제시할 인증서의 유효 기간이다. `credential renew`는 역할 키 교체 명령이므로
-자동 인증서 갱신 목적으로 실행하지 않는다. 키 교체 후에는 재페어링이 필요하다.
+`credential show` additionally displays `automaticRenewal:true` and `keyFingerprint` in the role key.
+`fingerprint` is the existing pairing principal and notBefore/notAfter is the validity period of the
+certificate to be presented. `credential renew` is a role key replacement command, so it is not executed
+for automatic certificate renewal purposes. Re-pairing is required after key replacement.
 
-## 제품 CLI `krasis-cli`
+## Product CLI `krasis-cli`
 
-`doctor`는 UI·agent·보호 설치·서비스를 읽기 전용으로 대조한다. agent가 없어도 JSON을
-출력한다. `update wait ALIAS ID [--timeout DURATION]`은 `send`에서 반환된 작업 ID의
-검증된 적용 완료를 기다리며 기본 2분, 최대 10분이다. `clipboard status ALIAS`는 파일
-준비·전송·수신·클립보드 적용과 제한된 실패 이유도 표시한다. 상세 schema와 종료 코드는
-`output-and-exit-codes.md`가 소유한다.
+`doctor` compares the UI, agent, Protected Input installation, and service as read-only. JSON is output even without an
+agent. `update wait ALIAS ID [--timeout DURATION]` waits for the verified application completion of the
+task ID returned by `send`, with a default of 2 minutes and a maximum of 10 minutes.
+`clipboard status ALIAS` also displays file preparation, transmission, reception, and clipboard
+application and limited failure reasons. The detailed schema and exit code are owned by
+`output-and-exit-codes.md`.
 
-정식 제품 CLI는 주로 resident agent의 authenticated local API를 사용한다.
-로컬 진단 내보내기와 업데이트 묶음 검증은 오프라인에서 동작한다.
+The official product CLI mainly uses the resident agent's authenticated local API. Local diagnostic export
+and update bundle verification work offline.
 
 ```text
 krasis-cli [--json] help
@@ -76,426 +75,574 @@ krasis-cli [--json] [--control-dir DIR] trust revoke SHA256_FINGERPRINT
 krasis-cli [--json] [--control-dir DIR] safe-stop
 ```
 
-`help`와 `--help`는 에이전트 없이 전체 명령을 보여준다. `help --json`은 각 명령의
-에이전트 필요 여부와 상태 변경 여부를 함께 반환한다. `--control-dir`는 사용할 수 없다.
+`help` and `--help` show the entire command without an agent. `help --json` returns whether an agent is
+needed for each command and whether the command can change state. `--control-dir` cannot be used.
 
-global option은 command 앞이나 뒤에 한 번만 사용할 수 있다. alias는 공백으로 감싸지 않은 유효한
-UTF-8 1~64자이고 control character를 허용하지 않는다. pairing ID는 lowercase 32자리 hex, code는
-6자리 숫자, fingerprint는 lowercase 64자리 SHA-256 hex다. 잘못된 값은 local API 호출 전에 거부한다.
+Each global option may appear once, either before or after the command. An alias must be valid UTF-8,
+contain 1–64 characters, have no surrounding whitespace, and contain no control characters. A pairing ID
+is 32 lowercase hexadecimal characters. A code is 6 digits. A fingerprint is 64 lowercase hexadecimal
+characters representing SHA-256. Reject invalid values before calling the local API.
 
-`pair begin`의 inbound-control 승인은 생략할 수 없는 명시적 동의다. `safe-stop`은 agent와 소유한
-session 전체를 안전 종료하므로 일반 연결 해제에는 `disconnect`를 사용한다. `topology`의
-`UNCONFIGURED`는 배치가 저장됐다는 뜻이 아니며, CLI가 기본 edge를 추측하지 않는다.
+`pair begin`'s inbound-control approval is an explicit consent that cannot be omitted. `safe-stop` safely
+terminates the entire session owned by the agent, so `disconnect` is used for general disconnection.
+A `topology` result of `UNCONFIGURED` does not indicate a saved layout. The CLI does not guess a default screen edge.
 
-`diagnostics export`는 실행 중인 에이전트 없이도 검증된 로컬 이벤트 기록을
-`%LOCALAPPDATA%\Krasis\diagnostics\support-latest.json`에 저장한다. 기존 파일만 교체하며
-네트워크 전송은 하지 않는다. `--control-dir`는 사용할 수 없다.
+`diagnostics export` stores verified local event records in
+`%LOCALAPPDATA%\Krasis\diagnostics\support-latest.json` without a running agent. Only existing files are
+replaced and no network transfer is performed. `--control-dir` cannot be used.
 
-`diagnostics collect ALIAS`는 이 PC의 새 진단을 저장하고, 신뢰된 상대에게 상대 자신의 새
-진단을 요청한다. 최대 30초 기다려 양쪽 파일이 이 PC에 저장되면 `saved`를 반환한다.
-시간이 지나도 수신하지 못하면 `pending`과 요청 ID를 반환한다. 이 경우 명령을 다시 시작하지 말고
-`diagnostics collect-status ALIAS REQUEST_ID`로 확인하거나
-`diagnostics wait ALIAS REQUEST_ID [--timeout DURATION]`으로 완료까지 기다린다.
-대기는 기본 2분, 1초~10분이며 재수집·재전송하지 않는다. 상대도 g96 이상이어야 한다.
-상대가 오프라인이거나 요청이 1분 안에 처리되지 않으면 `EXPIRED`가 된다.
+`diagnostics collect ALIAS` saves this PC's new diagnosis and asks the trusted peer for a fresh report. Wait up to 30 seconds and return `saved` when both files are saved to this PC. If it is not
+received even after a period of time, `pending` and the request ID are returned. In this case, do not
+restart the command, but confirm with `diagnostics collect-status ALIAS REQUEST_ID` or wait until
+completion with `diagnostics wait ALIAS REQUEST_ID [--timeout DURATION]`. The default waiting time is 2
+minutes, 1 second to 10 minutes, and is not recollected or retransmitted. the peer must also be g96
+or higher. If the peer is offline or the request is not processed within 1 minute, it becomes `EXPIRED`.
 
-`relaunch`는 마지막으로 창을 연 `krasis.exe`를 다시 실행한다. 실행 중이면 기존 창을 앞으로
-가져온다. 에이전트가 종료돼 있어도 사용할 수 있으며 `--control-dir`와 실행 경로 인자는 받지 않는다.
-UI 시작 후 `%LOCALAPPDATA%\Krasis\launch\krasis-cli.exe`가 고정 복구 명령으로 준비된다.
-g190부터 에이전트 시작 확인 뒤 실제 빌드 revision을 기록한다.
-CLI와 `Krasis.cmd` 준비에 성공한 뒤 실행 기록을 교체한다. 등록 실패는 경로나 원본 오류 없이
-고정 단계 코드 `launch_record_<stage>_failed`로 진단에 남으며 기존 실행 기록은 유지한다.
-다른 실행 폴더로 갱신하면 이전 기록을 `previous.json`에 보존한다.
-g136부터 실행 파일·원본 CLI·실행 기록의 폴더를 읽을 때 삭제 권한을 요청하지 않는다.
-실행 중인 폴더의 공유 충돌을 피하면서 링크 검사와 EXE 해시 검증은 유지한다.
-같은 폴더의 `Krasis.cmd`를 더블클릭해도 앱을 열 수 있다.
-g186부터 관리 앱을 시작하면 현재 사용자의 시작 메뉴에 `Krasis` 바로가기를 등록한다.
-관리자 권한이나 정식 설치가 필요하지 않으며, 고정 복구 CLI의 `relaunch`를 실행하므로
-버전 폴더가 바뀌어도 마지막 검증된 앱을 연다. 다른 대상을 가리키는 기존 바로가기는
-덮어쓰지 않는다. 등록 실패는 고정 진단 코드로 남기며 관리 앱 실행을 중단하지 않는다.
-`& "$env:LOCALAPPDATA\Krasis\launch\krasis-cli.exe" relaunch --json`으로 실행할 수 있다.
-기록된 실행 파일이 삭제되거나 SHA-256이 달라지면 실행을 거부한다. 기록이 없는 경우에만
-명령을 실행한 CLI와 같은 폴더의 `krasis.exe`를 사용한다. `launch_requested`는 프로세스 실행
-요청 성공이며, 창 표시나 에이전트 연결 성공까지 보장하지 않는다.
+`relaunch` reruns `krasis.exe`, which last opened the window. When running, brings the existing window to
+the front. It can be used even if the agent is terminated, and `--control-dir` and execution path
+arguments are not accepted. After starting UI, `%LOCALAPPDATA%\Krasis\launch\krasis-cli.exe` is prepared
+with a fixed recovery command. After confirming that the agent starts from g190, the actual build revision
+is recorded. After successfully preparing CLI and `Krasis.cmd`, replace the execution record. Registration
+failures are diagnosed with a fixed step code of `launch_record_<stage>_failed` without path or source
+errors, and existing execution records are maintained. If you update to a different executable folder, the
+previous record is preserved in `previous.json`. From g136, deletion permission is not requested when
+reading the folder of executable file, original CLI, and execution history. Preserves link checking and
+EXE hash verification while avoiding sharing conflicts in running folders. You can also open the app by
+double-clicking `Krasis.cmd` in the same folder. Starting with g186, when the management app is started, a
+shortcut of `Krasis` is registered in the current user's start menu. It does not require administrator
+rights or formal installation, and runs `relaunch` of the fixed recovery CLI, so it opens the last
+verified app even if the version folder changes. Existing shortcuts that point to different destinations
+are not overwritten. Registration failures leave a fixed diagnostic code and do not stop the management
+app from running. It can be run as `& "$env:LOCALAPPDATA\Krasis\launch\krasis-cli.exe" relaunch --json`.
+If the recorded executable file is deleted or SHA-256 changes, execution is refused. Only if there is no
+record, use `krasis.exe` in the same folder as the CLI that executed the command. `launch_requested` is a
+successful process execution request and does not guarantee window display or agent connection success.
 
-`app open B`는 등록된 B의 관리 채널로 앱 열기를 요청한다. 상대의 에이전트가 살아 있고,
-상대가 이 기기의 입력 제어를 허용한 경우에만 마지막 UI를 실행한다. 두 기기 모두 g109 이상이
-필요하다. 입력 연결 해제 상태에서도 관리 채널은 사용할 수 있다. 경로나 명령어는 전송하지 않는다.
-`app open B`는 초기 조회를 포함해 최대 70초 동안 기다린다. 실행 요청은 한 번만 보내고,
-`pending`, `launch_accepted`, `launch_requested`에서는 같은 요청 ID를 계속 조회한다.
-일치하는 `window_ready`를 확인해야 exit `0`이다. 응답이 없으면 상대 에이전트는
-`peer_unresponsive`를 반환한다. CLI 대기 한도가 끝나면 수락 이후에는 `window_unconfirmed`,
-수락 확인 전에는 `outcome_unknown`과 exit `7`을 반환하며, 받은 요청 ID를 유지한다.
-`app open-status B REQUEST_ID`는 한 번 조회하며 `window_ready`에서만 exit `0`이다.
-대기 취소는 `canceled`와 exit `7`이며 상대 실행 작업을 취소하거나 다시 보내지 않는다.
-B의 에이전트까지 완전히 종료된 경우 B에서 고정 복구 명령을 실행해야 한다.
-g190의 `launch_accepted`는 느린 실행 작업의 수락 응답이다. `launch_requested`와 함께
-동일 요청 조회를 계속한다. 상대 `busy`는 최종 거부이고 로컬 `query_busy`는 다시 조회한다.
-앱 열기 조회는 파일·진단·클립보드 전송과 독립된 관리 경로를 사용한다.
+`app open B` requests to open the app through B's registered management channel. The last UI is executed
+only if the peer's agent is alive and the peer allows input control of this device. Both devices require
+g109 or higher. The management channel can be used even when the input is disconnected. No path or command
+is transmitted. `app open B` waits for up to 70 seconds including the initial query. The execution request
+is sent only once, and the same request ID is continuously searched in `pending`, `launch_accepted`, and
+`launch_requested`. You need to check the matching `window_ready`, exit `0`. If there is no response, the
+other agent returns `peer_unresponsive`. When the CLI waiting limit is over, `window_unconfirmed` is
+returned after acceptance, `outcome_unknown` and exit `7` are returned before acceptance confirmation, and
+the received request ID is maintained. `app open-status B REQUEST_ID` is searched once and exit `0` only
+in `window_ready`. The standby cancellations are `canceled` and exit `7` and do not cancel or resend the
+peer execution task. If B's agent is completely terminated, a fixed recovery command must be
+executed on B. `launch_accepted` of g190 is the acceptance response of a slow-running task. Continue
+querying the same request with `launch_requested`. Opposite `busy` is the final rejection, and local
+`query_busy` is queried again. App open inquiry uses a management path that is independent of file,
+diagnosis, and clipboard transfer.
 
-`app recovery-status`는 마지막 예약 복구 receipt와 현재 예약 작업 등록 상태를 조회한다.
-`--control-dir`와 추가 인자를 받지 않으며 에이전트 없이 사용할 수 있다. receipt의
-존재와 현재 task 조회 성공을 구분한다. `doctor`의 `update_stage_cleanup`은 마지막
-폴더 정리 결과이며 입력 연결의 정상 여부와 별개다. 실패 시 안내만 추가하고 실행하지 않는다.
+`app recovery-status` queries the last reservation recovery receipt and current reservation task
+registration status. It does not require any additional arguments from `--control-dir` and can be used
+without an agent. Distinguishes between the existence of a receipt and the success of the current task
+query. `update_stage_cleanup` of `doctor` is the result of final folder cleaning and is independent of
+whether the input connection is normal. In case of failure, only guidance is added and execution is not
+performed.
 
-`app repair`는 명령을 실행한 CLI와 같은 폴더의 배포 묶음을 검증한 뒤 고정 복구 경로를
-다시 만든다. 묶음의 generation·revision이 실행 CLI와 일치해야 한다. 경로 인자와
-`--control-dir`는 받지 않으며 에이전트 없이 실행할 수 있다. 앱 실행·연결 해제·네트워크
-전송·서비스 변경은 하지 않는다. 최신 배포 폴더에서 `krasis-cli app repair --json`을
-실행한다. 성공은 `recovery_ready`, 검증 또는 등록 실패는 종료 코드 7이며 등록 실패의
-`stage`에는 고정 단계명만 담긴다. 고정 launch 폴더에는 배포 묶음이 없어 이 명령을 실행할 수 없다.
+`app repair` verifies the distribution bundle in the same folder as the CLI that executed the command and
+then recreates the fixed recovery path. The generation·revision of the bundle must match the executing
+CLI. The path argument and `--control-dir` are not accepted and can be executed without an agent. Do not
+launch apps, disconnect, network transfer, or change services. Run `krasis-cli app repair --json` from the
+latest distribution folder. Success is `recovery_ready`, verification or registration failure is with exit
+code 7, and registration failure's `stage` contains only the fixed step name. This command cannot be run
+because there is no deployment bundle in the fixed launch folder.
 
-아래 `krasis-lab` 계약은 Phase 0 실험 표면이며 제품 CLI와 호환성 관계가 없다.
+The `krasis-lab` contract below is the Phase 0 experimental surface and has no compatibility with the
+product CLI.
 
-- 상태: Experimental
-- 저장소 유형: cli-tool
-- 실행 파일: `krasis-lab`
-- 범위: Phase 0 Windows 입력 관찰
+- Status: Experimental
+- Repository Type: cli-tool
+- Executable: `krasis-lab`
+- Scope: Phase 0 Windows Input Observation
 
-## 목적
+## Purpose
 
-`krasis-lab`은 제품 CLI가 아니라 Windows 입력 adapter를 선택하기 위한 폐기 가능한 실험 도구다. 명령과 JSON schema는 Phase 0 동안에만 호환성을 유지하며 정식 `krasis` CLI로 자동 승격되지 않는다.
+`krasis-lab` is not a product CLI, but a disposable experimental tool for selecting a Windows input
+adapter. Commands and JSON schema remain compatible only during Phase 0 and are not automatically promoted
+to the full `krasis` CLI.
 
-`--output PATH.json`으로 report를 쓰는 모든 명령은 부모 directory가 미리 존재해야 하고 기존 output을
-덮어쓰지 않는다. Windows에서는 volume root부터 부모 directory까지 reparse point가 없어야 하며,
-검증 실패는 report를 다른 위치로 따라가 쓰지 않고 거부한다.
+All commands that write reports with `--output PATH.json` require that the parent directory already exists
+and do not overwrite existing output. In Windows, there must be no reparse point from the volume root to
+the parent directory, and verification failure is rejected rather than following the report to another
+location.
 
-## 명령
+## Command
 
 ### `diagnose`
 
-현재 프로세스와 Windows 입력 환경을 읽기 전용으로 진단한다.
+Diagnoses the current process and the Windows input environment as read-only.
 
-- 사용법: `krasis-lab diagnose [--json]`
-- 입력 hook을 설치하지 않는다.
-- Windows/build, architecture, session, elevation, virtual screen과 API capability를 보고한다.
-- 사용자 이름, 장치 이름, 창 제목, 네트워크 주소와 원시 입력을 출력하지 않는다.
+- Usage: `krasis-lab diagnose [--json]`
+- Do not install input hook.
+- Reports Windows/build, architecture, session, elevation, virtual screen and API capability.
+- Suppresses user names, device names, window titles, network addresses, and raw input.
 
 ### `capture`
 
-저수준 keyboard/mouse hook을 설치하고 event 종류별 누적 개수만 보고한다.
+Install the low-level keyboard/mouse hook and report only the cumulative number of events by event type.
 
-- 사용법: `krasis-lab capture [--json] [--duration DURATION]`
-- `--duration`이 없으면 `Ctrl+C`까지 실행한다.
-- `--duration`은 Go duration 형식의 양수만 허용한다.
-- key 값, scan code, 입력 문자열, pointer 좌표와 대상 창을 출력하지 않는다.
-- 입력을 억제하거나 변경하거나 주입하지 않는다.
-- hook callback은 aggregate counter만 변경하며 출력은 별도 reporter가 수행한다.
+- Usage: `krasis-lab capture [--json] [--duration DURATION]`
+- If `--duration` is not present, execute up to `Ctrl+C`.
+- `--duration` only accepts positive numbers in Go duration format.
+- Key value, scan code, input string, pointer coordinates, and target window are not output.
+- It does not suppress, alter, or inject input.
+- The hook callback only changes the aggregate counter, and output is performed by a separate reporter.
 
 ### `selftest-inject`
 
-`SendInput`과 low-level hook의 injected 분류가 같은 process에서 왕복하는지 확인한다.
+Check whether the injected classification of `SendInput` and low-level hook travel back and forth in the
+same process.
 
-- 사용법: `krasis-lab selftest-inject [--json]`
-- selftest 전용 `dwExtraInfo` 표식을 붙인 상대 mouse move `+1/-1` 두 건만 한 번에 주입한다.
-- 두 event는 click, wheel과 keyboard event를 만들지 않으며 `MOUSEEVENTF_MOVE_NOCOALESCE`를 사용한다.
-- 실행 전후 cursor 위치가 다르면 강제로 되돌리지 않고 실패한다.
-- low-level hook에서 injected flag와 selftest 표식이 모두 확인된 event만 관찰 성공으로 센다.
-- 실행은 내부 deadline으로 제한되며 hook을 해제한 뒤 종료한다.
-- `SendInput`은 UIPI 적용을 받으므로 높은 integrity level의 대상으로 주입할 수 있다는 뜻이 아니다.
+- Usage: `krasis-lab selftest-inject [--json]`
+- For selftest only, only two mouse moves `+1/-1` marked with `dwExtraInfo` are injected at once.
+- These two events do not create click, wheel and keyboard events and use `MOUSEEVENTF_MOVE_NOCOALESCE`.
+- If the cursor position is different before and after execution, it will not be forcibly restored and
+  will fail.
+- In the low-level hook, only events for which both the injected flag and the selftest marker are
+  confirmed are counted as successful observations.
+- Execution is limited to an internal deadline and ends after releasing the hook.
+- Since `SendInput` is subject to UIPI, it does not mean that it can be injected into a target with a high
+  integrity level.
 
-이 명령은 injected 입력 식별을 검증한다. 아직 outbound 전송 경로가 없으므로 재전달 차단 전체를 증명하지 않는다.
+This command verifies the identity of the injected input. Since there is no outbound transmission path
+yet, it does not prove full redelivery blocking.
 
 ### `stress-selftest`
 
-같은 process에서 세션마다 새 Win32 hook thread를 만들고 `selftest-inject`를 반복해 session lifecycle과 cursor 복원을 검사한다.
+In the same process, create a new Win32 hook thread for each session and repeat `selftest-inject` to check
+session lifecycle and cursor restoration.
 
-- 사용법: `krasis-lab stress-selftest [--json] --duration DURATION`
-- duration은 새 attempt를 시작할 수 있는 window다. 이미 시작한 마지막 attempt는 내부 selftest deadline까지 끝나므로 실제 종료는 요청 window보다 길 수 있다.
-- 첫 non-interference 실패에서 즉시 중단한다.
-- 실제 physical pointer 이동이 겹친 attempt는 `interferenceAttempts`로 분리하며 성공이나 제품 실패로 세지 않는다.
-- clean pass가 하나도 없으면 `no_clean_attempt_completed`로 실패한다.
+- Usage: `krasis-lab stress-selftest [--json] --duration DURATION`
+- duration is the window in which a new attempt can be started. The last attempt that has already started
+  ends by the internal selftest deadline, so its actual completion may be longer than the request window.
+- Stop immediately on the first non-interference failure.
+- Attempts that overlap actual physical pointer movements are separated into `interferenceAttempts` and
+  are not counted as success or product failure.
+- If there is no clean pass, it fails with `no_clean_attempt_completed`.
 
 ### `probe`
 
-대상 노트북 한 대에서 `diagnose`, `selftest-inject`, bounded `capture`를 순서대로 실행하고 독립적인 증거 파일 하나를 만든다.
+Run `diagnose`, `selftest-inject`, and bounded `capture` in order on one target laptop and create an
+independent evidence file.
 
-- 사용법: `krasis-lab probe --device H-A|H-B|S-A|S-B --duration DURATION --output PATH.json`
-- 네 대를 동시에 실행할 필요가 없으며 각 장비 결과는 다른 날짜와 장소에서 따로 수집할 수 있다.
-- `--device`는 실제 host name 대신 장비 원장의 고정 별칭만 허용한다.
-- `--duration`은 aggregate input capture 구간이며 Go duration 형식의 양수만 허용한다.
-- `--output`의 부모 directory는 미리 존재해야 하고 확장자는 `.json`이어야 한다.
-- 기존 output은 덮어쓰지 않는다. 임시 파일을 같은 directory에 flush한 뒤 교체 없는 승격을 시도한다.
-- 중간 단계가 실패해도 가능한 범위의 부분 보고서와 안정적인 `failureCode`를 기록하고 exit `1`로 종료한다.
-- selftest가 실패해도 물리 입력 capture는 계속 실행해 서로 독립적인 증거를 같은 부분 보고서에 남긴다.
-- 보고서에는 raw key, 입력 문자열, pointer 좌표, host name, 사용자 이름, window title과 network identifier를 넣지 않는다.
+- Usage: `krasis-lab probe --device H-A|H-B|S-A|S-B --duration DURATION --output PATH.json`
+- There is no need to run all four machines simultaneously, and results from each machine can be collected
+  separately on different days and locations.
+- `--device` only allows a fixed alias from the equipment ledger instead of the actual host name.
+- `--duration` is an aggregate input capture section and only allows positive numbers in Go duration
+  format.
+- The parent directory of `--output` must already exist and the extension must be `.json`.
+- Existing output is not overwritten. After flushing the temporary file to the same directory, attempt
+  promotion without replacement.
+- Even if the intermediate step fails, it records a partial report of the possible range and a stable
+  `failureCode` and terminates with exit `1`.
+- Even if selftest fails, physical input capture continues to run, leaving independent evidence in the
+  same part of the report.
+- Raw key, input string, pointer coordinates, host name, user name, window title, and network identifier
+  are not included in the report.
 
-`probe`는 장비별 기초 증거 수집기다. 두 노트북 간 연결, 입력 전달, 억제, crash recovery 또는 네트워크 동작을 검증하지 않는다.
+`probe` is a basic evidence collector for each device. It does not verify connectivity, input forwarding,
+suppression, crash recovery, or network operation between two laptops.
 
 ### `probe-check`
 
-하나 이상의 `krasis.lab.probe/v1` JSON file을 strict하게 읽고 증거 유효성과 비교 가능성을 판정한다.
+Strictly read one or more `krasis.lab.probe/v1` JSON files and determine evidence validity and
+comparability.
 
-- 사용법: `krasis-lab probe-check [--json] REPORT.json [REPORT.json ...]`
-- unknown JSON field, trailing JSON value, 1 MiB 초과 file과 schema 불일치를 거부한다.
-- 출력에는 입력 file의 basename만 포함하고 전체 local path는 복제하지 않는다.
-- 두 개 이상을 주면 device alias 중복, build revision, dirty build, capture duration과 완료 상태를 비교한다.
-- 단일 valid report 검사는 exit `0`이다. 두 개 이상이 valid하지만 비교 불가능하면 exit `1`이다.
+- Usage: `krasis-lab probe-check [--json] REPORT.json [REPORT.json ...]`
+- unknown JSON field, trailing JSON value, 1 File and schema mismatches exceeding MiB are rejected.
+- The output includes only the basename of the input file and does not duplicate the entire local path.
+- If two or more are given, device alias duplication, build revision, dirty build, capture duration, and
+  completion status are compared.
+- The single valid report check is exit `0`. If two or more are valid but cannot be compared, exit `1`.
 
 ### `guided-probe`
 
-입력 내용을 저장하지 않고 keyboard, pointer, wheel/buttons의 물리 event 종류를 단계별로 확인한다.
+Check the physical event types of keyboard, pointer, and wheel/buttons step by step without saving the
+input information.
 
-- 사용법: `krasis-lab guided-probe --device H-A|H-B|S-A|S-B --stage-duration DURATION --output PATH.json`
-- 순서는 `diagnose`, `selftest-inject`, keyboard, pointer, wheel/buttons다.
-- selftest가 실패해도 세 physical-input stage는 계속 실행하며 최종 보고서에 selftest 실패를 보존한다.
-- 각 physical-input stage는 같은 user-specified duration을 사용한다.
-- 누락된 event 종류는 stage별 stable failure code로 기록하고 나머지 stage도 계속 실행한다.
-- stage 누락이 있으면 `guided_input_incomplete`와 exit `1`이지만 수집된 부분 증거는 보존한다.
+- Usage: `krasis-lab guided-probe --device H-A|H-B|S-A|S-B --stage-duration DURATION --output PATH.json`
+- The order is `diagnose`, `selftest-inject`, keyboard, pointer, wheel/buttons.
+- Even if selftest fails, the three physical-input stages continue to run and preserve the selftest
+  failure in the final report.
+- Each physical-input stage uses the same user-specified duration.
+- The type of missed event is recorded as a stable failure code for each stage, and the remaining stages
+  continue to execute.
+- If there is a missing stage, `guided_input_incomplete` and exit `1`, but the collected partial evidence
+  is preserved.
 
 ### `pointer-shadow`
 
-실제 입력을 억제하거나 전달하지 않고 Windows Raw Input mouse packet과 `WH_MOUSE_LL` 화면 좌표 delta의 aggregate 관계를 같은 bounded 구간에서 관찰한다.
+Without suppressing or transmitting actual input, the aggregate relationship between Windows Raw Input
+mouse packet and `WH_MOUSE_LL` screen coordinate delta is observed in the same bounded section.
 
-- 사용법: `krasis-lab pointer-shadow --device H-A|H-B|S-A|S-B --edge LEFT|RIGHT --duration DURATION --output PATH.json`
-- `--edge`는 해당 장비에서 검증할 물리 화면 경계다.
-- 사용자는 cursor를 지정 edge까지 옮긴 뒤 capture가 끝날 때까지 바깥 방향으로 계속 움직인다.
-- Raw Input 등록과 low-level mouse hook은 관찰에만 사용하며 입력을 억제, 주입 또는 network로 전달하지 않는다.
-- report에는 raw packet, hook event와 edge signature의 aggregate count만 저장한다. pointer 좌표, delta 값의 시계열, device name, key와 window 정보는 저장하지 않는다.
-- injected pointer move가 하나라도 섞이면 `injected_pointer_interference`로 실패한다.
-- raw relative outward packet이 hook 기준 edge에서 계속 관찰되고, legacy hook X가 같은 edge 좌표에 머물거나 raw outward packet보다 hook outward move가 적은 edge-loss evidence가 함께 있어야 exit `0`이다.
-- 이 명령은 production Raw Input source, 1000Hz buffering, suppression 또는 cross-device pointer 품질을 구현하거나 증명하지 않는다.
+- Usage:
+  `krasis-lab pointer-shadow --device H-A|H-B|S-A|S-B --edge LEFT|RIGHT --duration DURATION --output PATH.json`
+- `--edge` is the physical screen boundary to be verified on the device.
+- The user moves the cursor to the designated edge and continues to move outward until capture ends.
+- Raw input registration and low-level mouse hooks are used for observation only and do not suppress,
+  inject, or forward input to the network.
+- Only raw packets, hook events, and aggregate counts of edge signatures are stored in the report. Pointer
+  coordinates, delta value time series, device name, key and window information are not stored.
+- If even one injected pointer move is mixed, it will fail with `injected_pointer_interference`.
+- Exit `0` requires both continued observation of raw relative outward packets at the edge defined by the
+  hook and evidence of edge loss. Edge loss means the legacy hook's X coordinate remains fixed at that
+  edge or the hook sees fewer outward moves than there are raw outward packets.
+- This command does not implement or verify production Raw Input source, 1000Hz buffering, suppression, or
+  cross-device pointer quality.
 
 ### `wheel-surface`
 
-한 Windows 장비에서 `WH_MOUSE_LL`과 Raw Input이 같은 wheel 동작을 어느 입력 표면으로 노출하는지 aggregate로 구분한다. network, peer credential 또는 두 번째 노트북은 필요하지 않는다.
+On a Windows device, `WH_MOUSE_LL` and Raw Input are aggregated to determine which input surface the same
+wheel operation is exposed to. No network, peer credentials, or second laptop are required.
 
-- 사용법: `krasis-lab wheel-surface --device H-A|H-B|S-A|S-B --duration DURATION --output PATH.json`
-- `--duration`은 Go duration 형식의 양수이고, `--output` 부모 directory는 미리 존재해야 하며 확장자는 `.json`이어야 한다.
-- 기존 output은 덮어쓰지 않는다. 같은 directory의 임시 file을 flush한 뒤 교체 없는 승격을 시도한다.
-- capture 동안 pointer 이동, left/right click, 두 손가락 vertical/horizontal scroll을 수행한다. 물리 입력은 관찰만 하며 억제하거나 network로 전달하지 않는다.
-- 시작과 종료에 각각 `MOUSEEVENTF_MOVE|MOUSEEVENTF_MOVE_NOCOALESCE` 상대 이동 `+1/-1` sentinel pair를 `SendInput`으로 넣는다. 총 네 event에는 Krasis 전용 tag가 있고 hook callback은 tagged `WM_MOUSEMOVE`만 관찰해 삼킨다. wheel sentinel을 쓰지 않아 Raw Input wheel evidence를 오염시키지 않는다.
-- hook이 설치되지 않았거나 실행 중 제거되면 cursor가 순간 이동할 수 있다. pair 순합은 0이지만 완전히 무해하거나 보이지 않는다고 보장하지 않는다. 중요한 작업을 저장하고 테스트용 빈 화면에서 실행한다.
-- report는 hook의 physical move/button과 physical/synthesized vertical/horizontal wheel count, Raw Input packet·zero-device·tagged-injected·vertical/horizontal wheel count와 signed delta 합계·절댓값 누적, sentinel requested/inserted/observed/swallowed count만 저장한다. 좌표, 개별 delta, 장치·창 이름은 저장하지 않는다.
-- `passed=true`는 collection·sentinel health와 non-sentinel physical move 또는 physical button down/up 중 하나 이상이 정상이라는 뜻이다. 실제 interaction이 있으면 physical wheel count가 0인 `NEITHER`도 유효한 진단 결과로 통과할 수 있다.
-- `signature.observedPath`는 `HOOK_AND_RAW`, `HOOK_ONLY`, `RAW_ONLY`, `NEITHER` 중 하나다. standalone `HOOK_AND_RAW`는 두 입력 표면의 관찰만 증명하며 production suppression·mapping·send 소유권을 정하지 않는다.
+- Usage: `krasis-lab wheel-surface --device H-A|H-B|S-A|S-B --duration DURATION --output PATH.json`
+- `--duration` is a positive number in Go duration format, the `--output` parent directory must exist in
+  advance, and the extension must be `.json`.
+- Existing output is not overwritten. After flushing the temporary files in the same directory, attempt
+  promotion without replacement.
+- During capture, perform pointer movement, left/right click, and two-finger vertical/horizontal scroll.
+  Physical input is only observed and is not suppressed or passed on to the network.
+- At the start and end, respectively, insert `MOUSEEVENTF_MOVE|MOUSEEVENTF_MOVE_NOCOALESCE` relative
+  movement `+1/-1` sentinel pair into `SendInput`. A total of four events have Krasis-specific tags, and
+  the hook callback only observes and swallows the tagged `WM_MOUSEMOVE`. Since wheel sentinel is not
+  used, raw input wheel evidence is not polluted.
+- If the hook is not installed or removed during execution, the cursor may move instantly. The net sum of
+  the pair is 0, but this does not guarantee that it is completely harmless or invisible. Save important
+  work and run it on a blank screen for testing.
+- The report stores only the hook's physical move/button and physical/synthesized vertical/horizontal
+  wheel count, Raw Input packet·zero-device·tagged-injected·vertical/horizontal wheel count, signed delta
+  sum/absolute value accumulation, and sentinel requested/inserted/observed/swallowed count. Coordinates,
+  individual deltas, and device/window names are not stored.
+- `passed=true` means that at least one of collection·sentinel health and non-sentinel physical move or
+  physical button down/up is normal. If there is an actual interaction, `NEITHER` with a physical wheel
+  count of 0 can also pass as a valid diagnosis result.
+- `signature.observedPath` is one of `HOOK_AND_RAW`, `HOOK_ONLY`, `RAW_ONLY`, and `NEITHER`. The
+  standalone `HOOK_AND_RAW` only proves the observation of the two input surfaces and does not determine
+  production suppression·mapping·send ownership.
 
-과거 `agent-session`의 wheel 0은 Raw Input wheel 부재를 증명하지 않는다. 당시 Raw mapper가 `RI_MOUSE_WHEEL`과 `RI_MOUSE_HWHEEL`을 의도적으로 무시했기 때문이다. standalone `77/77` `HOOK_AND_RAW`는 그 부재 가설을 반박하지만 aggregate count만으로 같은 OS event나 owner 분리를 증명하지 않는다.
+The 0 wheel of the past `agent-session` does not prove the absence of a Raw Input wheel. This is because
+the raw mapper at the time intentionally ignored `RI_MOUSE_WHEEL` and `RI_MOUSE_HWHEEL`. Standalone
+`77/77` `HOOK_AND_RAW` refute the absence hypothesis, but the aggregate count alone does not prove the
+same OS event or owner separation.
 
 ### `touchpad-surface`
 
-Windows 11 Precision Touchpad의 두 손가락 gesture가 touchpad-capable foreground window의
-`WM_POINTER` 표면에 나타나는지 한 장비에서 aggregate로 확인한다. network, peer credential와 두 번째
-노트북은 필요하지 않는다.
+Check in aggregate on one device whether the two-finger gesture of the Windows 11 Precision Touchpad
+appears on the surface of the `WM_POINTER` touchpad-capable foreground window. Network, peer credentials
+and a second laptop are not required.
 
-- 사용법: `krasis-lab touchpad-surface --device H-A|H-B|S-A|S-B --duration DURATION --output PATH.json`
-- visible top-level test window가 열리고 foreground를 요구한다. 저장된 빈 테스트 환경에서 실행하고
-  capture 동안 창을 전환하거나 닫지 않는다.
-- Windows 11 `RegisterTouchpadCapableWindow`와 `GetPointerType`을 동적으로 확인한다. API가 없으면
-  partial report와 exit `3`을 반환한다.
-- capture 동안 test window 안에서 두 손가락 vertical/horizontal scroll을 각각 수행한다.
-- pointer message는 aggregate count와 `PT_TOUCHPAD` 분류만 기록하고 모두 `DefWindowProc`에 넘긴다.
-  legacy vertical/horizontal wheel도 별도 집계하지만 어떤 device나 변환 경로에서 왔는지는 단정하지 않는다.
-- pointer ID, 좌표, delta, timestamp, device path, window handle·title과 원시 message를 report에 넣지 않는다.
-- foreground loss, API/registration 실패, `PT_TOUCHPAD` pointer 미관찰, 조기 종료는 stable failure로
-  보존한다. legacy wheel만 관찰된 `LEGACY_ONLY`는 유효한 부분 진단이지만 통과가 아니다.
-- 이 명령은 production suppression, mapping, queue, send 또는 injection owner를 변경하거나 검증하지 않는다.
+- Usage: `krasis-lab touchpad-surface --device H-A|H-B|S-A|S-B --duration DURATION --output PATH.json`
+- A visible top-level test window opens and requests foreground. Run in an empty saved test environment
+  and do not switch or close windows during capture.
+- Windows dynamically checks 11 `RegisterTouchpadCapableWindow` and `GetPointerType`. If there is no API,
+  a partial report and exit `3` are returned.
+- During capture, perform two-finger vertical/horizontal scroll within the test window.
+- The pointer message records only the aggregate count and `PT_TOUCHPAD` classification and passes them
+  all to `DefWindowProc`. The legacy vertical/horizontal wheel is also counted separately, but it is not
+  clear which device or conversion path it came from.
+- Pointer ID, coordinates, delta, timestamp, device path, window handle·title and raw message are not
+  included in the report.
+- Foreground loss, API/registration failure, `PT_TOUCHPAD` pointer not observed, and early termination are
+  preserved as stable failure. `LEGACY_ONLY`, in which only the legacy wheel was observed, is a valid
+  partial diagnosis, but does not pass.
+- This command does not change or verify production suppression, mapping, queue, send or injection owners.
 
-gram13 `agent-session/v12`에서 active pointer move/button은 관찰됐지만 hook·합성·Raw wheel이 모두
-`0`이고 두 손가락 scroll은 local window에서 동작했다. 이 명령은 그 미관찰 표면을 좁히기 위한 다음
-진단이며, 결과만으로 production owner를 바꾸지 않는다.
+In gram13 `agent-session/v12`, the active pointer move/button was observed, but the hook, composition, and
+raw wheel were all `0`, and the two-finger scroll operated in the local window. This command is the next
+diagnostic to narrow down the unobserved surface and does not change the production owner based on the
+results alone.
 
 ### `peer-probe`
 
-같은 장소에 있는 노트북 두 대 사이에서 실제 TCP, TLS 1.3 mTLS, `krasis/1` ALPN과 ordered peer frame 계약을 검증한다.
+Verify the actual TCP, TLS 1.3 mTLS, `krasis/1` ALPN and ordered peer frame contracts between two laptops
+in the same location.
 
-- listener 사용법: `krasis-lab peer-probe listen --device ALIAS --address ADDRESS --ca CA.pem --cert CERT.pem --key KEY.pem --output REPORT.json [--timeout DURATION]`
-- connector 사용법: `krasis-lab peer-probe connect --device ALIAS --address ADDRESS --server-name NAME --ca CA.pem --cert CERT.pem --key KEY.pem --output REPORT.json [--timeout DURATION]`
-- listener와 connector는 같은 test CA가 서명한 서로 다른 identity를 사용해야 한다. connector의 `--server-name`은 listener certificate의 이름과 일치해야 한다.
-- 한 번의 실행에서 새 random session ID와 epoch를 사용하는 두 개의 독립 connection을 연속으로 만든다.
-- 각 connection은 lease request/grant/commit, 상대 pointer move envelope 검증, lease revoke를 수행한다. 실제 pointer를 움직이거나 입력을 주입하지 않는다.
-- report는 주소, certificate 내용, fingerprint, session ID, epoch, 원시 입력을 저장하지 않는다.
-- `--output`은 기존 file을 덮어쓰지 않는다. 실패 시에도 가능한 부분 report를 저장한다.
-- 기본 timeout은 2분이며 양쪽에서 별도로 지정할 수 있다.
+- listener usage:
+  `krasis-lab peer-probe listen --device ALIAS --address ADDRESS --ca CA.pem --cert CERT.pem --key KEY.pem --output REPORT.json [--timeout DURATION]`
+- Connector usage:
+  `krasis-lab peer-probe connect --device ALIAS --address ADDRESS --server-name NAME --ca CA.pem --cert CERT.pem --key KEY.pem --output REPORT.json [--timeout DURATION]`
+- The listener and connector must use different identities signed by the same test CA. The connector's
+  `--server-name` must match the name of the listener certificate.
+- In one execution, two independent connections are created consecutively using a new random session ID
+  and epoch.
+- Each connection performs lease request/grant/commit, relative pointer move envelope verification, and
+  lease revoke. It does not actually move the pointer or inject input.
+- The report does not store address, certificate contents, fingerprint, session ID, epoch, or raw input.
+- `--output` does not overwrite existing files. Even in case of failure, possible partial reports are
+  saved.
+- The default timeout is 2 minutes and can be specified separately on both sides.
 
-이 명령은 실제 peer network와 protocol compatibility를 검증하지만 Windows hook suppression, `SendInput`, cursor entry, crash recovery를 검증하지 않는다. 집의 두 대와 스터디카페의 두 대는 서로 다른 시점에 같은 절차로 실행해도 된다.
+This command verifies actual peer network and protocol compatibility, but does not verify Windows hook
+suppression, `SendInput`, cursor entry, or crash recovery. You can run the same procedure on the two
+devices at home and the two devices at the study cafe at different times.
 
 ### `peer-credentials`
 
-`peer-probe` 전용 단기 mTLS credential bundle을 로컬에 생성한다.
+Create a short-term mTLS credential bundle locally for `peer-probe`.
 
-- 사용법: `krasis-lab peer-credentials --output DIRECTORY --server-name NAME`
-- `DIRECTORY`는 존재하지 않아야 하며 기존 file이나 directory를 덮어쓰지 않는다.
-- test CA private key는 memory에서 listener와 connector identity를 서명한 뒤 폐기하며 file로 저장하지 않는다.
-- `listener/`와 `connector/`에는 각 역할의 `ca.pem`, `identity.pem`, `identity-key.pem`과 상대 역할의 공개 인증서 `peer.pem`을 생성한다. `peer.pem`에는 private key가 없다.
-- Windows에서는 각 역할 directory와 `identity-key.pem`의 상속 DACL을 제거하고 현재 사용자와 `SYSTEM`에만 full control을 허용한다. private key load는 같은 DACL과 path 전체의 reparse point 부재를 다시 검증하며 불일치하면 fail-closed한다.
-- identity 유효 기간은 생성 시점부터 24시간이다. 이는 제품 certificate 수명 정책이 아니다.
-- identity load와 `trust import`는 현재 시각이 certificate 유효기간 밖이면 handshake나 store mutation 전에 거부한다.
-- `--server-name`은 listener가 connector에서 실제로 접근할 DNS name 또는 IP 주소다.
-- bundle 전체를 두 장비에 복제하지 않는다. listener에는 `listener/`만, connector에는 `connector/`만 복사한다.
+- Usage: `krasis-lab peer-credentials --output DIRECTORY --server-name NAME`
+- `DIRECTORY` must not exist and does not overwrite existing files or directories.
+- The test CA private key is discarded after signing the listener and connector identities in memory and
+  is not saved as a file.
+- In `listener/` and `connector/`, create public certificates `ca.pem`, `identity.pem`, and
+  `identity-key.pem` for each role and `peer.pem` for the other role. There is no private key in
+  `peer.pem`.
+- In Windows, the inherited DACL of each role directory and `identity-key.pem` is removed and full control
+  is allowed only to the current user and `SYSTEM`. Private key load re-verifies the absence of reparse
+  points in the same DACL and entire path, and fails-closed if there is a mismatch.
+- The identity validity period is 24 hours from the time of creation. This is not a product certificate
+  lifetime policy.
+- Identity load and `trust import` are rejected before handshake or store mutation if the current time is
+  outside the certificate validity period.
+- `--server-name` is the DNS name or IP address that the listener will actually access from the connector.
+- Do not copy the entire bundle to two devices. Copy only `listener/` to the listener and `connector/` to
+  the connector.
 
-이 명령은 명시적인 사용자 확인이 있는 제품 pairing을 구현하지 않는다. 생성된 key는 test 종료 뒤 삭제하고 Git, 동기화 드라이브, report 또는 support bundle에 넣지 않는다.
+This command does not implement product pairing with explicit user confirmation. The generated key is
+deleted after the test is completed and is not included in Git, synchronization drive, report, or support
+bundle.
 
 ### `peer-credentials-protect`
 
-다른 Windows 노트북으로 복사한 역할별 credential directory를 대상 노트북의 현재 사용자에게 다시 잠근다.
+Lock the role-specific credential directory copied to another Windows laptop back to the current user of
+the target laptop.
 
-- 사용법: `krasis-lab peer-credentials-protect --directory ROLE_DIRECTORY`
-- `ROLE_DIRECTORY`는 `identity-key.pem`을 직접 포함해야 한다.
-- directory 또는 private key path에 reparse point가 있거나 private key가 regular file이 아니면 변경하지 않고 실패한다.
-- 성공하면 directory에는 자식 상속이 있는 protected DACL을, private key에는 상속 없는 protected DACL을 적용한다. 둘 다 현재 사용자와 `SYSTEM`만 허용한다.
-- 이 명령은 이미 노출됐을 수 있는 key를 다시 안전하게 만들었다고 보증하지 않는다. 신뢰할 수 없는 위치나 계정을 거친 key는 폐기하고 bundle을 다시 생성한다.
+- Usage: `krasis-lab peer-credentials-protect --directory ROLE_DIRECTORY`
+- `ROLE_DIRECTORY` must directly include `identity-key.pem`.
+- If there is a reparse point in the directory or private key path, or the private key is not a regular
+  file, it fails without change.
+- If successful, a protected DACL with child inheritance is applied to the directory and a protected DACL
+  without inheritance is applied to the private key. Both allow only the current user and `SYSTEM`.
+- This command does not guarantee that keys that may have already been exposed have been made safe again.
+  Discard keys from untrusted locations or accounts and regenerate the bundle.
 
 ### `trust`
 
-peer별 durable authorization record를 관리한다.
+Manage durable authorization records for each peer.
 
 - import: `krasis-lab trust import --store DIRECTORY --peer-cert PEER.pem --alias NAME --allow-inbound-control`
 - list: `krasis-lab trust list --store DIRECTORY [--json]`
 - revoke: `krasis-lab trust revoke --store DIRECTORY --fingerprint SHA256`
-- `DIRECTORY`는 `trust.json`과 `.trust.lock` 전용이고 현재 사용자와 `SYSTEM` 전용 protected DACL인 부모 아래 있어야 한다. Phase 0에서는 `peer-credentials-protect`를 마친 역할 directory 아래 `trust/`를 사용한다.
-- import는 certificate fingerprint와 EKU 역할만 저장하며 certificate body와 private key를 복제하지 않는다. inbound capability flag를 명시하지 않은 import는 거부한다.
-- fingerprint 중복, 폐기 record 재등록, 존재하지 않는 fingerprint 폐기와 repeated revoke는 거부한다.
-- list는 명시적인 관리 명령이므로 fingerprint를 출력한다. report와 일반 진단 log에는 복제하지 않는다.
-- mutation은 non-blocking process lock과 revision increment, flush 뒤 atomic replace를 사용한다. lock contention, 손상, unknown field, trailing JSON, schema·DACL 불일치는 fail-closed한다.
-- 실행 중 `agent-session`은 각 inbound lease authorization에서 protected store를 다시 읽는다. reload 오류나 폐기 record는 기존 allowlist로 되돌아가지 않고 해당 lease를 거부한다. 이미 active인 lease를 `trust revoke`가 비동기로 종료하지는 않는다.
+- `DIRECTORY` is dedicated to `trust.json` and `.trust.lock` and must be under a parent that is a
+  protected DACL dedicated to the current user and `SYSTEM`. In Phase 0, `trust/` is used under the role
+  directory that completed `peer-credentials-protect`.
+- Import only stores the certificate fingerprint and EKU role and does not duplicate the certificate body
+  and private key. Imports that do not specify the inbound capability flag are rejected.
+- Fingerprint duplication, re-registration of discarded records, discarding of non-existent fingerprints,
+  and repeated revoke are rejected.
+- Since list is an explicit management command, it outputs fingerprint. It is not copied to reports and
+  general diagnosis logs.
+- Mutation uses non-blocking process lock, revision increment, and flush followed by atomic replace. Lock
+  contention, damage, unknown field, trailing JSON, schema·DACL mismatches are fail-closed.
+- During execution, `agent-session` rereads the protected store at each inbound lease authorization. A
+  reload error or discarded record does not return to the existing allowlist and denies the lease.
+  `trust revoke` does not asynchronously terminate a lease that is already active.
 
 ### `agent-session`
 
-두 Windows 장비에서 실제 low-level hook, 경계 억제, mTLS peer session과 `SendInput` destination adapter를 bounded하게 실행하는 Phase 0 실험 명령이다.
+This is an experimental Phase 0 command that runs an actual low-level hook, boundary suppression, mTLS
+peer session, and `SendInput` destination adapter bounded on two Windows devices.
 
-- 사용법: `krasis-lab agent-session listen|connect --device ALIAS --address ADDRESS [--server-name NAME] --ca CA.pem --cert CERT.pem --key KEY.pem --trust-store DIRECTORY --edge LEFT|RIGHT --duration DURATION --heartbeat-interval DURATION --peer-timeout DURATION --output REPORT.json --guard-output GUARD.json [--stop-file PATH] [--rearm-distance PIXELS] --allow-live-input`
-- `--allow-live-input`이 없으면 실행하지 않는다. 이 flag는 실제 keyboard/mouse event를 억제·전달·주입한다는 명시적 확인이다.
-- `--duration`은 필수이며 1ms 이상의 정수 millisecond로 왕복 가능해야 한다. 무기한 실행을 허용하지 않는다.
-- identity certificate의 남은 유효기간은 요청한 `--duration` 전체를 덮어야 한다. 준비 직전과 실제 run
-  deadline 확정 때 이를 검사하며 부족하면 live listener·hook 실행 전에 또는 준비 cleanup을 거쳐
-  `credential_lifetime_insufficient`로 실패한다. 자동 갱신하지 않으므로 새 Pair를 생성해야 한다.
-- `--heartbeat-interval`과 `--peer-timeout`도 1ms 이상의 정수 millisecond이고 timeout이 interval보다 길어야 한다. 제품 기본값은 없으며 같은 Phase 0 evidence set의 네 report에 동일한 실험값을 명시한다.
-- listener와 connector는 `peer-credentials`가 만든 역할별 identity만 사용한다.
-- `--trust-store`는 먼저 `trust import`로 만든 전용 directory다. 시작 시 strict하게 검증하고 각 inbound lease authorization에서 다시 읽는다. TLS peer fingerprint·역할이 record와 다르거나 record가 revoked/권한 없음이면 lease를 거부하며 reload 실패도 fail-closed한다. 실행 중 폐기는 다음 lease부터 적용되지만 이미 active인 lease를 강제로 종료하지는 않는다.
-- `--edge`는 이 장비에서 상대 장비로 넘어가는 화면 끝이다. 왼쪽 노트북은 일반적으로 `RIGHT`, 오른쪽 노트북은 `LEFT`다.
-- `--rearm-distance`는 cursor entry inset보다 크고 현재 단일 화면 폭보다 작아야 한다. 범위를 벗어나면
-  `return_boundary_config_failed`로 live hook 시작 전에 종료한다.
-- `--stop-file`은 선택 사항인 로컬 안전 종료 신호다. 지정할 때는 report와 guard report가 있는 같은
-  directory의 아직 존재하지 않는 세 번째 경로여야 한다. 실행 중 그 경로에 regular file이 생기면 agent는
-  process kill 대신 기존 context cancellation과 `ReleaseAll` 정리 경로로 종료하고 신호 file을 소비한다.
-  directory 감시 오류나 regular file이 아닌 경로는 fail-closed `stop_file_monitor_failed`로 남긴다. 이
-  flag는 peer protocol이나 원격 종료 권한을 만들지 않으며 GUI launcher 전용 비밀 채널도 아니다.
-- MVP대로 active monitor가 정확히 하나가 아니면 hook을 시작하지 않고 실패한다.
-- source foreground GUI thread가 menu, system menu, popup menu, mouse capture 또는 move/size loop에 있거나
-  key·mouse button이 눌려 있으면 boundary intent를 local에서 차단하고 request를 보내지 않는다. local
-  interaction을 끝낸 뒤 cursor를 안쪽으로 rearm하고 다시 경계에 닿아야 한다. 상태 조회에 실패하면 원격
-  entry를 허용하지 않고 session을 fail-closed로 종료한다.
-- destination grant 전에는 source suppression을 활성화하지 않는다.
-- outbound grant 뒤 source queue를 활성화한 다음 Windows 11 touchpad-capable capture window를 현재 edge
-  cursor 아래 foreground로 활성화한다. active 구간의 touchpad와 일반 mouse wheel은 이 window의
-  `WM_MOUSEWHEEL/HWHEEL`만 payload로 만들고 low-level hook wheel은 관찰 뒤 window로 통과시킨다.
-- capture window가 foreground가 되지 않으면 `LeaseAbort`로 destination prepared entry를 rollback한다. active
-  중 foreground를 잃으면 session을 실패시킨다.
-  local return과 failure에서는 capture registration·window를 먼저 해제한 뒤 source queue를 끄고 이전
-  foreground window를 조건부 복원한다.
-- active source는 named `RegisterTouchpadCapableWindow` export가 없는 Windows build에서 시작하지 않는다.
-- destination cursor entry는 `LeaseRequest`에서 prepare하지만 `LeaseGrant` 뒤에도 runtime
-  `INBOUND_PENDING` 효과로 유지한다. source session과 capture가 준비된 뒤 exact `LeaseCommit`을 받아야
-  `INBOUND_ACTIVE`와 cursor entry를 확정한다. `LeaseAbort`, EOF와 중간 실패에서는 현재 cursor가 확인된
-  entry 좌표와 같을 때만 이전 snapshot으로 복원한다.
-- physical `Ctrl+Alt+Shift+F12`는 현재 active source session을 즉시 중단한다. F12 terminator는 원격 전송하거나 로컬에서 억제하지 않으며 supervisor는 긴급 해제 뒤 재연결하지 않는다.
-- 같은 executable의 별도 crash guard process가 destination down 전에 token을 ACK하고 성공한 up 뒤 제거한다. protocol v2는 새 prepare와 기존 반복 token을 구분하며, 새 press가 `NOT_APPLIED`로 확정된 경우에만 주입 없는 cancel로 기록을 제거한다. partial·unknown 결과와 실패한 release는 기록을 유지한다. guard가 먼저 종료되거나 정상 종료에서 남은 token을 해제하지 못하면 session은 실패한다.
-- 숨겨진 Windows lifecycle monitor는 suspend/resume, session lock·disconnect·logoff, shutdown과
-  display change를 terminal event로 처리한다. 기존 connection은 resume하지 않으며 source cleanup과
-  crash guard disarm 뒤 새 실행에서만 diagnostics와 rearm을 다시 수행한다.
-- 기본 rearm distance는 32px이고 activation gap은 0px다. 같은 distance를 destination entry 직후
-  return detector의 히스테리시스에도 적용해, 안쪽 이동을 확인하기 전에는 entry edge의 잔여 delta로
-  즉시 복귀하지 않는다. 이는 Phase 0 안전 실험값이며 제품 UX 기본값이 아니다.
-- report에는 실행한 heartbeat interval과 peer timeout, 성공한 heartbeat 송수신 횟수, 같은 session 내부 receive gap sample 수와 최대 gap, 성공 input count, 입력 주입 실패 확실성 count, cursor rollback 결과 count와 supervisor state만 저장한다. 주소, certificate, session/epoch/lease, key code, pointer 좌표와 delta는 저장하지 않는다.
-- `--guard-output`은 agent report와 같은 directory의 다른 새 JSON 경로여야 한다. guard는 정상 `DISARM` 또는 parent pipe `PARENT_EOF`에서 aggregate release count만 이 파일에 기록한다.
+- Usage:
+  `krasis-lab agent-session listen|connect --device ALIAS --address ADDRESS [--server-name NAME] --ca CA.pem --cert CERT.pem --key KEY.pem --trust-store DIRECTORY --edge LEFT|RIGHT --duration DURATION --heartbeat-interval DURATION --peer-timeout DURATION --output REPORT.json --guard-output GUARD.json [--stop-file PATH] [--rearm-distance PIXELS] --allow-live-input`
+- If `--allow-live-input` is not present, it will not be executed. This flag is an explicit confirmation
+  that the actual keyboard/mouse event is suppressed, transmitted, and injected.
+- `--duration` is required and must be capable of round-tripping in milliseconds, an integer equal to or
+  greater than 1ms. Indefinite execution is not allowed.
+- The remaining validity period of the identity certificate must cover the entire requested `--duration`.
+  This is checked just before preparation and when the actual run deadline is confirmed. If it is
+  insufficient, it fails with `credential_lifetime_insufficient` before executing the live listener·hook
+  or through preparation cleanup. Since it does not renew automatically, a new pair must be created.
+- `--heartbeat-interval` and `--peer-timeout` must also be integers of milliseconds greater than 1ms, and
+  timeout must be longer than interval. There are no product default values, and the same experimental
+  values are specified in the four reports of the same Phase 0 evidence set.
+- The listener and connector only use identities for each role created by `peer-credentials`.
+- `--trust-store` is a dedicated directory created first with `trust import`. Strictly validated at
+  startup and read again at each inbound lease authorization. TLS peer fingerprint·If the role is
+  different from the record or the record is revoked/no authority, the lease is rejected and reload
+  failure is also fail-closed. Revocation during execution is applied from the next lease, but does not
+  forcibly terminate an already active lease.
+- `--edge` is the end of the screen that moves from this device to the other device. The laptop on the
+  left is generally `RIGHT`, and the laptop on the right is `LEFT`.
+- `--rearm-distance` must be larger than the cursor entry inset and smaller than the current single screen
+  width. If it goes out of range, it ends before the live hook starts with
+  `return_boundary_config_failed`.
+- `--stop-file` is an optional local safe shutdown signal. When specified, it must be a third path that
+  does not yet exist in the same directory where the report and guard report are located. If a regular
+  file occurs in the path during execution, the agent terminates with the existing context cancellation
+  and `ReleaseAll` cleanup path instead of process kill and consumes the signal file. Directory monitoring
+  errors or paths that are not regular files are left as fail-closed `stop_file_monitor_failed`. This flag
+  does not create a peer protocol or remote termination permission, nor is it a secret channel exclusive
+  to the GUI launcher.
+- As per MVP, if there is not exactly one active monitor, the hook will not start and will fail.
+- If the source foreground GUI thread is in a menu, system menu, popup menu, mouse capture, or move/size
+  loop, or the key·mouse button is pressed, the boundary intent is blocked locally and the request is not
+  sent. After finishing the local interaction, you must rearm the cursor inward and reach the border
+  again. If the status inquiry fails, remote entry is not allowed and the session is terminated as
+  fail-closed.
+- Do not activate source suppression before the destination grant.
+- After the outbound grant, activate the source queue and then activate the Windows 11 touchpad-capable
+  capture window as the foreground under the current edge cursor. The touchpad and general mouse wheel in
+  the active section make only `WM_MOUSEWHEEL/HWHEEL` of this window as payload, and the low-level hook
+  wheel passes it to the window after observation.
+- If the capture window does not become foreground, the destination prepared entry is rolled back to
+  `LeaseAbort`. If the foreground is lost while active, the session fails. In local return and failure,
+  the capture registration window is first released, then the source queue is turned off and the previous
+  foreground window is conditionally restored.
+- The active source does not start in a Windows build without the named `RegisterTouchpadCapableWindow`
+  export.
+- The destination cursor entry is prepared in `LeaseRequest`, but is maintained with the runtime
+  `INBOUND_PENDING` effect even after `LeaseGrant`. After the source session and capture are prepared, you
+  must receive exact `LeaseCommit` to confirm `INBOUND_ACTIVE` and cursor entry. `LeaseAbort`, in EOF and
+  intermediate failures, the previous snapshot is restored only when the current cursor is the same as the
+  confirmed entry coordinates.
+- physical `Ctrl+Alt+Shift+F12` immediately stops the currently active source session. The F12 terminator
+  does not transmit remotely or suppress it locally, and the supervisor does not reconnect after emergency
+  release.
+- A separate crash guard process of the same executable ACKs the token before destination down and removes
+  it after successful up. Protocol v2 distinguishes between new prepare and existing repeat tokens, and
+  removes the record with cancel without injection only when the new press is confirmed as `NOT_APPLIED`.
+  Records of partial·unknown results and failed releases are maintained. If the guard terminates first or
+  the remaining tokens are not released during normal termination, the session fails.
+- The hidden Windows lifecycle monitor processes suspend/resume, session lock·disconnect·logoff, shutdown,
+  and display change as terminal events. Existing connections are not resumed, and diagnostics and rearm
+  are performed again only on new runs after source cleanup and crash guard disarm.
+- The default rearm distance is 32px and the activation gap is 0px. The same distance is applied to the
+  hysteresis of the return detector immediately after destination entry, so that it does not immediately
+  return to the remaining delta of the entry edge before confirming the inward movement. This is the Phase
+  0 safety experimental value and is not the product UX default value.
+- In the report, only the executed heartbeat interval and peer timeout, number of successful heartbeat
+  transmissions and receptions, number of receive gap samples within the same session and maximum gap,
+  success input count, input injection failure certainty count, cursor rollback result count and
+  supervisor state are stored. Address, certificate, session/epoch/lease, key code, pointer coordinates
+  and delta are not stored.
+- `--guard-output` must be another new JSON path in the same directory as the agent report. Guard records
+  only the aggregate release count from normal `DISARM` or parent pipe `PARENT_EOF` to this file.
 
-duration 또는 사용자의 취소로 안전 종료해도 인증된 active session, 성공한 heartbeat 송신·수신 각각
-2회, 같은 session의 receive gap sample 하나, peer timeout보다 작은 최대 receive gap과 local input
-activity evidence가 없으면 `passed=false`와 exit `1`이다. local evidence는 queued boundary intent와
-성공적으로 전송한 source input의 조합 또는 destination entry와 적용된 input의 조합이다. 입력 주입 실패가 하나라도 있거나
-cursor rollback 결과 합계가 시도 수와 다르거나 rollback 실패가 있으면 역시 통과하지 않는다. 성공한
-복원과 사용자 cursor 이동을 보호한 미복원은 안전한 결과로 인정한다. 긴급 해제는 의도된 안전 동작이라
-exit `0`이지만 `passed=true`로 바꾸지 않는다.
+Even if safely terminated due to duration or user cancellation, the authenticated active session,
+successful heartbeat transmission and reception 2 times each, one receive gap sample of the same session,
+maximum receive gap smaller than peer timeout, and if there is no local input activity evidence are
+`passed=false` and exit `1`. Local evidence is a combination of a queued boundary intent and a
+successfully transmitted source input, or a combination of a destination entry and applied input. If there
+is even one input injection failure, the cursor rollback result total is different from the number of
+attempts, or there is a rollback failure, it also does not pass. Successful restoration and
+non-restoration that protects the user's cursor movement are recognized as safe results. Emergency release
+is an intended safety operation, so exit `0` but does not change to `passed=true`.
 
 ### `agent-session-check`
 
-같은 장소의 두 장비에서 수집한 `krasis.lab.agent-session/v21` report가 bounded peer input 실험을 증명하는지 strict하게 판정한다. checker schema는 `krasis.lab.agent-session-check/v18`이다. v21은 source queue 체류와 destination input disposition conservation까지 검증한다.
+Strictly determines whether the `krasis.lab.agent-session/v21` report collected from two devices in the
+same location proves a bounded peer input experiment. The checker schema is
+`krasis.lab.agent-session-check/v18`. v21 verifies source queue stay and destination input disposition
+conservation.
 
-- 사용법: `krasis-lab agent-session-check [--json] REPORT-A.json REPORT-B.json`
-- 정확히 두 file만 받으며 unknown field, trailing JSON, 1MiB 초과 file과 schema 불일치를 거부한다.
-- source/destination action, 주입 실패와 cursor rollback 분류 counter 합이 `uint64` 범위를 넘으면
-  wrap한 값으로 pass를 계산하지 않고 해당 evidence를 거부한다.
-- control-flow 단계 합계와 supervisor failure count도 overflow 없이 기존 source/destination/capture
-  aggregate와 일치해야 한다. not-ready boundary drop 또는 명시적인 단계 실패가 한 건이라도 있으면
-  report 내부 `passed=true`와 무관하게 거부한다. `blockedLocalMenu`와 `blockedLocalInteraction`은 request 전에 끝나는 의도된 local
-  차단이라 단계 실패로 세지 않는다.
-- file path는 결과에 basename만 남긴다.
-- `H-A/H-B` 또는 `S-A/S-B` 조합만 같은 pair로 인정한다.
-- listener/connect 역할 하나씩, 반대 edge, 같은 clean build revision, requested duration, heartbeat interval과 peer timeout을 요구한다.
-- 두 report 모두 `completed=true`, `passed=true`, lifecycle monitor와 crash guard 시작·정상 종료,
-  lifecycle event와 rearm 요구 없음, final supervisor `STOPPED`, authenticated active session, 최소
-  liveness aggregate와 source 또는 destination input evidence를 가져야 한다. pair 전체에는 queued boundary
-  intent와 성공적으로 전송한 source input, destination entry·input·return arm이 각각 최소 한 report에
-  있어야 한다. 두 방향의 exact count 일치는 요구하지 않는다. 입력 주입 실패는 모두 0이어야 하고 cursor
-  rollback은 모든 시도가 복원·미복원·실패 중 하나로 분류되며 실패가 없어야 한다.
-- wheel pipeline은 기존 `hookObserved`, `synthesizedObserved`, `mapped`, `queueAccepted`,
-  `queueRejected`, `rejectedInactive`, `rejectedInvalid`, `rejectedOverflow`, `sent`와
-  `sourceInput.wheels`의 기존 단조·합계 관계를 유지한다. 여기에 active source session에서 유효한
-  tag 없는 non-zero Raw wheel axis를 세는 `rawObserved`, tag 없는 physical hook move/button callback을
-  세는 `activeHookMoves`와 `activeHookButtons`, capture window legacy wheel의 `windowObserved`,
-  capture activation/deactivation과 focus restore 분류를 포함한다. 이 값들은 aggregate라 같은 OS event를
-  correlate하거나 서로 exact equality를 요구하지 않으며 Raw Input의 suppression·payload ownership을
-  뜻하지 않는다. 정상 foreground 경로가 실패한 경우에만 bounded thread-input fallback을 한 번 허용하며,
-  fallback attempted는 success·attach failure·detach failure·retry API rejection·verification loss 중 정확히
-  하나로 보존돼야 한다. saved-focus 복원도 정상 경로가 실패한 경우에만 대칭 fallback을 한 번 허용하며 같은
-  다섯 outcome과 최종 focus 결과의 합계 관계를 보존해야 한다. source action이 있으면 capture activation이 있어야 하고 activation/deactivation과 focus
-  결과 합계가 맞으며 focus restore 실패가 없어야 한다. `rawObserved>0` 또는 `windowObserved>0`인데
-  `sent==0`인 report는 각각 stable unforwarded code로 실패해야 한다.
-- supervisor의 session failure는 stable `component`, `phase`, `code` triple별 count로 분류한다. triple은
-  중복될 수 없고 count 합은 `sessionFailures`와 같으며 `firstFailure`는 그 분포에 포함돼야 한다. raw
-  error 문자열은 report나 checker output에 넣지 않는다.
+- Usage: `krasis-lab agent-session-check [--json] REPORT-A.json REPORT-B.json`
+- It accepts exactly two files and rejects unknown fields, trailing JSON, files exceeding 1MiB, and schema
+  mismatches.
+- If the sum of source/destination action, injection failure and cursor rollback classification counter
+  exceeds the range of `uint64`, pass is not calculated with the wrapped value and the evidence is
+  rejected.
+- The control-flow stage total and supervisor failure count must also match the existing
+  source/destination/capture aggregate without overflow. If there is even one not-ready boundary drop or
+  explicit step failure, it is rejected regardless of `passed=true` inside the report. `blockedLocalMenu`
+  and `blockedLocalInteraction` are not counted as step failures because they are intended local blocks
+  that end before the request.
+- The file path leaves only the basename in the result.
+- Only the combination of `H-A/H-B` or `S-A/S-B` is recognized as the same pair.
+- Each listener/connect role requires the opposite edge, the same clean build revision, requested
+  duration, heartbeat interval, and peer timeout.
+- Both reports must have `completed=true`, `passed=true`, lifecycle monitor and crash guard start/normal
+  shutdown, no lifecycle event and rearm required, final supervisor `STOPPED`, authenticated active
+  session, minimum liveness aggregate and source or destination input evidence. For the entire pair, there
+  must be at least one report of queued boundary intent, successfully transmitted source input, and
+  destination entry·input·return arm. Exact count matching in both directions is not required. All input
+  injection failures must be 0, and all cursor rollback attempts must be classified as restored,
+  unrestored, or failed, and there must be no failures.
+- The wheel pipeline maintains the existing forging/summation relationships of `hookObserved`,
+  `synthesizedObserved`, `mapped`, `queueAccepted`, `queueRejected`, `rejectedInactive`,
+  `rejectedInvalid`, `rejectedOverflow`, `sent`, and `sourceInput.wheels`. This includes `rawObserved`,
+  which counts non-zero raw wheel axis without a valid tag in the active source session, `activeHookMoves`
+  and `activeHookButtons`, which counts physical hook move/button callback without tag, `windowObserved`
+  of capture window legacy wheel, capture activation/deactivation, and focus restore classification. These
+  values are aggregates, so they do not correlate the same OS event, do not require exact equality, and
+  do not imply suppression or payload ownership of Raw Input. Bounded thread-input fallback is allowed
+  once only when the normal foreground path fails, and the fallback attempt must be preserved as exactly
+  one of success·attach failure·detach failure·retry API rejection·verification loss. Saved-focus
+  restoration also allows a symmetric fallback only when the normal path fails and must preserve the
+  relationship between the same five outcomes and the sum of the final focus results. If there is a source
+  action, there must be capture activation, the sum of activation/deactivation and focus results must
+  match, and there must be no focus restore failure. A report that is `rawObserved>0` or
+  `windowObserved>0` but is `sent==0` must fail with a stable unforwarded code, respectively.
+- The supervisor's session failure is classified into stable `component`, `phase`, and `code` triple
+  counts. Triples cannot overlap, the count sum is equal to `sessionFailures`, and `firstFailure` must be
+  included in the distribution. The raw error string is not included in the report or checker output.
 
-report가 JSON으로 유효해도 pair 조건을 만족하지 않으면 exit `1`이다. 긴급 해제 report는 안전 동작 증거로 보존하지만 pair pass로 승격하지 않는다.
+Even if the report is valid as JSON, if the pair condition is not met, exit `1`. Emergency release reports
+are preserved as evidence of safe operation but are not promoted to pair pass.
 
-`agent-session` 자체의 runtime evidence gate도 destination을 단독 input activity로 인정할 때 entry,
-return arm과 action을 모두 요구한다. destination action 또는 cursor rollback 분류 counter 합이
-`uint64` 범위를 넘으면 report를 pass로 만들지 않는다.
+`agent-session`'s own runtime evidence gate also requires entry, return arm, and action when recognizing
+the destination as a single input activity. If the destination action or cursor rollback classification
+counter sum exceeds the `uint64` range, the report is not made pass.
 
 ### `crash-recovery-check`
 
-parent agent 강제 종료 뒤 별도 guard가 남긴 report 하나를 strict하게 판정한다.
+After the parent agent is forced to terminate, a report left by a separate guard is strictly judged.
 
-- 사용법: `krasis-lab crash-recovery-check [--json] GUARD.json`
-- `PARENT_EOF`, clean build, `attempted>=1`, `released=attempted`, `remaining=0`, `passed=true`를 모두 요구한다.
-- 정상 `DISARM`, 빈 recovery, protocol failure와 손으로 수정한 unknown field report는 통과하지 않는다.
+- Usage: `krasis-lab crash-recovery-check [--json] GUARD.json`
+- `PARENT_EOF`, clean build, `attempted>=1`, `released=attempted`, `remaining=0`, and `passed=true` are
+  all required.
+- Normal `DISARM`, empty recovery, protocol failure and hand-corrected unknown field reports do not pass.
 
 ### `phase0-check`
 
-서로 다른 날짜에 모은 집 pair, 스터디카페 pair와 네 장비의 crash recovery를 하나로 판정한다.
+The crash recovery of the house pair, study cafe pair, and four equipment collected on different dates is
+judged as one.
 
-- 사용법: `krasis-lab phase0-check [--json] --home REPORT x2 --study REPORT x2 --recovery REPORT x4`
-- home은 `H-A/H-B`, study는 `S-A/S-B`여야 하며 네 agent report의 clean build revision과 duration이 같아야 한다.
-- recovery는 네 alias가 정확히 한 번씩 있어야 하고 해당 agent report와 build revision이 같아야 한다.
-- 수집 시각과 장소는 달라도 된다. 네 장비를 동시에 실행할 필요는 없다.
-- checker의 동일 revision 비교는 executable byte identity를 증명하지 않는다. 같은 artifact 사용 여부는
-  runbook의 workflow run·commit·kit checksum 기록으로 별도 확인하며, 그 기록이 없으면 checker가
-  `passed=true`여도 Phase 0 전체 완료 근거가 아니다.
+- Usage: `krasis-lab phase0-check [--json] --home REPORT x2 --study REPORT x2 --recovery REPORT x4`
+- home must be `H-A/H-B`, study must be `S-A/S-B`, and the clean build revision and duration of your agent
+  report must be the same.
+- Recovery requires four aliases exactly once and the agent report and build revision must be the same.
+- The collection time and location may be different. There is no need to run all four devices
+  simultaneously.
+- Comparison of checkers with the same revision does not prove executable byte identity. Whether or not
+  the same artifact is used is separately checked through the runbook's workflow run·commit·kit checksum
+  record, and without that record, even if the checker is `passed=true`, it is not grounds for completing
+  the entire Phase 0.
 
-## 출력 방식
+## Output method
 
-- 기본 출력은 사람이 읽는 누적 snapshot이다.
-- `--json`은 한 줄에 하나의 JSON object를 출력한다.
-- `capture`의 기본 보고 간격은 현재 실험 구현에서 1초다. 이는 제품 성능 목표가 아니라 관찰용 sampling cadence다.
-- `selftest-inject`의 짧은 deadline과 sampling cadence도 제품 지연 목표가 아니라 유한한 안전 실험 경계다.
-- `probe`의 duration은 장비별 수집자가 명시하며 보고서에 millisecond 단위로 기록한다. 서로 다른 duration의 결과는 동일 조건의 성능 비교로 취급하지 않는다.
+- The default output is a human-readable cumulative snapshot.
+- `--json` outputs one JSON object per line.
+- The default reporting interval of `capture` is 1 second in the current experimental implementation.
+  This is not a product performance goal, but a sampling cadence for observation.
+- `selftest-inject`'s short deadline and sampling cadence are also not product delay goals, but finite
+  safety experiment boundaries.
+- The duration of `probe` is specified by the collector for each equipment and recorded in millisecond
+  units in the report. Results of different durations are not treated as performance comparisons under the
+  same conditions.
 
-## 취소와 종료
+## Cancellation and Termination
 
-- `Ctrl+C` 또는 `--duration` 만료 시 Windows message loop에 종료 message를 보내고 hook을 해제한다.
-- 종료 시 마지막 누적 snapshot을 한 번 더 보고한다.
-- 입력 억제가 없으므로 crash guard와 `ReleaseAll`은 아직 이 명령의 책임이 아니다.
+- When `Ctrl+C` or `--duration` expires, a termination message is sent to the Windows message loop and the
+  hook is released.
+- Upon termination, the last cumulative snapshot is reported once more.
+- Since there is no input suppression, crash guard and `ReleaseAll` are not yet responsible for this
+  command.
 
-## 지원 경계
+## Support border
 
-- 정식 지원 대상은 아직 확정되지 않았다.
-- 현재 실험 구현은 Windows에서 low-level hook을 사용한다.
-- 다른 운영체제에서는 명시적인 unsupported 오류로 종료한다.
-- 관리자 응용프로그램, UAC와 보안 데스크톱의 동작은 아직 검증되지 않았다.
+- Official support targets have not yet been confirmed.
+- The current experimental implementation uses low-level hooks on Windows.
+- On other operating systems, it exits with an explicit unsupported error.
+- The operation of the administrator application, UAC and secure desktop has not yet been verified.
 
-## 변경 규칙
+## Change rules
 
-명령, flag, JSON field 또는 exit code를 바꾸면 이 문서와 `docs/cli/output-and-exit-codes.md`, 관련 test를 함께 변경한다.
+If you change the command, flag, JSON field, or exit code, this document,
+`docs/cli/output-and-exit-codes.md`, and related tests will also change.
 
 ## g510 peer connection control
 

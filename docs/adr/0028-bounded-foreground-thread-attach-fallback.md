@@ -1,43 +1,51 @@
-# ADR 0028: foreground 거절 때만 bounded thread-input fallback을 사용한다
+# ADR 0028: Use a bounded thread-input fallback only when foreground activation is rejected
 
-- 상태: Experimental
-- 책임자: cherr
-- 범위: Windows source capture foreground activation과 Phase 0 evidence
-- 관계: ADR 0023의 일반 activation 경로를 유지하되 `AttachThreadInput` 전면 기각을 좁은 fallback에 한해 대체한다. ADR 0027의 two-phase entry와 abort rollback은 그대로 유지한다. deactivation focus 복원 fallback은 ADR 0029가 소유한다.
+- Status: Experimental
+- Owner: cherr
+- Scope: Windows source capture foreground activation and Phase 0 evidence
+- Relationship: Maintain the general activation path of ADR 0023, but replace the full rejection of
+  `AttachThreadInput` with only a narrow fallback. The two-phase entry and abort rollback of ADR 0027
+  remain the same. The deactivation focus restoration fallback is owned by ADR 0029.
 
-## 맥락
+## Context
 
-2026-07-18 gram13의 `agent-session/v17` 실기 실행은 boundary request, grant apply와 source session
-activation을 `8/8` 완료했지만 capture activation은 `2/8`만 성공했다. 나머지 `6`건은 모두
-`captureActivationApiRejected`였고 setup failure와 verification loss는 `0`이었다. source는 성공 두 건만
-`LeaseCommit`하고 실패 여섯 건은 `LeaseAbort`했다. HP15는 commit `2`, abort와 entry rollback `6/6`,
-rollback restored `6/6`을 남겼다. 따라서 two-phase entry는 half-entry를 막았지만 Windows의
-foreground 정책 때문에 정상적인 반복 전환이 지나치게 자주 거절됐다.
+In the 2026-07-18 physical run on gram13, `agent-session/v17` completed boundary requests, grant
+application, and source session activation `8/8` times, but activated capture only `2/8` times. The other
+`6` attempts were all `captureActivationApiRejected`. Setup failures and lost verifications were both `0`.
+The source applied `LeaseCommit` only for the two successful entries and `LeaseAbort` for the six
+failures. HP15 recorded `2` commits, `6/6` aborts and entry rollbacks, and `6/6` successful rollbacks.
+Two-phase entry prevented half-entry, but Windows foreground policy rejected too many normal repeated
+handoffs.
 
-`SetForegroundWindow`를 무조건 반복하거나 사용자 입력을 강제로 풀면 foreground 탈취와 local interaction
-파괴 위험이 생긴다. 반대로 첫 거절을 그대로 종료하면 gram13에서 실사용 가능한 왕복 비율이 낮다.
-Windows의 `AttachThreadInput`은 두 GUI thread의 input queue를 잠시 결합해 foreground 전환을 허용할 수 있지만,
-결합을 남기거나 반복하면 focus, capture와 keyboard state를 함께 오염시킬 수 있다.
+If you unconditionally repeat `SetForegroundWindow` or force user input, there is a risk of foreground
+hijacking and local interaction destruction. Conversely, if the first rejection is terminated, the usable
+round-trip ratio in gram13 is low. `AttachThreadInput` on Windows can briefly combine the input queues of
+two GUI threads to allow foreground transitions, but leaving or repeating the combination can pollute
+focus, capture, and keyboard state together.
 
-## 결정
+## Decision
 
-- 기존 `SetForegroundWindow`와 즉시 `GetForegroundWindow` 검증을 항상 첫 경로로 사용한다. 정상 경로가
-  성공하면 thread input queue를 결합하지 않는다.
-- 첫 호출이 API에서 거절되거나 호출 직후 capture window 소유권이 확인되지 않은 경우에만 fallback을 한 번
-  시도한다.
-- fallback은 capture window를 소유한 고정 OS thread와 그 순간의 foreground window thread를 식별한다.
-  handle 또는 thread ID가 없거나 두 thread가 같으면 fail-closed한다.
-- `AttachThreadInput(TRUE)`가 성공한 경우 `SetForegroundWindow`를 정확히 한 번 재시도하고 즉시 실제
-  foreground owner를 검증한다. 성공·실패와 무관하게 `AttachThreadInput(FALSE)`를 반드시 호출한다.
-- attach, detach, 재시도 API 또는 재검증이 하나라도 실패하면 capture activation을 성공으로 만들지 않는다.
-  source는 `LeaseAbort`를 쓰고 destination은 prepared entry와 cursor를 rollback한다. retry loop는 없다.
-- detach 실패는 terminal source-capture failure다. capture thread를 종료해 Windows가 thread 종료와 함께
-  남은 queue attachment를 폐기하게 하고, 같은 process에서 재사용하지 않는다.
-- report에는 HWND, thread ID, window title 또는 process 정보를 저장하지 않는다. aggregate outcome만 남긴다.
+- The existing `SetForegroundWindow` and immediate `GetForegroundWindow` verification are always used as
+  the first path. If the normal path succeeds, the thread input queue is not joined.
+- Fallback is attempted once only if the first call is rejected by the API or capture window ownership is
+  not confirmed immediately after the call.
+- The fallback identifies the fixed OS thread that owns the capture window and the foreground window
+  thread at that moment. If there is no handle or thread ID or the two threads are the same, fail-closed.
+- If `AttachThreadInput(TRUE)` is successful, `SetForegroundWindow` is retried exactly once and the actual
+  foreground owner is immediately verified. Regardless of success or failure, `AttachThreadInput(FALSE)`
+  must be called.
+- If any of attach, detach, retry API or re-verification fails, capture activation does not succeed. The
+  source uses `LeaseAbort` and the destination rolls back the prepared entry and cursor. There is no retry
+  loop.
+- A detach failure is a terminal source-capture failure. Terminates the capture thread, causing Windows to
+  discard any remaining queue attachments upon termination of the thread, and do not reuse them in the
+  same process.
+- The report does not store HWND, thread ID, window title, or process information. Only the aggregate
+  outcome remains.
 
-## evidence 계약
+## Evidence contract
 
-`krasis.lab.agent-session/v18`의 `sourcePipeline.wheel`은 다음 counter를 추가한다.
+`sourcePipeline.wheel` of `krasis.lab.agent-session/v18` adds the following counter.
 
 - `foregroundFallbackAttempted`
 - `foregroundFallbackSucceeded`
@@ -46,50 +54,59 @@ Windows의 `AttachThreadInput`은 두 GUI thread의 input queue를 잠시 결합
 - `foregroundFallbackApiRejected`
 - `foregroundFallbackVerificationLost`
 
-다섯 outcome의 합은 attempted와 정확히 같아야 한다. fallback success는 성공한 capture activation보다 클 수
-없고 fallback failure 합은 capture activation failure보다 클 수 없다. supervisor failure triple은 attach와
-detach 실패를 각각 `source-capture/capture-activate/thread_attach_failed`와
-`source-capture/capture-activate/thread_detach_failed`로 분류한다. 기존 setup, API rejection과 verification
-loss 분류도 raw source-hook failure로 뭉개지지 않는다.
+The sum of the five outcomes must be exactly equal to the attempted. Fallback success cannot be greater
+than successful capture activation, and the sum of fallback failures cannot be greater than capture
+activation failure. supervisor failure triple classifies attach and detach failures as
+`source-capture/capture-activate/thread_attach_failed` and
+`source-capture/capture-activate/thread_detach_failed`, respectively. In the existing setup, API rejection
+and verification loss classification are also not crushed by raw source-hook failure.
 
-strict pair checker는 `krasis.lab.agent-session-check/v15`, Phase 0 aggregate는
-`krasis.lab.phase0-check/v15`다.
+The strict pair checker is `krasis.lab.agent-session-check/v15`, the phase 0 aggregate is
+`krasis.lab.phase0-check/v15`.
 
-## 결과
+## Results
 
-정상 foreground 전환에는 새 위험을 추가하지 않는다. 거절된 실행만 짧은 queue attachment를 사용하며,
-성공을 확인한 경우에만 two-phase commit이 진행된다. 실패는 원격 cursor를 먼저 넘기지 않고 원인별 evidence를
-남긴다.
+Normal foreground transitions do not add any new risks. Only rejected executions use a short queue
+attachment, and a two-phase commit is performed only when success is confirmed. Failure leaves evidence
+for each cause without passing the remote cursor first.
 
-이 결정은 실제 gram13/HP15 desktop에서 아직 검증되지 않았다. hosted test는 API 호출 순서, 단일 retry,
-항상 detach, 실패 rollback과 counter 보존만 증명한다. Windows foreground 정책이 실기에서 fallback을
-허용하는지와 focus/capture 부작용이 없는지는 새 v18 artifact로 확인해야 한다.
+This decision has not yet been verified on the actual gram13/HP15 desktop. The hosted test only proves the
+API call sequence, single retry, always detach, failure rollback and counter preservation. You need to
+check with the new v18 artifact whether the Windows foreground policy allows fallback in practice and
+whether there are focus/capture side effects.
 
-## 대안
+## Alternatives
 
-- 첫 실패를 그대로 종료: 안전하지만 v17에서 8회 중 6회가 거절돼 반복 사용성이 부족했다.
-- `SetForegroundWindow`만 여러 번 반복: 사용자 foreground를 반복 탈취하고 성공 조건도 명확하지 않아 기각한다.
-- `AllowSetForegroundWindow` 또는 별도 foreground broker: 상대 process 협조나 추가 권한 경계가 필요해 현재
-  Phase 0보다 범위가 크므로 보류한다.
-- local application의 capture나 menu를 강제 해제: 사용자의 drag와 상태를 파괴하므로 계속 금지한다.
-- attach 상태를 session 동안 유지: 두 thread input queue의 결합 범위가 너무 커 기각한다.
+- Terminate after the first failure: It is safe, but in v17, 6 out of 8 times were rejected, so
+  repeatability was lacking.
+- Repeat only `SetForegroundWindow` several times: The user foreground is repeatedly hijacked and the
+  success conditions are not clear, so it is dismissed.
+- `AllowSetForegroundWindow` or separate foreground broker: The scope is larger than the current Phase 0
+  as it requires cooperation with the other process or additional authority boundaries, so it is on hold.
+- Force disabling local application capture or menu: It destroys the user's drag and state, so it is
+  continuously prohibited.
+- Maintain attach state during session: Dismissed because the combined range of two thread input queues is
+  too large.
 
-## 검증 gate
+## Verification gate
 
-- menu, drag, pressed input과 move/size는 기존 local admission에서 계속 request 전에 차단돼야 한다.
-- 정상 activation은 fallback attempted를 증가시키지 않아야 한다.
-- 첫 foreground 거절 뒤 fallback 성공은 attempted/succeeded `1/1`, capture activation과 commit `1`을 남겨야 한다.
-- attach, detach, 재시도 API와 verification 실패는 각각 정확한 aggregate와 failure triple을 남기고 abort와
-  destination rollback으로 끝나야 한다.
-- gram13에서 menu와 drag가 없는 반복 왕복이 v17의 `2/8`보다 안정적으로 완료돼야 한다.
-- 왕복 뒤 gram13의 원래 application focus가 복원되거나 안전하게 skipped로 분류돼야 하며 capture window가
-  남지 않아야 한다.
-- touchpad vertical/horizontal wheel, click, drag와 keyboard는 HP15에서 동작하고 gram13 local application에
-  wheel이 남지 않아야 한다.
-- 강제 종료와 peer disconnect 뒤 input queue attachment, capture window, touchpad registration과 suppression이
-  남지 않아야 한다.
+- Menu, drag, pressed input and move/size must continue to be blocked before request in existing local
+  admissions.
+- Normal activation should not increase fallback attempts.
+- After the first foreground rejection, a successful fallback should leave attempted/succeeded `1/1`,
+  capture activation, and commit `1`.
+- Attach, detach, retry API and verification failures must end with abort and destination rollback,
+  leaving the correct aggregate and failure triple, respectively.
+- In gram13, repeated round trips without menu and drag should be completed more stably than in v17's
+  `2/8`.
+- After the round trip, gram13's original application focus should be restored or safely classified as
+  skipped, and no capture window should remain.
+- touchpad vertical/horizontal wheel, click, drag and keyboard should work on HP15 and no wheel should be
+  left in gram13 local application.
+- After forced shutdown and peer disconnect, input queue attachment, capture window, touchpad registration
+  and suppression should not remain.
 
-## 참고
+## References
 
 - [AttachThreadInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-attachthreadinput)
 - [SetForegroundWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow)

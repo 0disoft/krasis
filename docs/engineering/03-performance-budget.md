@@ -21,179 +21,193 @@ Performance budgets must track latency, payload size, query count, cache behavio
 
 ## Windows mouse source hot path
 
-- 대상 부하: mouse 또는 Precision Touchpad의 relative packet 최대 1000Hz를 우선 검증 범위로 둔다.
-- 현재 `WM_INPUT`은 `GetRawInputData` 한 번으로 읽고, 그 사이 쌓인 packet은 64KiB 재사용
-  `GetRawInputBuffer`로 queue가 빌 때까지 drain한다.
-- Raw Input buffer는 8-byte aligned이며 session 시작 시 한 번 할당한다. packet마다 goroutine,
-  buffer, slice 또는 JSON을 만들지 않는다.
-- 한 Raw Input mouse packet은 최대 11개의 고정 배열 action으로 정규화하며 move와 button 순서를
-  기존 용량 4096 `SourceSession` queue에 보존한다.
-- wheel은 low-level mouse hook message에서만 정규화한다. 1000Hz move callback은 wheel mapper와
-  panic boundary를 호출하지 않으며 wheel callback도 blocking I/O 없이 queue offer까지만 수행한다.
-- low-level keyboard/mouse hook, Raw Input, touchpad-capable capture window는 서로 다른 고정 OS thread에서 실행한다. Raw Input batch
-  drain과 capture window message loop는 hook message loop를 막지 않아야 하며, 세 thread의 boundary observation만 짧게 직렬화한다.
-  packet parse, boundary observation과 queue offer는 blocking I/O 없이 끝나야 한다. network write는
-  기존 sender goroutine 책임이다.
-- end-to-end pointer latency, batch 크기 분포, queue high-water mark와 1000Hz 지속 부하 여유는
-  아직 `UNDECIDED`다. 실제 S-A/S-B `agent-session` 재실행 전에는 성능 통과를 주장하지 않는다.
+- Target load: The relative packet of mouse or precision touchpad up to 1000Hz is set as the priority
+  verification range.
+- Currently, `WM_INPUT` is read once by `GetRawInputData`, and the packets accumulated in the meantime are
+  drained to 64KiB reuse `GetRawInputBuffer` until the queue is empty.
+- The raw input buffer is 8-byte aligned and is allocated once at the start of the session. It does not
+  create a goroutine, buffer, slice, or JSON for each packet.
+- One Raw Input mouse packet is normalized into a fixed array of up to 11 actions, and the move and button
+  sequences are preserved in the existing capacity 4096 `SourceSession` queue.
+- wheel is normalized only in low-level mouse hook messages. The 1000Hz move callback does not call the
+  wheel mapper or panic boundary, and the wheel callback only performs up to the queue offer without
+  blocking I/O.
+- The low-level keyboard/mouse hook, Raw Input, and touchpad-capable capture window run in different fixed
+  OS threads. Raw Input batch drain and capture window message loop must not block the hook message loop,
+  and only the boundary observations of the three threads are serialized briefly. Packet parse, boundary
+  observation and queue offer must complete without blocking I/O. Network write is the responsibility of
+  the existing sender goroutine.
+- end-to-end pointer latency, batch size distribution, queue high-water mark, and 1000Hz continuous load
+  margin are still `UNDECIDED`. Performance is not claimed to pass before actually re-running S-A/S-B
+  `agent-session`.
 
 ## g152 handoff validation notes
 
-g151·g152 계측은 경계를 넘을 때의 준비 비용(crossing)과 넘어간 뒤 연속 입력의 비용
-(continuous)을 분리해서 본다. 같은 프레임 벡터라도 겹치는 span은 더하지 않고, 구간
-bucket 최대값으로 p95나 전체 지연을 만들지 않는다. 다음 하드웨어 시험은 g152 fresh
-agent로 A→B 이동을 두 번 하고, 두 번째 뒤에는 중앙에서 10초 연속 이동한 다음 B→A를
-일반 조작으로 확인하고 양쪽 진단을 export한다. 실기기 PIN 창 제어와 실제 KVM 체감
-개선은 아직 확인하지 않았다.
+g151·g152 measurements separate the preparation cost when crossing a boundary (crossing) and the cost of
+continuous input after crossing (continuous). Even if the frame vector is the same, overlapping spans are
+not added, and p95 or overall delay is not created as the maximum value of the section bucket. The next
+hardware test is to move A → B twice with g152 fresh agent, and after the second time, move continuously
+for 10 seconds in the center, then confirm B → A with normal operation and export both diagnostics.
+Improvements in physical device PIN window control and actual KVM experience have not yet been confirmed.
 
-`StartupProfile`의 `loadMicros`/`loadMeasured`는 `WorkerInstalledValidation` 안에
-포함되는 하위 관측이고, `KRD3` 48-byte envelope는 `KRD2` 40-byte에 8-byte
-extension(4-byte big-endian load, 1-byte presence, 3-byte reserved)을 더한 것이다.
-구형 reader는 `KRD3`를 받지 않으므로 보호 설치가 일치해야 한다.
+`loadMicros`/`loadMeasured` of `StartupProfile` are sub-observations included in
+`WorkerInstalledValidation`, and `KRD3` 48-byte envelope is 8-byte extension (4-byte) of `KRD2` 40-byte.
+It is the addition of big-endian load, 1-byte presence, 3-byte reserved). Older readers will not receive
+`KRD3`, so the protection installation must match.
 
-변경2(구현): inputdesktop native handle의 object name이 `Default`인지 확인하는 작업을
-handle 획득 시 정확히 한 번 수행하고 그 사실을 `desktopBinding.verifiedHandle`에 남긴다.
-bool proof가 아니라 "Default name이 이 정확한 live handle에 속한다"는 handle 값을
-기억하므로 handle이 교체되면 이전 proof는 재사용되지 않는다. `verifyName`은 새 질의 전에
-기존 proof를 지우고, `openDesktop`은 name 검증 뒤 `UOI_IO`를 확인한 다음
-`SetThreadDesktop`을 호출한다. `active`는 작업마다 `verifiedHandle == owned`와 fresh
-`UOI_IO`를 다시 확인하며 activity TTL 캐시는 두지 않는다. `close`는 proof를 폐기하며
-복원 실패 시 `ErrCleanup`을 반환한다. `Scope`는 그 OS thread를 재사용하지 않고 worker는
-오류 경로로 종료한다. syscall handle은 private fixed lease object로 다루며 교체 시 새
-검증이 필요하다. 추측한 외부 HWND 재사용과 권한 변경은 없다.
+Change 2 (Implementation): The task of checking whether the object name of the inputdesktop native handle
+is `Default` is performed exactly once when the handle is acquired, and the fact is left in
+`desktopBinding.verifiedHandle`. It remembers the handle value, not the bool proof, but "Default name
+belongs to this exact live handle", so if the handle is replaced, the previous proof is not reused.
+`verifyName` deletes the existing proof before a new query, and `openDesktop` verifies the name, checks
+`UOI_IO`, and then calls `SetThreadDesktop`. `active` rechecks `verifiedHandle == owned` and fresh
+`UOI_IO` for each task and does not place a cache for activity TTL. `close` discards the proof and returns
+`ErrCleanup` if restoration fails. `Scope` does not reuse the OS thread and the worker terminates with an
+error path. The syscall handle is treated as a private fixed lease object and requires new verification
+when replaced. There is no assumed external HWND reuse or permission change.
 
-로컬 네이티브 마이크로벤치마크(`BenchmarkDesktopScopeValidation`, owned thread, 입력
-주입 없음, `-benchtime=300ms -count=2`)에서 name-on-every-operation 4496/6518ns,
-376B/6 alloc 대비 handle-name-once 2239/2448ns, 56B/2 alloc을 기록했다. 제거된 반복
-name read만 비교한 격리된 desktop 검증 수치이고, 실제 KVM 동작·체감 지연이나 g151 66ms
-문제의 해결을 뜻하지 않는다.
+In the local native microbenchmark (`BenchmarkDesktopScopeValidation`, owned thread, no input injection,
+`-benchtime=300ms -count=2`), handle-name-once 2239/2448ns, 56B/2 alloc was recorded compared to
+name-on-every-operation 4496/6518ns, 376B/6 alloc. This is an isolated desktop verification value that
+compares only the removed repeated name reads, and does not mean a solution to the actual KVM
+operation/perceived delay or the g151 66ms problem.
 
-로컬 검증: inputdesktop, inputworker, wininput, residentagent, localapi 테스트와 scoped
-vet을 통과했다(name-proof demotion 테스트의 desktop 재실행 포함). 빌드는 미실행이다.
+Local verification: Passed inputdesktop, inputworker, wininput, residentagent, localapi tests and scoped
+vet (including desktop re-run of name-proof demotion test). The build is not running.
 
-## g153 준비 최적화 후보 검증
+## Verification of g153 ready optimization candidates
 
-두 후보를 모두 제외한다. 단일 이미지 read buffer를 32KiB에서 128KiB로 키운 warm 격리
-벤치의 이득(기본 128KiB 11.570~12.652ms, median 11.607 vs 기본 32KiB 12.394~15.155ms)은
-실제 두 이미지 병렬 경로에서 19.813~36.615ms 대 11.416~13.008ms 회귀로 뒤집혔다. 다만
-순차 before/after same-load 통제가 아니라 회귀 원인은 확정하지 않는다.
+Both candidates are excluded. The gain of the warm isolation bench that increases the single image read
+buffer from 32KiB to 128KiB (default 128KiB 11.570~12.652ms, median 11.607 vs default 32KiB
+12.394~15.155ms) is actually the same in two image parallel paths. 19.813~36.615ms vs. 11.416~13.008ms was
+overturned by regression. However, since it is not sequential before/after same-load control, the cause of
+regression is not determined.
 
-두 이미지 protectedHandle ACL 검사를 기존 hash goroutine 안으로 옮기는 병렬 안의 격리
-측정은 actual installed fixed pinned object 2개에서 serial 24.455/24.771/25.209us,
-parallel 36.976/37.839/49.824us(추가 goroutine 포함)였다. 비용이 극히 작고 병렬 안이
-오히려 느려 채택하지 않는다.
+The isolated measurement in parallel, which moves the two image protectedHandle ACL tests into the
+existing hash goroutine, was serial 24.455/24.771/25.209us, parallel 36.976/37.839/49.824us (including
+additional goroutines) in the actual installed fixed pinned object 2. It is not adopted because the cost
+is extremely small and the parallel method is rather slow.
 
-두 후보 모두 runtime 자체 변경 없이 되돌렸다. 이는 g153 후보 판정 시점이며, 당시 제품
-런타임 변경은 없었고 실기기 개선 효과도 측정하지 않았다.
+Both candidates reverted the runtime itself without changing it. This is the time of g153 candidate
+determination, and at that time, there were no changes to the product runtime and the effect of improving
+the physical device was not measured.
 
-세 번째 후보인 Windows CNG full SHA256도 미채택한다. warm 8MiB memory fixture를 32KiB
-chunk로 full same digest를 해시한 500ms 3회 측정에서 Go 7.959/8.006/8.150ms(2 allocs,
-160B) 대 CNG 8.396/8.406/8.419ms(263 allocs, ~8.4KiB)였다. hash·algorithm·native handle
-cleanup은 모두 확인했지만, OS native CNG가 더 느리고 힙 할당이 많아 채택하지 않는다. 이
-수치는 단일 메모리 digest 벤치라 파일 전체 설치나 g153 준비 실기기 증거가 아니다.
+The third candidate, Windows CNG full SHA256, is also not adopted. In measurements 500ms and 3, which
+hashed the full same digest into 32KiB chunks of a warm 8MiB memory fixture, Go 7.959/8.006/8.150ms (2
+allocs, 160B) vs. CNG 8.396/8.406/8.419ms (263 allocs, ~8.4KiB). I have checked all hash·algorithm·native
+handle cleanup, but OS native CNG is slower and requires more heap allocation, so I do not adopt it. This
+figure is a single memory digest benchmark and is not evidence of a full file installation or g153-ready
+physical device.
 
 ## g154 capture foreground pending-activation dispatch
 
-g151은 NULL foreground에서만 PeekMessageW(PM_QS_SENDMESSAGE|PM_NOREMOVE) dispatch를
-수행했다. g154는 SetForegroundWindow가 nil 성공이어도 실제 foreground가 capture window가
-아닌 조건(이전 non-NULL foreground가 남은 verification-lost)에서 AttachThreadInput
-fallback을 호출하기 전에, owner thread에서 같은 단발 PeekMessageW dispatch를 한 번 수행하고
-fresh GetForegroundWindow를 다시 읽는다. NULL 전환도 같은 단발 dispatch를 쓰며, 취소는
-dispatch 전후로 검사하고 실패는 fail-closed로 유지한다. posted input·custom command·
-WM_QUIT를 제거하지 않고, 저장된 외부 HWND 신뢰나 알 수 없는 스레드 attach는 하지 않는다.
+g151 performed PeekMessageW(PM_QS_SENDMESSAGE|PM_NOREMOVE) dispatch only in the NULL foreground. Even if
+SetForegroundWindow is nil success, before calling AttachThreadInput fallback in a condition where the
+actual foreground is not a capture window (verification-lost with the previous non-NULL foreground
+remaining), g154 performs the same single PeekMessageW dispatch once in the owner thread and reads fresh
+GetForegroundWindow again. NULL conversion also uses the same single dispatch, cancellation is checked
+before and after dispatch, and failure is maintained as fail-closed. It does not remove posted
+input·custom command·WM_QUIT, and does not trust stored external HWND or attach to unknown threads.
 
-이 비용은 기존 `CaptureForeground` span 안에 포함되고 새 span을 추가하지 않는다.
-fake-native 테스트는 이전 non-NULL 20에서 pending 10 dispatch로 실제 10이 되고(attach·sleep
-없음, savedFocus 20 보존) 취소 시 attach를 금지하는지 확인한다. 변경 범위는 source capture
-활성화 경로뿐이며 worker pipe·권한·캐시·중복 해시 worker는 그대로다. 실기기 개선 효과는 아직
-측정하지 않았고 설치 검증 절차도 변경하지 않는다.
+This cost is included within the existing `CaptureForeground` span and does not add a new span. The
+fake-native test verifies that the previous non-NULL 20 becomes the actual 10 with pending 10 dispatch (no
+attach/sleep, savedFocus 20 is preserved) and attach is prohibited when canceled. The scope of change is
+only the source capture activation path, and worker pipes, permissions, cache, and duplicate hash workers
+remain the same. The effect of improving the physical device has not yet been measured, and the
+installation verification process will not change.
 
-## g156 독립 worker 서비스 이미지 검증(중복 agent 재hash 제거)
+## Verify g156 independent worker service image (remove duplicate agent rehash)
 
-서비스는 기존 두 이미지 full hash 검증 pin을 그대로 유지한다. 자식(worker)은 보호 metadata와
-service/input image만 full hash한 뒤 self 이미지·SCM 상태·설정·actual pipe owner를
-독립적으로 검증하고, 서비스에 KRA1 ack를 보낸다. 그 뒤 서비스가 이미 검증해 쓰기·삭제를
-차단한 agent image와 pipe를 exact owned child process handle로 `DuplicateHandle`해 KRB2
-packet으로 전달한다. 자식은 fixed protected path의 exact volume/file identity를 확인한
-다음에만 pending Installation을 채택하며 agent image를 다시 해시하지 않는다. agent
-PID·token·session·pipe owner 검증은 그대로 유지한다. 실패/취소 시 job을 cleanup하고,
-input ready 뒤에는 기존 recovery receipt 경로를 그대로 쓴다. worker_installation_windows.go,
-bootstrap_windows.go, bootstrap.go, cmd/krasis-input/main_windows.go가 바뀌었다.
+The service maintains the existing two image full hash verification pins. The child (worker) fully hashes
+only the protection metadata and the service/input image, then independently verifies the self image, SCM
+status, settings, and actual pipe owner, and sends a KRA1 ack to the service. Afterwards, the agent image
+and pipe, which the service has already verified and blocked from writing/deleting, are transferred to the
+exact owned child process handle as `DuplicateHandle` and delivered as a KRB2 packet. The child adopts
+pending Installation only after confirming the exact volume/file identity of the fixed protected path and
+does not rehash the agent image. agent PID·token·session·pipe owner verification remains the same. In case
+of failure/cancellation, the job is cleaned up, and after input ready, the existing recovery receipt path
+is used as is. worker_installation_windows.go, bootstrap_windows.go, bootstrap.go,
+cmd/krasis-input/main_windows.go have been changed.
 
-리뷰 blocker 수정으로 KRB2에 agent sha256 32바이트를 추가한다. generic `RunAgentLease`의
-nil service 경로가 검증한 digest와 worker 보호 metadata의 digest를 결합하기 위함이고,
-`decodeWorkerBootstrapHandles`는 전달된 agent digest가 기대한 protected agent digest와
-다르면 거절한다. packet은 24바이트 handle/header + 32바이트 digest + 432바이트 lease =
-488바이트다. g155 폴더는 로컬 빌드가 유효했지만 적용하지 않았고, 최종 리뷰에서 이 수정이
-나와 덮어쓰기를 피하려고 g156 새 폴더로 빌드한다. g155 내부 후보는 적용하지 않는다.
+By modifying the review blocker, agent sha256 32 bytes are added to KRB2. This is to combine the digest
+verified by the nil service path of generic `RunAgentLease` with the digest of worker protection metadata,
+and `decodeWorkerBootstrapHandles` rejects the delivered agent digest if it is different from the expected
+protected agent digest. The packet is 24 bytes handle/header + 32 bytes digest + 432 bytes lease = 488
+bytes. The g155 folder had a valid local build, but was not applied, and this fix was made in the final
+review, so to avoid overwriting, build it as a new g156 folder. g155 Internal candidates are not applied.
 
-`WorkerLoad` 계측은 이제 보호 metadata와 service-only hash를 재고 adoption 단계는
-`WorkerAgentAuth` span에 포함된다. 이전 full load 계측과 직접 동등 비교가 아니다.
+`WorkerLoad` instrumentation now includes protection metadata and service-only hashes, and the adoption
+stage is included in the `WorkerAgentAuth` span. It is not a direct equivalent comparison with previous
+full load measurements.
 
-scoped Go 테스트와 vet은 통과했다. native service 설치·실기기 PIN·성능은 아직 미검증이고
-빌드는 계획 단계다.
+scoped Go test and vet passed. Native service installation·physical device PIN·performance has not yet
+been verified and build is in the planning stage.
 
 ## g157 service pipe startup grace
 
-`connectInstalledService`가 여는 fixed service endpoint만 `ERROR_FILE_NOT_FOUND`를 dial
-시작 기준 최대 250ms 동안 20ms 간격으로 재시도한다. grace는 첫 open부터 세고 시도마다
-초기화하지 않으며 감싼 deadline을 늘리지 않는다. `ERROR_PIPE_BUSY`는 기존 caller-bounded
-wait(2초)를 그대로 유지하고, worker control pipe의 generic open은 이름이 없으면 즉시
-실패하는 기존 동작을 유지한다. `ACCESS_DENIED`·`ERROR_PATH_NOT_FOUND`·
-`ERROR_BROKEN_PIPE`와 authority/protocol 실패는 재시도하지 않는다.
+Only the fixed service endpoint opened by `connectInstalledService` retries at 20ms intervals for up to
+250ms based on the start of dialing `ERROR_FILE_NOT_FOUND`. grace counts from the first open, does not
+initialize for each attempt, and does not increase the wrapped deadline. `ERROR_PIPE_BUSY` maintains the
+existing caller-bounded wait (2 seconds), and the generic open of the worker control pipe maintains the
+existing behavior of failing immediately if there is no name.
+`ACCESS_DENIED`·`ERROR_PATH_NOT_FOUND`·`ERROR_BROKEN_PIPE` and authority/protocol failures will not be
+retried.
 
-open이 성공하면 SCM actual pipe owner와 metadata/hash auth는 그대로 수행한다. 이 대기는
-lease/input을 보내기 전 연결 단계에서만 일어나고, 입력 재전송이나 backend fallback은 없다.
-context 취소·deadline이 우선하고 성공 후 취소면 handle을 닫는다.
+If open is successful, SCM actual pipe owner and metadata/hash auth are performed as is. This waiting only
+occurs in the connection phase before sending lease/input, and there is no input retransmission or backend
+fallback. Context cancellation/deadline takes precedence, and if cancellation is successful, the handle is
+closed.
 
-g156 실기기 exports에서 12전환 모두 ok였고 source 승인 median 137.204ms(g154 latest 12는
-181.647), B load median 28.808ms(g154는 69.718)였다. g156에서 작업이 제거돼 이전 수치와
-의미 범위가 다를 수 있다. B 연속 782 frame 중 15.436ms가 1건 있었다. export 직전
-`pipe_open`/`native_2` 1건은 service 종료인지 준비 틈인지 미확인이고, A 로그에서 약
-2.3초 자동 재연결을 확인했다.
+All conversions to 12 in g156 physical device exports were ok, and the source approval median was
+137.204ms (g154 latest 12 was 181.647) and B load median was 28.808ms (g154 was 69.718). Because work has
+been removed from g156, the meaning range may be different from the previous figure. B Among consecutive
+782 frames, there were 15.436ms 1. In the case of `pipe_open`/`native_2` 1 just before export, it is
+unknown whether the service is terminated or there is a gap in preparation, and automatic reconnection was
+confirmed for about 2.3 seconds in the A log.
 
-검증은 native 임시 파이프 fixture로만 진행 중이며 제품 service 변경은 없다. 실기기 효과는
-아직 확인하지 않았다.
+Verification is only ongoing with native temporary pipe fixtures, and there are no changes to the product
+service. The physical device effect has not yet been confirmed.
 
 ## g157 native pipe owner query benchmark
 
-`service_owner_bench_windows_test.go`는 임시 named pipe 한 쌍만 쓰고 제품 service·입력·권한은
-건드리지 않는다. `runtime.LockOSThread`로 한 번 고정하고 warm PID를 확인한 뒤, `b.Loop`
-안에서는 호출마다 `time.Now`/`time.Since`를 재고 배치 전후 `GetThreadTimes`의 kernel+user
-합산(CPU 100ns 단위)을 기록한다. 300ms 3회에서 native owner 평균 6513/6665/6459 ns/op,
-배치 CPU 합계 6230/6633/5525 ns/op, wall max 2.3288/2.5776/1.7051 ms였다.
+`service_owner_bench_windows_test.go` only uses a pair of temporary named pipes and does not touch product
+service, input, or permissions. After fixing it once with `runtime.LockOSThread` and checking the warm
+PID, within `b.Loop`, stock `time.Now`/`time.Since` for each call and record the kernel+user sum of
+`GetThreadTimes` (CPU 100ns unit) before and after deployment. In times 300ms 3, native owner average was
+6513/6665/6459 ns/op, batch CPU total was 6230/6633/5525 ns/op, wall max was 2.3288/2.5776/1.7051 ms.
 
-이 수치는 임시 파이프 fixture의 호출 비용일 뿐, B 실기기에서 보인 초기 11.573ms 지연의
-원인을 확정하지 않는다. 호출의 고정 비용이나 PID 캐시 필요성으로도 보지 않는다. CPU 값은
-배치 합계라 개별 slow call의 CPU에 연결할 수 없고 Windows 계정 단위 정밀도를 갖는다. 참고:
+This figure is only the cost of calling a temporary pipe fixture and does not determine the cause of the
+initial 11.573ms delay seen on the B physical device. It is not seen as a fixed cost of the call or as a
+necessity for the PID cache. The CPU value is a batch sum, so it cannot be connected to the CPU of an
+individual slow call and has Windows account unit precision. Reference:
 [GetThreadTimes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getthreadtimes).
 
-다음 단계는 bounded cycle probe 후보의 비용을 측정한 뒤 채택 여부를 판단하는 것이다. 별도
-g158 빌드는 실행하지 않았다.
+The next step is to measure the cost of bounded cycle probe candidates and decide whether to adopt them. A
+separate g158 build was not executed.
 
-## g158 bounded cycle probes(진단 전용)
+## G158 bounded cycle probes (diagnostic only)
 
-g158은 선택적 진단만 추가한다. native owner 질의와 fresh SCM 검사는 그대로 두고, 호출 전후
-`QueryThreadCycleTime` 사이에 `runtime.LockOSThread`로 goroutine을 고정하며 unchanged native
-owner 질의는 한 번만 수행한다(`internal/inputworker/pipe_owner_cycles_windows.go`의
-`measurePipeOwner`, `internal/handoff/authority_cycles.go`). 고정은 스레드별 CPU 합계가
-섞이지 않게 하기 위한 것이고 스케줄링을 바꿀 수 있다. cycles에는 counter/clock 오버헤드가
-포함되며 주파수 변환은 하지 않는다. CPU 질의 실패·불가는 미측정으로 남고 auth 처리에는 영향이
-없다.
+g158 adds only optional diagnostics. The native owner query and fresh SCM check are left as is, the
+goroutine is fixed to `runtime.LockOSThread` between before and after the call of `QueryThreadCycleTime`,
+and the unchanged native owner query is performed only once (`measurePipeOwner`,
+`internal/handoff/authority_cycles.go` of `internal/inputworker/pipe_owner_cycles_windows.go`). The
+fixation is to prevent the CPU total for each thread from being mixed, and the scheduling can be changed.
+cycles includes counter/clock overhead and does not perform frequency conversion. CPU query
+failure/impossibility remains unmeasured and has no effect on auth processing.
 
-probe는 collector당 최대 2048회로 제한하고 기존 12시도·120초 창을 그대로 쓴다. 재진입으로
-횟수 제한이 초기화되지 않는다. 값은 first/worst
-동일 벡터 필드 `pipeOwnerCycles`와 `pipeOwnerCyclesMeasured`에만 붙고 진짜 0은 absent와
-구분된다. old diagnostic과 호환되며 optional numeric은 `1<<48` 이하다. raw PID·입력 내용·새
-로그는 넣지 않는다.
+The probe is limited to a maximum of 2048 circuits per collector and uses the existing 12 attempts and 120
+seconds window. The count limit is not reset upon reentry. The value is attached only to first/worst and
+the same vector fields `pipeOwnerCycles` and `pipeOwnerCyclesMeasured`, and the real 0 is distinguished
+from absent. It is compatible with old diagnostic and optional numeric is `1<<48` or lower. raw PID·Input
+content·No new logs are added.
 
-prototype 벤치는 first base 5576/5545/5652ns 대 probe 7635/7634/7591ns, 실제
-`measurePipeOwner`는 base 6215/7355/5975ns 대 probe 12968/9904/8017ns였다. 후보 예산에
-10us 미만이 더해지지만 paired same-load 대조가 아니고 두 벤치 모두 thread-pinned이며 full
-pipeline quota/export 비용은 벤치에 없다.
+The prototype bench was first base 5576/5545/5652ns versus probe 7635/7634/7591ns, and the actual
+`measurePipeOwner` was base 6215/7355/5975ns versus probe 12968/9904/8017ns. It adds less than 10us to the
+candidate budget, but it is not a paired same-load contrast, both benches are thread-pinned, and the full
+pipeline quota/export cost is not in the bench.
 
-관련 패키지 테스트·native fixture·static vet은 통과했다. g158의 실기기 효과는 아직
-확인하지 않았다. 앞선 native 벤치 커밋은 740be71이다.
+Related package tests, native fixture, and static vet passed. The physical device effect of g158 has not
+yet been confirmed. The previous native bench commit is 740be71.
 
 ## g159 one-shot unbound console preparation
 

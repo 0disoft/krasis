@@ -1,79 +1,85 @@
-# Windows x64 두 PC 수동 테스트: 시작 준비
+# Manual smoke test on two Windows x64 PCs
 
-이 묶음은 설치 프로그램이나 코드 서명된 정식 릴리스가 아닌 개발 테스트용이다.
-Windows x64에서 직접 검증하기 위한 것이며 모든 Windows 버전의 호환성을 보장하지 않는다.
-Go나 C 컴파일러를 테스트 PC에 설치할 필요는 없다. 포함 파일은 CLI, 에이전트, 연결 관리 GUI,
-이 안내, BUILD.json과 SHA256SUMS.txt뿐이다. 장비 키나 토큰은 포함하지 않는다.
+This bundle is for development testing only, not an installer or code-signed full release. It is intended
+for direct verification on Windows x64 and does not guarantee compatibility with all Windows versions.
+There is no need to install a Go or C compiler on the test PC. The only files included are CLI, agent,
+connection management GUI, this guide, BUILD.json and SHA256SUMS.txt. Does not include equipment keys or
+tokens.
 
-## 1. 두 PC에 준비
+## 1. Prepare both PCs
 
-두 PC에 같은 ZIP을 복사하고 각각 새 폴더에 압축을 푼다. ZIP 안에서 직접 실행하지 않는다.
-기존 Phase 0 launcher/lab 묶음과 섞지 않는다. 두 PC를 A와 B로 구분한다.
-실행 전 전송받은 ZIP의 SHA-256을 빌드 시 안내받은 값과 비교한다.
-PowerShell에서 `Get-FileHash .\krasis-windows-x64-smoke.zip -Algorithm SHA256`으로 확인할 수 있다.
-SHA256SUMS.txt는 압축 해제된 파일의 손상 확인용이며 코드 서명 대신은 아니다.
+Copy the same ZIP to both PCs and unzip each to a new folder. Do not execute directly within ZIP. Do not
+mix with the existing Phase 0 launcher/lab bundle. Divide the two PCs into A and B. Before execution,
+compare SHA-256 in the received ZIP with the value provided during build. You can check it as
+`Get-FileHash .\krasis-windows-x64-smoke.zip -Algorithm SHA256` in PowerShell. SHA256SUMS.txt is intended
+to check for corruption in unzipped files and is not a replacement for code signing.
 
-서명되지 않은 프로그램 경고나 조직 보안 정책으로 실행이 차단되면 차단 내용을 확인한다.
-Defender, SmartScreen, 조직 정책을 끄지 않는다. 이 단계에서 관리자 권한은 사용하지 않는다.
+If execution is blocked due to an unsigned program warning or organizational security policy, check the
+blocking details. Do not turn off Defender, SmartScreen, or organizational policies. Administrator
+privileges are not used in this step.
 
-## 2. 연결 관리 창 실행
+## 2. Run the connection management window
 
-각 PC에서 `krasis-control.exe`를 더블클릭한다. 에이전트가 없으면 같은 폴더의 에이전트를
-숨김 실행하고, 호환되는 에이전트가 이미 있으면 재사용한다. PowerShell 창을 유지할 필요 없다.
-자동 준비가 실패하면 ZIP 전체를 새 폴더에 풀었는지 확인하고 `새로고침`을 누른다.
+Double-click `krasis-control.exe` on each PC. If there is no agent, the agent in the same folder is hidden
+and executed, and if a compatible agent already exists, it is reused. There is no need to maintain a
+PowerShell window. If automatic preparation fails, make sure you have unzipped the entire ZIP to a new
+folder and click `Refresh`.
 
-문제 진단이 필요할 때만 PowerShell에서 수동으로 에이전트를 실행할 수 있다.
+You can run the agent manually from PowerShell only when you need to diagnose a problem.
 
 ```powershell
 .\krasis-agent.exe
 ```
 
-창이 별도 메시지 없이 실행 상태로 남아 있을 수 있다. 해당 창을 유지한 채 같은 폴더에서
-새 PowerShell 창을 열고 다음 명령을 실행한다.
+The window may remain running without any message. Keeping that window open, open a new PowerShell window
+in the same folder and run the following command:
 
 ```powershell
 .\krasis.exe status
 ```
 
-처음 실행이라면 상태가 `LOCAL`인지 확인한다. 수동 실행한 에이전트는 해당 창에서 Ctrl+C로
-중지할 수 있다. 최초 실행은 `%LOCALAPPDATA%\Krasis`에 해당 PC의 기기 신원과 로컬 제어 파일을 만든다.
-이 폴더, 키, 토큰, 인증서 저장소를 다른 PC로 복사하거나 공유하지 않는다. 종료해도 기기 신원과
-신뢰 정보는 남는다. 이전 실험 기록이 있다면 파일을 임의 삭제해 초기화하지 않는다.
+If this is the first run, check if the status is `LOCAL`. A manually executed agent can be stopped with
+Ctrl+C in the corresponding window. The first run creates the device identity and local control file of
+the PC in `%LOCALAPPDATA%\Krasis`. Do not copy or share this folder, key, token, or certificate store to
+another PC. Even after termination, the device identity and trust information remain. If there are
+previous experiment records, the files are randomly deleted and not initialized.
 
-## 3. 연결 전 확인하고 멈추기
+## 3. Check and stop before connecting
 
-이미 페어링·연결 설정을 끝낸 장비는 `krasis-control.exe`만 더블클릭하면 된다.
-기기 목록에서 상대를 선택하고 `연결` 또는 `연결 해제`를 누른다. 상태는 주기적으로 갱신된다.
-창을 닫아도 에이전트나 연결은 종료되지 않는다. 종료 전 `연결 해제`를 사용한다.
-처음 등록하는 경우 왼쪽 PC에서 `PIN 만들기`, 오른쪽 PC에서 `주변 기기 찾기`를 누른다.
-목록에서 상대를 선택하고 왼쪽 PC의 6자리 PIN을 입력하면 기기 등록·기본 좌우 배치 저장 후
-연결을 시작한다. PIN은 2분간 한 번만 사용하며 틀리면 30초 후 새 PIN으로 시작한다.
-이 등록은 두 PC의 상호 키보드·마우스 제어를 허용한다. 기존 기기는 재등록하지 않는다.
-Windows의 방화벽 허용 화면이 나오면 신뢰하는 개인 네트워크인지 확인한다. 프로그램이
-보안 정책이나 방화벽 규칙을 임의로 변경하지 않는다. 등록 대기 중 기기만 검색된다.
-새 ZIP은 기존 파일을 덮어쓰지 말고 새 폴더에 푼다. lifecycle API가 없는 기존 에이전트는
-재사용한다. lifecycle 지원 구세대는 연결·페어링이 없을 때만 안전하게 교체한다.
-기존 `%LOCALAPPDATA%\Krasis`는 유지하므로 페어링·연결 설정을 다시 입력할 필요가 없다.
+For devices that have already completed pairing and connection settings, simply double-click
+`krasis-control.exe`. Select a partner from the device list and press `Connect` or `Disconnect`. The
+status is updated periodically. Closing the window does not terminate the agent or connection. Use
+`Disconnect` before termination. If registering for the first time, press `Create PIN` on the left PC and
+`Find nearby devices` on the right PC. Select a partner from the list and enter the 6 digit PIN of the
+left PC to register the device, save the basic left and right layout, and start the connection. The PIN is
+used only once for 2 minutes, and if it is incorrect, a new PIN starts after 30 seconds. This registration
+allows mutual keyboard and mouse control between the two PCs. Do not re-register existing devices. When
+the Windows firewall permission screen appears, check whether it is a trusted private network. The program
+does not arbitrarily change security policies or firewall rules. Only devices waiting for registration are
+searched. Unpack the new ZIP into a new folder rather than overwriting the existing files. Existing agents
+without a lifecycle API are reused. Lifecycle support Older generations are safely replaced only when
+there is no connection or pairing. Since the existing `%LOCALAPPDATA%\Krasis` is maintained, there is no
+need to re-enter pairing and connection settings.
 
-아래는 자동 검색이 안 될 때 기존 CLI로 진단하는 대체 경로다.
-각 PC에서 `ipconfig`로 Wi-Fi 어댑터의 IPv4 주소를 확인한다. 두 PC의 `status` 결과,
-Wi-Fi IPv4 주소, B가 A의 왼쪽/오른쪽 중 어디에 놓였는지를 확인한 뒤 페어링을 진행한다.
-이 단계에서는 `pair listen`, `pair dial`, `connect`를 실행하지 않는다.
-같은 Wi-Fi 이름이나 대역이어도 AP isolation 또는 게스트 네트워크 정책으로 통신이 막힐 수 있다.
+Below is an alternative path to diagnosis using the existing CLI when automatic search does not work.
+Check the IPv4 address of the Wi-Fi adapter with `ipconfig` on each PC. After checking the `status`
+results of the two PCs, the Wi-Fi IPv4 address, and whether B is placed on the left or right of A, proceed
+with pairing. Do not run `pair listen`, `pair dial`, or `connect` at this stage. Even if it is the same
+Wi-Fi name or band, communication may be blocked due to AP isolation or guest network policy.
 
-다음 단계는 제품 페어링 흐름에 따라 명시적 포트 선택, 양쪽 사용자 확인, 연결 설정을 수행한다.
-방화벽 규칙·자동 시작·서비스 등록은 이 묶음이 변경하지 않는다.
-실제 입력 시험 전 두 PC의 에이전트를 중지할 수 있는지 먼저 확인한다.
-첫 입력 시험에는 관리자 앱이나 잠금 화면을 사용하지 않는다.
+The next step follows the product pairing flow to perform explicit port selection, user confirmation on
+both sides, and connection setup. This bundle does not change firewall rules, autostart, or service
+registration. Before the actual input test, first check whether the agents on both PCs can be stopped. Do
+not use the administrator app or lock screen for the first input test.
 
-## 검증 범위
+## Validation scope
 
-자동 로그는 `%LOCALAPPDATA%\Krasis\diagnostics`에 저장한다. 문제가 나면 `agent.jsonl`,
-`control.jsonl` 및 각 `*.previous.jsonl`을 확인한다. 키 입력·토큰은 기록하지 않는다.
-각 파일 최대 256KiB, 역할별 이전 파일 하나만 유지한다. PIN도 로그에 기록하지 않는다.
-GUI가 로그 저장 불가를 표시하면
-기록이 완전하지 않을 수 있다. generation 1 agent는 연결 해제 후 새 GUI에서 새로고침하면 교체된다.
+Automatic logs are saved in `%LOCALAPPDATA%\Krasis\diagnostics`. If a problem occurs, check `agent.jsonl`,
+`control.jsonl`, and each `*.previous.jsonl`. Key input and tokens are not recorded. Each file has a
+maximum of 256KiB, and only one previous file per role is maintained. The PIN is also not recorded in the
+log. If the GUI indicates that the log cannot be saved, the history may be incomplete. The generation 1
+agent is replaced when the connection is disconnected and refreshed in the new GUI.
 
-빌드 단계는 Windows x64 PE 형식과 CLI의 인자 없는 usage 종료를 확인한다.
-에이전트·네이티브 입력·페어링을 자동 실행하지 않는다. 실기기에서의 입력 전송, 입력 해제,
-관리자 앱, secure desktop, 절전 복귀는 별도 수동 검증 대상이다.
+The build phase checks the Windows x64 PE format and the end of CLI usage without arguments. Agent/native
+input/pairing is not automatically executed. Input transmission, input release, administrator app, secure
+desktop, and sleep recovery from the physical device are subject to separate manual verification.

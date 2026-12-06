@@ -1,83 +1,86 @@
-# ADR 0070: 기기 승인과 연결 인증서 수명 분리
+# ADR 0070: Separate persistent device authorization from certificate lifetime
 
-- 상태: Accepted; g263 implemented, paired reboot acceptance pending
-- 결정일: 2026-10-11
-- 관련: ADR 0036, ADR 0069
+- Status: Accepted; g263 implemented, paired reboot acceptance pending
+- Decision date: 2026-10-11
+- Related: ADR 0036, ADR 0069
 
-## 결정
+## Decision
 
-한 번 승인한 기기 연결은 사용자가 철회할 때까지 유지한다. 인증서 전체의
-지문을 매달 새로 페어링하는 대신, 페어링으로 확인한 역할별 Ed25519 공개키를
-신뢰 대상으로 사용한다. 기존 trust record의 fingerprint와 승인한 DER는
-그대로 유지해 설정·배치·클립보드·업데이트 권한의 기기 참조가 바뀌지 않는다.
+Once approved, a device connection is maintained until revoked by the user. Instead of newly pairing the
+fingerprint of the entire certificate every month, the Ed25519 public key for each role confirmed through
+pairing is used as the trust target. The fingerprint of the existing trust record and the approved DER
+remain the same, so device references for settings, deployment, clipboard, and update permissions do not
+change.
 
-이 경로는 제품의 `NewProductKeyTLSConfig`와 명시적인 key anchor가 있는
-network source에서만 사용한다. 기존 CA 기반 TLS와 pairing confirmation은
-기존 인증서 유효 기간·verified-chain 검사를 유지한다. 초기 페어링은 반드시
-유효한 인증서로 수행하며, 만료된 인증서를 새 기기 승인에 쓰지 않는다.
+This path is only used for product `NewProductKeyTLSConfig` and network sources with an explicit key
+anchor. The existing CA-based TLS and pairing confirmation maintain the existing certificate validity
+period and verified-chain inspection. Initial pairing must be performed with a valid certificate, and
+expired certificates are not used to approve new devices.
 
-제품 TLS는 TLS 1.3, 세션 재개 금지, 정확히 하나의 leaf, 고정 제품 DNS,
-정확한 server/client 역할, Ed25519 키, self-signature, 현재 시각의 유효 기간,
-30일 수명 상한과 승인한 SPKI의 일치를 확인한다. client의 custom verifier는
-일반 chain 검증을 이 명시적인 검증으로 대체한다. transport session도
-handshake 이후 같은 key anchor를 별도로 검증하고 원래 pairing principal을
-반환한다. 관리 HTTP 요청과 입력 lease는 현재 trust·철회·권한을 다시 검사한다.
+Product TLS verifies the match between TLS 1.3, no session resumption, exactly one leaf, fixed product
+DNS, exact server/client role, Ed25519 key, self-signature, validity period of current time, 30 day
+lifetime upper limit and approved SPKI. The client's custom verifier replaces the general chain
+verification with this explicit verification. The transport session also verifies the same key anchor
+separately after the handshake and returns the original pairing principal. Management HTTP requests and
+input leases and rechecks the current trust/revocation/authority.
 
-## 자동 인증서 갱신
+## Automatic certificate renewal
 
-저장된 역할 키와 원래 인증서를 검증하고, 잔여 수명이 7일 이하이면 같은 키로
-30일 유효 인증서를 메모리에서 발급한다. 23일 간격의 유효 기간 창을 사용해
-연속 재접속·정책 조회가 수명을 임의로 계속 미루지 않게 한다. 오래 종료됐다
-실행되거나 로그인 전에 인증서가 만료된 경우에도 현재 창의 새 인증서를
-제시할 수 있다. 실제로 제시한 만료 인증서는 항상 거절한다.
+The stored role key and original certificate are verified, and if the remaining life is less than 7 days,
+a certificate valid for 30 days is issued from memory with the same key. 23-day interval validity window
+is used to prevent continuous reconnection and policy inquiry from arbitrarily delaying the lifetime. Even
+if it runs after a long shutdown or the certificate expires before logging in, it can present a new
+certificate for the current window. Actually presented expired certificates are always rejected.
 
-새 인증서는 다음 TLS handshake에서 선택한다. 이미 인증한 연결은 같은 기기
-신뢰가 유지되는 동안 계속 사용하며, 새 handshake에는 새 인증서가 필요하다.
-peer 철회와 신뢰 조회 실패의 기존 감시·정리 정책은 유지한다. 보호 입력 lease는
-별도로 최대 55분으로 제한하고 서비스의 기존 expiry·heartbeat 검사를 유지한다.
+The new certificate is selected in the following TLS handshake. Already authenticated connections will
+continue to be used as long as the same device trust is maintained, and a new handshake will require a new
+certificate. The existing monitoring and cleanup policy for peer withdrawal and trust inquiry failure is
+maintained. The Protected Input lease is separately limited to a maximum of 55 minutes and the existing
+expiry and heartbeat checks of the service are maintained.
 
-사용자 credential 파일이나 ACL을 갱신하지 않는다. 서비스도 보호된 승인으로
-선택한 기존 프로필을 읽기만 하므로 로그인 전 자동 갱신에 사용자 credential
-파일 쓰기 권한이나 새로운 인증서 저장소 등록이 필요하지 않다. 역할 키 교체는
-기존 명시적 `credential renew` 명령으로 수행하며 자동 갱신과 구분한다.
-그 명령은 새 키를 만들므로 재페어링과 로그인 전 재승인이 필요하다.
+Do not update user credential files or ACLs. The service also only reads existing profiles selected with
+protected authorizations, so automatic renewal before login does not require permission to write user
+credential files or register new certificate stores. Role key replacement is performed using the existing
+explicit `credential renew` command and is distinguished from automatic renewal. That command creates a
+new key, so you'll need to re-pair and re-authorize before logging in.
 
-## 로그인 전 승인
+## Approval before logging in
 
-새 `krasis.login-grant/v2`는 expiresAt 없이 관리자가 저장한다. local transport
-pin은 SPKI SHA-256이며 원래 사용자 identity·peer fingerprint·역할·inbound
-허용 상한을 고정한다. runtime은 현재 프로필 정책과 승인한 키를 읽는다.
-자동 시작 해제, 수동 연결 해제, 별칭/역할/키 변경, trust 철회, 손상·pending
-승인은 연결을 허용하지 않는다. 사용자 SID·private key는 진단에 추가하지 않는다.
+The new `krasis.login-grant/v2` is saved by the administrator without expiresAt. The local transport pin
+is SPKI SHA-256 and originally fixes the user identity, peer fingerprint, role, and inbound allowable
+upper limit. runtime reads the current profile policy and approved keys. Disabling autostart, manual
+disconnection, changing alias/role/key, revoking trust, and corrupting/pending approval will not allow the
+connection. User SID·private key is not added to the diagnosis.
 
-기존 v1 승인은 기존 만료와 인증서 pin을 유지한다. 기한 있는 승인을 자동으로
-영구 승인으로 승격하지 않는다. 양쪽 g263 적용 후 각자의 기존 peer 별칭으로
-`krasis-install --prepare-login PEER`를 관리자 확인하여 한 번 전환한다.
-이후 인증서 갱신이나 버전 업데이트에는 반복 승인이 필요하지 않다.
-`--disable-login`은 두 승인 schema를 모두 해제한다.
+Existing v1 approvals retain existing expiration and certificate pins. Do not automatically promote a
+time-limited approval to a permanent approval. After applying g263 on both sides, check
+`krasis-install --prepare-login PEER` with each existing peer alias as an administrator and switch once.
+Subsequent certificate renewals or version updates do not require repeated approval. `--disable-login`
+releases both authorization schemas.
 
-승인 실행은 설치 결과와 별도로 `login-configuration-latest.json`에 실패 단계,
-종료 결과와 확보한 Win32 숫자를 저장한다. stdout을 수집하지 못해도 새 support의
-`loginConfiguration`으로 전송할 수 있다. 사용자 SID·별칭·프로필 경로·개인키·
-원시 오류 문자열은 이 진단에 포함하지 않는다. 이전 설치 성공 receipt를 이번
-승인 성공으로 해석하지 않는다. 승인 저장 실패는 설정을 바꾸거나 설치 transaction을
-삭제해 우회하지 않고, 단계와 현재 정책을 확인한 다음 처리한다.
+Approval execution saves the failure stage, termination result, and obtained Win32 number in
+`login-configuration-latest.json` separately from the installation result. Even if stdout cannot be
+collected, it can be sent to `loginConfiguration` in the new support. User SID, alias, profile path,
+private key, and raw error string are not included in this diagnosis. The previous installation success
+receipt is not interpreted as this approval success. Failure to save approval is not bypassed by changing
+settings or deleting the installation transaction, but is handled after checking the stage and current
+policy.
 
-일반 관리 앱 시작은 최초 기본 설정을 `settings.json`에 한 번 저장한다.
-원자적인 no-replace 저장으로 동시 설정 변경을 덮어쓰지 않는다. 기존 설정이
-꺼져 있거나 손상된 경우에는 기본값으로 교체하지 않는다. 서비스의 사용자 정책
-조회와 승인기는 계속 기존 파일을 요구하며, 조회 중 파일을 만들지 않는다.
-설정 읽기와 재연결 읽기 실패는 `settings_read`·`resume_read`로 구분하고
-원래 파일 열기/읽기 오류를 보존한다.
+Starting the general management app stores the initial default settings once in `settings.json`. Atomic
+no-replace saves prevent simultaneous configuration changes from being overwritten. If the existing
+settings are turned off or corrupted, they will not be replaced with default values. The service's user
+policy query and approver continues to request existing files and does not create files during the query.
+Setting read and reconnection read failures are classified as `settings_read`·`resume_read`, and the
+original file open/read errors are preserved.
 
-## 호환성과 검증
+## Compatibility and Verification
 
-g262는 새 leaf의 동일 키 증명을 처리하지 못하므로, 갱신이 시작되기 전에
-양쪽 g263을 적용해야 한다. 자동 배포는 기존 agent가 제공하는 관리 채널로
-새 묶음을 먼저 전달하고 양쪽 교체를 완료한다. 서로 다른 버전의 입력 성공을
-전제로 승인하지 않는다. 초기 페어링의 cert pin은 명시적 확인 결과를 보존한다.
+Since g262 cannot handle proof of the same key for a new leaf, both g263 must be applied before the update
+begins. Automatic deployment first delivers the new bundle to the management channel provided by the
+existing agent and completes both replacements. Approval is not predicated on successful input of
+different versions. The cert pin of the initial pairing preserves the explicit confirmation results.
 
-만료 90일 뒤 재접속, 실 TLS handshake에서 원래 principal 유지, 다른 키 거절,
-만료 leaf 거절, persistent grant roundtrip·legacy expiry, 현재 trust 철회,
-local key 교체와 55분 입력 lease를 검증한다. 실제 재부팅과 LogonUI 입력은
-양쪽 설치·승인 전환 뒤 별도로 확인한다.
+Reconnect after expiration 90 days, maintain the original principal in the actual TLS handshake, reject
+other keys, reject expiration leaf, persistent grant roundtrip/legacy expiry, revoke current trust,
+replace local key, and verify input lease for 55 minutes. The actual reboot and LogonUI input are checked
+separately after both installation and approval conversions.

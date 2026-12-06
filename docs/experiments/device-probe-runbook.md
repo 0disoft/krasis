@@ -1,213 +1,276 @@
-# 장비별 probe 실행
+# Device probe runbook
 
-- 상태: Experimental
-- 대상: `H-A`, `H-B`, `S-A`, `S-B`
-- 실행 방식: 사용자 수동 실행 전용
+- Status: Experimental
+- Scope: `H-A`, `H-B`, `S-A`, `S-B`
+- Execution method: User manual execution only
 
-## 전제
+## Assumptions
 
-GitHub Actions의 `krasis-probe-kit-windows-amd64-<commit>.zip` artifact 또는 로컬에서 검증한
-`krasis-probe-kit-v21-queue-disposition-r2-windows-amd64.zip`을 한 번 준비해 두 장소에서 같은 ZIP을 사용한다.
-v21 r2 로컬 package는 configured intent `krasis_probe_kit_package_v21_queue_disposition_r2`만 생성한다. 이 artifact는
-서명된 release나 설치 프로그램이 아니다. Windows가 출처 경고를 표시할 수 있으며, commit과 checksum을
-확인할 수 없는 복사본은 실행하지 않는다. 서로 다른 버전이나 revision의 파일을 한 pair에서 섞지 않는다.
+Prepare the `krasis-probe-kit-windows-amd64-<commit>.zip` artifact from GitHub Actions or the locally
+verified `krasis-probe-kit-v21-queue-disposition-r2-windows-amd64.zip` once and use the same ZIP in both
+places. The v21 r2 local package creates only the configured intent
+`krasis_probe_kit_package_v21_queue_disposition_r2`. This artifact is not a signed release or installer.
+Windows may display a provenance warning and will not run copies for which the commit and checksum cannot
+be verified. Do not mix files of different versions or revisions in a pair.
 
-네 대를 동시에 켤 필요가 없다. 집에서 `H-A`, `H-B`를 각각 실행하고 다른 날 스터디카페에서 `S-A`, `S-B`를 실행해도 된다. 각 장비에서는 다른 프로그램의 중요한 작업을 저장하고 마우스나 키보드를 자동 조작하는 프로그램을 잠시 끈다.
+There is no need to turn on all four devices at the same time. You can run `H-A` and `H-B` at home and
+`S-A` and `S-B` at the study cafe on different days. On each device, it saves important work in other
+programs and temporarily turns off programs that automatically operate the mouse or keyboard.
 
-## 무결성 확인
+## Integrity Verification
 
-새 directory에 압축을 푼 직후 실행 파일, helper, runbook과 build metadata 전체의 SHA-256을
-확인한다. 검증기는 manifest에 없는 추가 파일이나 하위 directory도 거부한다. 아래 PowerShell은
-사람의 수동 확인용이며 agent command 권한을 부여하지 않는다.
+Immediately after unzipping to a new directory, check SHA-256 of the entire executable file, helper,
+runbook, and build metadata. The verifier also rejects additional files or subdirectories that are not in
+the manifest. The PowerShell below is for manual human verification and does not grant agent command
+authority.
 
 ```powershell
 .\verify-kit.ps1
 ```
 
-`Probe kit checksums verified.`가 나오지 않으면 실행하지 않는다. 이 검사는 다운로드 뒤
-부분 변조와 손상을 찾지만, artifact와 `SHA256SUMS.txt`가 함께 교체된 경우를 막는 서명은
-아니다. GitHub workflow run, commit과 artifact 출처도 함께 확인한다.
-`phase0-check`는 report의 clean build revision만 비교하고 이 kit checksum을 다시 계산하지 않는다.
-따라서 네 장비에서 사용한 workflow run과 kit SHA-256 기록을 잃으면 checker pass만으로 동일
-artifact 사용을 주장하지 않는다.
+If `Probe kit checksums verified.` does not appear, it will not be executed. This test looks for partial
+tampering and damage after downloading, but is not a signature that prevents cases where the artifact and
+`SHA256SUMS.txt` were replaced together. Also check the GitHub workflow run, commit, and artifact sources.
+`phase0-check` only compares the clean build revision in the report and does not recalculate this kit
+checksum. Therefore, if you lose the records of the workflow run and kit SHA-256 used on the four devices,
+you will not insist on using the same artifact with just a checker pass.
 
-## 버튼 UI로 실행
+## Run with button UI
 
-검증된 kit에는 수동 CLI와 함께 `krasis-launcher.exe`가 들어 있다. 압축을 푼 같은 directory에서 launcher를
-실행하면 긴 `agent-session` 명령 대신 버튼을 사용할 수 있다. Windows가 실행을 차단하면 checksum과 artifact
-출처를 다시 확인하며 경고를 무시하도록 자동 우회하지 않는다.
-launcher도 시작 시 배포 file 전체의 SHA-256을 확인하고 불일치하면 Pair와 연결을 차단한다. 따라서 버튼
-경로에서는 별도 PowerShell checksum 명령이 필요 없다. 코드 서명과 GitHub artifact origin 확인을 대체하지는
-않는다.
+The verified kit includes `krasis-launcher.exe` with manual CLI. If you run the launcher from the same
+directory where you unzipped it, you can use the button instead of the long `agent-session` command. If
+Windows blocks execution, it rechecks the checksum and artifact source and does not automatically bypass
+the warning to ignore it. The launcher also checks SHA-256 in the entire distribution file when starting,
+and blocks the pair and connection if there is a mismatch. Therefore, there is no need for a separate
+PowerShell checksum command in the button path. It does not replace code signing and GitHub artifact
+origin verification.
 
-1. HP15에서 역할을 `HP15 · Listener`, 별칭을 `S-A`, edge에 대응하는 기본 역할을 유지하고 현재 HP15 LAN
-   IP, port와 실행 시간을 확인한다.
-2. `새 Pair 생성`을 누르면 새 listener credential이 자동으로 설정되고 복사할 `connector` directory가
-   열린다. `secrets` parent가 없어도 launcher가 보호된 directory로 먼저 만든다. 열린 `connector`
-   directory만 gram13의 kit 아래 `secrets\connector`로 복사한다. pair 전체나 listener private key를
-   복사하지 않는다.
-3. gram13에서 역할을 `gram13 · Connector`, 별칭을 `S-B`, 같은 HP15 IP와 port로 설정하고
-   `Connector 준비`를 누른다.
-4. HP15의 `연결 시작`을 먼저 누른 뒤 gram13에서 누른다. `안전 중지` 또는 launcher 창 닫기는 process kill이
-   아니라 agent cleanup을 요청한다.
-5. 실행이 끝나면 각 노트북에서 `보고서 복사`를 한 번 눌러 이번 run의 agent+guard JSON만 전달한다.
-   launcher를 재시작하면 이전 run을 자동 선택하지 않으므로 `폴더 열기`로 직접 확인한다.
+1. In HP15, keep the role `HP15 · Listener`, the alias `S-A`, the default role corresponding to edge, and
+   check the current HP15 LAN IP port and execution time.
+2. Clicking `Create new pair` automatically sets the new listener credential and opens the `connector`
+   directory to copy. `secrets` Even if there is no parent, the launcher creates a protected directory
+   first. Copy only the opened `connector` directory to `secrets\connector` under the kit of gram13. Do
+   not copy the entire pair or listener private key.
+3. In gram13, set the role to `gram13 · Connector`, the alias to `S-B`, the same HP15 IP and port, and
+   press `Prepare connector`.
+4. First press `Start connection` on HP15 and then on gram13. Closing the `Safe stop` or launcher window
+   requests agent cleanup, not process kill.
+5. When the run is finished, press `Copy report` once on each laptop to deliver only the agent+guard JSON
+   for this run. When you restart the launcher, it does not automatically select the previous run, so
+   check it directly with `Open folder`.
 
-이 UI는 방화벽, LAN 연결, credential 복사와 두 노트북에서의 시작 순서를 자동화하지 않는다. Pair credential은
-단기 실험용이며 만료됐거나 요청한 실행 종료까지 남은 수명이 부족하거나 다른 계정을 거쳤으면 새 Pair를
-만든다. launcher에 문제가 있으면 아래 수동 CLI 절차가 source of truth다.
+This UI does not automate the firewall, LAN connection, credential copy, and startup sequence on both
+laptops. The pair credential is for short-term experimentation, and if it has expired, has insufficient
+remaining life until the end of requested execution, or has passed through another account, a new pair is
+created. If there is a problem with the launcher, the manual CLI procedure below is the source of truth.
 
-## 수집
+## Collection
 
-장비 별칭을 실제 장소와 노트북에 맞게 하나만 선택한다. 아래 명령은 사람의 수동 실행용이다.
+Choose only one device alias that matches your actual location and laptop. The commands below are for
+manual execution by humans.
 
 ```powershell
 .\collect-probe.ps1 -DeviceAlias H-A
 ```
 
-기본 `Basic` mode의 capture 구간은 30초다. 안내가 나오면 그 구간에 pointer 이동, wheel, 기본 mouse button과 keyboard를 각각 사용한다. script는 `reports` directory 아래에 UTC timestamp가 포함된 새 JSON을 만들며 기존 보고서를 덮어쓰지 않는다.
+The capture interval of the basic `Basic` mode is 30 seconds. When guidance appears, use the pointer,
+wheel, basic mouse button, and keyboard for each section. The script creates a new JSON containing the UTC
+timestamp under the `reports` directory and does not overwrite the existing report.
 
-입력 종류별 누락을 바로 확인하려면 `Guided` mode를 사용한다. keyboard, pointer, wheel/buttons 세 단계가 각각 기본 10초 동안 실행된다.
+To immediately check omissions by input type, use `Guided` mode. The three steps keyboard, pointer, and
+wheel/buttons each run for a default 10 seconds.
 
 ```powershell
 .\collect-probe.ps1 -DeviceAlias H-A -Mode Guided
 ```
 
-다른 장비에서는 별칭만 바꾼다. 집은 `H-A`, `H-B`, 스터디카페는 `S-A`, `S-B`다. 같은 노트북에 다른 별칭을 재사용하지 않는다.
+On other devices, just change the alias. The houses are `H-A` and `H-B`, and the study cafes are `S-A` and
+`S-B`. Do not reuse different aliases on the same laptop.
 
-`Basic` mode 보고서를 모은 뒤 아래 명령으로 schema와 비교 조건을 확인할 수 있다. 이 명령도 사람의 수동 실행용이다.
+After collecting the `Basic` mode report, you can check the schema and comparison conditions with the
+command below. This command is also for manual execution by humans.
 
 ```powershell
 $reports = @(Get-ChildItem -LiteralPath .\reports -Filter '*-basic-*.json' -File | Select-Object -ExpandProperty FullName)
 .\krasis-lab.exe probe-check @reports
 ```
 
-서로 다른 build revision, dirty build, duration 또는 중복 장비 별칭이 섞이면 비교 불가능으로 판정한다. `Guided` report는 현재 `probe-check` 입력이 아니며 stage별 `passed`와 `failureCodes`를 직접 확인한다.
+If different build revisions, dirty builds, durations, or duplicate device aliases are mixed, comparison
+is determined to be impossible. `Guided` report is not currently `probe-check` input, and directly checks
+`passed` and `failureCodes` for each stage.
 
 ## pointer edge shadow
 
-Guided와 Basic probe를 통과한 장비에서 현재 legacy hook 좌표 경로가 화면 edge의 바깥 방향 movement를 잃는지 별도로 확인한다. 이 단계도 사용자 수동 실행 전용이다. Deskflow와 다른 입력 공유·자동화 프로그램을 완전히 종료하고, 한 장비씩 실행한다.
+In equipment that has passed the Guided and Basic probes, separately check whether the current legacy hook
+coordinate path loses movement outward from the edge of the screen. This step is also for manual user
+execution only. Completely close Deskflow and other input sharing/automation programs, and run each device
+one by one.
 
-왼쪽 장비의 오른쪽 edge 예시:
+Example of right edge of left device:
 
 ```powershell
 .\krasis-lab.exe pointer-shadow --device S-A --edge RIGHT --duration 10s --output .\reports\S-A-pointer-shadow.json
 ```
 
-오른쪽 장비에서는 alias를 `S-B`, edge를 `LEFT`로 바꾼다. capture 안내가 나오면 cursor를 지정 edge로 이동한 뒤 해당 edge 바깥 방향으로 mouse 또는 touchpad를 계속 움직인다. 이 명령은 로컬 입력을 억제하거나 다른 장비로 보내지 않는다.
+On the right device, change the alias to `S-B` and the edge to `LEFT`. When the capture guide appears,
+move the cursor to the designated edge and then continue to move the mouse or touchpad in the direction
+outside that edge. This command suppresses local input and does not send it to other devices.
 
-report의 `completed=true`, `passed=true`, 빈 `failureCodes`, 양수 `raw.outwardWhileHookAtEdge`와 `signature.observed=true`를 함께 확인한다. `injected_pointer_interference`가 있으면 자동화 프로그램이 완전히 종료되지 않은 것이므로 해당 report를 보존하고 새 output으로 다시 실행한다.
+Check the report's `completed=true`, `passed=true`, empty `failureCodes`, and positive numbers
+`raw.outwardWhileHookAtEdge` and `signature.observed=true`. If `injected_pointer_interference` is present,
+the automation program has not been completely terminated, so preserve the report and run it again with a
+new output.
 
-이 report는 aggregate count만 가지며 pointer 좌표나 trajectory를 저장하지 않는다. `passed=true`는 legacy edge-clipping signature를 확인했다는 뜻이지 production Raw Input forwarding이나 pointer latency가 통과했다는 뜻이 아니다.
+This report only has an aggregate count and does not store pointer coordinates or trajectories.
+`passed=true` means that the legacy edge-clipping signature has been confirmed, not that production raw
+input forwarding or pointer latency has passed.
 
-## 단일 장비 wheel surface 진단
+## Single-equipment wheel surface diagnosis
 
-두 손가락 scroll이 source 장비에만 남으면 두 장비 실험을 반복하지 말고 문제 장비 한 대에서 먼저 실행한다. gram13 예시는 다음과 같다.
+If the two-finger scroll remains only on the source device, do not repeat the experiment on both devices,
+but run it on the one problem device first. The gram13 example is as follows.
 
 ```powershell
 New-Item -ItemType Directory -Path .\reports -Force
 .\krasis-lab.exe wheel-surface --device S-B --duration 10s --output .\reports\S-B-wheel-surface.json
 ```
 
-pointer 이동, left/right click, 두 손가락 vertical/horizontal scroll을 수행한다. network, credential, listener와 HP15는 필요 없다. Deskflow 같은 입력 공유·자동화 프로그램은 종료한다.
+Move the pointer, left/right-click, and use two fingers to scroll vertical/horizontal. No network,
+credentials, listener, or HP15 is needed. Quit input sharing and automation applications such as Deskflow.
 
-시작과 종료에 각각 `MOUSEEVENTF_MOVE|MOUSEEVENTF_MOVE_NOCOALESCE` tagged 상대 pointer move `+1/-1` pair가 들어간다. 정상 hook은 네 `WM_MOUSEMOVE`를 모두 삼키며 wheel event를 만들지 않아 Raw Input wheel evidence를 오염시키지 않는다. hook이 없으면 cursor가 순간 이동할 수 있고 pair 순합이 0이어도 완전히 무해함을 보장할 수 없다. 중요한 작업을 저장하고 빈 테스트 화면에서 실행한다.
+`MOUSEEVENTF_MOVE|MOUSEEVENTF_MOVE_NOCOALESCE` tagged peer pointer move `+1/-1` pair is entered at the
+start and end, respectively. The normal hook swallows all four `WM_MOUSEMOVE` and does not create a wheel
+event, so it does not contaminate the Raw Input wheel evidence. Without a hook, the cursor can move
+instantly, and even if the pair net sum is 0, it cannot be guaranteed to be completely harmless. Save
+important work and run it on a blank test screen.
 
-output은 기존 file을 덮어쓰지 않으므로 재실행에는 timestamp를 붙인 새 이름을 쓴다. 먼저 `completed=true`, `passed=true`, 빈 `failureCodes`, `signature.hookHealthConfirmed=true`, `observation.sentinel.requested=inserted=observed=swallowed=4`를 확인한다. `observedPath`는 다음처럼 해석한다.
+Since output does not overwrite the existing file, a new name with a timestamp is used when re-executing.
+First, check `completed=true`, `passed=true`, empty `failureCodes`, `signature.hookHealthConfirmed=true`,
+and `observation.sentinel.requested=inserted=observed=swallowed=4`. `observedPath` is interpreted as
+follows.
 
-- `HOOK_AND_RAW`: 두 표면의 관찰만 확인한다. aggregate count만으로 같은 OS event, production owner 또는 중복 방지를 결정하지 않는다.
-- `HOOK_ONLY`: hook-owned 후보를 유지하되 active session callback 소실을 계속 조사한다.
-- `RAW_ONLY`: active session에서 `rawObserved`와 hook health를 함께 계측한다. 이 결과만으로 Raw Input에 payload 소유권을 주지 않는다.
-- `NEITHER`: 실제 scroll을 수행했다면 Precision Touchpad pointer/gesture 표면을 별도 조사한다.
+- `HOOK_AND_RAW`: Confirms observation of only two surfaces. The aggregate count alone does not determine
+  the same OS event, production owner, or duplicate prevention.
+- `HOOK_ONLY`: Maintain hook-owned candidates, but continue to investigate loss of active session
+  callbacks.
+- `RAW_ONLY`: Measures `rawObserved` and hook health together in active session. This result alone does
+  not give payload ownership to Raw Input.
+- `NEITHER`: If actual scrolling was performed, separately examine the surface of Precision Touchpad
+  pointer/gesture.
 
-`passed=true`는 wheel 관찰이 아니라 collection·sentinel health와 non-sentinel physical move 또는 button interaction의 통과다. 실제 interaction이 있으면 `NEITHER`도 유효하다. 과거 `agent-session` wheel 0도 Raw Input 부재를 증명하지 않는다. 당시 mapper가 `RI_MOUSE_WHEEL`과 `RI_MOUSE_HWHEEL`을 계측하지 않고 무시했다. standalone `77/77` `HOOK_AND_RAW`는 Raw 부재를 반박하지만 hook suppression과 Raw send 분리를 승인하지 않는다.
+`passed=true` is not a wheel observation, but a collection/sentinel health and passage of non-sentinel
+physical moves or button interactions. If there is actual interaction, `NEITHER` is also valid. The past
+`agent-session` wheel 0 also does not prove the absence of Raw Input. At that time, the mapper did not
+measure `RI_MOUSE_WHEEL` and `RI_MOUSE_HWHEEL` and ignored them. standalone `77/77` `HOOK_AND_RAW` refute
+the absence of raw, but do not approve the separation of hook suppression and raw send.
 
-## Windows 11 touchpad pointer 표면 진단
+## Windows 11 touchpad pointer surface diagnostics
 
-active `agent-session/v12`에서 pointer move/button은 전달되지만 `hookObserved`,
-`synthesizedObserved`, `rawObserved`가 모두 `0`인 동안 두 손가락 scroll이 source local window에서
-동작하면 두 장비 세션을 다시 돌리지 말고 gram13 한 대에서 실행한다.
+In active `agent-session/v12`, pointer move/button is transferred, but while `hookObserved`,
+`synthesizedObserved`, and `rawObserved` are all `0`, if two-finger scroll operates in the source local
+window, do not run the two device sessions again, but run them on one gram13.
 
 ```powershell
 New-Item -ItemType Directory -Path .\reports -Force
 .\krasis-lab.exe touchpad-surface --device S-B --duration 15s --output .\reports\S-B-touchpad-surface.json
 ```
 
-visible test window가 열리면 그 창 안에 pointer를 두고 15초 동안 vertical/horizontal 두 손가락
-scroll을 각각 여러 번 수행한다. 창을 전환하거나 닫지 않는다. 이 명령은 foreground를 가져가므로
-중요한 작업을 저장하고 빈 테스트 환경에서 실행한다. network, credential, listener와 HP15는 필요 없다.
+When the visible test window opens, place the pointer inside the window and perform vertical/horizontal
+two-finger scrolling several times each for 15 seconds. Do not switch or close windows. This command takes
+the foreground, so you save important work and run it in an empty test environment. Network, credential,
+listener and HP15 are not required.
 
-다음을 함께 확인한다.
+Check the following together:
 
-- `completed=true`, `passed=true`, 빈 `failureCodes`
+- `completed=true`, `passed=true`, empty `failureCodes`
 - `api.registerAvailable=true`, `api.pointerTypeAvailable=true`, `api.registered=true`
 - `window.created=true`, `window.foregroundObserved=true`, `window.deactivations=0`
 - `pointer.touchpadConfirmed>0`
-- `signature.observedPath`가 `POINTER_ONLY` 또는 `POINTER_AND_LEGACY`
+- `signature.observedPath` becomes `POINTER_ONLY` or `POINTER_AND_LEGACY`
 
-`LEGACY_ONLY`는 legacy wheel의 device나 변환 원인을 증명하지 않으며 성공이 아니다. `NEITHER`면 실제
-gesture를 수행했는지 확인해 새 output으로 한 번만 재실행한다. 좌표, pointer ID와 delta는 report에
-없어야 한다. 이 결과는 production fix가 아니라 다음 owner 실험을 고르는 진단이다.
+`LEGACY_ONLY` does not prove the device or cause of conversion of the legacy wheel and is not a success.
+If it is `NEITHER`, check whether the gesture was actually performed and re-execute it only once with a
+new output. Coordinates, pointer ID and delta should not be in the report. This result is not a production
+fix, but a diagnosis for choosing the next owner's experiment.
 
-Raw Input move/button과 foreground touchpad-capable window-owned wheel을 결합한 production source가 포함된 새 build에서는 같은 S-A/S-B pair로 아래 `agent-session`을 다시
-실행한다. shadow report 통과만으로 source 수정이 끝났다고 판정하지 않는다. pointer가 destination에서
-한 방향으로 부드럽게 움직이는지, move 뒤 click 위치가 맞는지, wheel과 primary button이 한 번씩만
-적용되는지, return 뒤 양쪽이 `LOCAL`인지 확인하고 양쪽 report의 queue/session/injection failure를
-함께 검사한다. 1000Hz mouse 검증은 polling rate를 기록하고 별도 실행한다.
+In a new build containing production source that combines Raw Input move/button and foreground
+touchpad-capable window-owned wheel, run `agent-session` below again with the same S-A/S-B pair. Just
+passing the shadow report does not determine that the source modification has been completed. Check
+whether the pointer moves smoothly in one direction from the destination, whether the click position after
+the move is correct, whether the wheel and primary button are applied only once, and whether both sides
+after return are `LOCAL`, and check the queue/session/injection failure in both reports together. 1000Hz
+mouse verification records the polling rate and runs separately.
 
-## 두 장비 peer probe
+## Two equipment peer probes
 
-네 대를 동시에 켤 필요는 없다. 집에서는 `H-A`와 `H-B`, 스터디카페에서는 별도 날짜에 `S-A`와 `S-B`로 같은 절차를 반복한다.
+There is no need to turn on all four devices at the same time. Repeat the same procedure with `H-A` and
+`H-B` at home and with `S-A` and `S-B` on separate days at the study cafe.
 
-먼저 test 전용 credential bundle을 만든다. `192.0.2.10`은 문서용 예시이므로 listener의 실제 LAN IP 또는 DNS name으로 바꾼다. 생성 directory는 기존에 존재하면 안 된다.
+First, create a test-specific credential bundle. `192.0.2.10` is an example for documentation purposes, so
+replace it with the actual LAN IP or DNS name of the listener. The creation directory must not already
+exist.
 
 ```powershell
 .\krasis-lab.exe peer-credentials --output .\secrets\home-pair --server-name 192.0.2.10
 ```
 
-`listener/`만 listener 노트북으로, `connector/`만 connector 노트북으로 안전하게 복사한다. 각 directory의 `peer.pem`은 상대 역할의 공개 인증서이며 allowlist fingerprint source다. bundle 전체와 상대 역할의 private key를 두 장비에 복제하지 않는다. key는 Git, report 폴더 또는 동기화 드라이브에 넣지 않고 24시간 안에 실험을 마친 뒤 삭제한다.
+Safely copy only `listener/` to the listener laptop and only `connector/` to the connector laptop.
+`peer.pem` in each directory is the public certificate of the other role and the allowlist fingerprint
+source. Do not duplicate the entire bundle and the private key of the other role on both devices. The key
+is not placed in the Git, report folder, or synchronized drive, but is deleted after completing the
+experiment within 24 time.
 
-복사 직후 각 대상 노트북에서 자신의 역할 directory를 현재 Windows 사용자에게 다시 잠근다. 생성 PC의 사용자 SID는 대상 노트북의 SID와 다를 수 있고 일반 파일 복사는 ACL을 풀 수 있으므로 이 단계를 생략하면 `peer-probe`와 `agent-session`이 private key load를 거부한다.
+Immediately after copying, on each target laptop, lock its role directory back to the current Windows
+user. The user SID of the creating PC may be different from the SID of the target laptop, and regular file
+copying may loosen the ACL, so if this step is omitted, `peer-probe` and `agent-session` will refuse to
+load the private key.
 
 ```powershell
 .\krasis-lab.exe peer-credentials-protect --directory .\secrets\listener
 ```
 
-connector 노트북에서는 경로를 `.\secrets\connector`로 바꾼다. reparse point나 공유·동기화 directory를 쓰지 않는다. 보호 전에 신뢰할 수 없는 사용자나 위치에 노출된 key는 이 명령으로 재사용하지 말고 폐기 후 다시 생성한다.
+On the connector laptop, change the path to `.\secrets\connector`. Do not use reparse points or
+shared/synchronized directories. Keys that were exposed to untrusted users or locations before protection
+should not be reused with this command, but should be discarded and regenerated.
 
-각 대상 노트북에서 자신의 `peer.pem`을 local trust store에 한 번 import한다. alias는 상대 노트북을 구분할 표시 이름이다.
+On each target laptop, import your `peer.pem` once into the local trust store. Alias is a display name
+that identifies the other laptop.
 
 ```powershell
 .\krasis-lab.exe trust import --store .\secrets\listener\trust --peer-cert .\secrets\listener\peer.pem --alias H-B --allow-inbound-control
 .\krasis-lab.exe trust list --store .\secrets\listener\trust
 ```
 
-connector 노트북에서는 `listener`를 `connector`로, alias를 `H-A`로 바꾼다. fingerprint와 역할을
-확인하지 못했거나 잘못 import했다면 store file을 손으로 편집하지 말고 해당 fingerprint를
-`trust revoke`한 뒤 새 credential bundle로 다시 시작한다.
+On the connector laptop, change `listener` to `connector` and the alias to `H-A`. If you cannot check the
+fingerprint and role or have imported it incorrectly, do not edit the store file by hand, but
+`trust revoke` the fingerprint and start over with a new credential bundle.
 
-listener에서 먼저 실행한다.
+Run it first in the listener.
 
 ```powershell
 .\krasis-lab.exe peer-probe listen --device H-A --address 0.0.0.0:24876 --ca .\secrets\listener\ca.pem --cert .\secrets\listener\identity.pem --key .\secrets\listener\identity-key.pem --output .\reports\H-A-peer.json
 ```
 
-신뢰하는 사설 LAN 또는 개인 hotspot에서 Windows 방화벽이 connector 주소에만 listener의 실제 IP와 port
-접근을 허용하도록 확인한 뒤 connector에서 실행한다. 공용 LAN에서 주소별 방화벽 제한을 확인할 수 없으면
-Phase 0 listener를 열지 않는다. 아래 주소와 server name은 문서용 예시이므로 실제 listener 주소와
-certificate name으로 바꾼다.
+On a trusted private LAN or personal hotspot, check that the Windows firewall allows access to the actual
+IP and port of the listener only to the connector address, and then run it on the connector. If you cannot
+check the firewall restrictions by address on the public LAN, do not open the Phase 0 listener. The
+address and server name below are examples for documentation, so replace them with the actual listener
+address and certificate name.
 
 ```powershell
 .\krasis-lab.exe peer-probe connect --device H-B --address 192.0.2.10:24876 --server-name 192.0.2.10 --ca .\secrets\connector\ca.pem --cert .\secrets\connector\identity.pem --key .\secrets\connector\identity-key.pem --output .\reports\H-B-peer.json
 ```
 
-두 report 모두 `completed=true`, `authenticated=true`, `sessionsCompleted=2`, `freshIdentities=true`여야 한다. report에는 주소나 session identifier가 저장되지 않는다.
+Both reports must be `completed=true`, `authenticated=true`, `sessionsCompleted=2`, and
+`freshIdentities=true`. No address or session identifier is stored in the report.
 
-## 실제 입력 agent session
+## Actual input agent session
 
-먼저 `peer-probe`가 양쪽에서 통과한 같은 장비 pair에서만 진행한다. 두 노트북 모두 손이 닿는 같은 책상에 두고, 중요한 작업을 닫고, 긴급 해제 `Ctrl+Alt+Shift+F12`를 먼저 외운다. 한쪽만 원격 장소에 둔 상태에서는 실행하지 않는다.
+First, `peer-probe` only proceeds with the same device pair that passed through on both sides. Place both
+laptops on the same desk within reach, close important tasks, and memorize emergency release
+`Ctrl+Alt+Shift+F12` first. Do not run it when only one side is in a remote location.
 
-listener 예시:
+listener example:
 
 ```powershell
 $HeartbeatInterval = Read-Host 'heartbeat interval'
@@ -215,7 +278,7 @@ $PeerTimeout = Read-Host 'peer timeout (must be longer)'
 .\krasis-lab.exe agent-session listen --device H-A --address 0.0.0.0:24876 --ca .\secrets\listener\ca.pem --cert .\secrets\listener\identity.pem --key .\secrets\listener\identity-key.pem --trust-store .\secrets\listener\trust --edge RIGHT --duration 2m --heartbeat-interval $HeartbeatInterval --peer-timeout $PeerTimeout --output .\reports\H-A-agent.json --guard-output .\reports\H-A-guard.json --allow-live-input
 ```
 
-connector 예시:
+Example connector:
 
 ```powershell
 $HeartbeatInterval = Read-Host 'same heartbeat interval used by the listener'
@@ -223,176 +286,197 @@ $PeerTimeout = Read-Host 'same peer timeout used by the listener'
 .\krasis-lab.exe agent-session connect --device H-B --address 192.0.2.10:24876 --server-name 192.0.2.10 --ca .\secrets\connector\ca.pem --cert .\secrets\connector\identity.pem --key .\secrets\connector\identity-key.pem --trust-store .\secrets\connector\trust --edge LEFT --duration 2m --heartbeat-interval $HeartbeatInterval --peer-timeout $PeerTimeout --output .\reports\H-B-agent.json --guard-output .\reports\H-B-guard.json --allow-live-input
 ```
 
-두 값은 제품 기본값이 아니라 이번 evidence set의 실험 입력이다. 집과 스터디카페 실행에서
-같은 값을 다시 입력하고 report의 millisecond 필드로 일치 여부를 검증한다. 측정 전에 특정
-숫자를 제품 기본값으로 승인하지 않는다.
+These two values are not product defaults but are experimental inputs for this evidence set. Enter the
+same value again when running Home and Study Cafe and verify the match using the millisecond field in the
+report. Do not accept specific numbers as product defaults prior to measurement.
 
-실행 중 A의 물리 mouse로 A의 오른쪽 끝에서 B로 넘어가 pointer, wheel, 기본 button과 안전한 test key를 확인한다. 이 outbound lease의 source는 B 화면에서도 계속 A이므로 같은 A mouse로 B의 왼쪽 끝에 도달해 A로 return한다. 양쪽이 `LOCAL`로 돌아온 것을 확인한 뒤에만 B의 물리 mouse 또는 touchpad로 B의 왼쪽 끝에서 별도의 B→A lease를 시작한다. destination의 물리 입력을 기존 lease의 return 조작과 섞지 않는다. key나 button을 누른 상태로 경계를 넘지 않는다. 이상 동작, stuck input 또는 예상하지 않은 suppression이 보이면 즉시 긴급 해제를 누른다.
+During execution, use A's physical mouse to move from the right end of A to B and check the pointer,
+wheel, basic buttons, and safe test key. Since the source of this outbound lease continues to be A on
+screen B, it reaches the left end of B with the same A mouse and returns to A. Only after both parties
+confirm that they have returned to `LOCAL`, start a separate B→A lease at the left end of B using B's
+physical mouse or touchpad. Do not mix the physical input of the destination with the return operation of
+the existing lease. Do not cross the boundary while pressing a key or button. If you see abnormal
+behavior, stuck input, or unexpected suppression, press emergency release immediately.
 
-Precision Touchpad 방향에서는 remote 화면에서 두 손가락 vertical scroll도 수행한다. source report의
-`sourceInput.wheels`와 destination report의 `destinationInput.wheels`가 모두 증가해야 하며 local source
-화면의 entry 경계에 남은 cursor 아래 창이 대신 scroll되면 실패다. 일반 mouse wheel도 별도로 한 번
-검증해 hook과 Raw Input 중복으로 한 notch가 두 번 적용되지 않는지 확인한다.
+In the Precision Touchpad direction, two-finger vertical scrolling is also performed on the remote screen.
+Both `sourceInput.wheels` of the source report and `destinationInput.wheels` of the destination report
+must increase, and it is a failure if the window below the cursor remaining at the entry border of the
+local source screen scrolls instead. The general mouse wheel is also verified separately to ensure that
+one notch is not applied twice due to overlapping hooks and raw inputs.
 
-v13에서는 outbound grant 직후 source edge cursor 아래에 작은 `24x24` capture surface가 잠깐 보일 수
-있다. 이 창이 foreground를 소유해야 touchpad wheel이 전달된다. active 동안 다른 창으로 전환하지 말고,
-return 뒤 surface가 사라지고 이전 source 창 focus가 복원됐는지 확인한다. foreground를 잃으면 안전하게
-session failure로 끝나야 하며 같은 실행을 성공 evidence로 쓰지 않는다.
+In v13, a small `24x24` capture surface may be briefly visible under the source edge cursor immediately
+after the outbound grant. The touchpad wheel is passed only if this window owns the foreground. Do not
+switch to another window while active, and check whether the surface disappears after return and the
+previous source window focus is restored. Losing the foreground should safely end in a session failure and
+the same execution will not be used as evidence of success.
 
-wheel 누락이나 session failure가 발생하면 source report의 `sourcePipeline.wheel`을 순서대로 본다.
-`rawObserved`는 active source session에서 유효한 tag 없는 non-zero Raw vertical/horizontal wheel axis,
-`activeHookMoves`와 `activeHookButtons`는 같은 구간의 tag 없는 physical hook move/button callback이다.
-`windowObserved`는 active capture window가 받은 legacy vertical/horizontal wheel이다. 이 값들과 기존
-hook wheel counter는 독립 aggregate라 같은 OS event를 correlate하거나 exact equality를
-요구하지 않는다. Raw counter가 증가해도 Raw Input이 suppression·mapping·send를 소유한다는 뜻은 아니다.
-touchpad에서 `hookObserved=0`, `rawObserved=0`, `windowObserved>0`은 예상 가능한 v13 경로다.
-일반 mouse에서는 hook과 window가 같은 wheel을 각각 관찰할 수 있지만 payload는 window만 만든다.
-관찰 수 합보다 작은 `mapped`는
-zero·Krasis-tagged·self-test-tagged mapping 제외,
-`rejectedInactive>0`은 제어권이 이미 local로 돌아온 구간, `rejectedInvalid>0`은 action 계약 오류,
-`rejectedOverflow>0`은 bounded queue 포화를 뜻한다. `queueAccepted>sent`는 sender 전에 멈춘 action이다.
-`rawObserved>0`인데 `sent==0`이면 report는 `raw_wheel_observed_without_forwarding`으로 실패해야 한다.
-`windowObserved>0`인데 `sent==0`이면 `window_wheel_observed_without_forwarding`으로 실패해야 한다.
-source action이 있으면 `captureActivations>=1`, activation과 deactivation이 같고 focus restore 결과 합이
-deactivation과 같아야 한다. 실패가 있으면
-`focusRestoreApiRejected+focusRestoreVerificationLost=focusRestoreFailed`여야 하며, 전자는 Windows API
-거절, 후자는 API 성공 직후 foreground verification 경합을 뜻한다. v20은 실패 수만큼 post-hide focus release를
-시도하고 recovered, unavailable 또는 capture-retained 중 정확히 하나를 남긴다. capture-retained 또는
-focus fallback detach failure는 unsafe다.
-Raw Input은 비동기 queue이므로 경계를 넘은 직후 pointer를 움직이거나 한 번 클릭해 hook health를 남기고
-1초간 기다린 뒤 wheel을 조작한다. 그래도 같은 failure가 나와야 전환 직전 backlog 가능성을 배제할 수 있다.
-양쪽 `supervisor.firstFailure`와 `failureCounts`를 함께 비교한다. count 합은 `sessionFailures`와 같고
-`firstFailure`는 그 분포에 포함돼야 한다. source 원인으로 연결을 닫은 뒤 peer reader가 깨어난 경우는
-`controlFlow.transport.localConnectionInterrupts`와 `readAfterLocalInterrupt`가 함께 증가할 수 있으므로
-뒤따른 read 오류를 원인으로 뒤집지 않는다. raw 오류나 입력값을 report에 덧붙이지 않는다.
+If a missing wheel or session failure occurs, look at `sourcePipeline.wheel` in the source report in
+order. `rawObserved` is a non-zero raw vertical/horizontal wheel axis without a valid tag in the active
+source session, and `activeHookMoves` and `activeHookButtons` are physical hook move/button callbacks
+without a tag in the same section. `windowObserved` is the legacy vertical/horizontal wheel received by
+the active capture window. These values and the existing hook wheel counter are independent aggregates,
+so they do not correlate the same OS event or require exact equality. Even if the raw counter increases,
+it does not mean that the raw input owns suppression, mapping, and send. On touchpad, `hookObserved=0`,
+`rawObserved=0`, and `windowObserved>0` are predictable v13 paths. In a regular mouse, you can observe the
+same wheel as the hook and window, but the payload only creates a window. `mapped`, which is smaller than
+the sum of observations, excludes zero·Krasis-tagged·self-test-tagged mapping, `rejectedInactive>0` means
+a section where control has already returned to the local, `rejectedInvalid>0` means an action contract
+error, and `rejectedOverflow>0` means bounded queue saturation. `queueAccepted>sent` is an action that
+stopped before the sender. If it is `rawObserved>0` but is `sent==0`, the report should fail as
+`raw_wheel_observed_without_forwarding`. If it is `windowObserved>0`, but it is `sent==0`, it must fail as
+`window_wheel_observed_without_forwarding`. If there is a source action, `captureActivations>=1`,
+activation and deactivation must be the same, and the sum of the focus restore results must be equal to
+deactivation. If there is a failure, it must be
+`focusRestoreApiRejected+focusRestoreVerificationLost=focusRestoreFailed`. The former means Windows
+rejects API, and the latter means foreground verification contention immediately after API success. v20
+attempts as many post-hide focus releases as there are failures, leaving exactly one of recovered,
+unavailable, or capture-retained. capture-retained or focus fallback detach failure is unsafe. Raw Input
+is an asynchronous queue, so move the pointer immediately after crossing the boundary or click once to
+leave hook health, wait for 1 second, and then operate the wheel. Still, the same failure must occur to
+rule out the possibility of backlog just before switching. Compare both `supervisor.firstFailure` and
+`failureCounts` together. The count sum is equal to `sessionFailures`, and `firstFailure` must be included
+in the distribution. If the peer reader wakes up after closing the connection due to the source cause,
+`controlFlow.transport.localConnectionInterrupts` and `readAfterLocalInterrupt` may increase together, so
+the subsequent read error is not considered the cause. Do not append raw errors or input values to the
+report.
 
-간헐적 경계 전환은 양쪽 `controlFlow`를 비교한다. source에서는
-`boundary.queued=sourceInput.boundaryIntents`, `boundary.admitted=outbound.requestWriteCompleted`여야 하고
-admitted, dropped-not-ready, blocked-local-menu, blocked-local-interaction과 admission-failed 합은 queued와
-정확히 같아야 한다. blocked-local-interaction은 mouse-capture, pressed-input, move-size subtype 합과 같아야 한다.
-`blockedLocalMenu`와 `blockedLocalInteraction`은 source foreground menu, mouse capture, pressed input 또는
-move/size loop 동안 request를 보내지 않은 안전 차단이다. grant receive는 apply 성공·실패로,
-apply 성공은 source session activation 성공·실패로, source session activation 성공은 capture activation
-성공·실패로 분류된다. capture 성공은 `sourcePipeline.wheel.captureActivations`와 commit write 결과 합계가
-같고 capture 실패는 abort write 결과 합계와 같아야 한다. destination은 모든 `entryPrepareAttempted`가 commit 또는
-rollback 시도로 보존되고 `entryPrepared<=entryPrepareAttempted`,
-`inbound.commitReceived=inbound.entryCommitted=destinationInput.entries`,
-`inbound.returnArmSucceeded=destinationInput.returnArms`여야 한다. aggregate는 세대별 trace가 아니므로 서로
-다른 세대의 counter를 억지로 한 사건으로 짝짓지 않는다.
+Intermittent boundary transition compares both `controlFlow`. In source, it must be
+`boundary.queued=sourceInput.boundaryIntents`, `boundary.admitted=outbound.requestWriteCompleted`, and the
+sum of admitted, dropped-not-ready, blocked-local-menu, blocked-local-interaction, and admission-failed
+must be exactly the same as queued. blocked-local-interaction must be equal to the sum of mouse-capture,
+pressed-input, and move-size subtypes. `blockedLocalMenu` and `blockedLocalInteraction` are safe blocks
+that do not source foreground menu, mouse capture, pressed input, or send requests during the move/size
+loop. Grant receive is classified as apply success/failure, apply success is classified as source session
+activation success/failure, and source session activation success is classified as capture activation
+success/failure. For successful capture, the sum of `sourcePipeline.wheel.captureActivations` and commit
+write results must be equal, and for capture failure, the sum of abort write results must be equal. The
+destination must be `entryPrepared<=entryPrepareAttempted`,
+`inbound.commitReceived=inbound.entryCommitted=destinationInput.entries`, and
+`inbound.returnArmSucceeded=destinationInput.returnArms`, with all `entryPrepareAttempted` preserved in
+commit or rollback attempts. Since the aggregate is not a generational trace, it does not force counters
+from different generations to be paired into one event.
 
-각 방향에서 제어권을 받은 뒤 최소 두 heartbeat interval이 지나도록 active 상태를 유지한다.
-이 시간은 제품 기본값이 아니라 해당 실행에서 직접 입력한 interval의 배수다. 그래야 양쪽
-report에 송수신 각각 2회 이상과 같은 session 내부 receive gap sample이 남는다.
+After receiving control in each direction, it remains active for at least two heartbeat intervals. This
+time is not the product default, but is a multiple of the interval entered directly in the execution.
+Then, a receive gap sample inside the session equal to more than 2 times for each transmission and
+reception remains in both reports.
 
-양쪽 report가 모두 `schemaVersion=krasis.lab.agent-session/v21`, `completed=true`,
-`passed=true`, `crashGuard.started=true`, `crashGuard.cleanShutdown=true`,
-`lifecycle.monitorStarted=true`, `lifecycle.cleanShutdown=true`, lifecycle event 없음,
-`lifecycle.rearmRequired=false`,
-양수 `heartbeatIntervalMillis`, 그보다 큰 `peerTimeoutMillis`, `supervisor.activeCount>=1`,
-`liveness.heartbeatsSent>=2`, `liveness.heartbeatsReceived>=2`,
-`liveness.receiveGapSamples>=1`,
-`0<liveness.maxReceiveGapMillis<peerTimeoutMillis`이고, source report에는
-`sourceInput.boundaryIntents>=1`과 하나 이상의 source input action, destination report에는
-`destinationInput.entries>=1`, `destinationInput.returnArms>=1`과 하나 이상의 destination input action이
-있어야 한다. 모든 `destinationInput.injectionFailures`가 `0`,
-`destinationInput.cursorRollbacks.failed=0`, 그리고 rollback의 복원·미복원·실패 합계가 시도 수와
-같아야 한다. `destinationPipeline.applied+retiredDrained+rejected=received`,
-`destinationPipeline.applied=destinationInput` action 합이어야 하고 `rejected=0`이어야 한다.
-`controlFlow` 합계가 유효하고 stage failure와 not-ready boundary drop이 모두 `0`이어야 한다.
-source action이 있는 report는 capture activation/deactivation 합계, foreground fallback outcome과 focus restore 분류도
-위 조건을 만족해야 한다. 또한 `sourcePipeline.queue.dequeued<=enqueued`,
-`discardedStale<=dequeued`, `residenceSamples=dequeued`, source action 합이
-`dequeued-discardedStale` 이하여야 해당 pair의 bounded peer input 실험이 통과한 것이다. touchpad acceptance 실행에서는
-추가로 source `windowObserved`, `mapped`, `queueAccepted`, `sent`와 destination `wheels`가 모두 양수여야 한다.
-한 방향만 실행해도 source와 destination
-보고서가 서로 보완되면 checker 증거로 충분하다. 반대 방향 사용성은 별도 수동 검증 항목이며 exact
-source/destination count 일치는 요구하지 않는다. 집 pair와 스터디카페 pair는 서로 다른 날짜에 반복해도 된다.
+Both reports are `schemaVersion=krasis.lab.agent-session/v21`, `completed=true`, `passed=true`,
+`crashGuard.started=true`, `crashGuard.cleanShutdown=true`, `lifecycle.monitorStarted=true`,
+`lifecycle.cleanShutdown=true`, no lifecycle event, `lifecycle.rearmRequired=false`, positive number
+`heartbeatIntervalMillis`, larger `peerTimeoutMillis`, `supervisor.activeCount>=1`,
+`liveness.heartbeatsSent>=2`, `liveness.heartbeatsReceived>=2`, `liveness.receiveGapSamples>=1`, and
+`0<liveness.maxReceiveGapMillis<peerTimeoutMillis`. The source report must have
+`sourceInput.boundaryIntents>=1` and at least one source input action, and the destination report must
+have `destinationInput.entries>=1`, `destinationInput.returnArms>=1` and at least one destination input
+action. For all `destinationInput.injectionFailures`, `0`, `destinationInput.cursorRollbacks.failed=0`,
+and the sum of restores, non-restores, and failures of rollback must be equal to the number of attempts.
+It must be the sum of `destinationPipeline.applied+retiredDrained+rejected=received`,
+`destinationPipeline.applied=destinationInput` action and `rejected=0`. The sum of `controlFlow` must be
+valid, and both stage failure and not-ready boundary drop must be `0`. For reports with source actions,
+capture activation/deactivation total, foreground fallback outcome, and focus restore classification must
+also meet the above conditions. Additionally, the sum of `sourcePipeline.queue.dequeued<=enqueued`,
+`discardedStale<=dequeued`, `residenceSamples=dequeued`, and source actions must be less than
+`dequeued-discardedStale` to pass the bounded peer input experiment for the pair. In addition, in the
+touchpad acceptance execution, source `windowObserved`, `mapped`, `queueAccepted`, `sent` and destination
+`wheels` must all be positive numbers. Even if only one direction is executed, checker evidence is
+sufficient if the source and destination reports complement each other. Reverse usability is a separate
+manual verification item and does not require exact source/destination count matching. The home pair and
+study cafe pair may be repeated on different days.
 
-v21 queue/disposition acceptance에서는 먼저 menu, drag, pressed input과 move/size를 모두 닫은 상태로 최소 20회 왕복한다.
-정상 foreground 획득은 `foregroundFallbackAttempted=0`일 수 있다. fallback이 필요했다면 attempted는 다섯
-outcome의 합과 같고, 성공 outcome만 capture activation과 commit으로 이어져야 한다. attach, detach 또는
-재시도 실패는 abort와 destination rollback으로 끝나야 하며 같은 실행에서 자동 retry loop가 생기면 실패다.
-return 뒤 일반 focus 복원이 거절됐다면 `focusRestoreFallbackAttempted`가 증가하고 다섯 outcome 중 하나로
-분류돼야 한다. fallback success는 최종 `focusRestored`로 끝난다. fallback까지 실패하면 post-hide outcome이
-recovered 또는 unavailable이어야 하며 source hook 종료, remote EOF, 재연결과 not-ready boundary drop을 만들지
-않아야 한다. capture-retained와 detach failure만 terminal이다. slow motion이 느껴지면 종료하지 말고 몇 차례 더
-왕복해 `sourcePipeline.queue.maxDepth`, `maxResidenceMicros`, `discardedStale`,
-`destinationPipeline.retiredDrained`와 supervisor failure distribution을 같은 report에 남긴다. 입력 좌표나 키값은
-보고서에 기록되지 않는다.
+In v21 queue/disposition acceptance, first close all menu, drag, pressed input, and move/size and make a
+round trip at least 20 times. The normal foreground acquisition may be `foregroundFallbackAttempted=0`. If
+a fallback was needed, attempted is equal to the sum of the five outcomes, and only the successful outcome
+should lead to capture activation and commit. A failure to attach, detach, or retry must end with an abort
+and destination rollback, and is a failure if an automatic retry loop occurs in the same execution. If
+general focus restoration is rejected after return, `focusRestoreFallbackAttempted` increases and must be
+classified as one of five outcomes. The fallback success ends with the final `focusRestored`. If fallback
+fails, the post-hide outcome must be recovered or unavailable, and source hook termination, remote EOF,
+reconnection, and not-ready boundary drop must not be created. Only capture-retained and detach failure
+are terminals. If you feel slow motion, do not quit, but go back and forth a few more times and leave
+`sourcePipeline.queue.maxDepth`, `maxResidenceMicros`, `discardedStale`,
+`destinationPipeline.retiredDrained` and supervisor failure distribution in the same report. Input
+coordinates or key values are not recorded in the report.
 
 ## Windows lifecycle fault injection
 
-정상 pair 실행과 다른 새 report 경로를 사용해 session을 다시 시작하고, active 상태에서 한 번에
-하나씩 Windows 잠금, 절전·복귀 또는 display topology 변경을 수동으로 발생시킨다. event 뒤 기존
-session이 자동으로 돌아오면 실패다. agent report는 `stopReason=lifecycle_transition`, 해당
-`lifecycle_*` failure code, `lifecycle.rearmRequired=true`, supervisor `STOPPED`와 crash guard 정상
-종료를 남겨야 한다. 이 report는 `agent-session-check` 성공 입력으로 쓰지 않고 fault evidence로
-별도 보존한다. 잠금 해제나 절전 복귀 뒤에는 양쪽 process가 종료된 것을 확인한 다음에만 새 output
-경로로 명시적으로 다시 실행한다.
+Restart the session using a new report path that is different from the normal pair execution, and manually
+trigger Windows locks, sleep/wake-up, or display topology changes one at a time in the active state. If
+the existing session is automatically restored after the event, it is a failure. The agent report must
+leave `stopReason=lifecycle_transition`, corresponding `lifecycle_*` failure code,
+`lifecycle.rearmRequired=true`, supervisor `STOPPED`, and crash guard normal termination. This report is
+not used as a `agent-session-check` success input, but is stored separately as fault evidence. After
+unlocking or returning to sleep, it is explicitly re-executed with a new output path only after confirming
+that both processes have terminated.
 
-두 report를 한 directory에 모은 뒤 strict pair checker를 실행한다.
+After collecting the two reports in one directory, run the strict pair checker.
 
 ```powershell
 .\krasis-lab.exe agent-session-check .\reports\H-A-agent.json .\reports\H-B-agent.json
 ```
 
-`valid=true`, `pairPassed=true`와 exit `0`을 함께 확인한다. report를 손으로 고쳐 통과시키지 않는다. 실패 report와 긴급 해제 report도 원인 분석용으로 별도 보존한다.
+Check `valid=true`, `pairPassed=true` and exit `0` together. Do not edit the report by hand and pass it.
+Failure reports and emergency release reports are also stored separately for cause analysis.
 
-aggregate-only redacted 결과 기록 형식은
-`docs/experiments/results/2026-07-16-study-pair-v13.md`를 따른다. 이 예시는 기본 touchpad wheel 전달만
-통과했으며 외장 mouse, lifecycle fault와 parent 강제 종료 gate를 대신하지 않는다.
+The aggregate-only redacted result recording format follows
+`docs/experiments/results/2026-07-16-study-pair-v13.md`. This example only passes the default touchpad
+wheel pass and does not replace the external mouse, lifecycle fault, and parent kill gates.
 
-## destination 강제 종료 복구
+## Destination force quit recovery
 
-이 단계는 두 장비가 같은 책상에 있고 양쪽 `agent-session-check`가 먼저 통과한 경우에만
-사람이 수동으로 수행한다. agent가 출력한 `agent_pid`를 기록한다. source에서 메모장처럼
-안전한 창에 test key 하나를 누른 상태로 유지하고, destination의 별도 PowerShell에서 아래
-명령으로 **agent PID만** 강제 종료한다. 이 명령은 mustflow agent 실행 권한이 없는
-사람 전용 수동 절차다. guard PID를 종료하지 않는다.
+This step is performed manually by a human only if both devices are on the same desk and both
+`agent-session-check` passed first. Record `agent_pid` output by the agent. In the source, press and hold
+the test key in a safe window such as Notepad, and in the destination, in a separate PowerShell, force
+quit **agent PID only** with the command below. This command is a manual procedure only for people who do
+not have permission to run the mustflow agent. Do not terminate guard PID.
 
 ```powershell
 Stop-Process -Id <agent_pid> -Force
 ```
 
-source에서 key를 놓고 destination의 입력이 즉시 정상인지 확인한다. guard report가 생기면
-검사한다.
+Place the key in the source and immediately check if the input in the destination is normal. If a guard
+report is generated, inspect it.
 
 ```powershell
 .\krasis-lab.exe crash-recovery-check .\reports\H-A-recovery.json
 ```
 
-강제 종료 실험에서는 처음 실행할 때 `--guard-output .\reports\H-A-recovery.json`처럼 기존
-정상 종료 report와 다른 새 경로를 지정한다. `valid=true`, `reason=PARENT_EOF`,
-`attempted>=1`, `released=attempted`, `remaining=0`이어야 한다. H-A, H-B를 각각 destination으로
-한 번씩 반복하고, 다른 날 스터디카페에서 S-A, S-B도 같은 방식으로 반복한다.
+In the forced shutdown experiment, when running for the first time, a new path that is different from the
+existing normal shutdown report is specified, such as `--guard-output .\reports\H-A-recovery.json`. It
+must be `valid=true`, `reason=PARENT_EOF`, `attempted>=1`, `released=attempted`, and `remaining=0`. Repeat
+H-A and H-B once as each destination, and repeat S-A and S-B in the same manner at the study cafe on the
+other day.
 
-## 순차 Phase 0 집계
+## Sequential Phase 0 Aggregation
 
-집과 스터디카페에서 같은 clean build, duration, heartbeat interval과 peer timeout으로 모은 파일을 한 directory에 복사한 뒤
-파일 이름을 `H-A-agent.json`, `H-B-agent.json`, `S-A-agent.json`, `S-B-agent.json`, 각 alias의
-`*-guard.json`과 `*-recovery.json`으로 맞춘다. probe kit의 아래 사람 전용 helper를 실행한다.
-수집 날짜가 달라도 되고 네 장비를 동시에 켤 필요는 없다.
+Copy the files collected with the same clean build, duration, heartbeat interval, and peer timeout at home
+and at the study cafe to one directory, then change the file names to `H-A-agent.json`, `H-B-agent.json`,
+`S-A-agent.json`, `S-B-agent.json`, and `*-guard.json` and `*-recovery.json` for each alias. Run the
+human-only helper below in the probe kit. The collection dates may be different and there is no need to
+turn on all four devices at the same time.
 
 ```powershell
 .\check-phase0.ps1 -ReportDirectory .\reports
 ```
 
-`passed=true`와 exit `0`이 모두 나와야 이 범위의 Phase 0 evidence gate가 통과한다.
+Both `passed=true` and exit `0` must appear for the Phase 0 evidence gate in this range to pass.
 
-## 실패 처리
+## Failure handling
 
-- exit `0`: 모든 단계가 완료된 보고서가 생성됨
-- exit `1`: 부분 보고서가 생성됐을 수 있으므로 삭제하지 않고 함께 보관
-- exit `2`: 별칭, duration 또는 output 경로 오류
-- exit `3`: 현재 platform에서 지원되지 않음
+- exit `0`: Report generated with all steps completed
+- exit `1`: Partial reports may have been created, so keep them together instead of deleting them.
+- exit `2`: alias, duration or output path error
+- exit `3`: Not supported on current platform
 
-JSON에는 원시 key, 입력 문자열, pointer 좌표, host name과 window title이 없어야 한다. `completed=false`도 실패 분석에 필요한 증거다.
+JSON should not contain raw keys, input strings, pointer coordinates, host names, or window titles.
+`completed=false` is also necessary evidence for failure analysis.
 
-## 아직 증명하지 않는 것
+## What we haven't proven yet
 
-basic/guided probe는 한 장비의 hook, aggregate capture와 tagged `SendInput`만 검사한다.
-`peer-probe`는 두 노트북 사이의 인증된 연결과 protocol frame 왕복만 검사한다.
-`agent-session` report의 crash guard 정상 종료는 guard process와 IPC가 실행됐음을 증명하지만,
-실제 input이 down인 순간 parent를 강제 종료한 복구를 증명하지 않는다. 그 강제 종료,
-절전·잠금 message 수신, cleanup 뒤 명시적 rearm과 실제 `SendInput` release는 두 노트북이 같은 책상에 있을 때 별도 수동
-실험으로 남는다.
+The basic/guided probe inspects only the hook, aggregate capture, and tagged `SendInput` of one device.
+`peer-probe` only tests authenticated connections and protocol frame round trips between two laptops. The
+normal termination of the crash guard in the `agent-session` report proves that the guard process and IPC
+have been executed, but it does not prove recovery by forcibly stopping the parent the moment the actual
+input is down. The forced shutdown, receiving the sleep/lock message, explicit rearm after cleanup, and
+the actual `SendInput` release remain as separate manual experiments when both laptops are on the same
+desk.

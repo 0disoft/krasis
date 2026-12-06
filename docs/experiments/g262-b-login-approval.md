@@ -1,22 +1,22 @@
-# B Codex 지시문: g262 로그인 전 연결 승인
+# g262: Approve pre-sign-in connections on device B
 
-B 노트북에서 Krasis g262의 로그인 전 연결 승인을 저장해 주세요.
-제품 소스코드가 없어도 실행 중인 앱과 같은 폴더의 CLI·설치기로 진행할 수 있습니다.
-이 지시문의 기준은 g262이며, 다른 버전에는 적용하지 마세요.
+Please save the connection approval before logging in to Krasis g262 on laptop B. Even if you do not have
+the product source code, you can proceed with the CLI installer in the same folder as the running app.
+This directive is based on g262; do not apply to other versions.
 
-A는 g262 앱·보호 입력 갱신과 상대 별칭 B에 대한 승인 저장을 완료했습니다.
-A에서 B로 g262 자동 업데이트도 보냈습니다. B는 자신의 실제 상태를 확인하세요.
-실제 재부팅 시험은 아직 하지 않았습니다.
+A has completed updating the g262 app/Protected Input and storing the authorization for peer alias B.
+I also sent a g262 automatic update from A to B. B, check your actual status. I haven't done an actual
+reboot test yet.
 
-## 1. 실제 배포·설치 확인
+## 1. Check actual distribution and installation
 
-- 실행 중인 `krasis.exe`의 전체 경로를 조회하고 그 폴더를 `$krasisBundle`로 지정하세요.
-  오래된 `dist` 폴더나 복구 CLI의 폴더를 임의로 선택하지 마세요.
-- 같은 폴더의 `BUILD.json`에서 generation `262`, revision
-  `f9c967ada38e418ccd5b542b549e6216b34e2322`를 확인하세요.
-- 네 파일의 실제 SHA-256을 아래 독립 값 및 `SHA256SUMS.txt`와 대조하세요.
+- Look up the full path to the running `krasis.exe` and specify the folder as `$krasisBundle`. Do not
+  randomly select the old `dist` folder or the folder in the recovery CLI.
+- Check generation `262` and revision `f9c967ada38e418ccd5b542b549e6216b34e2322` in `BUILD.json` in the
+  same folder.
+- Compare the actual SHA-256 in your file with the independent values below and `SHA256SUMS.txt`.
 
-| 파일 | SHA-256 |
+| File | SHA-256 |
 | --- | --- |
 | krasis.exe | ad8736fa822058daa38616b288074ff716d73ef1593d14b36e4854c878f3560a |
 | krasis-agent.exe | fa902535ed2bc8a5d3168ce6639b303df51ec1e9fd573d2add52d68c663ac9d7 |
@@ -30,21 +30,21 @@ A에서 B로 g262 자동 업데이트도 보냈습니다. B는 자신의 실제 
 Get-Service KrasisInput | Select-Object Name,Status,StartType
 ```
 
-CLI·UI·실제 agent가 모두 g262인지 확인하세요.
-`doctor`는 `healthy`, `installedAgent.state:VERIFIED`, `service.state:RUNNING`,
-`service.pathStatus:MATCHED`, `agentLocation:PROTECTED`, `protectedInput:CONFIGURED`여야 합니다.
-서비스의 시작 유형은 `Automatic`, 연결은 `CONNECTED`, 상대 별칭은 `A`여야 합니다.
-설치된 `%ProgramFiles%\Krasis\Input\krasis-agent.exe` 해시도 위 agent 값과
-대조하고, input 이미지 해시는 같은 폴더의 `INPUT-INSTALL.json`과 대조하세요.
+CLI·UI·Check whether the actual agents are all g262. `doctor` must be `healthy`,
+`installedAgent.state:VERIFIED`, `service.state:RUNNING`, `service.pathStatus:MATCHED`,
+`agentLocation:PROTECTED`, `protectedInput:CONFIGURED`. The service must have startup type `Automatic`,
+connection `CONNECTED`, and peer alias `A`. Check the installed
+`%ProgramFiles%\Krasis\Input\krasis-agent.exe` hash with the agent value above, and check the input image
+hash with `INPUT-INSTALL.json` in the same folder.
 
-다르면 승인을 진행하지 말고 불일치와 진단을 보고하세요. 이미 설치가 맞으면
-`--install`을 반복하지 마세요. Windows 시작 시 실행 옵션이 켜져 있어야 합니다.
-연결 해제나 safe-stop은 저장된 재연결을 중단하므로 승인 전에 실행하지 마세요.
+If different, do not proceed with approval and report the discrepancy and diagnosis. If the installation
+is already correct, do not repeat `--install`. The Run when Windows starts option must be turned on. Do
+not execute disconnect or safe-stop before approval as they will break any saved reconnections.
 
-## 2. 관리자 확인으로 한 번 승인
+## 2. Approval once with administrator confirmation
 
-현재 Krasis를 사용하는 동일 Windows 계정에서 다음 명령을 실행하세요.
-UAC는 제로디가 직접 확인하고, 다른 관리자 계정으로 바꿔 실행하지 마세요.
+Run the following command from the same Windows account that currently uses Krasis: Please check UAC
+directly with ZeroD, and do not run it using another administrator account.
 
 ```powershell
 $krasisApproval = Start-Process -FilePath (Join-Path $krasisBundle 'krasis-install.exe') `
@@ -55,30 +55,30 @@ $krasisApproval.Refresh()
 $krasisApproval.ExitCode
 ```
 
-종료 코드 `0`을 확인하세요. stdout을 확보할 수 있다면
-`krasis.login-configuration-result/v1`, `code:0`, `state:configured`도 확인하세요.
-위 방식으로 stdout을 확보하지 못했다면 JSON은 미확인으로 보고하세요.
+Check exit code `0`. If you can get stdout, also check `krasis.login-configuration-result/v1`, `code:0`,
+and `state:configured`. If stdout cannot be obtained using the above method, report JSON as unconfirmed.
 
-`%ProgramFiles%\Krasis\LOGIN-GRANT.json`에서 schemaVersion, alias `A`,
-createdAt, expiresAt, allowInboundControl을 읽고 유효 기간과 승인 대상을 확인하세요.
-`LOGIN-GRANT.pending`이 없어야 합니다. 전체 SID·인증서·개인키는 출력하지 마세요.
-서비스 Running/Automatic과 `doctor`, `status`를 다시 확인하세요.
-승인 파일 저장은 로그인 전 연결의 실기기 성공으로 보고하지 마세요.
+Read `%ProgramFiles%\Krasis\LOGIN-GRANT.json` to schemaVersion, alias `A`, createdAt, expiresAt,
+allowInboundControl to see how long it is valid and what it is approved for. `LOGIN-GRANT.pending` should
+not exist. Do not print the entire SID·certificate·private key. Please check again services
+Running/Automatic, `doctor`, and `status`. Do not report saving the authorization file as a success to the
+physical device of the connection before logging in.
 
-## 3. 진단 전송·후속 시험
+## 3. Diagnostic transmission and follow-up testing
 
 ```powershell
 & (Join-Path $krasisBundle 'krasis-cli.exe') diagnostics send A --json
 ```
 
-`QUEUED`와 `SENT`를 구분하고, 필요하면 `diagnostics status --json`으로 확인하세요.
-generation/revision·해시 대조·설치 상태·승인 종료 코드·승인 만료·최종 연결·진단
-전송 결과를 A에 전달할 답변으로 정리하세요. 실패하면 단계와 확보한 오류를 보존하세요.
-승인 실패 시 반복 실행, transaction 삭제, 레지스트리/ACL/보안 설정 변경은 하지 마세요.
+Distinguish between `QUEUED` and `SENT`, and check with `diagnostics status --json` if necessary. Organize
+the results of generation/revision·Hash matching·Installation status·Approval termination code·Approval
+expiration·Final connection·Diagnosis transmission into a response to be delivered to A. If you fail,
+preserve the steps and any errors you obtain. If approval fails, do not repeat execution, delete
+transaction, or change registry/ACL/security settings.
 
-자동 재부팅은 하지 마세요. 양쪽 승인 확인 후 제로디가 B를 재부팅하고 Windows
-로그인 화면에 둔 상태에서 A의 마우스 이동과 PIN 값이 아닌 Esc 등으로 반응을
-확인합니다. 로그인 후 일반 연결·입력 복귀도 확인합니다. 이어서 A 재부팅 시험은
-별도로 진행합니다. PIN·암호를 입력하거나 읽거나 수집하지 말고 Computer Use·
-UI 자동화는 호출하지 마세요. 승인을 되돌릴 때는 관리자 확인으로 제품 설치기의
-`--disable-login`을 사용합니다.
+Do not automatically reboot. After confirming approval on both sides, Zero D reboots B and places it on
+the Windows login screen, and checks A's response by moving the mouse and pressing Esc instead of the PIN
+value. After logging in, check to return to normal connection and input. Subsequently, the A reboot test
+will be conducted separately. PIN·Do not enter, read or collect passwords and do not invoke Computer
+Use·UI automation. When reverting approval, use `--disable-login` in the product installer as
+administrator confirmation.

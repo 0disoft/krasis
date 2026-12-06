@@ -109,10 +109,10 @@ procedures were used.
 
 ## Attended movement observation, 14:18:11Z
 
-The user reports the requested g356 movement trial seems acceptable ("괜찮은듯").
-Do not turn this into a quantified comparison or confirmation that all concurrent
-host work stopped. Paired collection `7e6830edf66d7d9d8b7632de14ebd6bf` is RECEIVED,
-with A support created 2026-10-19 14:18:11Z and B 14:18:10Z.
+The user reports the requested g356 movement trial seems acceptable ("seems okay"). Do not turn this into
+a quantified comparison or confirmation that all concurrent host work stopped. Paired collection
+`7e6830edf66d7d9d8b7632de14ebd6bf` is RECEIVED, with A support created 2026-10-19 14:18:11Z and B
+14:18:10Z.
 
 Filtering to exact source revision yields 12 matched handoff tags on both PCs,
 all ending ok. The retained movement profiles are around 14:17:33..14:17:53Z;

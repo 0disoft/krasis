@@ -1,35 +1,63 @@
-# ADR 0003: 단일 ordered peer transport와 bounded frame
+# ADR 0003: Use one ordered peer transport with bounded frames
 
-- 상태: Accepted
-- 책임자: cherr
+- Status: Accepted
+- Owner: cherr
 
-## 맥락
+## Context
 
-Krasis는 control lease, heartbeat와 입력 event의 의미 순서를 보존해야 한다. control과 input을 독립 연결로 먼저 나누면 서로 다른 연결의 장애와 재연결 순서를 다시 합치는 protocol이 추가된다. 반대로 크기 제한 없는 message나 payload까지 transport가 해석하면 입력 hot path와 보안 경계가 뒤섞인다.
+Krasis must preserve the semantic order of control leases, heartbeats, and input events. If control and
+input are first divided into independent connections, a protocol is added to recombine the failure and
+reconnection sequences of different connections. Conversely, if transport interprets a message or payload
+with no size limit, the input hot path and security boundary are mixed.
 
-## 결정
+## Decision
 
-- MVP peer session은 하나의 ordered byte stream을 사용한다.
-- 실제 네트워크 연결은 TLS 1.3 mutual authentication과 `krasis/1` ALPN 협상을 통과한 뒤에만 frame을 전달한다. transport는 검증된 leaf certificate의 SHA-256 fingerprint와 EKU 기반 `LISTENER`/`CONNECTOR` 역할을 `AuthenticatedPeerContext`로 고정해 session과 authorization policy에 전달한다. 인증서 발급, 사용자 pairing 확인, fingerprint allowlist와 revocation 방식은 별도 ADR 전까지 `UNDECIDED`다.
-- wire frame은 magic, protocol version, message kind, reserved flags와 payload length를 가진 고정 header 뒤에 opaque payload를 둔다.
-- payload는 최대 65,536 bytes다. 이 값은 작은 control/input message에 비해 충분한 여유를 두면서 peer가 선언하는 메모리 사용량을 제한하기 위한 초기 방어선이며, 실제 payload 측정 뒤 축소할 수 있다.
-- 정의되지 않은 version, message kind, flags, oversized payload와 truncated frame은 연결 오류다. 부분 frame을 추측하거나 재생하지 않는다.
-- `CONTROL`, `INPUT`, `HEARTBEAT` kind만 transport가 구분한다. payload serialization과 Windows input code mapping은 이 ADR에서 결정하지 않는다.
-- 한 session 안의 writer는 직렬화한다. 여러 goroutine이 같은 writer에 직접 frame을 섞어 쓰지 않는다.
+- MVP peer session uses one ordered byte stream.
+- The actual network connection delivers frames only after passing TLS 1.3 mutual authentication and
+  `krasis/1` ALPN negotiation. Transport fixes the SHA-256 fingerprint of the verified leaf certificate
+  and the `LISTENER`/`CONNECTOR` role based on EKU to `AuthenticatedPeerContext` and transmits it to the
+  session and authorization policy. Certificate issuance, user pairing confirmation, fingerprint
+  allowlist, and revocation methods are `UNDECIDED` until ADR.
+- A wire frame places an opaque payload after a fixed header with magic, protocol version, message kind,
+  reserved flags, and payload length.
+- The payload is up to 65,536 bytes. This value is an initial line of defense to limit the memory usage
+  declared by the peer while leaving enough room for the small control/input message, and can be reduced
+  after measuring the actual payload.
+- Undefined version, message kind, flags, oversized payload, and truncated frame are connection errors. Do
+  not guess or replay partial frames.
+- Only the `CONTROL`, `INPUT`, and `HEARTBEAT` types are distinguished by transport. Payload serialization
+  and Windows input code mapping are not determined by this ADR.
+- Writers within one session are serialized. Multiple goroutines do not mix frames directly on the same
+  writer.
 
-`INPUT` payload version 1은 session ID, epoch, sequence와 정규화 action을 big-endian binary로 담는다. session ID와 epoch는 각각 최대 255 bytes이며 payload는 정확한 길이만 허용한다. action kind와 field 조합, reserved field, zero sequence, trailing bytes가 유효하지 않으면 runtime에 전달하지 않는다.
+`INPUT` payload version 1 contains session ID, epoch, sequence and normalization action in big-endian
+binary. The session ID and epoch each have a maximum of 255 bytes, and the payload only allows the exact
+length. If the action kind and field combination, reserved field, zero sequence, and trailing bytes are
+invalid, it is not delivered to the runtime.
 
-`HEARTBEAT` payload version 1은 최대 255 bytes의 session ID만 담는다. peer wall-clock이나 timestamp는 전송하지 않고 수신측의 local observation time만 liveness에 사용한다.
+`HEARTBEAT` payload version 1 contains only a session ID of up to 255 bytes. Peer wall-clock or timestamp
+are not transmitted, and only the local observation time of the receiver is used for liveness.
 
-`CONTROL` payload version 2는 command kind, session ID, lease ID, epoch와 source boundary edge를 담는다. `LeaseRequest`만 필수 `LEFT` 또는 `RIGHT` edge를 포함하고 grant, reject와 revoke에는 edge가 없어야 한다. destination은 source의 `RIGHT` request를 local virtual desktop의 왼쪽 안쪽으로, source의 `LEFT` request를 오른쪽 안쪽으로 배치한 뒤에만 inbound lease와 grant를 확정한다. 정의되지 않은 edge code, command별 금지 field, 길이 불일치와 reserved field는 payload 오류다. version 1 control payload와의 호환은 출시 전 계약이므로 유지하지 않는다.
+`CONTROL` payload version 2 contains command kind, session ID, lease ID, epoch and source boundary edge.
+Only `LeaseRequest` is required to include `LEFT` or `RIGHT` edges, and grant, reject, and revoke must not
+have edges. The destination confirms the inbound lease and grant only after placing the source's `RIGHT`
+request to the inside left of the local virtual desktop and the source's `LEFT` request to the inside
+right. Undefined edge codes, prohibited fields for each command, length mismatch, and reserved fields are
+payload errors. Compatibility with version 1 control payload is not maintained as it is a pre-release
+contract.
 
-## 결과
+## Results
 
-control과 input 사이의 순서를 하나의 stream에서 설명할 수 있고 frame decode 전에 메모리 상한을 적용할 수 있다. 대신 대량 input이 heartbeat를 늦추는 head-of-line blocking 가능성이 남는다. 실제 두 기기 측정에서 이 문제가 확인될 때에만 독립 channel과 cross-channel epoch 규칙을 새 ADR로 도입한다.
+The order between control and input can be described in a single stream, and a memory upper limit can be
+applied before frame decoding. Instead, there remains the possibility of head-of-line blocking, where
+large inputs slow down the heartbeat. Only when this problem is confirmed in actual two-device
+measurements, independent channel and cross-channel epoch rules are introduced into the new ADR.
 
-`net.Pipe` loopback 검증은 framing과 순서를 증명하지만 TLS, Wi-Fi 장애, 방화벽, 지연 또는 packet loss를 증명하지 않는다.
+`net.Pipe` loopback verification verifies framing and sequencing, but does not verify TLS, Wi-Fi failures,
+firewalls, delays or packet loss.
 
-TLS loopback 검증은 양쪽 인증서 검증, TLS version과 ALPN을 증명한다. test 인증서는 메모리에서만 생성하며 제품 pairing과 certificate storage를 대신하지 않는다.
+TLS loopback verification verifies both certificates, TLS version and ALPN. The test certificate is
+created only in memory and does not replace product pairing and certificate storage.
 
-grant 전 destination cursor 이동의 prepare·commit·rollback 순서와 network write 실패 보상은
-ADR 0009가 이 결정의 후속 효과 계약으로 보완한다.
+The prepare·commit·rollback order of destination cursor movement before grant and network write failure
+compensation are supplemented by ADR 0009 with the subsequent effect contract of this decision.

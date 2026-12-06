@@ -1,37 +1,44 @@
-# ADR 0020: local return 뒤 retired inbound heartbeat를 drain한다
+# ADR 0020: Drain retired inbound heartbeats after local return
 
-- 상태: Accepted
-- 책임자: cherr
-- 범위: runtime local-return tombstone과 같은 session의 늦은 heartbeat
-- 후속 관계: ADR 0016의 input-only post-return drain을 heartbeat까지 보완한다
+- Status: Accepted
+- Owner: cherr
+- Scope: runtime local-return Late heartbeat of the same session as the tombstone.
+- Follow-up relationship: ADR complements the input-only post-return drain of 0016 up to heartbeat
 
-## 맥락
+## Context
 
-ADR 0016은 destination이 local return한 뒤 같은 retired inbound session의 늦은 input frame을 주입 없이
-drain한다. 그러나 이미 전송 중이던 heartbeat가 뒤늦게 도착하면 runtime이 `LOCAL`이라는 이유만으로
-liveness 오류가 됐고, 정상 return 직후 peer session failure와 불필요한 reconnect를 만들 수 있었다.
+ADR 0016 drains late input frames of the same retired inbound session without injection after the
+destination returns locally. However, if the heartbeat that was already being transmitted arrived late, a
+liveness error occurred just because the runtime was `LOCAL`, which could cause peer session failure and
+unnecessary reconnect immediately after normal return.
 
-## 결정
+## Decision
 
-- local return tombstone은 retired inbound session·epoch identity를 계속 보존한다.
-- `LOCAL`에서 exact retired inbound session의 늦은 heartbeat는 성공적으로 drain한다.
-- drain은 liveness를 재활성화하거나 deadline·last-observed state를 갱신하지 않고 runtime을 `LOCAL`로 유지한다.
-- 다른 session의 heartbeat, tombstone이 없는 `LOCAL` heartbeat와 identity 불일치는 계속 오류다.
-- 새 session activation은 기존 tombstone 규칙에 따라 fresh identity로만 가능하다.
+- The local return tombstone continues to preserve the retired inbound session·epoch identity.
+- In `LOCAL`, the late heartbeat of the exact retired inbound session is drained successfully.
+- drain keeps the runtime at `LOCAL` without reactivating liveness or updating the deadline/last-observed
+  state.
+- An identity mismatch between the heartbeat of another session and the `LOCAL` heartbeat without a
+  tombstone continues to be an error.
+- New session activation is only possible with fresh identity according to existing tombstone rules.
 
-## 결과
+## Results
 
-정상 return과 network에 남은 heartbeat의 순서 경쟁이 session failure로 승격되지 않는다. 반면 stale 또는
-다른 peer generation이 `LOCAL` runtime을 되살릴 수 없으므로 fail-closed 경계는 유지된다.
+Competition between normal returns and remaining heartbeats in the network is not promoted to session
+failure. On the other hand, the fail-closed boundary is maintained because stale or other peer generation
+cannot revive the `LOCAL` runtime.
 
-## 대안
+## Alternatives
 
-- 모든 `LOCAL` heartbeat 허용: stale session이 liveness를 오염시켜 기각한다.
-- 모든 `LOCAL` heartbeat 오류 유지: 정상 return마다 reconnect churn을 만들 수 있어 기각한다.
-- transport에서만 heartbeat 제거: 이미 수신 queue에 들어온 frame과 경쟁을 제거하지 못해 기각한다.
+- Allow all `LOCAL` heartbeats: stale sessions are rejected because they pollute liveness.
+- All `LOCAL` heartbeat errors are maintained: a reconnect churn can be created for each normal return, so
+  it is dismissed.
+- Heartbeat removal only in transport: Dismissed as it does not eliminate contention with frames already
+  in the receiving queue.
 
-## 검증 gate
+## Verification gate
 
-- exact retired session heartbeat는 성공하고 runtime은 `LOCAL`, liveness 비활성으로 남는다.
-- 다른 session heartbeat는 오류이며 runtime state를 바꾸지 않는다.
-- late input과 heartbeat가 섞여도 주입·재활성화·held input 잔류가 없어야 한다.
+- exact retired session heartbeat succeeds, runtime remains `LOCAL`, liveness inactive.
+- Any other session heartbeat is an error and does not change the runtime state.
+- Even if late input and heartbeat are mixed, there should be no injection, reactivation, or residual held
+  input.

@@ -1,29 +1,33 @@
-# ADR 0001: 상주 agent와 projection 분리
+# ADR 0001: Separate the resident agent from UI projections
 
-- 상태: Accepted
-- 책임자: cherr
+- Status: Accepted
+- Owner: cherr
 
-## 맥락
+## Context
 
-Krasis의 입력 처리는 GUI 수명, 렌더러 정지 또는 프론트엔드 도구 변경과 분리되어야 한다. 잘못된 종료는 단순 UI 오류가 아니라 사용자가 입력을 잃는 안전 문제다.
+Input processing in Krasis must be decoupled from GUI lifetimes, renderer stops, or frontend tool changes.
+An unexpected exit is a safety issue if it leaves the user without local input.
 
-## 결정
+## Decision
 
-- 사용자 세션에서 동작하는 상주 Go agent가 입력, 연결, 신원, 제어권과 복구를 소유한다.
-- CLI와 GUI는 agent의 로컬 API를 사용하는 projection이다. 현재 제품 GUI는 Go/Win32다.
-- Domain과 Application은 Win32와 UI framework에 의존하지 않는다.
-- 초기 저장소는 비공개 monorepo와 단일 Go module로 유지한다.
-- Windows service는 MVP에 두지 않는다.
+- A resident Go agent running in the user session owns input, connection, identity, control, and recovery.
+- CLI and GUI are projections that use the agent's local API. The current product GUI is Go/Win32.
+- The domain and application layers depend on neither Win32 nor a UI framework.
+- The initial repository is maintained as a private monorepo and a single Go module.
+- The original MVP does not include Windows services.
 
-## 결과
+## Consequences
 
-2026-09-14 정리: 사용자 요청으로 이미 구현한 native 제품 GUI를 계속 사용한다. Wails/Svelte로
-재작성하는 것 자체를 완료 조건으로 삼지 않는다. 원래의 agent/projection 소유권 경계는 유지하며,
-트레이·설정·접근성 등 남은 사용자 기능은 issue #15에서 추적한다.
+2026-09-14 Summary: Continue to use the native product GUI that has already been implemented at user
+request. Rewriting to Wails/Svelte itself is not considered a completion condition. The original
+agent/projection ownership boundaries are maintained, and remaining user features such as tray, settings,
+and accessibility are tracked in issue #15.
 
-UI를 교체하거나 닫아도 입력 안전 계약은 유지된다. 대신 agent, local API와 projection 사이의 버전 계약과 단일 인스턴스 lifecycle을 명시적으로 관리해야 한다.
+The input safety contract is maintained even if the UI is replaced or closed. Instead, you must explicitly
+manage the version contract and single instance lifecycle between agent, local API, and projection.
 
-## 보류
+## Deferred
 
-Phase 0 lab의 crash guard process와 IPC 순서는 ADR 0004에서 결정했다. 정식 제품의 process
-수, 설치 범위, single-instance와 updater 경계는 여전히 Phase 0 이후 결정한다.
+ADR 0004 defines the Phase 0 lab crash guard process and IPC ordering. Decisions about the official
+product's process count, installation scope, single-instance ownership, and update boundaries are deferred
+until after Phase 0.

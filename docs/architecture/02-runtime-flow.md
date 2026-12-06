@@ -1,25 +1,25 @@
-# 런타임 흐름
+# Runtime flow
 
-- 상태: Draft
+- Status: Draft
 
-## 시작
+## Start
 
-1. 단일 agent 인스턴스가 로컬 신원, 신뢰 peer와 설정을 읽는다.
-2. Windows 또는 Linux X11 입력 adapter와 로컬 projection API를 시작한다.
-3. 연결이 없거나 peer 인증이 끝나지 않으면 `LOCAL`을 유지한다.
+1. A single agent instance reads local identity, trusted peers, and settings.
+2. Start the Windows or Linux X11 input adapter and local projection API.
+3. If there is no connection or peer authentication is not completed, `LOCAL` is maintained.
 
-Linux X11 사용자 세션 백엔드는 [ADR 0073](../adr/0073-linux-x11-user-session-backend.md)을
-따른다. 연결·PIN·리스·입력 ACK 순서는 Windows와 같으며 native I/O만 플랫폼별로 선택한다.
-Linux 에이전트는 XDG 경로와 사용자별 단일 인스턴스를 사용하고, 독립 crashguard가
-누름 상태를 복구한다. native Wayland는 X11 성공으로 대체하지 않는다.
+Linux X11 user session backend follows [ADR 0073](../adr/0073-linux-x11-user-session-backend.md). The connection, PIN, lease, and input ACK sequence is the same as on Windows. Only native I/O is
+selected per platform. The Linux agent uses XDG paths and one instance per user. An independent crash
+guard recovers held input. Successful X11 validation does not establish native Wayland support.
 
-g478의 상대 관리 창 열기는 에이전트와 실행 기록의 generation/revision을 함께
-확인한다. 불일치하면 로컬 peer-update staging에서 정확히 같은 빌드만 전체 검증하고
-실행한다. 수신 권한은 실행 직전에 다시 확인하며, 메타데이터·EXE의 쓰기/교체와
-폴더 이름 변경을 실행 완료까지 차단한다. 새 UI는 기존 인계·시작 성공 등록을 거치며,
-이전 버전 창의 준비 보고로 현재 창의 `window_ready`를 대신하지 않는다.
+When g478 opens the peer's management window, it checks the agent and the generation and revision in the
+launch record. If there is a mismatch, only the exact same build is fully verified and executed in the local
+peer-update staging. Receiving permissions are checked again immediately before execution, and
+metadata/EXE writing/replacement and folder name changes are blocked until execution is complete. The new
+UI goes through the existing handover and startup success registration, and does not replace the current
+window's `window_ready` due to the preparation report of the previous version of the window.
 
-## 경계 전환
+## Screen-edge handoff
 
 g548 separates fresh login admission from diagnostic file persistence. The
 serialized console reader publishes an immutable, bounded latest observation;
@@ -98,7 +98,7 @@ not measured by the installation/self duration. Numeric diagnostics neither
 authorize input nor certify native retirement; malformed framing still rejects
 startup. Fixed login and direct/portable fixture protocols are unchanged.
 
-For ordinary protected input, the installed service verifies the executable
+For ordinary Protected Input, the installed service verifies the executable
 with SHA-256 and keeps its write/delete-excluding file handle for the service
 lifetime. It duplicates that handle into the exact prepared console process
 after checking the control pipe's client PID. The console checks the pipe owner
@@ -144,93 +144,118 @@ shared builder and installation pins. The fixed 3s candidate expiry, three-proce
 job, one active plus one speculative set, native proof slots, fresh input proofs
 and no-replay policy remain unchanged. There is no periodic idle refresh.
 
-1. Windows adapter가 경계 의도를 감지한다.
-2. Application이 destination 연결, 세션과 제어권 가능 여부를 확인한다.
-3. destination이 수신 준비를 확인한다.
-4. source가 `OUTBOUND_ACTIVE`, destination이 `INBOUND_ACTIVE`가 된 뒤 입력 전달을 시작한다.
-5. 반대 경계 전환은 같은 절차로 새 제어권을 만든다.
+1. The Windows adapter detects the boundary intent.
+2. The application checks whether the destination connection, session, and control rights are available.
+3. Confirms that the destination is ready to receive.
+4. After the source becomes `OUTBOUND_ACTIVE` and the destination becomes `INBOUND_ACTIVE`, input delivery
+   begins.
+5. A reverse boundary transition creates a new control using the same procedure.
 
-destination의 cursor entry는 return detector arm 뒤 `PrepareEntry`로 이동 전 좌표와 실제 entry 좌표를
-기억한다. inbound runtime grant와 grant frame write가 모두 성공해야 `CommitEntry`한다. 그 전에 실패하면
-취소를 상속하지 않는 bounded cleanup에서 `RollbackEntry`를 호출하며, 현재 cursor가 확인된 entry 좌표에
-그대로 있을 때만 이전 좌표로 복원한다. 이미 움직인 cursor는 오래된 snapshot으로 덮어쓰지 않는다.
+The destination's cursor entry remembers the coordinates before moving to `PrepareEntry` behind the return
+detector arm and the actual entry coordinates. `CommitEntry` must be successful when both inbound runtime
+grant and grant frame write are successful. If it fails before then, `RollbackEntry` is called in bounded
+cleanup that does not inherit cancellation, and the previous coordinates are restored only if the current
+cursor remains at the confirmed entry coordinates. Cursors that have already been moved will not be
+overwritten by old snapshots.
 
-g544부터 수평 경계를 넘는 순간의 세로 위치는 `EdgeHeight`로 전달한다. `0`은 좌표 정보 없음,
-`1..65536`은 화면 위끝부터 아래끝까지의 정규화 비율이다. 목적지의 해상도·DPI가 달라도
-`top + round((heightAnchor-1)*(screenHeight-1)/65535)`로 변환한다. Windows는 기존 hook 좌표의
-X/Y를 하나의 atomic snapshot으로 유지하고, Linux는 기존 X11 위치 표본을 사용한다. 이동마다
-커서 조회나 RPC를 추가하지 않으며, 준비 힌트에는 좌표·리스 권한을 넣지 않는다.
+Starting from g544, the vertical position at the moment of crossing the horizontal boundary is transmitted
+as `EdgeHeight`. `0` has no coordinate information, and `1..65536` is the normalized ratio from the top to
+the bottom of the screen. Even if the resolution and DPI of the destination are different, it is converted
+to `top + round((heightAnchor-1)*(screenHeight-1)/65535)`. Windows maintains X/Y of the existing hook
+coordinates as an atomic snapshot, and Linux uses the existing X11 location sample. No cursor inquiry or
+RPC is added for each movement, and coordinates and lease permissions are not included in the preparation
+hint.
 
-양쪽 product endpoint가 `krasis/1.height` ALPN을 협상한 경우에만 lease request/revoke의
-control v5에 4-byte 높이 필드를 보낸다. 이전 피어는 `krasis/1.prepare` 또는 `krasis/1`로
-협상해 기존 v3 리스 형식을 사용한다. 준비 힌트 v4는 그대로다. 잘린 payload, 범위 밖 높이와
-다른 명령의 높이는 거절한다. 좌표가 없는 기존 요청은 기존 중앙 배치·복귀 동작을 유지한다.
+Only when both product endpoints negotiate the `krasis/1.height` ALPN, the 4-byte height field is sent to
+control v5 of lease request/revoke. Previous peers use the existing v3 lease format by negotiating with
+`krasis/1.prepare` or `krasis/1`. Preparation hint v4 remains the same. Truncated payloads, out-of-range
+heights, and other command heights are rejected. Existing requests without coordinates maintain the
+existing central placement and return operation.
 
-자연 복귀는 수신측이 경계에 도달한 현재 Y를 revoke에 담는다. 출발측은 정확한 outbound
-session/lease/epoch를 확인한 뒤 기존 캡처 비활성화 명령 안에서 세로 위치만 바꾼다. Windows
-위치 변경은 같은 보호 워커·native desktop owner에서 수행하며 추가 RPC가 없다. stale/inbound
-revoke, abort, planned retirement, shutdown과 데스크톱 교체에는 위치를 적용하지 않는다.
-높이는 표시용 메타데이터이며 리스 인증, 입력 검증과 cursor entry rollback을 대체하지 않는다.
+In natural reversion, the receiver puts the current Y that has reached the boundary into revoke. After
+checking the exact outbound session/lease/epoch, the starting side only changes the vertical position
+within the existing capture deactivation command. Windows location changes are performed by the same
+protected worker/native desktop owner, and there is no additional RPC. stale/inbound Location is not
+applied to revoke, abort, planned retirement, shutdown, and desktop replacement. Height is metadata for
+display purposes only and does not replace lease authentication, input validation, or cursor entry
+rollback.
 
-g545는 이 선택적 capability를 product disconnect wrapper → supervisor wrapper → session
-evidence wrapper 전체에서 보존한다. 각 래퍼는 실제 하위 연결의 협상 결과를 전달하며, 메서드가
-없는 이전 연결이나 false 응답을 true로 승격하지 않는다. g544는 앞의 두 래퍼에서 이 전달이
-누락돼 최신 피어끼리도 높이 없는 v3 메시지로 되돌아갔다. 회귀 검증은 helper만 호출하는 대신
-실제 `RunSession`과 supervisor wrapper를 지나 기록된 lease request의 높이까지 확인한다.
+g545 preserves this optional capability throughout product disconnect wrapper → supervisor wrapper →
+session evidence wrapper. Each wrapper carries the negotiation result of the actual child connection, and
+does not promote a previous connection without a method or a false response to true. g544 missed this
+delivery in the previous two wrappers, so even the latest peers reverted to v3 messages without height.
+Instead of calling only the helper, regression verification checks the height of the lease request
+recorded after passing through the actual `RunSession` and supervisor wrapper.
 
-제어권 반환 시 destination의 커서 숨김은 네이티브 소유 스레드의 같은 메시지 큐에 snapshot과 show를
-순서대로 게시한다. show는 revoke 전송 성공 후에만 게시한다. peer 스레드는 snapshot을 기다리지 않으며,
-20ms 지연만으로 숨김 요청을 버리지 않는다. 최신 요청 ID, 입력 generation, 현재 데스크톱과 좌표를
-확인하므로 이전 요청이나 반환 중 실제 입력은 뒤늦게 커서를 숨길 수 없다. 이미 숨긴 경계 좌표와 같은
-이동 보고는 숨김을 유지하며, 좌표가 달라진 이동·클릭·휠·키 입력 또는 새 진입은 커서를 복원한다.
-태그된 동일 좌표 보고는 네이티브 처리를 하지 않으므로 데스크톱 조회도 추가하지 않는다.
-같은 좌표의 이동 보고가 snapshot과 show 사이에 도착한 경우에도, 현재 generation의 유효한
-snapshot이 이미 있으면 대기 중인 숨김을 유지한다. snapshot 이전의 입력, 좌표 변경, 클릭·키 입력과
-교체된 snapshot은 계속 대기 중인 숨김을 취소한다.
+When control is returned, cursor hiding of destination posts snapshot and show to the same message queue
+of the native owning thread, in that order. show only posts after the revoke transmission is successful.
+The peer thread does not wait for the snapshot, and does not abandon the hidden request just for the 20ms
+delay. The latest request ID, input generation, checks the current desktop and coordinates, so the actual
+input during the previous request or return cannot hide the cursor later. Movement reports, such as
+already hidden boundary coordinates, remain hidden, and movements, clicks, wheel, keystrokes or new
+entries with different coordinates restore the cursor. Tagged co-ordinate reporting does not perform
+native processing and therefore does not add desktop hits. Even if a movement report of the same
+coordinates arrives between snapshot and show, if there is already a valid snapshot of the current
+generation, the pending hide is maintained. Input, coordinate change, click/key input and replaced
+snapshot before the snapshot cancel the pending hiding.
 
-보호 캡처의 실행·경계 인증은 서비스와 에이전트의 독립적인 읽기 전용 증명을 같은 1초 예산에서
-병렬 조회한다. 두 호출이 모두 반환하고 모두 성공해야 실행한다. 매번 새 증명을 얻으며, 실패한
-증명이나 만료 뒤 남은 네이티브 조회의 자원 소유권·동시 실행 상한·생존 확인용 예약 슬롯은 유지한다.
+Protection Capture's execution/boundary authentication queries independent read-only certificates of
+services and agents in parallel within the same 1 second budget. Both calls must return and both succeed
+to execute. A new proof is obtained each time, and reserved slots for resource ownership, concurrent
+execution limit, and survival verification of native queries remaining after a failed proof or expiration
+are maintained.
 
-보호 캡처의 명령 데스크톱이 실행 직전 새 권한 확인을 마쳤다면, 그 명령의 OS 스레드와
-콜백 안에서 캡처 한 번만 추가 사전 조회를 생략한다. 표식은 콜백 반환 시 제거하고,
-취소·다른 스레드·두 번째 사용·보관한 activation의 후속 호출에는 적용하지 않는다.
-캡처 소유 스레드의 데스크톱 유효성 검사와 활성화 후 새 권한 확인은 그대로 수행한다.
-사용자 지정 경계·화면 배치 검사는 활성화 전후 모두 유지하며 권한 증명을 캐시하지 않는다.
+If the command desktop of a protected capture has completed checking for new permissions just before
+execution, the additional preflight check is skipped only once in the capture within the command's OS
+thread and callback. The marker is removed when the callback returns, and is not applied to subsequent
+calls to cancellation, other threads, second use, or saved activation. Desktop validation of the capture
+owning thread and confirmation of new permissions after activation are performed as is. Custom border and
+screen placement checks are maintained both before and after activation and do not cache permission
+proofs.
 
-g482의 보호 캡처는 억제가 시작된 뒤 발생한 입력을 기존 bounded/coalescing 큐에 보관한다.
-네이티브 활성화와 사후 권한 검사가 성공하고 실제 완료 ACK를 파이프에 쓴 뒤에만 송신자를 푼다.
-대기 중인 입력은 활성화의 인증 조회나 응답 파이프를 차지하지 않는다. 각 입력의 새 권한 확인과
-송신 직전 generation 재검사는 유지하며, 실패·취소·교체된 activation은 입력을 방출하지 않는다.
-이 대기는 입력 콜백이나 heartbeat 응답을 막지 않고 기존 큐의 크기·이동 합산·키/버튼 순서를 유지한다.
+The g482's protected capture stores input that occurs after suppression begins in the existing
+bounded/coalescing queue. The sender is released only after the native activation and post-authorization
+checks are successful and the actual completion ACK is written to the pipe. Queued input does not occupy
+the activation's authentication query or response pipe. Checking the new permissions of each input and
+rechecking the generation immediately before transmission are maintained, and failed, canceled, or
+replaced activations do not emit input. This wait does not block input callbacks or heartbeat responses
+and preserves the existing queue size, movement sums, and key/button order.
 
-사전 준비 힌트는 semantic coordinator를 통과해도 TLS의 별도 전송 게이트에서 대기할 수 있다.
-g483은 transport가 `admission` 단계의 취소·만료로 명시한 미전송 힌트만 폐기하고 세션을 유지한다.
-같은 힌트를 재전송하거나 입력 권한을 부여하지 않는다. 전송 시작 여부가 불명확한 오류,
-deadline 설정 실패와 실제 TLS 쓰기 실패는 계속 연결을 종료하며 부분 전송을 숨기지 않는다.
+Pre-preparation hints can wait at a separate transmission gate in TLS even if they pass through the
+semantic coordinator. g483 discards only untransmitted hints specified by transport as
+cancellation/expiration of the `admission` stage and maintains the session. Do not resend the same hint or
+grant input permission. Errors where it is unclear whether transmission has started, failure to set
+deadline, and failure to actually write TLS continue to terminate the connection and do not hide partial
+transmission.
 
-g484의 입력 워커 heartbeat는 전송 잠금 밖의 별도 maintenance 조회에서 새 프로세스 생존 증명을
-확인한다. 아직 전송하지 않은 조회는 1초에 중단하며, 네이티브 조회 핸들은 기존 bounded owner가
-완료까지 보유한다. 조회 만료만으로 입력 채널을 폐기하지 않으며 실제 입력의 새 권한·presence
-확인과 경쟁하지 않는다. 전송 직전에 잠금 안에서 채널 폐기·리스 만료와 최근 ACK를 다시 확인한다.
-조회와 전송을 합친 기존 2초 제한은 늘리지 않는다. 전송한 요청의 ACK 유실·불일치, 확인된 소유자
-실패와 입력 권한 실패는 계속 세션 종료 대상이며, heartbeat로 입력 권한이나 리스 시간을 연장하지 않는다.
+g484's input worker heartbeat checks for proof of new process survival in a separate maintenance query
+outside of the transport lock. Queries that have not yet been sent are stopped in 1 second, and the
+native query handle is held by the existing bounded owner until completion. Input channels are not
+discarded simply because the query expires, and they do not compete with new authority/presence checks of
+actual input. Immediately before transmission, channel disposal, lease expiration, and recent ACK are
+rechecked within the lock. The existing 2 second limit for viewing and transmission combined will not be
+increased. ACK loss or mismatch of the transmitted request, confirmed owner failure, and input permission
+failure are still subject to session termination, and the input permission or lease time is not extended
+by heartbeat.
 
-g489는 일치하는 성공 ACK의 요청 전송 시작 시각을 최근 생존 확인의 기준으로 보관한다.
-워커는 ACK를 쓴 직후 idle 기한을 갱신할 수 있으므로, 에이전트가 늦게 ACK를 처리한 시각은
-워커 기한의 기준으로 사용할 수 없다. 요청 시작부터 250ms 이상 지났으면 유지용 heartbeat를
-생략하지 않는다. 빠른 ACK의 중복 전송 생략, 잠금 전후 재검사, 기존 2초 idle 기한과 리스 만료는
-유지하며 실패·불일치·유실 ACK는 이 시각을 갱신하지 않는다.
+g489 stores the request transmission start time of the matching success ACK as the standard for recent
+survival confirmation. Since the worker can update the idle deadline immediately after writing the ACK,
+the time when the agent processed the ACK late cannot be used as the standard for the worker deadline. If
+more than 250ms has passed since the start of the request, the maintenance heartbeat is not omitted.
+Omitting duplicate transmission of fast ACKs, rechecking before and after locking, existing 2 second idle
+deadline and lease expiration are maintained, and this time is not updated for failed, inconsistent, or
+lost ACKs.
 
-g496의 보호 캡처 보조 감시는 전체 4개 조회 슬롯 중 제한된 3개만 사용한다.
-실제 전송된 heartbeat의 서비스·에이전트 생존 확인용 1개 슬롯은 보조 감시가
-차지하지 않는다. 보조 감시가 네이티브 조회를 시작하기 전에 capacity 기한을
-소진한 경우만 그 표본을 버린다. 성공·ACK·수명 갱신으로 기록하지 않으며,
-조회가 시작된 뒤의 만료, 소유자 거부, 채널 종료와 혼합 오류는 계속 실패한다.
-실제 명령의 권한 검사·수신 기한과 네이티브 조회 완료까지의 핸들 보유는 유지한다.
-콜백 진행 감시 오류와 구체적인 hook/raw/window/desktop 종료 오류가 함께 있으면
-최종 보고에는 후자의 닫힌 operation 코드와 그 오류 가지의 Windows 코드를 남긴다.
-진행 감시 오류 자체와 복구 여부 판단은 원래 error tree에 그대로 유지한다.
+The protection capture auxiliary monitoring of g496 uses only a limited number of 3 inquiry slots out of
+the total 4 inquiry slots. The 1 slots for checking the service/agent survival of the actually transmitted
+heartbeat are not occupied by auxiliary monitoring. A sample is discarded only if the secondary monitor
+exhausts its capacity before starting the native query. It is not recorded as a success·ACK·lifetime
+update, and after the query starts, expiration, owner rejection, channel termination and mixed errors
+continue to fail. The deadline for checking/receiving the authority of the actual command and the handle
+retention until completion of the native query are maintained. If a callback progress monitoring error and
+a specific hook/raw/window/desktop termination error are present together, the closed operation code of
+the latter and the Windows code of the error branch are left in the final report. The progress monitoring
+error itself and the determination of whether or not to recover are kept in the original error tree.
 
 The source watchdog also owns a separate per-channel query lane. Reserving global
 capacity alone does not prevent a mandatory heartbeat from waiting behind the
@@ -240,207 +265,413 @@ and retain the existing one-second deadline. Close, cancellation and final sourc
 retirement include all four lanes and retain native handles until every submitted
 query actually returns. No input authority, idle deadline or process limit changes.
 
-입력 워커가 READY 전에 종료하면 서비스는 READY와 최종 보고를 구별한다. 입력 처리 횟수·복구
-저널이 비어 있고, 네이티브 소유자와 정확한 Job/process의 정리가 모두 확인된 보고만 에이전트에
-전달한다. 에이전트는 이를 입력 허가로 쓰지 않고 해당 리스를 거절한다. 보고 유실·절단·다른 워커
-종류·복구 불확실성은 계속 실패 처리한다. 준비된 미바인딩 자식도 최종 보고 전 정리를 완료해야 한다.
+If the input worker terminates before READY, the service distinguishes between READY and FINAL reporting.
+Only reports in which the input processing count/recovery journal is empty and the native owner and
+correct Job/process have been confirmed are forwarded to the agent. The agent does not use this as an
+input permission and rejects the lease. Report loss, amputation, different worker types, and recovery
+uncertainty continue to be treated as failures. Prepared unbound children must also be cleaned up before
+final reporting.
 
-입력 네이티브 워커의 시작과 수동 커서 프레젠테이션도 `authorizeWorkerOwners`에서 서비스·에이전트의
-새 증명을 같은 1초 이내에서 병렬 조회한다. 호출자·리스의 더 짧은 제한 시간이 우선하며, 두 호출을
-모두 합류하고 성공한 뒤에만 워커를 시작한다. 한쪽 실패·취소·만료는 계속 실행을 거절하고,
-진행 중인 네이티브 조회의 핸들은 해당 조회가 끝날 때까지 기존 소유자가 유지한다.
+The startup of the input native worker and the manual cursor presentation also parallelly query the new
+proof of the service/agent in `authorizeWorkerOwners` within the same 1 second. The shorter timeout of
+the caller and lease takes precedence, and the worker is started only after both calls have joined and
+succeeded. Failure, cancellation, or expiration on one side will continue to refuse execution, and the
+handle of the native query in progress will be maintained by the existing owner until the query is
+completed.
 
-입력 서비스는 요청 수락 전후에 완료된 준비 작업만 비차단 회수한다. 요청 대기 중 워커가
-완성·만료됐더라도 다음 인증된 준비 힌트를 처리하기 전에 회수하므로, 완료된 builder가
-교체 준비를 막지 않는다. 미완료 작업은 실제 리스 입장 때 합류하며, 정리 실패는 인증된
-채널도 닫고 복구 실패로 전파한다. g490은 준비 후보 수명을 3초로 둬 2.1초 힌트 갱신 간격보다 길게 유지한다. 새 힌트를 받아도 후보 수명이 750ms 이상 남으면 교체하지 않는다. 원래 만료 타이머를 연장하거나 유휴 중 주기적으로 준비하지 않는다.
+The input service non-blockingly reclaims only the preparation work completed before or after accepting
+the request. Even if a worker is completed or expired while waiting for a request, it is recovered before
+processing the next authenticated preparation hint, so a completed builder does not block replacement
+preparation. Incomplete tasks are joined upon actual lease entry, and cleanup failures also close the
+authenticated channel and propagate as a recovery failure. g490 sets the ready candidate lifetime to 3
+seconds and keeps it longer than the hint update interval of 2.1 second. Even if a new hint is received,
+if the candidate life remaining is more than 750ms, it is not replaced. Do not extend the original
+expiration timer or prepare periodically while idle.
 
-입력 또는 수동 커서 리스의 실제 READY를 에이전트에 전달한 뒤, 다음 입력용 unbound 세트를
-최대 하나만 비동기로 준비한다. 활성 입력 시간과 콘솔·네이티브 input/release 준비를 겹치되,
-예비 세트에는 현재 리스·epoch·에이전트 핸들·입력 journal을 전달하지 않는다. 활성 세트와
-예비 세트는 각각 별도 3-process Job에 속하며, 합계 최대 6개 프로세스가 일시적으로 존재한다.
-g491은 startup 진단의 prepared-age 상한도 3초 수명과 맞춘다. 2~3초 된 정상 후보의 상세 계측이
-이전 2초 검사 때문에 빠지지 않으며, 만료된 진단은 계속 버리고 리스 승인이나 입력 권한에 쓰지 않는다.
-예비 후보가 3초 뒤 만료돼도 활성 리스 중 주기적으로 재생성하지 않는다. 정상 입력 종료와
-정확한 기존 owner 정리가 끝나면 완료된 준비 결과를 회수하고, 살아 있는 후보는 재사용하며
-만료된 후보는 종료 확인 후 한 번 교체한다. 미완료 builder는 그대로 다음 요청 인증과 겹치고,
-예비 세트의 정리 실패는 다음 입장을 차단한다. 첫 진입·긴 유휴 후 생성 비용은 여전히 남는다.
+After passing the actual READY of the input or manual cursor lease to the agent, at most one unbound set
+for the next input is prepared asynchronously. Overlaps active input time with console/native
+input/release preparation, but does not pass current lease, epoch, agent handle, or input journal to the
+spare set. The active set and spare set each belong to a separate 3-process Job, and a total of up to 6
+processes temporarily exist. g491 matches the prepared-age upper limit of startup diagnosis with the
+lifespan of 3 seconds. Detailed measurements of normal candidates that are 2~3 seconds old will not be
+missed due to previous 2 second inspections, and expired diagnostics will continue to be discarded and not
+used for lease approval or input authority. Even if the reserve candidate expires after 3 seconds, it will
+not be periodically regenerated during the active lease. Once normal input is completed and the correct
+existing owner is cleaned up, the completed preparation results are retrieved, live candidates are reused,
+and expired candidates are replaced once after confirmation of completion. Incomplete builders overlap
+with the next request authentication, and failure to clean up the preliminary set blocks the next entry.
+After initial entry and long idle times, creation costs still remain.
 
-상태 변경은 `internal/control` transition table에서만 결정한다. table이 반환한 effect는 Application이 순서대로 실행하고 성공 또는 실패 event를 다시 상태 머신에 넣는다. 현재 구현은 순수 transition core, authenticated peer transport, Raw Input과 low-level hook을 결합한 Win32 source, `SendInput` 기반 Win32 destination adapter를 포함한다.
+State changes are determined only in the `internal/control` transition table. The effects returned by the
+table are executed by the application in order, and success or failure events are returned to the state
+machine. The current implementation includes a pure transition core, authenticated peer transport, a Win32
+source combining raw input and low-level hooks, and a `SendInput`-based Win32 destination adapter.
 
-활성 inbound lease에서 받은 입력은 실행 전에 `InputStream` gate를 통과한다. session, epoch 또는 정확한 다음 sequence가 하나라도 맞지 않으면 해당 payload를 실행하지 않고 `FAULT_DETECTED` cleanup으로 넘긴다. stream과 lease의 session이 서로 다르거나 non-local 상태에서 lease 방향과 맞지 않는 입력을 받은 경우도 동일하게 fail-safe 처리한다. 재연결은 새 session과 epoch, sequence `1`에서 시작한다.
+Input received from the active inbound lease passes through the `InputStream` gate before execution. If
+the session, epoch, or even the exact next sequence does not match, the payload is not executed and goes
+to `FAULT_DETECTED` cleanup. Even if the streams and lease sessions are different or input that does not
+match the lease direction is received in a non-local state, the same fail-safe processing is performed.
+Reconnection starts at a new session and epoch, sequence `1`.
 
-Application coordinator는 transition이 반환한 effect를 순서대로 실행한다. 한 effect가 실패해도 같은 cleanup 묶음의 나머지 effect는 계속 시도한다. activation 또는 cleanup effect 실패는 `FAULT_DETECTED`로 환류하고, `ReleaseAll`이 성공하면 `RELEASE_ALL_SUCCEEDED`를 적용해 `LOCAL`까지 수렴한다. `RESUME_LOCAL`이 실패하면 같은 호출에서 무한 반복하지 않고 `RELEASE_ALL_FAILED`를 적용해 `FAULT`와 복구 상태를 유지한다.
+The application coordinator executes the effects returned by the transition in order. If one effect fails,
+the remaining effects in the same cleanup bundle continue to be tried. If the activation or cleanup effect
+fails, it returns to `FAULT_DETECTED`, and if `ReleaseAll` succeeds, `RELEASE_ALL_SUCCEEDED` is applied
+and converges to `LOCAL`. If `RESUME_LOCAL` fails, `RELEASE_ALL_FAILED` is applied to maintain the
+recovery state with `FAULT` without infinite repetition in the same call.
 
-heartbeat deadline은 caller가 제공한다. 만료된 현재-session liveness는 위 coordinator에 `FAULT_DETECTED`를 전달하며, 아직 살아 있는 session에는 state나 effect를 만들지 않는다. session 불일치, 시간이 뒤로 이동함, 잘못된 timeout처럼 liveness 판정을 신뢰할 수 없는 경우도 active lease를 유지하지 않고 같은 cleanup 경로로 보낸다.
-수신 heartbeat는 coordinator를 획득한 뒤 읽은 local observation으로 기존 deadline을 먼저 검사한다. 이미 timeout에 도달한 session은 늦은 frame으로 갱신하거나 수신 evidence에 넣지 않고 held input을 해제한 뒤 `LOCAL`로 수렴한다.
+The heartbeat deadline is provided by the caller. Expired current-session liveness passes `FAULT_DETECTED`
+to the above coordinator, and does not create state or effects on sessions that are still alive. Even in
+cases where the liveness judgment is unreliable, such as session mismatch, time moving backwards, or
+incorrect timeout, the active lease is not maintained and is sent to the same cleanup path. The receiving
+heartbeat first checks the existing deadline with local observations read after obtaining the coordinator.
+Sessions that have already reached the timeout are not updated to a late frame or included in the received
+evidence, but the held input is released and converged to `LOCAL`.
 
-ADR 0071에 따라 현재 inbound 입력도 action·session·epoch·sequence 검증과 주입 성공 뒤 liveness를 갱신한다. runtime owner 획득 후 기존 deadline을 먼저 검사하고, 주입 시작 전의 로컬 관찰 시각을 보존해 느린 주입 완료로 새 예산을 얻지 않는다. atomic lease watchdog도 같은 주입 시작 전 monotonic 시각을 사용한다. invalid·expired·실패 입력과 retired drain은 생존 근거가 아니다.
+According to ADR 0071, the liveness of the current inbound input is also updated after verification of
+action·session·epoch·sequence and successful injection. After acquiring the runtime owner, the existing
+deadline is first checked, and the local observation time before the injection starts is preserved to
+avoid obtaining a new budget due to slow injection completion. The atomic lease watchdog also uses the
+same monotonic time before injection starts. Invalid·expired·failed input and retired drain are not
+survival grounds.
 
-destination의 local return tombstone과 exact하게 일치하는 retired inbound session의 늦은 heartbeat는
-`LOCAL`에서 오류로 승격하지 않고 drain한다. 이 drain은 liveness를 다시 활성화하거나 observation을
-갱신하지 않으며 runtime은 `LOCAL`로 남는다. 다른 session의 heartbeat와 tombstone identity 불일치는
-계속 오류로 처리해 stale session이 local runtime을 되살리지 못하게 한다.
+A late heartbeat from a retired inbound session that exactly matches the destination's local return
+tombstone is drained rather than promoted to an error in `LOCAL`. This drain does not re-enable liveness
+or update observations and the runtime remains `LOCAL`. Inconsistencies between the heartbeat and
+tombstone identity of other sessions are continuously treated as errors, preventing stale sessions from
+reviving the local runtime.
 
-## 장애와 종료
+## Failures and Terminations
 
-1. 추가 입력 억제와 전달을 중단한다.
-2. 활성 lease를 폐기한다.
-3. destination의 `PressedState`에 대해 `ReleaseAll`을 수행한다.
-4. 입력 adapter와 연결을 닫는다.
-5. 양쪽 상태를 `LOCAL`로 만든다.
+1. Stops suppressing and forwarding further input.
+2. Revokes an active lease.
+3. Perform `ReleaseAll` for `PressedState` of destination.
+4. Close the connection with the input adapter.
+5. Make both states `LOCAL`.
 
-순서를 확정할 수 없는 연결 복구에서는 미전달 입력을 재생하지 않는다. GUI 종료는 agent 종료와 같은 뜻이 아니며, agent 종료 요청은 위 안전 종료 절차를 반드시 거친다.
+In connection recovery where the order cannot be determined, undelivered input is not played. GUI
+termination is not the same as agent termination, and agent termination requests must go through the above
+safe termination procedure.
 
-Phase 0 `agent-session`의 process owner는 숨겨진 top-level window의 Windows lifecycle monitor,
-connection source와 crash guard를 함께 소유한다. suspend, resume, session lock·disconnect, logoff,
-shutdown과 display change의 첫 event는 terminal cancellation이며 기존 session을 resume하지 않는다.
-supervisor cleanup이 끝난 뒤 source, crash guard, monitor 순으로 닫고 다음 실행에서 diagnostics와
-명시적 rearm을 다시 수행한다. monitor 자체의 예기치 않은 종료도 fail-closed failure다.
+The process owner of Phase 0 `agent-session` also owns the Windows lifecycle monitor, connection source,
+and crash guard of the hidden top-level window. The first event of suspend, resume, session
+lock/disconnect, logoff, shutdown, and display change is terminal cancellation and does not resume the
+existing session. After supervisor cleanup is completed, close source, crash guard, and monitor in that
+order and perform diagnostics and explicit rearm again on the next run. Unexpected termination of the
+monitor itself is also a fail-closed failure.
 
-현재 Application 구현은 in-memory snapshot과 injected adapter port를 대상으로 한다. `SessionRuntime`은 lease transition, input sequence 승인, pressed-state 변경, 실제 key/button 주입과 주입 실패 cleanup을 하나의 직렬 임계구역에서 수행한다. heartbeat 관찰과 만료 판정도 같은 owner를 거친다.
+The current application implementation targets in-memory snapshot and injected adapter port.
+`SessionRuntime` performs lease transition, input sequence approval, pressed-state change, actual
+key/button injection, and injection failure cleanup in one serial critical section. Heartbeat observation
+and expiration determination also go through the same owner.
 
-정규화된 pointer move와 wheel action도 같은 sequence와 owner 경계를 통과한다. action 형식 오류나 adapter 주입 실패는 해당 payload를 재생하지 않고 session fault cleanup으로 수렴한다.
+Normalized pointer moves and wheel actions also pass through the same sequence and owner boundaries.
+Action format errors or adapter injection failures do not replay the payload and converge to a session
+fault cleanup.
 
-Win32 destination adapter는 keyboard scan-code down/up, left/right/middle/X1/X2 button down/up, relative pointer move와 vertical/horizontal wheel을 `SendInput`으로 주입한다. 두 wheel 축이 한 action에 있으면 vertical 다음 horizontal 순서의 한 batch로 보낸다. adapter 오류는 `NOT_APPLIED`, `PARTIALLY_APPLIED`, `OUTCOME_UNKNOWN` 확실성을 가진다. 호출 전 취소와 zero insertion은 새 press journal만 rollback하고, 부분·불명 결과와 기존 token의 반복 press는 cleanup owner를 유지한다. release는 실제 up 성공 뒤에만 journal에서 제거한다. Phase 0 report는 실패 확실성과 cursor rollback 결과를 aggregate count로만 남기며, 실패가 있거나 rollback 분류 합계가 맞지 않으면 통과하지 않는다. 합성 입력에는 Krasis tag를 넣지만 보안 판단은 tag 하나가 아니라 Windows injected flag와 현재 session 방향을 함께 사용해야 한다.
+The Win32 destination adapter injects keyboard scan-code down/up, left/right/middle/X1/X2 button down/up,
+relative pointer move and vertical/horizontal wheel into `SendInput`. If both wheel axes are in one
+action, they are sent as one batch in vertical and then horizontal order. Adapter errors have certainty of
+`NOT_APPLIED`, `PARTIALLY_APPLIED`, and `OUTCOME_UNKNOWN`. Cancellation before call and zero insertion
+roll back only the new press journal, and partial/unknown results and repeated presses of existing tokens
+maintain the cleanup owner. Releases are removed from the journal only after the actual up is successful.
+The Phase 0 report only records failure certainty and cursor rollback results as an aggregate count, and
+does not pass if there is a failure or the rollback classification sum does not match. A Krasis tag is
+included in the synthetic input, but the security decision must be made using not a single tag but the
+Windows injected flag and the current session direction.
 
-lab self-test의 tagged `+1/-1` 상대 이동은 두 injection이 hook으로 돌아오는지 검증하는 probe이며, Windows pointer acceleration과 pixel rounding 때문에 두 delta가 좌표상 정확히 상쇄된다고 가정하지 않는다. 두 event 뒤 좌표가 남으면 `SetCursorPos`로 시작 좌표를 복구하고 그 결과까지 확인한다. 이 복구는 명시적인 bounded self-test에만 사용하며 제품의 일반 pointer 전달 경로에는 사용하지 않는다.
+Lab self-test's tagged `+1/-1` relative movement is a probe that verifies whether the two injections
+return to the hook, and does not assume that the two deltas are exactly offset in coordinates due to
+Windows pointer acceleration and pixel rounding. If there are any coordinates left after the two events,
+restore the starting coordinates with `SetCursorPos` and check the results. This recovery is only used for
+explicit bounded self-tests and is not used for the product's general pointer delivery path.
 
-lab `touchpad-surface`는 production input owner 밖의 별도 진단이다. Windows 11 visible foreground
-window를 touchpad-capable로 등록하고 `WM_POINTER`의 `PT_TOUCHPAD` 분류와 legacy wheel을 aggregate로
-관찰하지만 suppression, source queue, transport와 destination injection에 연결하지 않는다. pointer
-message를 `DefWindowProc`에 전달해 기본 변환 경로를 깨지 않으며, 그 과정에서 관찰된 legacy wheel의
-device나 변환 원인은 단정하지 않는다. 이 진단 결과와 실제 gram13 관찰을 근거로 ADR 0023이 active
-source의 wheel owner를 foreground touchpad-capable window로 변경하며, 진단 명령 자체는 production
-source queue나 transport에 연결하지 않는다.
+lab `touchpad-surface` is a separate diagnosis outside of the production input owner. Windows registers
+the 11 visible foreground window as touchpad-capable and observes the `PT_TOUCHPAD` classification and
+legacy wheel of `WM_POINTER` as an aggregate, but does not connect to suppression, source queue, transport
+and destination injection. The basic conversion path is not broken by passing the pointer message to
+`DefWindowProc`, and the device of the legacy wheel observed in the process or the cause of conversion is
+not determined. Based on this diagnosis result and actual gram13 observation, ADR 0023 changes the wheel
+owner of the active source to the foreground touchpad-capable window, and the diagnosis command itself
+does not connect to the production source queue or transport.
 
-source keyboard mapper는 physical keyboard hook의 scan code와 extended flag를 canonical key code로 바꾼다. mouse의 relative move와 button은 `RAWMOUSE` packet 하나에서 move, button 순서로 normalized action을 만들고 Precision Touchpad의 zero device handle도 정상 packet으로 허용한다. vertical/horizontal wheel은 Raw Input에서 만들지 않는다. active outbound에서는 touchpad-capable foreground capture window가 `DefWindowProc` 변환 뒤 받은 `WM_MOUSEWHEEL`과 `WM_MOUSEHWHEEL`만 signed delta payload로 정규화한다. low-level hook의 physical·untagged synthesized wheel은 aggregate 관찰 뒤 window로 통과하고 Krasis/self-test tag wheel만 삼킨다. capture foreground activation은 정상 `SetForegroundWindow`와 즉시 검증을 먼저 사용한다. 이 경로가 거절되거나 검증을 잃은 경우에만 capture thread와 현재 foreground thread를 잠시 attach하고 한 번 재시도한 뒤 항상 detach한다. 어느 단계든 실패하면 capture를 활성화하지 않고 ADR 0027의 abort/rollback으로 수렴한다. return deactivation도 정상 saved-focus 복원을 먼저 사용하고 거절·검증 상실에만 capture thread와 saved-focus window thread를 잠시 attach해 한 번 재시도한 뒤 항상 detach한다. 정확한 복원이 실패하면 capture window를 숨긴 뒤 foreground release를 확인한다. capture가 foreground를 놓은 recovered·unavailable 결과는 degraded evidence로 남기고 session을 유지하며, hidden capture retention과 thread detach 실패만 terminal이다. capture가 active 상태에서 foreground ownership을 잃은 짧은 구간에는 low-level hook mapper로 fail-safe하고 곧 source-hook failure로 session을 종료한다. Raw Input wheel flag는 active-session 진단 aggregate만 갱신하며 suppression, mapping 또는 send ownership을 갖지 않는다. mouse hook의 화면 좌표는 경계 위치 관찰과 작은 capture window 배치에만 사용하고 좌표 차이를 원격 delta로 만들지 않는다. Krasis 또는 self-test tag가 있는 hook event와 known tagged Raw Input은 다시 전송하지 않는다.
+The source keyboard mapper changes the scan code and extended flag of the physical keyboard hook into a
+canonical key code. The mouse's relative movement and button create normalized actions in the order of
+move and button in one `RAWMOUSE` packet, and the zero device handle of the Precision Touchpad is also
+accepted as a normal packet. vertical/horizontal wheel is not created from Raw Input. In active outbound,
+the touchpad-capable foreground capture window normalizes only `WM_MOUSEWHEEL` and `WM_MOUSEHWHEEL`
+received after converting `DefWindowProc` into signed delta payload. The physical/untagged synthesized
+wheel of the low-level hook passes through the window after observing the aggregate and only swallows the
+Krasis/self-test tag wheel. Capture foreground activation uses normal `SetForegroundWindow` and immediate
+verification first. Only if this route is rejected or validation is lost, briefly attach the capture
+thread and the current foreground thread, retry once, and always detach. If any step fails, capture is not
+activated and converges to abort/rollback of ADR 0027. Return deactivation also uses normal saved-focus
+restoration first, attaches the capture thread and saved-focus window thread only for rejection or loss of
+verification, retries once, and always detaches. If accurate restoration fails, hide the capture window
+and check the foreground release. Recovered/unavailable results where capture is placed in the foreground
+are left as degraded evidence and the session is maintained, and only hidden capture retention and thread
+detach failures are terminal. In the short period when foreground ownership is lost while capture is
+active, it is fail-safe with a low-level hook mapper and soon terminates the session with source-hook
+failure. Raw Input wheel flag updates only the active-session diagnostic aggregate and does not have
+suppression, mapping, or send ownership. The screen coordinates of the mouse hook are only used to observe
+the border position and place a small capture window, and do not make the coordinate difference into a
+remote delta. Hook events with Krasis or self-test tags and known tagged Raw Input are not retransmitted.
 
-source session은 input owner thread와 단일 network sender 사이에 고정 용량 queue를 둔다. keyboard와 Raw Input action은 현재 outbound generation에 non-blocking enqueue하며 sender는 action 순서를 보존한다. discrete keyboard suppression은 해당 action offer가 성공한 경우에만 적용한다. mouse는 Raw Input 수신과 hook callback을 원자적으로 묶을 수 없으므로 active generation에서 physical hook event를 먼저 억제하고 Raw Input action을 별도로 offer한다. Raw read, parse 또는 queue가 실패하면 전달을 추측하거나 재생하지 않고 suppression과 generation을 폐기한다. sender 실패 또는 취소는 connection close interrupt, sender join과 runtime fault cleanup 전체를 하나의 bounded cleanup deadline 안에서 수행한다. `Close`나 cleanup 구현이 context를 무시해도 parent는 deadline 뒤 terminal error로 빠져나오며 늦은 completion은 buffered channel 밖으로 투영되지 않는다. 폐기된 generation의 queued action은 원격으로 보내지 않는다. queue 용량은 설정 가능한 `1..65536` 범위이며 현재 Phase 0 기본값은 4096이다.
+A source session places a fixed-capacity queue between the input owner thread and a single network sender.
+Keyboard and Raw Input actions are non-blocking enqueued into the current outbound generation, and the
+sender preserves the order of actions. Discrete keyboard suppression is applied only when the
+corresponding action offer is successful. Since mouse cannot atomically bind raw input reception and hook
+callback, it first suppresses the physical hook event in the active generation and offers the raw input
+action separately. If a raw read, parse or queue fails, suppression and generation are discarded without
+guessing or replaying delivery. Sender failure or cancellation performs connection close interrupt, sender
+join, and runtime fault cleanup all within one bounded cleanup deadline. Even if the `Close` or cleanup
+implementation ignores the context, the parent exits as a terminal error after the deadline, and late
+completion is not projected out of the buffered channel. Queued actions of discarded generations are not
+sent remotely. The queue capacity is in the configurable `1..65536` range, and the current default value
+for Phase 0 is 4096.
 
-normalized discrete input의 code domain은 `PressedToken.Validate`가 단일 source of truth로 소유한다. `InputAction.Validate`는 key와 button action을 token으로 변환해 같은 검증을 수행하므로 source queue, wire encoder, wire decoder와 destination runtime이 zero scan code, 지원하지 않는 keyboard bit와 `1..5` 밖의 mouse button을 동일하게 거부한다.
+The code domain of normalized discrete input is owned by `PressedToken.Validate` as a single source of
+truth. `InputAction.Validate` performs the same verification by converting key and button actions into
+tokens, so the source queue, wire encoder, wire decoder, and destination runtime equally reject zero scan
+code, unsupported keyboard bits, and mouse buttons outside of `1..5`.
 
-`SourceHook`은 세 고정 OS thread를 소유한다. 첫 thread는 `WH_KEYBOARD_LL`과 `WH_MOUSE_LL` 전용 message loop, 둘째는 message-only Raw Input window와 `WM_INPUT` read, 셋째는 숨은 touchpad-capable wheel capture window를 소유한다. 세 surface가 모두 ready인 뒤에만 boundary orchestrator를 시작한다. Raw Input queue에 쌓인 packet은 8-byte aligned 64KiB 재사용 buffer로 batch drain하지만 hook dispatch를 막지 않는다. mouse hook callback이 갱신하고 Raw Input·capture thread가 읽는 최신 screen X는 atomic state이며, hook/Raw의 stateful boundary observation은 짧은 mutex로 직렬화한다. active capture activation과 deactivation은 message command와 bounded ACK로 직렬화한다. active focus loss, 등록 해제 실패, hidden capture retention과 thread detach 실패는 source-hook component failure지만, 정확한 saved-focus 복원만 실패하고 capture foreground release가 확인되면 hook을 유지한다. foreground fallback의 attach, retry와 detach도 이 고정 capture thread에서 직렬 실행하고 retry loop를 만들지 않는다. detach 실패는 thread 종료로 수렴하는 terminal failure이며 HWND와 thread ID는 report에 남기지 않는다. keyboard callback, window wheel mapper, Raw Input mapper, `BoundaryIntentEmitter.Observe`, `SourceSession.Offer`는 network I/O를 수행하지 않는다. Win32 hook data 역참조와 hook mapper는 원격 enqueue 전에 별도 panic 경계를 유지한다. mapper 또는 boundary observer가 panic하면 payload를 노출하지 않는 고정 오류로 변환하고 source generation을 폐기한다. boundary intent handoff는 용량 1 queue에 non-blocking으로 수행하며 이미 intent가 대기 중이면 새 intent를 버린다. Raw Input registration은 process당 mouse device class 하나만 허용되므로 제품 source, pointer shadow와 lab capture는 process-global hook gate를 공유한다.
+`SourceHook` owns three fixed OS threads. The first owns the dedicated message loop for `WH_KEYBOARD_LL`
+and `WH_MOUSE_LL`. The second owns the message-only Raw Input window and the `WM_INPUT` reads. The third
+owns a hidden touchpad-capable wheel capture window. Start the edge orchestrator only when all three
+surfaces are ready. Drain queued Raw Input packets in batches using a reusable 8-byte-aligned 64 KiB
+buffer without blocking hook dispatch. The mouse hook callback updates the latest screen X as atomic
+state, which the Raw Input and capture threads read. A short mutex serializes hook/Raw's stateful edge
+observations. Message commands and bounded acknowledgments serialize activation and deactivation of active
+capture. Active focus loss, registration removal failure, capture retaining the foreground after hiding,
+and failure to detach the thread are source-hook component failures. If only the exact saved-focus
+restoration fails and capture has demonstrably released the foreground, keep the hook running. The fixed
+capture thread also serializes attach, retry, and detach in the foreground fallback. There is no retry
+loop. A detach failure is terminal and ends the thread. Do not record HWNDs or thread IDs. The keyboard
+callback, window wheel mapper, Raw Input mapper, `BoundaryIntentEmitter.Observe`, and
+`SourceSession.Offer` do not perform network I/O. Dereferencing Win32 hook data and mapping hook events
+have separate panic boundaries before remote enqueue. Convert a mapper or edge observer panic to a fixed
+error without exposing its payload and retire the source generation. The edge intent handoff to the queue
+of capacity 1 is non-blocking. Drop a new intent if one is already pending. Raw Input allows only one
+registration for the mouse device class per process, so the product source, pointer shadow probe, and lab
+capture share a process-wide hook gate.
 
-`OutboundController`는 boundary orchestrator와 control dispatcher가 공유하는 source-side lifecycle owner다. boundary intent에서는 `LeaseRequest`만 보내고 source suppression을 켜지 않는다. destination은 cursor와 return detector를 prepare하고 `INBOUND_PENDING`에서 `LeaseGrant`를 쓴다. source는 exact session·lease·epoch의 grant를 적용한 뒤 `SourceSession`과 touchpad capture를 활성화한다. 준비 성공 시 ordered connection에 `LeaseCommit`을 먼저 쓰고 destination은 그 commit 뒤에만 `INBOUND_ACTIVE`와 cursor entry를 확정한다. 준비 실패는 `LeaseAbort`로 양쪽 prepared state를 rollback한다. commit/abort outcome unknown, reject, revoke와 session failure에서는 suppression을 먼저 끄고 pending cursor를 rollback한 뒤 runtime cleanup으로 수렴한다.
+`OutboundController` is a source-side lifecycle owner shared by the boundary orchestrator and control
+dispatcher. In boundary intent, only `LeaseRequest` is sent and source suppression is not turned on. For
+destination, prepare cursor and return detector and use `LeaseGrant` in `INBOUND_PENDING`. The source
+applies the grant of exact session·lease·epoch and then activates `SourceSession` and touchpad capture.
+When preparation is successful, `LeaseCommit` is written first in the ordered connection, and
+`INBOUND_ACTIVE` and cursor entry in the destination are confirmed only after the commit. If preparation
+fails, both prepared states are rolled back to `LeaseAbort`. commit/abort In outcome unknown, reject,
+revoke, and session failure, suppression is first turned off, pending cursor is rolled back, and then
+converged to runtime cleanup.
 
-`BoundaryOrchestrator`는 용량 1 intent queue를 순차 소비하고 각 새 outbound 요청에 `crypto/rand` 기반 128-bit session ID와 별도 128-bit epoch를 생성한다. runtime이 `LOCAL`이 아니거나 source suppression이 이미 활성화된 동안 도착한 intent는 현재 session을 건드리지 않고 버린다. entropy 생성 실패와 최초 request write 실패는 orchestrator error로 supervisor에 전달한다.
+`BoundaryOrchestrator` sequentially consumes the capacity 1 intent queue and creates a `crypto/rand`-based
+128-bit session ID and a separate 128-bit epoch for each new outbound request. Intents that arrive while
+the runtime is not `LOCAL` or source suppression is already enabled are discarded without touching the
+current session. Failure to create entropy and failure to write the initial request is delivered to the
+supervisor as an orchestrator error.
 
-`LeaseRequest`는 source가 넘은 `LEFT` 또는 `RIGHT` edge를 포함한다. destination `CursorEntryPort`는 승인된 `RIGHT` request를 virtual desktop 왼쪽에서 1px 안쪽, `LEFT` request를 오른쪽에서 1px 안쪽, 세로 중앙에 배치한다. cursor 배치가 성공한 뒤에만 inbound runtime을 활성화하고 grant를 쓴다. authorization reject는 cursor를 움직이지 않는다. 배치 snapshot과 readback을 확보한 좌표 불일치는 grant 전에 조건부 rollback이 정상 완료된 경우에만 해당 요청을 `LeaseReject`로 거절하고 연결을 유지한다. 결과 불명, rollback 실패·미분류, 취소 또는 reject 전송 실패는 계속 session failure로 처리한다. 입력을 재생하거나 커서 배치를 재시도하지 않는다. 세부 계약은 [진입 불일치 거절](../experiments/cursor-entry-mismatch-rejection.md)에 기록한다.
+`LeaseRequest` includes the `LEFT` or `RIGHT` edge beyond the source. Destination `CursorEntryPort` places
+the approved `RIGHT` request inside 1px on the left side of the virtual desktop, and the `LEFT` request
+inside 1px on the right side in the vertical center. Only after cursor placement is successful, activate
+the inbound runtime and write a grant. Authorization reject does not move the cursor. For coordinate
+mismatches that have secured batch snapshots and readbacks, the request is rejected as `LeaseReject` and
+the connection is maintained only when the conditional rollback is normally completed before the grant.
+Unknown results, rollback failure/unclassification, cancellation, or reject transmission failure are still
+treated as session failures. Does not replay input or retry cursor placement. Detailed contracts are
+recorded in [Entry mismatch rejected](../experiments/cursor-entry-mismatch-rejection.md).
 
-destination input adapter는 현재 inbound session·epoch로 return detector를 arm하되 entry 직후에는
-return-ready로 보지 않는다. source `RIGHT` 진입은 destination 왼쪽에서 오른쪽으로, source `LEFT`
-진입은 destination 오른쪽에서 왼쪽으로 configured rearm distance 이상 이동한 뒤 entry edge로 돌아와야
-return intent를 non-blocking으로 한 번만 발행한다. 오래된 queued intent는 새 session arm에서 폐기하고 runtime은 현재 inbound session·epoch가 정확히 일치하며 pressed input이 없을 때만 local revoke를 승인한다. 승인된 revoke는 destination을 먼저 `LOCAL`로 cleanup한 뒤 exact session·lease·epoch의 `LeaseRevoke`를 쓰며 source는 이를 받은 뒤 suppression을 해제한다. intent와 button-down의 경합은 session failure가 아니라 detector rearm으로 처리한다.
+The destination input adapter arms the return detector with the current inbound session·epoch, but does
+not consider it return-ready immediately after entry. Entry into source `RIGHT` is from the left to right
+of the destination, and entry into source `LEFT` is from the right to left of the destination. You must
+move more than the configured rearm distance and then return to the entry edge to issue a non-blocking
+return intent only once. Old queued intents are discarded from the new session arm, and the runtime only
+grants local revoke when the current inbound session·epoch exactly matches and there is no pressed input.
+The approved revoke first cleans up the destination with `LOCAL` and then uses `LeaseRevoke` of the exact
+session·lease·epoch, and the source releases suppression after receiving it. Contention between intent and
+button-down is handled as a detector rearm rather than a session failure.
 
-성공한 local return은 폐기한 inbound stream의 exact session·epoch와 다음 sequence를 tombstone으로 남긴다.
-revoke가 반대 방향으로 전달되기 전에 이미 source writer에 들어간 연속 input은 `LOCAL`에서 주입하지 않고
-tombstone sequence만 전진시킨다. 새 inbound grant는 tombstone을 폐기하며 다른 session·epoch, duplicate와
-sequence gap은 계속 protocol failure다.
+A successful local return leaves the exact session·epoch and next sequence of the discarded inbound stream
+as a tombstone. Continuous input that has already entered the source writer before the revoke is
+transmitted in the opposite direction is not injected from `LOCAL` and only the tombstone sequence is
+advanced. A new inbound grant discards the tombstone, and other session/epochs, duplicates, and sequence
+gaps continue to be protocol failures.
 
-source `RunSession`의 EOF, cancellation, malformed frame과 dispatcher failure는 outbound lifecycle의 `Fail`을 통과해야 한다. 이 경로는 source suppression을 먼저 해제한 뒤 bounded runtime cleanup을 수행한다. runtime만 `LOCAL`로 돌리고 hook suppression을 남기는 종료 경로는 허용하지 않는다.
+EOF, cancellation, malformed frame and dispatcher failure of source `RunSession` must pass through `Fail`
+of outbound lifecycle. This path first disables source suppression and then performs bounded runtime
+cleanup. Only the runtime is changed to `LOCAL`, and an exit path that leaves hook suppression is not
+allowed.
 
-runtime은 port 호출이 끝날 때까지 owner lock을 유지한다. 따라서 effect와 input port는 같은 runtime API로 재진입하지 않아야 하며, 느린 I/O를 직접 수행하는 대신 adapter 내부의 명확히 제한된 호출만 제공해야 한다. transport와 Windows adapter는 이 runtime 경계를 통해서만 event와 input을 전달한다.
+The runtime maintains the owner lock until the port call ends. Therefore, the effect and input port should
+not re-enter the same runtime API, and only clearly limited calls inside the adapter should be provided
+instead of performing the slow I/O directly. Transport and Windows adapters only deliver events and input
+through this runtime boundary.
 
-durable state commit, optimistic version compare-and-swap, transition history와 command
-idempotency는 아직 후속 경계다. Phase 0 `agent-session`의 destination discrete input은 별도
-crash guard에 down 의도를 ACK 받은 뒤 주입하고, 성공한 up 뒤 guard 상태를 제거한다.
-parent pipe EOF, protocol 오류와 정상 disarm에서 guard가 남은 token을 역순 해제한다.
-IPC ACK와 process 종료는 각각 2초 안에 끝나야 하며 timeout은 session fault다.
-guard는 종료 reason과 aggregate release count를 별도 no-replace JSON에 기록한 뒤 종료한다.
-정상 agent report는 이 파일의 basename만 참조하며 checker가 같은 directory 안에서
-device/build와 `DISARM` zero-recovery를 대조한다. parent crash evidence는 `PARENT_EOF`와
-실제 release count를 요구한다.
-subprocess test는 parent 강제 종료 뒤 이 독립 cleanup owner가 실행됨을 증명하지만 실제
-실제 `SendInput`, 물리 입력 동시성, guard와 agent 동시 종료 또는 전원 차단은 증명하지 않는다.
+Durable state commit, optimistic version compare-and-swap, transition history and command idempotency are
+still follow-up boundaries. The destination discrete input of Phase 0 `agent-session` is injected into a
+separate crash guard after receiving the down intention ACK, and the guard state is removed after a
+successful up. In parent pipe EOF, protocol error and normal disarm, the guard releases the remaining
+tokens in reverse order. IPC ACK and process termination must each be completed within 2 seconds, and
+timeout is a session fault. Guard terminates after recording the termination reason and aggregate release
+count in a separate no-replace JSON. The normal agent report only references the basename of this file,
+and the checker compares device/build and `DISARM` zero-recovery in the same directory. Parent crash
+evidence requires `PARENT_EOF` and the actual release count. The subprocess test proves that this
+independent cleanup owner is executed after the parent is forced to terminate, but it does not prove the
+actual actual `SendInput`, physical input concurrency, simultaneous termination of guard and agent, or
+power off.
 
 ## Peer transport
 
-MVP transport framing은 `docs/adr/0003-ordered-peer-transport.md`를 따른다. 하나의 ordered stream에서 bounded frame을 순서대로 읽고, transport는 control, input, heartbeat kind와 payload 크기까지만 검증한다. payload decode와 runtime 호출은 인증된 connection을 소유한 adapter 책임이다.
+MVP transport framing follows `docs/adr/0003-ordered-peer-transport.md`. Bounded frames are read in order
+from one ordered stream, and transport only verifies control, input, heartbeat kind, and payload size.
+Payload decode and runtime calls are the responsibility of the adapter that owns the authenticated
+connection.
 
-server와 client TLS config는 TLS 1.3만 허용하고 `krasis/1` ALPN을 사용한다. server는 신뢰 root로 검증된 client certificate를 요구하고 client도 명시적인 expected server name과 신뢰 root로 server certificate를 검증한다. 인증이 끝나면 leaf certificate의 SHA-256 fingerprint와 EKU 기반 역할을 `AuthenticatedPeerContext`로 만들고, `PeerConnection`에서 agent session과 `LeaseAuthorizer`까지 필수 전달한다. fingerprint는 certificate subject나 원문 인증서를 로그에 복사하지 않는 stable identity다. system root fallback, insecure skip verify와 익명 연결은 사용하지 않는다.
+The server and client TLS config allows only TLS 1.3 and uses `krasis/1` ALPN. The server requests a
+client certificate verified by the trust root, and the client also verifies the server certificate with an
+explicit expected server name and trust root. After authentication is completed, the leaf certificate's
+SHA-256 fingerprint and EKU-based role are created as `AuthenticatedPeerContext`, and the required
+transmission is made from `PeerConnection` to the agent session and `LeaseAuthorizer`. Fingerprint is a
+stable identity that does not copy the certificate subject or original certificate to the log. System root
+fallback, insecure skip verify, and anonymous connections are not used.
 
-`PeerConnection`은 mutual TLS와 ALPN 검증이 완료된 뒤에만 bounded frame reader/writer를 노출한다. writer 호출은 connection 안에서 직렬화해 여러 producer의 frame bytes가 섞이지 않게 한다. input dispatcher는 payload decode가 실패하면 활성 `SessionRuntime`을 fault cleanup하고, router가 잘못 전달한 non-input frame은 runtime state를 건드리지 않고 거부한다.
+`PeerConnection` exposes the bounded frame reader/writer only after mutual TLS and ALPN verification are
+completed. Writer calls are serialized within the connection to prevent frame bytes from multiple
+producers from being mixed. If payload decode fails, the input dispatcher fault cleans up the active
+`SessionRuntime`, and rejects non-input frames incorrectly delivered by the router without touching the
+runtime state.
 
-## 상주 agent session 조립
+## Resident agent session assembly
 
-`internal/agent.RunSession`은 인증이 끝난 peer connection 하나에 다음 lifecycle을 한꺼번에 묶는다.
+`internal/agent.RunSession` ties the next lifecycle to one authenticated peer connection.
 
-- `SourceSession` worker를 먼저 시작하고 ready 이후에만 low-level source hook과 boundary orchestrator를 시작한다.
-- 같은 `SessionRuntime`과 connection을 outbound controller, inbound lease responder, return controller가 공유한다.
-- 한 peer가 경계를 넘으면 source suppression은 exact lease grant 뒤에만 활성화된다.
-- 반대 peer가 경계를 넘으면 같은 process가 destination input adapter와 return controller로 동작한다.
-- source worker, hook, boundary orchestrator, return controller, peer reader 중 하나가 비정상 종료하면 공통 context를 취소하고 나머지를 모두 회수한다.
-- worker가 반환한 `context.Canceled` 또는 `context.DeadlineExceeded`도 공통 session context가 이미
-  취소된 경우에만 정상적인 teardown 결과로 취급한다. session context가 살아 있는데 component
-  자체 취소나 deadline으로 종료하면 component failure로 승격해 나머지 worker를 회수한다.
-- 종료 결과가 `LOCAL`이 아니면 정상 종료로 보고하지 않는다.
+- Start the `SourceSession` worker first, and start the low-level source hook and boundary orchestrator
+  only after it is ready.
+- The outbound controller, inbound lease responder, and return controller share the same `SessionRuntime`
+  connection.
+- When a peer crosses a boundary, source suppression is activated only after an exact lease grant.
+- When the opposite peer crosses the boundary, the same process operates as a destination input adapter
+  and return controller.
+- If one of the source worker, hook, boundary orchestrator, return controller, or peer reader terminates
+  abnormally, the common context is canceled and all others are recovered.
+- `context.Canceled` or `context.DeadlineExceeded` returned by the worker is also treated as a normal
+  teardown result only if the common session context has already been canceled. If the session context is
+  alive and the component cancels itself or ends due to a deadline, it is promoted to component failure
+  and the remaining workers are recalled.
+- If the termination result is not `LOCAL`, it is not reported as a normal termination.
 
-`internal/agent.RunSupervisor`는 이 session 조립 경계 바깥에서 listen 또는 dial connection source를 반복 실행한다. supervisor 상태는 `STOPPED`, `ACQUIRING`, `ACTIVE`, `BACKOFF`이며 transition table에 없는 전이는 거부한다. connection 획득 실패와 active session 실패는 서로 다른 failure kind로 관찰되지만 주소, certificate, session ID와 원시 오류 문자열은 snapshot에 넣지 않는다.
-supervisor가 시작된 뒤 어떤 terminal return을 만나도 connection source를 닫고 마지막 observer
-snapshot을 `STOPPED`로 수렴시킨다. connection source가 acquisition error와 함께 부분 connection을
-반환하면 retry 전에 그 connection도 닫아 owner 없는 transport를 남기지 않는다.
-session owner가 이미 관찰해 session error에 포함한 동일 connection Close 오류는 `LOCAL` cleanup 뒤
-retry를 막지 않는다. session error와 독립적인 Close 오류와 partial acquire Close 실패는 terminal이다.
-session component의 최초 failure는 stable component 이름으로만 observer에 투영하고 lab observer도 첫
-non-empty component를 고정해 이후 retry failure로 덮어쓰지 않는다. 내부 error cause는
-cleanup과 `errors.Is` 판단에 보존하지만 report에는 원문을 복제하지 않는다. source wheel은 physical hook,
-Raw와 active capture window 관찰, mapping, queue accepted/rejected 사유와 successful send를 aggregate
-pipeline으로 남긴다. v13은 `rawObserved`, `activeHookMoves`, `activeHookButtons`, `windowObserved`, capture
-activation/deactivation과 focus restore 분류를 집계한다. source action이 있으면 capture activation이
-필수이고 clean report는 activation/deactivation과 focus 결과 합계가 맞아야 한다. restore failure가 있으면
-post-hide release outcome으로 모두 분류되고 hidden capture retention과 thread detach failure가 없어야 한다.
-이 counter들은 같은 OS event를 correlate하지 않아 exact equality나 Raw payload ownership을 뜻하지 않는다.
-`rawObserved>0` 또는 `windowObserved>0`인데 `sent==0`이면 해당 stable unforwarded code로 실패한다. 폐기된
-generation의 이미 시작된 send가 늦게 실패하면 현재 generation을 종료하지 않고 버리며, current
-generation send 실패만 source session failure다.
-active connection은 supervisor가 씌운 close-once owner를 session과 공유한다. 두 경계가 동시에
-종료를 시도해도 실제 transport Close는 한 번만 실행되고 첫 Close 결과가 보존된다. connection,
-listener 또는 TLS 인증 실패 뒤 raw socket Close가 실패하면 기존 종료 원인과 close 오류를 함께
-호출자에게 반환하며, 닫힘이 불확실한 connection으로 retry하지 않는다.
+`internal/agent.RunSupervisor` repeatedly executes listen or dial connection source outside this session
+assembly boundary. The supervisor status is `STOPPED`, `ACQUIRING`, `ACTIVE`, and `BACKOFF`, and
+transitions that are not in the transition table are rejected. Failure to acquire a connection and failure
+of an active session are observed as different types of failure, but addresses, certificates, session IDs,
+and raw error strings are not included in the snapshot. After the supervisor starts, if any terminal
+return is encountered, the connection source is closed and the last observer snapshot is converged to
+`STOPPED`. If the connection source returns a partial connection with an acquisition error, that
+connection is also closed before retry, leaving no ownerless transport. The same connection close error
+that the session owner has already observed and included in the session error does not prevent retry after
+`LOCAL` cleanup. Close errors and partial acquire Close failures that are independent of session errors
+are terminal. The first failure of the session component is projected to the observer with only the stable
+component name, and the lab observer also fixes the first non-empty component so that it is not
+overwritten by subsequent retry failures. The internal error cause is preserved in cleanup and `errors.Is`
+judgment, but the original text is not copied in the report. The source wheel leaves physical hook, raw
+and active capture window observation, mapping, queue accepted/rejected reason and successful send to the
+aggregate pipeline. v13 aggregates `rawObserved`, `activeHookMoves`, `activeHookButtons`,
+`windowObserved`, capture activation/deactivation and focus restore categories. If there is a source
+action, capture activation is required, and the clean report must match the sum of activation/deactivation
+and focus results. If there is a restore failure, it is classified as a post-hide release outcome, and
+there must be no hidden capture retention or thread detach failure. These counters do not correlate to the
+same OS event, so they do not imply exact equality or raw payload ownership. It is `rawObserved>0` or
+`windowObserved>0`, but if it is `sent==0`, it fails with the corresponding stable unforwarded code. If
+the already started send of the discarded generation fails late, the current generation is discarded
+without being terminated, and only the current generation send failure is a source session failure. The
+active connection shares the close-once owner assigned by the supervisor with the session. Even if two
+boundaries attempt to close simultaneously, the actual transport close is executed only once and the
+result of the first close is preserved. If raw socket close fails after connection, listener, or TLS
+authentication failure, the existing termination cause and close error are returned to the caller, and it
+is not retried as a connection whose closure is uncertain.
 
-재시도 간격은 첫 250ms부터 두 배로 증가하고 30초에서 제한된다. session이 30초 이상 유지된 뒤 실패하면 다음 시도는 첫 간격으로 되돌아간다. 이 값은 현재 단일 peer 실험 기본값이며 실제 장비 측정 전 제품 SLO가 아니다. jitter는 한 listener와 한 connector만 있는 MVP topology에서는 아직 적용하지 않는다.
+The retry interval doubles from the first 250ms and is limited to 30 seconds. If the session fails after
+being maintained for more than 30 seconds, the next attempt reverts to the first interval. This value is
+currently the default for single peer experiments and is not the product SLO before physical device
+measurement. Jitter is not yet applied in the MVP topology, which has only one listener and one connector.
 
-supervisor는 session 종료 결과가 `LOCAL`일 때만 새 connection을 얻는다. cleanup이 끝나지 않아 `FAULT` 또는 다른 상태에 남으면 reconnect로 덮지 않고 supervisor 자체를 실패시킨다. context 취소, 예상 밖의 clean session return과 unsafe final state를 포함한 모든 terminal 종료는 listener와 active connection을 닫고 `STOPPED`로 수렴한다.
+The supervisor obtains a new connection only when the session termination result is `LOCAL`. If cleanup is
+not completed and remains in `FAULT` or other state, it is not covered by reconnect and the supervisor
+itself fails. All terminal terminations, including context cancellation, unexpected clean session return,
+and unsafe final state, close the listener and active connection and converge to `STOPPED`.
 
-source hook 앞단의 emergency observer는 physical `Ctrl+Alt+Shift+F12`를 감지한다. modifier event는 active session 중 이미 전달됐을 수 있으므로 chord terminator에서 suppression을 먼저 끄고 session fault cleanup을 시작해 destination의 `ReleaseAll`을 유도한다. F12 event 자체는 remote queue에 넣지 않고 로컬 hook chain으로 넘긴다. supervisor는 `ErrEmergencyRelease`를 terminal operator event로 분류해 reconnect하지 않는다. 이 chord는 Phase 0 lab 계약이며 제품 설정 정책은 아직 미결정이다.
+The emergency observer in front of the source hook detects physical `Ctrl+Alt+Shift+F12`. Since the
+modifier event may have already been delivered during the active session, first turn off suppression in
+the chord terminator and start session fault cleanup to induce `ReleaseAll` of the destination. The F12
+event itself is not put into the remote queue but is passed to the local hook chain. The supervisor
+classifies `ErrEmergencyRelease` as a terminal operator event and does not reconnect. This chord is a
+Phase 0 lab contract, and the product setup policy has not yet been decided.
 
-`ListenSource`와 `DialSource`는 TCP와 TLS 세부사항을 supervisor core 밖에 둔다. listener는 accept loop와 pre-auth TLS handshake를 분리하고 최대 4개의 handshake만 동시에 수행하며, 각 handshake를 5초 안에 끝내지 못하면 socket을 닫는다. slot이 모두 찬 동안 새 TCP connection은 즉시 닫고, supervisor가 connection을 기다리지 않는 동안 들어온 connection도 닫아서 다음 session으로 넘기지 않는다. 둘 다 `PeerConnection` 생성 시 TLS 1.3 mTLS와 ALPN 인증을 통과해야 connection을 application에 넘긴다. credential storage와 IP별 rate limit은 transport 경계가 소유한다. 제품 `krasis-agent.exe`는 session-local 단일 instance와 authenticated loopback API를 소유하고 `krasis.exe`는 그 API만 투영한다. product network session adapter와 tray는 #15 및 후속 activation 작업에 남아 있다. 따라서 Phase 0 listener는 신뢰하는 사설 LAN이나 개인 hotspot에서만 열고, 공용 LAN에서는 Windows 방화벽으로 connector 주소만 허용하지 못하면 실행하지 않는다. launcher는 방화벽 규칙을 자동 생성하지 않는다.
+`ListenSource` and `DialSource` place TCP and TLS details outside the supervisor core. The listener
+separates the accept loop and pre-auth TLS handshakes and performs up to 4 handshakes simultaneously. If
+each handshake is not completed within 5 seconds, the socket is closed. While all slots are full, new TCP
+connections are immediately closed, and connections that come in while the supervisor is not waiting for a
+connection are also closed and not transferred to the next session. When creating `PeerConnection`, both
+must pass TLS 1.3 mTLS and ALPN authentication to hand over the connection to the application. Credential
+storage and rate limits per IP are owned by the transport boundary. Product `krasis-agent.exe` has a
+session-local single instance and authenticated loopback API, and `krasis.exe` only projects that API. The
+product network session adapter and tray remain in #15 and subsequent activation operations. Therefore,
+the Phase 0 listener is only opened on a trusted private LAN or personal hotspot, and will not run on a
+public LAN unless the Windows firewall allows the connector address. The launcher does not automatically
+create firewall rules.
 
-control payload version 3은 wire 전용 `LeaseRequest`, `LeaseGrant`, `LeaseReject`, `LeaseCommit`, `LeaseAbort`, `LeaseRevoke` 명령만 허용한다. 모든 명령은 session과 epoch를 포함하고 grant, commit, abort와 revoke는 lease를 포함한다. `FAULT_DETECTED`, `RELEASE_ALL_SUCCEEDED` 같은 내부 상태 머신 event는 wire command가 아니며 peer가 직렬화하거나 주입할 수 없다.
+The control payload version 3 allows only wire-only commands `LeaseRequest`, `LeaseGrant`, `LeaseReject`,
+`LeaseCommit`, `LeaseAbort`, and `LeaseRevoke`. All commands include session and epoch, and grant, commit,
+abort, and revoke include lease. Internal state machine events such as `FAULT_DETECTED` and
+`RELEASE_ALL_SUCCEEDED` are not wire commands and cannot be serialized or injected by peers.
 
-인증된 peer session read loop는 control, input, heartbeat frame을 한 ordered stream에서 순차 dispatch한다. payload 오류, 잘못된 방향, handler 실패, EOF와 context 취소는 모두 connection을 닫고 runtime의 fault cleanup을 호출한다. EOF는 정상적인 제어 종료로 취급하지 않으며 명시적인 revoke 없이 연결이 끝난 경우에도 `ReleaseAll` 후 `LOCAL`로 수렴해야 한다.
-peer session은 cancellation callback, dispatch failure와 함수 종료가 공유하는 close-once owner로
-connection을 닫는다. 실제 Close는 한 번만 실행하고 첫 오류를 보존하며, EOF·context cancellation·
-runtime cleanup 원인과 connection Close 오류를 함께 호출자에게 반환한다. agent supervisor가 다시
-Close를 요청해도 같은 owner 결과를 사용하고 닫힘 실패가 포함된 session은 reconnect하지 않는다.
+An authenticated peer session read loop sequentially dispatches control, input, and heartbeat frames in an
+ordered stream. Payload errors, incorrect direction, handler failure, EOF, and context cancellation all
+close the connection and call the runtime's fault cleanup. EOF is not treated as a normal end of control,
+and even if the connection is terminated without an explicit revoke, it must converge to `LOCAL` after
+`ReleaseAll`. The peer session closes the connection with a close-once owner shared by cancellation
+callback, dispatch failure, and function termination. In reality, Close executes only once, preserves the
+first error, and returns the cause of EOF·context cancellation·runtime cleanup and the connection Close
+error to the caller. Even if the agent supervisor requests Close again, sessions that use the same owner
+result and include a closure failure are not reconnected.
 
-frame writer의 byte mutex만으로 runtime transition과 frame의 의미 순서는 보장되지 않는다.
-ADR 0005의 `SessionWriteCoordinator`는 grant, reject, revoke, input과 heartbeat의 state
-재확인·예약·write 순서를 함께 소유한다. read 또는 dispatch failure는 connection을 먼저 닫아
-막힌 write를 깨운 뒤 같은 coordinator에서 bounded cleanup하며 source suppression은 lock 대기
-전과 획득 뒤에 모두 해제한다. heartbeat decode, liveness domain과 coordinated send primitive는
-구현됐다. caller가 명시적인 interval과 더 긴 timeout policy를 주입하면 optional worker가 같은
-coordinator를 획득한 뒤 fresh local monotonic observation을 읽어 deadline 확인과 heartbeat
-write를 수행한다. coordinator 대기 전 ticker 시각은 deadline 근거로 재사용하지 않는다.
-deadline fault cleanup은 session cancellation을 떼어낸 bounded context를 사용해 held input
-release가 동시 취소에 잘리지 않게 한다.
-bounded cleanup이 coordinator를 획득하기 전에 timeout되면 runtime state를 coordinator 밖에서
-추측해 바꾸지 않는다. 오류에는 원래 session fault와 cleanup deadline을 함께 남기며 non-`LOCAL`
-snapshot 때문에 supervisor는 reconnect를 중단한다.
-cleanup operation이 실행됐지만 `FAULT`에 남고 context가 살아 있으면 state machine의 기존 fault
-recovery transition을 같은 coordinator 안에서 한 번 더 실행한다. 성공한 release token은
-`PressedState`에서 이미 제거됐으므로 남은 token만 재시도한다. 두 번째 시도도 실패하면 `FAULT`와
-남은 token을 보존하고 supervisor가 종료하며 무한 retry는 만들지 않는다.
-성공한 heartbeat write와 runtime observation 뒤에는 optional observer가 aggregate evidence를
-기록한다. observer는 coordinator 밖에서 호출되고 session ID를 report에 투영하지 않으며,
-새 session에서는 receive gap baseline을 다시 시작한다.
-policy가 없으면 worker는 없고
-제품 기본값과 `agent-session` evidence 계약은 여전히 `UNDECIDED`다.
-inbound input과 heartbeat dispatch는 coordinator 안에서 runtime을 변경하고 malformed control은
-connection close 뒤 cleanup하므로 fault 전이 뒤 semantic frame이 성공적으로 기록되지 않는다.
+The semantic order of runtime transition and frame is not guaranteed only by the frame writer's byte
+mutex. ADR 0005's `SessionWriteCoordinator` owns the state reconfirmation, reservation, and write order of
+grant, reject, revoke, input, and heartbeat. A read or dispatch failure first closes the connection to
+wake up blocked writes and then performs bounded cleanup in the same coordinator, and source suppression
+disables both before waiting for and after acquiring the lock. heartbeat decode, liveness domain and
+coordinated send primitives were implemented. When the caller injects an explicit interval and longer
+timeout policy, the optional worker acquires the same coordinator and reads fresh local monotonic
+observations to check deadlines and perform heartbeat writes. The ticker time before waiting for the
+coordinator is not reused on the basis of deadline. Deadline fault cleanup uses a bounded context that
+separates session cancellations to prevent held input releases from being truncated by concurrent
+cancellations. If bounded cleanup times out before acquiring the coordinator, the runtime state is not
+changed by guessing from outside the coordinator. The original session fault and cleanup deadline are
+included in the error, and the supervisor stops reconnecting because of the non-`LOCAL` snapshot. The
+cleanup operation has been executed, but if `FAULT` remains and the context is alive, the existing fault
+recovery transition of the state machine is executed once more within the same coordinator. Since the
+successful release token has already been removed from `PressedState`, only the remaining tokens are
+retried. If the second attempt also fails, `FAULT` and the remaining tokens are preserved, the supervisor
+terminates, and infinite retries are not created. After a successful heartbeat write and runtime
+observation, an optional observer records aggregate evidence. The observer is called outside the
+coordinator, does not project the session ID to the report, and restarts the receive gap baseline in the
+new session. If there is no policy, there are no workers, and the product default and `agent-session`
+evidence contract are still `UNDECIDED`. Inbound input and heartbeat dispatch change the runtime within
+the coordinator, and malformed control is cleaned up after connection close, so semantic frames are not
+successfully recorded after a fault transition.
 
-wire 송신은 상태 머신 effect executor가 아니라 peer session orchestrator가 runtime 전이 성공 뒤 수행한다. `BeginOutboundSession`은 먼저 `PENDING`을 확정한 뒤 `LeaseRequest`를 쓰며, write 실패 시 pending session을 폐기한다. destination의 `LeaseResponder`는 transport가 검증한 `AuthenticatedPeerContext`와 request metadata를 authorization policy에 함께 넘기고, policy 결과에 따라 reject를 보내거나 inbound runtime을 활성화한 뒤 grant를 보낸다. Phase 0 `agent-session`은 `krasis.trust-store/v1` document를 시작 시 strict하게 검증하고 각 inbound lease authorization에서 protected store를 다시 읽어 fingerprint, 역할, `AllowInboundControl`과 revocation 상태를 검사한다. reload 오류는 기존 allowlist로 되돌아가지 않고 fail-closed한다. 이미 active인 lease를 file watcher로 비동기 종료하지는 않으며 폐기는 다음 inbound lease부터 적용한다. `peer.pem`은 `trust import`에서 identity source로만 사용한다. grant write가 불확실하면 destination도 즉시 cleanup한다. input write는 runtime이 sequence를 예약한 뒤 수행하며 write 결과가 불확실하면 sequence를 재사용하지 않고 session 전체를 폐기한다.
+Wire transmission is performed by the peer session orchestrator, not the state machine effect executor,
+after a successful runtime transition. `BeginOutboundSession` first confirms `PENDING` and then writes
+`LeaseRequest`, and if write fails, the pending session is discarded. `LeaseResponder` of the destination
+passes `AuthenticatedPeerContext` and request metadata verified by transport together to the authorization
+policy, and depending on the policy result, sends a reject or activates the inbound runtime and sends a
+grant. Phase 0 `agent-session` strictly verifies the `krasis.trust-store/v1` document at startup and
+rereads the protected store at each inbound lease authorization to check the fingerprint, role,
+`AllowInboundControl` and revocation status. A reload error does not return to the existing allowlist but
+is fail-closed. Already active leases are not terminated asynchronously by the file watcher, and
+termination is applied from the next inbound lease. `peer.pem` is used only as an identity source in
+`trust import`. If the grant write is uncertain, the destination is also cleaned up immediately. Input
+writing is performed after the runtime reserves the sequence, and if the write result is uncertain, the
+entire session is discarded without reusing the sequence.
 
 Ordinary input admission takes one fresh console observation while the login-owner gate is held. `Owner.Retire` reports whether an existing pre-login owner required cleanup under its own lock. Only actual retirement requires the second console observation; its failure, a changed console, a fenced/closed owner or cancellation still rejects admission. Every later lease/input authorization remains independent; no observation is cached between requests.
 

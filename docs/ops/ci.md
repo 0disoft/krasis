@@ -1,164 +1,242 @@
 # CI
 
-- 상태: Experimental
+- Status: Experimental
 - provider: GitHub Actions
 - workflow: `.github/workflows/ci.yml`
 
-## 실행 경계
+## Execution boundary
 
-`main` push와 모든 pull request에서 Windows job 하나를 실행한다. job은 repository contents read 권한만 가지며 network service, secret, release와 deployment를 사용하지 않는다.
+`main` Runs one Windows job on every push and pull request. The job only has permission to read repository
+contents and does not use network service, secret, release, or deployment.
 
-순서는 format 검사, `go test ./...`, `go vet`, `krasis.exe`와 `krasis-agent.exe`를 포함한 Windows executable build와 장비 실행 kit 생성이다. `internal/wininput`은 Win32 callback `LPARAM`, message structure와 syscall buffer를 Go pointer로 연결하므로 이 package에 한해 `unsafeptr` analyzer를 제외한다. 해당 package의 나머지 vet analyzer와 다른 모든 package의 기본 vet analyzer는 유지한다. 이 예외는 memory safety 증명이 아니며 새 `unsafe` 경계는 Win32 ABI lifetime, struct layout과 callback 범위를 별도로 검토해야 한다. probe kit에는 실험용 `krasis-lab.exe`와 `krasis-launcher.exe`만 포함하며 unsigned 제품 `krasis.exe`와 `krasis-agent.exe`를 배포 artifact로 올리지 않는다. 성공한 probe build는 실행 파일, 수집·순차 Phase 0·무결성 helper, 장비 runbook과 build identity를 zip 하나로 묶고 각 파일의 SHA-256 manifest와 commit SHA가 포함된 artifact 이름으로 올린다.
+The order is to check the format, create a Windows executable build including `go test ./...`, `go vet`,
+`krasis.exe`, and `krasis-agent.exe`, and create a device execution kit. `internal/wininput` connects
+Win32 callback `LPARAM`, message structure and syscall buffer with Go pointer, so this package excludes
+`unsafeptr` analyzer. The remaining vet analyzers of that package and the default vet analyzer of all
+other packages are maintained. This exception is not a proof of memory safety, and the new `unsafe`
+boundary must be examined separately for Win32 ABI lifetime, struct layout, and callback scope. The probe
+kit includes only experimental `krasis-lab.exe` and `krasis-launcher.exe`, and does not upload unsigned
+products `krasis.exe` and `krasis-agent.exe` as distribution artifacts. A successful probe build bundles
+the executable file, collection/sequence phase 0·integrity helper, equipment runbook, and build identity
+into one zip and uploads it as an artifact name that includes the SHA-256 manifest and commit SHA of each
+file.
 
-peer 통합 테스트는 먼저 한 process 안의 두 `RunSession`을 실제 framed stream으로 연결해 request, grant, input, return revoke와 양쪽 `LOCAL` 수렴을 검증한다. 별도 subprocess 테스트는 임시 test CA와 identity를 test temp directory에만 생성하고 source와 destination test process를 localhost TCP로 연결한다. 양쪽은 제품 `PeerConnection`을 사용해 TLS 1.3 mutual authentication과 `krasis/1` ALPN을 통과한 뒤 동일한 왕복을 수행해야 하며 두 process가 모두 success exit code를 반환해야 한다. test certificate와 private key는 artifact에 포함하지 않는다.
+The peer integration test first connects two `RunSession` s in one process to an actual framed stream to
+verify request, grant, input, return revoke, and convergence of both `LOCAL` s. A separate subprocess test
+creates a temporary test CA and identity only in the test temp directory and connects the source and
+destination test processes via localhost TCP. Both sides must use product `PeerConnection` to perform the
+same round trip after passing TLS 1.3 mutual authentication and `krasis/1` ALPN, and both processes must
+return a success exit code. Test certificate and private key are not included in the artifact.
 
-semantic write coordinator 테스트는 operation 직렬화, 취소된 waiter 미실행, heartbeat/revoke
-순서, revoke 뒤 heartbeat 폐기, connection-close-before-cleanup과 concurrent source activation
-뒤 suppression 재해제를 검증한다. lifecycle session 테스트는 malformed input과 heartbeat가
-coordinator 밖에서 runtime을 바꾸지 않고 malformed control이 connection close 뒤 cleanup되는지
-검증한다. peer session close-owner 테스트는 EOF와 context cancellation에서 connection을 한 번만
-닫고 원래 종료 원인, Close 실패와 `LOCAL` cleanup 결과를 함께 보존하는지 검증한다. heartbeat
-timer와 실제 congestion timeout은 아직 CI 범위가 아니다.
+The semantic write coordinator test verifies operation serialization, non-execution of canceled waiters,
+heartbeat/revoke sequence, heartbeat discarding after revoke, and suppression re-energization after
+connection-close-before-cleanup and concurrent source activation. The lifecycle session test verifies that
+malformed input and heartbeat do not change runtime outside the coordinator and that malformed control is
+cleaned up after connection close. The peer session close-owner test verifies whether the connection is
+closed only once at EOF and context cancellation and the original termination cause, Close failure, and
+`LOCAL` cleanup results are preserved. The heartbeat timer and actual congestion timeout are not yet in
+the CI range.
 
-optional liveness worker 테스트는 잘못된 interval/timeout 관계를 거부하고, inactive runtime에서
-frame을 만들지 않으며, active session heartbeat를 기록하고, silent peer deadline과 heartbeat
-write failure에서 runtime을 `LOCAL`로 cleanup하며, deadline의 held input release와 blocked
-write 취소 뒤 coordinator 재사용, coordinator 대기 뒤 fresh deadline observation, deadline과
-session cancellation 경합에서 bounded held-input cleanup을 검증한다. observer 테스트는 성공한
-송수신만 집계하고 session 경계를 넘는 gap을 만들지 않는지 검증한다. lifecycle receive 테스트는
-coordinator 획득 뒤 deadline에 도달한 heartbeat가 `LastObserved`를 갱신하거나 observer에
-기록되지 않고 held input을 해제하는지 검증한다. 실제
-timer cadence, congestion과 절전 중 false timeout은 장비 실험 범위다.
-별도 cleanup timeout 테스트는 coordinator가 제한 시간보다 오래 점유됐을 때 operation이 실행되지
-않고 runtime이 기존 non-local state를 유지하며, 반환 오류가 원래 session fault와
-`context.DeadlineExceeded`를 모두 포함하는지 검증한다.
-cleanup recovery 테스트는 첫 `ReleaseAll`에서 실패한 token만 한 번 더 시도해 transient 실패는
-`LOCAL`로 수렴하는지 검증한다. 두 시도 모두 실패하는 경우 정확히 두 번만 release를 호출하고
-`FAULT`와 pressed token을 유지해야 한다.
+The optional liveness worker test rejects incorrect interval/timeout relationships, does not create frames
+in inactive runtimes, records active session heartbeats, cleanup runtime to `LOCAL` in silent peer
+deadlines and heartbeat write failures, coordinates reuse after deadline held input releases and blocked
+write cancellations, fresh deadline observation after coordinator waits, and bounded held-input cleanup in
+deadline and session cancellation contentions. The observer test counts only successful transmissions and
+receptions and verifies that it does not create a gap that exceeds the session boundary. The lifecycle
+receive test verifies that the heartbeat that reaches the deadline after acquiring the coordinator updates
+`LastObserved` or releases the held input without being recorded in the observer. Actual timer cadence,
+congestion, and false timeout during power saving are within the equipment experiment range. A separate
+cleanup timeout test verifies that when the coordinator is occupied longer than the time limit, the
+operation is not executed, the runtime maintains the existing non-local state, and the return error
+includes both the original session fault and `context.DeadlineExceeded`. The cleanup recovery test
+verifies that the transient failure converges to `LOCAL` by trying only the token that failed in the first
+`ReleaseAll` one more time. If both attempts fail, you must call release exactly twice and keep `FAULT`
+and the pressed token.
 
-agent assembly 통합 테스트는 두 agent session을 실제 framed pipe로 연결하고 source worker ready, boundary intent, lease grant 이후 suppression, normalized input 전달, destination return intent, source deactivation과 양쪽 `LOCAL` cleanup을 한 경로에서 검증한다. 테스트는 OS hook과 `SendInput` 대신 같은 interface의 deterministic port를 사용하므로 실제 Windows callback과 주입 검증을 대체하지 않는다.
-runtime 테스트는 local return 직후 exact retired session·epoch의 연속 input을 주입 없이 drain하고 다른
-session을 거부하는지 검증한다. supervisor 테스트는 session error가 이미 소유한 connection Close 오류만
-retry하며 독립적인 Close 실패는 terminal로 유지하는지 검증한다.
-별도 component lifecycle 테스트는 session context가 살아 있는 동안 worker가 독립적인
-`context.Canceled` 또는 `context.DeadlineExceeded`를 반환하면 전체 session이 즉시 취소되고
-`LOCAL`로 끝나는지 검증한다.
-부모 cancellation에서 파생된 worker 종료만 기존 teardown cause를 보존해야 한다.
+The agent assembly integration test connects two agent sessions with an actual framed pipe and verifies
+source worker ready, boundary intent, suppression after lease grant, normalized input delivery,
+destination return intent, source deactivation, and both `LOCAL` cleanup in one path. The test uses the
+deterministic port of the same interface instead of the OS hook and `SendInput`, so it does not replace
+actual Windows callback and injection verification. The runtime test verifies that immediately after local
+return, continuous input from the exact retired session·epoch is drained without injection and other
+sessions are rejected. The supervisor test verifies that only connection close errors already owned by the
+session error are retried and that independent close failures are maintained by the terminal. A separate
+component lifecycle test verifies that if the worker returns an independent `context.Canceled` or
+`context.DeadlineExceeded` while the session context is alive, the entire session is canceled immediately
+and ends with `LOCAL`. Only worker terminations derived from parent cancellation must preserve the
+existing teardown cause.
 
-supervisor 테스트는 명시적인 transition table, exponential backoff cap, acquire failure 뒤 retry,
-`LOCAL` session failure 뒤 reconnect와 non-local failure의 즉시 중단을 검증한다. terminal path는
-예상 밖의 clean session return과 unsafe final state에서도 source와 connection을 닫고 마지막
-snapshot을 `STOPPED`로 기록해야 한다. acquire error와 함께 반환된 부분 connection도 retry 전에
-닫히는지 검증한다. session과 supervisor의 중복 Close는 실제 transport에 한 번만 전달되고,
-connection 또는 source Close 실패는 원래 session·shutdown 오류와 함께 반환되어야 한다.
-network source 테스트는 listener의 첫 Close 오류 보존과 TLS 인증 실패 뒤 raw socket의 close
-오류 결합을 검증한다. 통합 테스트는 `peer-credentials`가 만든 역할 분리 identity로 실제 localhost listener/dial을 열고 양쪽 `PeerConnection`의 mTLS와 ALPN 인증을 통과시킨다. trust store 테스트는 import/list/revoke persistence, corrupt·unknown·trailing·oversized JSON 거부, duplicate와 repeated revoke, permissive directory, process lock contention, atomic replace revision과 temporary cleanup을 검증한다.
+The supervisor test verifies explicit transition table, exponential backoff cap, retry after acquire
+failure, reconnect after `LOCAL` session failure, and immediate suspension of non-local failure. The
+terminal path must close the source and connection even in unexpected clean session returns and unsafe
+final states, and record the last snapshot as `STOPPED`. Verify that the partial connection returned with
+an acquire error is also closed before retry. Overlapping closes between session and supervisor are
+delivered only once to the actual transport, and connection or source close failures must be returned with
+the original session·shutdown error. The network source test verifies the combination of the listener's
+first close error retention and the raw socket's close error after TLS authentication failure. The
+integration test opens the actual localhost listener/dial with the role separation identity created by
+`peer-credentials` and passes the mTLS and ALPN authentication of both `PeerConnection`. The trust store
+test verifies import/list/revoke persistence, corrupt·unknown·trailing·oversized JSON rejection, duplicate
+and repeated revoke, permissive directory, process lock contention, atomic replace revision and temporary
+cleanup.
 
-emergency release 테스트는 modifier press/release, left/right modifier variant, F12 terminator 비전달, source suppression 해제와 worker fault cleanup을 검증한다. `agent-session` parser와 evidence gate 테스트는 explicit live-input acknowledgement, bounded duration, 인증 session 부재, destination input 부재, 주입 실패와 cursor rollback 실패를 성공으로 가장하지 않는지 확인한다. CI에서는 실제 hook suppression과 `SendInput` 상호작용을 실행하지 않는다.
+The emergency release test verifies modifier press/release, left/right modifier variant, F12 terminator
+non-delivery, source suppression release, and worker fault cleanup. The `agent-session` parser and
+evidence gate test verifies that explicit live-input acknowledgment, bounded duration, absence of
+authentication session, absence of destination input, injection failure, and cursor rollback failure are
+not disguised as success. CI does not actually execute hook suppression and `SendInput` interaction.
 
-`pointer-shadow` unit test는 legacy hook 좌표가 edge에 고정되면 outward X delta가 사라지는 characterization, Raw Input relative/absolute packet 분류, Precision Touchpad의 zero device handle aggregate와 JSON privacy shape를 검증한다. hosted CI는 실제 mouse를 edge에서 계속 움직이거나 Raw Input과 hook의 runtime ordering을 재현하지 않으므로 장비별 shadow report가 별도 필요하다.
+The `pointer-shadow` unit tests characterize the lost outward X delta when the legacy hook stays at the
+edge. They also verify Raw Input relative/absolute packet classification, the Precision Touchpad aggregate
+for a zero device handle, and the privacy shape of JSON. Hosted CI does not keep a physical mouse moving
+outward at an edge or reproduce the runtime ordering between Raw Input and the hook, so collect a separate
+shadow report for each device.
 
-`wheel-surface` unit test는 physical·합성 wheel 분류, Raw Input vertical/horizontal signed delta,
-zero-device·tagged-injected 집계, 네 observed path와 privacy shape를 검증한다. hook health sentinel은
-wheel이 아니라 tagged `MOUSEEVENTF_MOVE|MOUSEEVENTF_MOVE_NOCOALESCE` 상대 `+1/-1` pair이며 tagged
-`WM_MOUSEMOVE`만 삼켜 Raw wheel evidence를 오염시키지 않아야 한다. CLI test는 sentinel health와
-non-sentinel physical move/button interaction을 pass gate로 검증한다. hosted CI는 gram13 Precision
-Touchpad의 실제 입력 표면이나 hook 누락 시 cursor 순간 이동 위험을 증명하지 못하므로 단일 장비
-report가 필요하다.
+The `wheel-surface` unit test verifies physical/synthetic wheel classification, raw input
+vertical/horizontal signed delta, zero-device/tagged-injected aggregation, observed path, and privacy
+shape. The hook health sentinel is not the wheel, but the tagged
+`MOUSEEVENTF_MOVE|MOUSEEVENTF_MOVE_NOCOALESCE` counterpart `+1/-1` pair, and should only swallow the
+tagged `WM_MOUSEMOVE` to avoid contaminating the raw wheel evidence. CLI test verifies sentinel health and
+non-sentinel physical move/button interaction with a pass gate. The hosted CI cannot prove the actual
+input surface of the gram13 Precision Touchpad or the risk of cursor instantaneous movement when a hook is
+missing, so a single device report is required.
 
-`touchpad-surface` unit test는 pointer message 종류별 aggregate, `PT_TOUCHPAD`/other/query failure
-분류, legacy-only 실패, foreground loss, API unsupported, no-overwrite와 privacy shape를 검증한다.
-hosted CI는 visible window의 실제 foreground 획득, Windows 11 touchpad capability 등록 결과나 gram13
-Precision Touchpad의 두 손가락 gesture를 재현하지 않는다. 따라서 실제 장비 report가 별도 필요하다.
+The `touchpad-surface` unit test verifies aggregate by pointer message type, `PT_TOUCHPAD`/other/query
+failure classification, legacy-only failure, foreground loss, API unsupported, no-overwrite, and privacy
+shape. The hosted CI does not reproduce the actual foreground acquisition of the visible window, the
+Windows 11 touchpad capability registration results, or the two-finger gesture of the gram13 Precision
+Touchpad. Therefore, a separate physical device report is required.
 
-source capture unit test는 window legacy wheel의 signed axis mapping, 한 message당 한 queue action,
-inactive source fault, low-level hook의 physical·untagged pass-through와 tagged suppression, combined source/capture
-activation·rollback·deactivation 순서, bounded command admission/result timeout, capture/focus evidence 합계와
-startup readiness gate를 검증한다. v18은 정상 foreground 경로 우선, 첫 실패에만 thread-input attach,
-단일 retry, 성공·실패 뒤 detach, detach 실패의 terminal rollback과 fallback outcome 합계를 추가로 검증한다.
-	v19는 saved-focus 복원에도 정상 경로 우선, 단일 attach/retry/detach와 최종 restored/failed 합계 보존을
-	대칭 검증한다.
-	v20은 정확한 restore 실패 뒤 capture window를 숨기고 post-hide foreground release를 분류하며,
-	recovered·unavailable은 non-terminal, capture-retained와 thread detach 실패는 terminal인지 검증한다.
-hosted CI는 `SetForegroundWindow`, `AttachThreadInput`, 작은 edge window의 실제 touchpad
-delivery, `WM_ACTIVATE` ordering과 이전 foreground application 복원을 사용자 desktop에서 재현하지 않으므로
-두 장비 수동 gate가 필요하다.
+The source capture unit test verifies the signed axis mapping of the window legacy wheel, one queue action
+per message, inactive source fault, low-level hook's physical·untagged pass-through and tagged
+suppression, combined source/capture activation·rollback·deactivation sequence, bounded command
+admission/result timeout, capture/focus evidence sum, and startup readiness gate. v18 additionally
+verifies the normal foreground path, thread-input attach only on the first failure, single retry, detach
+after success/failure, and the sum of terminal rollback and fallback outcome of detach failure. v19 gives
+priority to the normal path even in saved-focus restoration, and symmetrically verifies the preservation
+of the single attach/retry/detach and the final restored/failed sum. v20 hides the capture window after an
+accurate restore failure and classifies post-hide foreground releases, and verifies whether
+recovered/unavailable is non-terminal, and capture-retained and thread detach failures are terminal. The
+hosted CI does not reproduce `SetForegroundWindow`, `AttachThreadInput`, actual touchpad delivery of small
+edge windows, `WM_ACTIVATE` ordering, and restoration of previous foreground applications on the user's
+desktop, so manual gates for both devices are required.
 
-production mouse source unit test는 8-byte buffer alignment, variable-size Raw Input block traversal과
-truncation 거부, zero-device relative move, absolute·known tagged move 배제, 한 packet의
-move·button·signed wheel 순서, active/inactive/injected hook suppression과 pointer action 중복 부재를
-검증한다. hosted CI는 `GetRawInputData`와 `GetRawInputBuffer`의 실제 queue ordering, hook suppression
-뒤 Raw Input 도착, 1000Hz queue 여유와 두 장비의 체감 pointer 품질을 증명하지 않는다.
+The production mouse source unit test verifies 8-byte buffer alignment, variable-size Raw Input block
+traversal and truncation rejection, zero-device relative move, absolute·known tagged move exclusion,
+move·button·signed wheel order of one packet, active/inactive/injected hook suppression, and absence of
+pointer action duplication. The hosted CI does not prove the actual queue ordering of `GetRawInputData`
+and `GetRawInputBuffer`, raw input arrival after hook suppression, 1000Hz queue space, and perceived
+pointer quality of the two devices.
 
-Windows lifecycle 테스트는 숨겨진 top-level window monitor의 start/close, power·WTS session·shutdown·
-display message 정규화, 첫 event cancellation, monitor 비정상 종료, guard 선행 종료와 source-before-guard
-close-once 순서를 검증한다. hosted runner는 실제 Modern Standby, 잠금 화면과 display 재구성을
-발생시키지 않으므로 message 수신부터 실제 input cleanup까지의 end-to-end 증거는 장비 실험 범위다.
+The Windows lifecycle test verifies the hidden top-level window monitor's start/close, power·WTS
+session·shutdown·display message normalization, first event cancellation, monitor abnormal termination,
+guard advance termination, and source-before-guard close-once sequence. Since the hosted runner does not
+cause actual Modern Standby, lock screen, or display reconfiguration, the end-to-end evidence from message
+reception to actual input cleanup is the scope of equipment testing.
 
-crash guard protocol 테스트는 down 전 prepare ACK, 중복 prepare 구분, 확실한 무주입의 cancel ACK,
-up 후 release ACK, 역순 cleanup, malformed
-frame과 release 실패를 검증한다. 별도 subprocess 테스트는 guard에 token을 준비한 parent
-test process의 readiness 신호를 받은 뒤 parent만 강제 종료하고, pipe EOF를 받은 guard가
-독립적으로 recovery marker를 기록하는지 bounded polling으로 확인한다. marker에는 test용
-normalized kind와 code만 있으며 artifact나 제품 report로 보존하지 않는다.
-별도 hung-helper 테스트는 command를 읽고 ACK하지 않는 guard를 사용해 2초 제품 timeout을
-짧은 test timeout으로 대체하고, parent가 IPC 실패를 반환하며 helper를 종료하는지 확인한다.
-guard child 테스트는 정상 disarm ACK 뒤 process가 종료되기 전에 strict JSON evidence를
-no-replace로 쓰는지 검증한다. guard report checker는 parent EOF에서 실제 release가 없거나,
-dirty/mismatched build, unknown field, invalid count와 정상 disarm recovery를 통과시키지 않는다.
+The crash guard protocol test verifies prepare ACK before down, distinction of duplicate prepares, cancel
+ACK with clear no injection, release ACK after up, reverse cleanup, malformed frame and release failure.
+In the separate subprocess test, after receiving a readiness signal from the parent test process that
+prepared the token for the guard, only the parent is forcibly terminated, and bounded polling is used to
+check whether the guard that received the pipe EOF independently records the recovery marker. Markers only
+have normalized types and codes for testing purposes and are not preserved as artifacts or product
+reports. A separate hung-helper test replaces the 2 second product timeout with a short test timeout using
+a guard that reads the command and does not ACK, and checks whether the parent returns IPC failure and
+terminates the helper. The guard child test verifies whether strict JSON evidence is written as no-replace
+after normal disarm ACK and before the process terminates. The guard report checker does not pass the
+parent EOF without an actual release, dirty/mismatched build, unknown field, invalid count and normal
+disarm recovery.
 
-cursor entry 보상 테스트는 prepare 뒤 inbound grant 또는 grant frame write 실패에서 rollback이
-호출되는지, 성공한 grant만 commit되는지, 현재 cursor가 entry 좌표에서 이미 움직였으면 snapshot을
-덮어쓰지 않는지 검증한다. Windows API mock은 순서를 검증하지만 실제 물리 mouse와의 경쟁을 증명하지 않는다.
+The cursor entry compensation test verifies whether rollback is called when an inbound grant or grant
+frame write fails after prepare, whether only successful grants are committed, and whether the snapshot is
+not overwritten if the current cursor has already moved from the entry coordinates. The Windows API mock
+verifies ordering, but does not prove competition with an actual physical mouse.
 
-agent report checker 테스트는 strict JSON decoding과 두 file cardinality, 장소별 alias pair,
-listener/connect 역할, 반대 edge, clean 동일 build, 동일 duration/heartbeat interval/peer timeout,
-최소 heartbeat 송수신·same-session gap evidence와 timeout보다 작은 최대 gap, 양쪽 pass, crash guard의
-시작·정상 종료, lifecycle monitor의 clean 종료와 event·rearm 부재, 같은 directory의 guard report device/build/zero-recovery, 서로 보완되는 source/destination evidence, 주입 실패 0건과 cursor rollback 분류 합계를 검증한다. control-flow 단계 보존, stage failure·not-ready drop 거부, structured failure count 합과 stable triple도 검증한다. source/destination action, 주입 실패, cursor rollback, control-flow와 failure count의 `uint64` overflow는 별도 실패 증거로 검증한다. 전체 path, session identifier나 원시
-입력은 checker output으로 복제하지 않는다.
+The agent report checker test includes strict JSON decoding, two file cardinality, alias pair by location,
+listener/connect role, opposite edge, clean same build, same duration/heartbeat interval/peer timeout,
+minimum heartbeat transmission/reception/same-session gap evidence and maximum gap smaller than timeout,
+both passes, start/normal end of crash guard, clean end and event/rearm of lifecycle monitor. Absence,
+guard report device/build/zero-recovery in the same directory, complementary source/destination evidence,
+injection failure 0 case, and cursor rollback classification total are verified. Control-flow stage
+preservation, stage failure·not-ready drop rejection, structured failure count sum, and stable triple are
+also verified. source/destination action, injection failure, cursor rollback, control-flow, and `uint64`
+overflow of the failure count are verified with separate failure evidence. The entire path, session
+identifier or raw input is not copied to the checker output.
 
-Windows `cmd/krasis-lab` 통합 smoke는 현재 source에서 임시 `krasis-lab.exe`를 실제로 빌드해
-subprocess로 실행한다. 정상 `agent-session-check/v18`, physical·합성·active Raw·window wheel source pipeline과 capture/focus lifecycle·foreground/focus-restore fallback outcome·post-hide focus release·source queue 체류·destination disposition·거절 사유 합계·focus 복원 실패 원인 합계, local interaction admission, commit/abort control-flow와 structured failure evidence,
-주입 실패, cursor rollback 합계 불일치와 실패, 정상 `phase0-check/v17`를 검증하고 모든 JSON output을 재귀 검사해 token code, pointer 좌표·delta,
-session·epoch·lease, 주소와 certificate 식별 필드가 나타나지 않는지 확인한다.
+Windows `cmd/krasis-lab` integrated smoke actually builds a temporary `krasis-lab.exe` from the current
+source and runs it as a subprocess. Normal `agent-session-check/v18`, physical·composite·active Raw·window
+wheel source pipeline and capture/focus lifecycle·foreground/focus-restore fallback outcome·post-hide
+focus release·source queue stay·destination disposition·rejection reason sum·focus restoration failure
+cause sum, local interaction admission, commit/abort control-flow and structured failure evidence,
+injection failure, cursor rollback sum inconsistency and failure, normal Verify `phase0-check/v17` and
+recursively check all JSON output to ensure that token code, pointer coordinates·delta,
+session·epoch·lease, address, and certificate identification fields do not appear.
 
-control-flow unit test는 boundary admission 네 분류, local menu가 identity 생성과 request 전에 차단되는지,
-semantic request/grant/entry write 순서, source와
-capture activation 단계, local connection interrupt cause가 뒤따른 peer read 오류에 가려지지 않는지
-검증한다. 이 aggregate test는 세대별 trace나 실제 Wi-Fi ordering을 증명하지 않는다.
+The control-flow unit test verifies that the four categories of boundary admission, local menu are blocked
+before identity creation and request, semantic request/grant/entry write order, source and capture
+activation steps, and local connection interrupt cause are not obscured by subsequent peer read errors.
+This aggregate test does not verify generational traces or actual Wi-Fi ordering.
 
-source session 단위 테스트는 blocking `Interrupt`가 cleanup deadline을 넘겨 parent를 멈추지 않는지,
-source input thread join은 hung child를 bounded `thread-join` failure로 분류하는지 검증한다. return boundary
-테스트는 rearm distance가 cursor entry inset 이하이거나 현재 화면 폭 이상이면 거부하는지 검증한다.
-capture window lifecycle 테스트는 foreground 획득 전에 실패한 activation cleanup의 focus 결과가 성공한
-activation/deactivation evidence에 섞이지 않는지 검증한다. fallback 테스트는 attach/detach 대상 ID 자체를
-report에 저장하지 않고 aggregate outcome만 증가시키는지도 구조 검증한다.
+The source session unit test verifies that the blocking `Interrupt` does not stop the parent by exceeding
+the cleanup deadline, and the source input thread join classifies the hung child as bounded `thread-join`
+failure. The return boundary test verifies rejection if the rearm distance is less than or equal to the
+cursor entry inset or greater than the current screen width. The capture window lifecycle test verifies
+that the focus result of failed activation cleanup before acquiring the foreground is not mixed with the
+successful activation/deactivation evidence. The fallback test verifies the structure of increasing only
+the aggregate outcome without saving the attach/detach target ID itself in the report.
 
-Phase 0 checker 테스트는 서로 다른 날짜의 home/study pair를 같은 build, duration과 liveness policy로
-합칠 수 있는지, 네 alias의 parent-EOF recovery가 각각 한 번씩 있는지 검증한다. 네 장비의
-동시 실행이나 같은 수집 timestamp를 요구하지 않으며 location 사이 policy가 다르면 거부한다.
+The Phase 0 checker test verifies whether home/study pairs from different dates can be combined with the
+same build, duration, and liveness policy, and whether there is a parent-EOF recovery of each of the four
+aliases once. It does not require simultaneous execution of four devices or the same collection timestamp,
+and is rejected if the policies between locations are different.
 
-subprocess fault 테스트는 active session에서 destination process를 강제 종료한 뒤 source process가 connection failure를 관찰해 suppression을 해제하고 `LOCAL`로 성공 종료하는지 확인한다. 반대 방향은 destination에 실제 key-down을 전달한 뒤 source process를 강제 종료하고 destination이 해당 key release를 adapter에 실행한 다음 `LOCAL`로 성공 종료하는지 확인한다. 부모 test가 명시적으로 종료한 process의 non-zero exit만 예상 결과로 허용한다.
+The subprocess fault test forces the destination process to terminate in the active session, then checks
+whether the source process observes connection failure, releases suppression, and terminates successfully
+with `LOCAL`. In the opposite direction, after delivering the actual key-down to the destination, force
+terminate the source process, and then check whether the destination executes the key release to the
+adapter and terminates successfully with `LOCAL`. Only non-zero exits of processes explicitly terminated
+by the parent test are allowed as expected results.
 
-재연결 통합 테스트는 같은 source와 destination runtime이 첫 session을 `LOCAL`로 종료한 뒤 새 session ID와 epoch로 두 번째 request, grant, input과 revoke 왕복을 완료하는지 확인한다. 별도 stale-input 테스트는 두 번째 active session의 framed stream에 첫 session의 envelope를 주입하고 destination input port가 해당 action을 실행하지 않으며 양쪽 session goroutine의 fault cleanup이 끝난 뒤 runtime이 fail-safe `LOCAL`로 수렴하는지 확인한다.
+The reconnection integration test verifies that the same source and destination runtime terminates the
+first session with `LOCAL` and then completes the second request, grant, input, and revoke round trip with
+a new session ID and epoch. A separate stale-input test injects the envelope of the first session into the
+framed stream of the second active session and verifies that the destination input port does not execute
+the corresponding action and that the runtime converges to fail-safe `LOCAL` after fault cleanup of both
+session goroutines is completed.
 
-checkout, Go setup과 artifact upload action은 tag가 아니라 검토한 commit SHA로 고정한다. Go version은 `go.mod`의 language floor를 사용하고 dependency가 없는 현재 module에서는 setup action cache를 끈다.
+Checkout, Go setup, and artifact upload actions are fixed by the reviewed commit SHA, not by tag. The Go
+version uses the language floor of `go.mod` and turns off the setup action cache in the current module
+without dependencies.
 
-## CI가 증명하지 않는 것
+## What CI does not prove
 
-hosted runner는 실제 사용자의 interactive desktop 입력 장치와 네 대상 노트북을 대표하지 않는다. subprocess peer test도 localhost의 정상 연결만 검증하며 공용 Wi-Fi, 방화벽, packet loss, 절전, process 강제 종료와 실제 두 장비의 지연을 증명하지 않는다. 따라서 `diagnose`, low-level hook `capture`, `SendInput` selftest와 `probe`는 CI에서 실행하지 않는다. 이 동작은 대상 Windows session에서 별도 smoke와 장비별 report로 검증한다.
+The hosted runner does not represent the actual user's interactive desktop input device and your target
+laptop. The subprocess peer test also verifies only the normal connection of localhost and does not prove
+public Wi-Fi, firewall, packet loss, power saving, forced process termination, or actual delay of the two
+devices. Therefore, `diagnose`, low-level hooks `capture`, `SendInput` selftest and `probe` are not
+executed in CI. This operation is verified with separate smoke and reports for each device in the target
+Windows session.
 
-## 실패 정책
+## Failure policy
 
-- format, test, vet 또는 build 중 하나라도 실패하면 artifact를 만들지 않는다.
-- 전체 Go test는 3분 안에 끝나야 하며, timeout은 package와 goroutine stack을 남기는 test 실패로 처리한다.
-- artifact는 배포물이나 서명된 release가 아니라 동일 commit을 수동 장비 실험에 전달하기 위한 experimental probe kit다.
-- branch protection의 required check 지정 여부는 repository 설정에서 아직 `UNDECIDED`다.
+- If any of format, test, vet or build fails, no artifact is created.
+- The entire Go test must finish within 3 minutes, and timeouts are treated as test failures that leave
+  behind package and goroutine stacks.
+- An artifact is not a distribution or signed release, but rather an experimental probe kit for delivering
+  the same commit to manual instrument testing.
+- Whether to specify the required check for branch protection is still `UNDECIDED` in the repository
+  settings.
 
-## 로컬 대응
+## Local response
 
-로컬 검증은 mustflow의 `krasis_go_format`, `krasis_go_test`, `krasis_go_vet`, `krasis_go_build_lab` intent가 소유한다. 실제 입력 smoke는 `krasis_lab_diagnose_smoke`, `krasis_lab_capture_smoke`, `krasis_lab_selftest_inject_smoke`, `krasis_lab_stress_selftest_smoke`, `krasis_lab_probe_smoke`, `krasis_lab_guided_probe_smoke`로 분리한다. package parity는 `krasis_probe_kit_package_smoke`가 checksum과 build metadata까지 확인한다.
+Local verification is owned by mustflow's `krasis_go_format`, `krasis_go_test`, `krasis_go_vet`, and
+`krasis_go_build_lab` intents. The actual input smoke is divided into `krasis_lab_diagnose_smoke`,
+`krasis_lab_capture_smoke`, `krasis_lab_selftest_inject_smoke`, `krasis_lab_stress_selftest_smoke`,
+`krasis_lab_probe_smoke`, and `krasis_lab_guided_probe_smoke`. For package parity,
+`krasis_probe_kit_package_smoke` checks checksum and build metadata.
 
-## 남은 위험
+## Remaining risk
 
-GitHub가 workflow를 실제로 수락하고 `windows-latest` image에서 성공하는지는 push 후 첫 run으로 확인해야 한다. hosted image와 action runtime 변경도 commit SHA pin만으로 완전히 제거되지는 않는다.
+You must check whether GitHub actually accepts the workflow and succeeds on the `windows-latest` image
+with the first run after push. Hosted image and action runtime changes are not completely removed with
+just the commit SHA pin.

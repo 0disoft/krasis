@@ -1,55 +1,54 @@
-# UIAccess PIN 입력 시험
+# UIAccess PIN Input Test
 
-이 시험물은 B에서만 실행합니다. 네트워크 연결이나 Krasis 세션 없이 전면의
-`CredentialUIBroker.exe`를 확인하고 Esc 누름·뗌을 한 번만 보냅니다. PIN, 창 텍스트,
-키 입력, 화면을 읽거나 기록하지 않습니다. API 반환과 창이 사라진 것만으로 성공을
-판정하지 말고 B 화면에서 직접 확인해야 합니다.
+This test sample is run only on B. Check `CredentialUIBroker.exe` on the front and press and release Esc
+only once without any network connection or Krasis session. PIN, does not read or record window text,
+keystrokes, or screens. Do not judge success just because API returns and the window disappears; you must
+check it directly on the B screen.
 
-g97에서 `VK_ESCAPE`와 스캔코드를 함께 보내고 추가 입력 표시값을 없애도 PIN 창은
-닫히지 않았습니다. 이번 시험은 그 입력 형식을 유지하고, 창이나 훅이 없는 입력 전용
-스레드에서 `OpenInputDesktop`과 `SetThreadDesktop`으로 현재 입력 데스크톱에
-연결한 뒤 Esc 한 번을 보냅니다. 일반 사용자 `Default` 데스크톱만 허용합니다.
-결과창에는 연결 성공 여부와 시험 스레드가 원래도 같은 데스크톱이었는지가 표시됩니다.
-데스크톱 열기·연결·대상 확인 실패 때에는 입력을 보내지 않습니다.
+Even if I sent `VK_ESCAPE` and a scan code together in g97 and removed the additional input display value,
+the PIN window did not close. This test maintains the input format, connects to the current input desktop
+with `OpenInputDesktop` and `SetThreadDesktop` in an input-only thread without a window or hook, and sends
+Esc once. Allow only regular user `Default` desktop. The results window will indicate whether the
+connection was successful and whether the test thread was originally the same desktop. No input is sent
+when opening the desktop, connecting, or checking the target fails.
 
-g98 실기기 결과는 `escape_send_failed`(종료 코드 4), 데스크톱 연결 성공,
-원래 같은 데스크톱, PIN 창 닫히지 않음입니다. 데스크톱 연결만으로는 해결되지 않았습니다.
-현재 소스에는 다음 비교 시험을 위해 Esc 입력 수락 수, 즉시 읽은 Win32 오류 번호,
-실패 후 키 뗌 입력 수락 수를 추가했습니다. 이 계측은 기존 g98 배포물에는 없습니다.
-오류 번호 0이나 API 수락을 실제 전달 성공 또는 특정 차단 원인의 증거로 보지 마세요.
-기존 g98 시험을 다시 수행할 필요는 없습니다. 다음 단계는 ADR 0062의 별도 SYSTEM
-실행 시험이며, 아직 서비스 설치·실행을 제공하는 제품 기능은 아닙니다.
+g98 physical device The result is `escape_send_failed` (exit code 4), desktop connection successful, same
+desktop as original, PIN window not closed. A desktop connection alone wasn't enough. To the current
+source, I've added the number of Esc inputs accepted, the Win32 error numbers read immediately, and the
+number of key release inputs accepted after a failure for the next comparison test. This instrumentation
+is not present in existing g98 distributions. Do not view acceptance of error numbers 0 or API as evidence
+of actual delivery success or specific blocking causes. There is no need to re-perform existing g98 tests.
+The next step is the separate SYSTEM launch test of ADR 0062, it is not yet a product feature that
+provides service installation and execution.
 
-Windows가 UIAccess를 부여하려면 EXE에 `uiAccess=true` 매니페스트와 신뢰된
-코드 서명이 있어야 하고, 관리자만 쓸 수 있는 `Program Files` 아래에 설치해야
-합니다. 개발용 서명 인증서를 B의 신뢰 저장소에 추가하는 것은 **시험용**이며,
-제품 자동 업데이트가 이를 몰래 설치해서는 안 됩니다. 시험 후 인증서와 EXE를
-제거하세요. 서명되지 않았거나 설치 조건을 충족하지 못하면 프로그램은
-`uiaccess_unavailable`을 표시하고 입력을 보내지 않습니다.
+For Windows to grant UIAccess, the EXE must have a `uiAccess=true` manifest and a trusted code signature,
+and must be installed under `Program Files`, which is writable only by administrators. Adding the
+development signing certificate to B's truststore is **For testing purposes**, and product automatic
+updates should not install it secretly. After testing, remove the certificate and EXE. If it is not signed
+or does not meet the installation conditions, the program displays `uiaccess_unavailable` and does not
+send any input.
 
-`dialog_dismissed_candidate`가 나와도 실제 PIN 창이 닫혔는지 B에서 확인하세요.
-`dialog_still_open`이면 이 UIAccess·입력 데스크톱 조합은 실패한 것입니다.
-기존 사용자 모드 에이전트의 보호창 연결 해제 동작을 유지합니다. 이 시험은
-관리자 PowerShell, UAC 보안 데스크톱, 로그인 화면 또는 연결 중 원격 입력을
-검증하지 않습니다.
+Even if `dialog_dismissed_candidate` appears, check in B whether the actual PIN window is closed. If
+`dialog_still_open`, this UIAccess/Input Desktop combination has failed. Retains the protective window
+disconnect behavior of existing user-mode agents. This exam does not validate administrator PowerShell,
+UAC Secure Desktop, login screens, or remote input during connections.
 
-개발 PC에서 `scripts/build-uiaccess-input-probe.ps1`로 빌드하고
-`scripts/sign-uiaccess-input-probe-test.ps1`로 임시 인증서에 서명합니다.
-g91~g94, g97, g98 배포본은 g90 이상 수신기에 기기 업데이트하면 시험 파일 여섯 개를
-B의 새 `krasis.exe`와 같은 폴더로 전달합니다. g89 수신기에는 먼저
-시험 파일이 없는 g90 전환 버전을 업데이트한 다음 최신 버전을 보내야 합니다.
-파일 전달은 인증서 신뢰 등록이나 시험 실행을 하지 않습니다.
-g98의 EXE SHA-256은 `015224b317e298c572d79d07e4ed813e85d9f4a36abbf462e8029062ee4c12da`,
-시험 인증서 지문은 `539774816405D2BC1861DAAEB9019829F7465B06`입니다.
-인증서 만료는 2026-10-07 06:41:52 UTC입니다. B에서 설치 전 이 값을 A의 별도 전달값과
-대조하세요. g97 시험물은 이번 데스크톱 연결 시험을 포함하지 않습니다.
-B의 관리자 PowerShell에서 새 업데이트 폴더의
-`install-test.ps1 -ArtifactDirectory <결과 폴더> -ExpectedSHA256 <A에서 별도로 확인한 EXE 해시> -ExpectedThumbprint <A에서 별도로 확인한 인증서 지문>`을 실행합니다. 결과 폴더 안의
-`TEST-CERT-DETAILS.txt`만 믿고 지문을 결정하지 마세요. 관리자 창을
-닫고 일반 탐색기에서 `C:\Program Files\KrasisUIAccessProbe\KrasisUIAccessProbe.exe`를
-실행해 PIN 창 시험을 합니다. 결과창을 유지한 채 코드, 데스크톱 연결 성공 여부,
-원래 같은 데스크톱이었는지, **실제로 PIN 창이 닫혔는지** 기록합니다.
-PIN 창을 수동으로 닫는 것은 결과 확인 뒤입니다.
-시험 뒤 B의 관리자 PowerShell에서 `remove-test.ps1 -Thumbprint <TEST-CERT-DETAILS.txt의 지문>`을
-실행해 설치 파일과 신뢰 인증서를 제거합니다. 두 스크립트는 다른 버전의 파일이나
-기존 신뢰 지문을 건드리지 않도록 일치 여부를 확인합니다.
+On your development PC, build with `scripts/build-uiaccess-input-probe.ps1` and sign the temporary
+certificate with `scripts/sign-uiaccess-input-probe-test.ps1`. The g91~g94, g97, and g98 distributions
+deliver six test files to the same folder as B's new `krasis.exe` when you update the device on a g90 or
+later receiver. The g89 receiver must first update the g90 conversion version without the test file, and
+then send the latest version. File Forwarding does not perform certificate trust registration or testing.
+EXE SHA-256 of g98 is `015224b317e298c572d79d07e4ed813e85d9f4a36abbf462e8029062ee4c12da`, test certificate
+fingerprint is `539774816405D2BC1861DAAEB9019829F7465B06`. Certificate expiration is 2026-10-07 06:41:52
+UTC. Compare this value with the separately passed value from A before installation on B. The g97 test
+does not include this desktop connection test. In B's administrator PowerShell, run
+`install-test.ps1 -ArtifactDirectory <output folder> -ExpectedSHA256 <EXE hash independently verified on A> -ExpectedThumbprint <certificate thumbprint independently verified on A>`
+in the new update folder. Do not determine the fingerprint solely by relying on `TEST-CERT-DETAILS.txt` in
+the results folder. Close the administrator window and run
+`C:\Program Files\KrasisUIAccessProbe\KrasisUIAccessProbe.exe` in the general explorer to test the PIN
+window. While maintaining the results window, record the code, whether the desktop connection was
+successful, and whether it was the same desktop as before. **Is the PIN window actually closed?** PIN
+Close the window manually after checking the results. After the test, run
+`remove-test.ps1 -Thumbprint <thumbprint from TEST-CERT-DETAILS.txt>` in B's administrator PowerShell to
+remove the installation file and trust certificate. The two scripts check for a match to avoid touching
+other versions of files or existing trust fingerprints.

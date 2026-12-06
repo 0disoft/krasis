@@ -1,10 +1,9 @@
 # g173 PIN-open reentry observations
 
-Revision: `ecb3d5afd67a231a8aba11e1269aa7ae7b2cef6a`.
-Both devices were requested to apply g173 and leave B's PIN dialog open while
-returning to A and entering B again. The operator replied "완료. 잘 되네".
-The report confirms the requested behavior; exact repetitions and timing were
-not reported. PIN values, window text and pointer coordinates were not collected.
+Revision: `ecb3d5afd67a231a8aba11e1269aa7ae7b2cef6a`. Both devices were requested to apply g173 and leave
+B's PIN dialog open while returning to A and entering B again. The operator replied "Completed. It's going
+well". The report confirms the requested behavior; Exact repetitions and timing were not reported. PIN
+values, window text and pointer coordinates were not collected.
 
 ## Export evidence
 
@@ -54,7 +53,7 @@ and byte-progress observer. Preserve control/input order, authorization,
 deadlines and fail-closed recovery. Review current instrumentation before adding
 fields; ordinary frame-read age alone cannot distinguish network delivery from
 local dispatch starvation. Do not label the 626ms observation TCP retransmission
-without socket evidence. Do not weaken protected input checks or combine entry
+without socket evidence. Do not weaken Protected Input checks or combine entry
 operations merely to chase this outlier: observed B entry is below 6ms.
 
 This evidence update changes no runtime, protocol, installer, API, database or

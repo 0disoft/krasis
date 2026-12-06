@@ -1,24 +1,23 @@
-# Krasis 입력 경로 시험
+# Krasis Input Path Test
 
-이 프로그램은 Krasis 연결 없이 B에서만 Esc를 한 번 보내는 독립 실험입니다.
-`inputInjectionBrokered` 권한이 있는 MSIX 패키지로 실행해야 합니다. 일반
-EXE로 실행하거나 패키지 설치가 실패한 경우, 입력 API를 사용할 수 없습니다.
+This program is an independent experiment that sends Esc once only on B, without any Krasis connection.
+Must run as package MSIX with `inputInjectionBrokered` privileges. If you run it as a regular EXE or the
+package installation fails, the input API will not be available.
 
-기본 빌드는 서명되지 않은 패키지만 만듭니다. 별도 시험 서명은 이 PC의
-사용자 인증서 저장소에 일주일 유효한 비내보내기 개인키를 잠시 만들고, 패키지
-서명 후 제거합니다. 공개 인증서만 출력 폴더에 남깁니다. 시험용 인증서를 B에
-신뢰시키거나 패키지를 설치하는 작업은 자동으로 하지 않습니다. 이 저장소는
-개발 인증서나 개인키를 포함하지 않습니다.
+The default build only creates unsigned packages. Separate test signing briefly creates a non-exportable
+private key valid for one week in the user certificate store on this PC and removes it after signing the
+package. Leave only the public certificate in the output folder. It does not automatically trust the test
+certificate to B or install the package. This repository does not contain development certificates or
+private keys.
 
-PIN 시험은 기존 g60 관리자 `SendInput` 시험과 별개입니다. PIN은 입력하지
-않고 Esc나 포인터가 놓인 곳의 왼쪽 클릭만 한 번 보냅니다. 관리자 PowerShell
-시험에서도 명령을 실행하지 않습니다. 양쪽 모두 B 화면에서 실제 효과를
-확인해야 합니다. 클릭 시험에서는 포인터를 버튼이 아닌 안전한 곳에 둡니다.
+The PIN exam is separate from the existing g60 administrator `SendInput` exam. Instead of entering a PIN,
+just send Esc or a left click where the pointer is placed. The Administrator PowerShell exam also doesn't
+run any commands. For both, you should see the actual effect on the B screen. For click tests, place the
+pointer somewhere safe and not on the button.
 
-B에서 설치를 허용한 경우에만 공개 `.cer` 파일을 **로컬 컴퓨터의 신뢰할 수
-있는 사용자(Trusted People)** 저장소에 넣고, 서명된 `.msix` 파일을 엽니다.
-인증서의 지문은 `TEST-CERT-DETAILS.txt`와 대조합니다. 앱을 시작해 관리자
-PowerShell을 시험할 때는 B의 실제 키보드로 빈 명령줄에 시험용 글자를 쓰고
-Esc가 이를 지우는지 확인합니다. PIN 시험에서는 PIN을 입력하지 않고 창이
-닫히는지만 봅니다. 두 시험이 끝나면 앱을 제거하고, 같은 지문의 시험
-인증서도 신뢰할 수 있는 사용자 저장소에서 제거합니다.
+Only if B allows installation, put the public `.cer` file into the **Trusted People on Local Computer**
+repository and open the signed `.msix` file. The fingerprint of the certificate is checked against
+`TEST-CERT-DETAILS.txt`. When you start the app and test admin PowerShell, use B's physical keyboard to
+write test characters on a blank command line and see if Esc clears them. The PIN test simply sees the
+window close without entering a PIN. After both exams, uninstall the app and remove the exam certificate
+with the same fingerprint from the trusted user store.
