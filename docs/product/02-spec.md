@@ -1,162 +1,139 @@
-# 제품 명세
+# Product specification
 
-- 상태: Draft
-- 책임자: cherr
-- 기준 ADR: `docs/adr/0001-initial-architecture-boundaries.md`, `docs/adr/0002-contract-source-of-truth.md`
+- Status: Draft
+- Owner: cherr
+- Decisions: [ADR 0001](../adr/0001-initial-architecture-boundaries.md), [ADR 0002](../adr/0002-contract-source-of-truth.md)
 
-## MVP 범위
+## MVP scope
 
-- 같은 사용자가 소유한 Windows 노트북 두 대
-- 노트북마다 활성 디스플레이 하나
-- 좌우 배치와 양방향 경계 전환
-- 키보드, 포인터 이동, 휠, 기본 마우스 버튼 전달
-- 로컬 네트워크 안에서의 기기 페어링, 상호 인증, 재연결
-- tray GUI에서 연결 상태, 상대 기기, 배치, 안전 상태를 확인하고 설정
-- CLI에서 상태 확인, 진단, 페어링 및 연결 해제
-- 선택한 peer와 명시적으로 켠 텍스트·이미지·파일·폴더 클립보드 공유
-- 선택적 보호 입력 설치와 승인된 peer를 통한 개발 빌드 업데이트
-- 기본으로 켜진 Windows 로그인 자동 시작·종료된 에이전트 복구
-- 사용자별 전체 앱 설치·시작 메뉴 및 앱 목록 등록·복구·설정 보존 제거
-- 앱 설치·복구 시 새 실행 파일의 복사·검증을 먼저 완료한 뒤 실행 중인 관리 앱과 연결을 자동으로 안전 종료하고, 설치 완료 후 새 앱을 열어 저장된 연결을 재개한다. 파일 준비가 실패하면 사용 중인 앱을 종료하지 않는다. 종료를 확인하지 못하면 설치를 중단하며 수동 연결 해제 의사는 유지한다.
-- 기기가 없는 첫 화면의 네트워크·PIN 등록·화면 경계 이동 안내와 기존 등록 화면 진입
-- 배포 공개키를 구성한 빌드의 서명된 GitHub 릴리스 자동 업데이트
+- Two Windows laptops owned by the same user, with one active display on each.
+- Side-by-side layout and screen-edge handoff in both directions.
+- Forwarding of keys, pointer movement, wheel input, and basic mouse buttons.
+- Device pairing, mutual authentication, and reconnection on a local network.
+- A tray app for checking and configuring connection state, peers, layout, and safety.
+- CLI status, diagnostics, pairing, and disconnect commands.
+- Text, image, file, and folder clipboard sharing with a selected peer when explicitly enabled.
+- Optional Protected Input installation and development build updates from an approved peer.
+- Windows launch at sign-in and recovery after agent exit, enabled by default.
+- Per-user application installation, Start menu and app list integration, repair, and removal that preserves settings.
+- Install and repair first copy and verify the new files. They then safely stop the running app and connection, open the new app, and resume a saved connection. If file preparation fails, leave the running app alone. If shutdown cannot be verified, stop the installation. Preserve manual disconnect intent.
+- The no-devices view explains networking, PIN enrollment, and screen-edge handoff, and offers access to existing enrollment screens.
+- Builds with the release public key can automatically update from signed GitHub release metadata.
 
-Linux 개발 빌드에서 Ubuntu Wayland와 Windows 11 일반 사용자 세션이 마우스·터치패드 및 키보드 입력을 양방향으로 공유한다. Ubuntu 입력 수신은 기존 페어링 상대에게 제어를 허용하고 OS의 키보드·포인터 권한을 승인한 경우에 활성화된다. 한쪽 화면의 경계에서 진입하고 상대 화면의 경계에서 귀환한다. 양쪽에서 지정한 기기와 포털에서 승인한 텍스트·PNG 클립보드를 공유한다.
+Linux development builds share mouse, touchpad, and keyboard input bidirectionally between Ubuntu Wayland and an ordinary Windows 11 user session. Receiving input on Ubuntu requires permission for the existing paired device and approval of the OS keyboard and pointer prompt. Moving to one screen edge enters the peer display. Moving to the peer's return edge brings input back. Text and PNG clipboard sharing requires selecting the devices on both sides and approving it in the portal.
 
-## MVP 제외
+## Outside the MVP
 
-- 세 대 이상 또는 다중 모니터 토폴로지
-- 화면·오디오 공유와 클립보드 외의 일반 파일 동기화
-- 인터넷 중계, 클라우드 계정, 원격 측정
-- 로그인 화면과 Windows 보안 데스크톱
-- portable 입력 경로에서 관리자 프로그램·Windows PIN 창의 입력 보장
-- Wayland 파일·폴더 클립보드 공유 및 Linux 이외의 비-Windows 운영체제 (Linux 개발 백엔드는 [Linux 안내](../linux.md) 참조)
+- Three or more devices or multi-monitor topologies.
+- Screen sharing, audio sharing, and general file synchronization outside the clipboard.
+- Internet relays, cloud accounts, and telemetry.
+- Login screens and the Windows secure desktop.
+- Guaranteed input to elevated apps or Windows PIN dialogs through the portable input path.
+- Wayland file and folder clipboard sharing and non-Windows operating systems other than Linux. See [Linux support](../linux.md) for development backends.
 
-## 핵심 동작
+## Core behavior
 
-### 실험 구현: Windows 로그인 전 연결
+### Experimental Windows pre-sign-in connection
 
-로그인 전 서비스 소유 연결과 Winlogon 입력은
-`internal/inputworker/login_runtime_windows.go`에서 `loginagent.RunConnection`까지
-구현 연결되어 있다. 현재 MVP의 로그인 자동 시작과 별개인 실험 기능이며,
-재부팅·잠금·로그인·로그인 후 소유권 인계·승인 철회의 공식 지원 검증은 미완료다.
-코드 연결을 실기기 지원 보장으로 해석하지 않으며 검증 후 지원 범위를 승격한다.
-설계와 지원 경계는 `docs/adr/0069-pre-login-connection-owner.md`를 따른다.
+A pre-sign-in connection owned by a service and Winlogon input are wired from `internal/inputworker/login_runtime_windows.go` through `loginagent.RunConnection`. This experiment is separate from the MVP's sign-in startup. Supported behavior across reboot, lock, sign-in, post-sign-in ownership handoff, and grant revocation has not been verified. The code path alone does not establish physical device support. Extend the support boundary only after verification. See [ADR 0069](../adr/0069-pre-login-connection-owner.md).
 
-### 페어링 기기를 통한 개발 빌드 업데이트
+### Development build updates from a paired device
 
-- 업데이트 창은 양쪽 버전·업데이트 가능 여부·전송 진행을 우선 표시한다. 빌드 식별자와 수신 권한 설정은 접힌 상세 정보에 두고, 전송을 막는 상태는 기본 화면에서 설명한다. 정상인 보호 입력 설치 상태는 이 창에 반복 표시하지 않는다.
-- 수신 PC에서 선택한 페어링 기기에 업데이트 공급 권한을 한 번 명시적으로 부여한다. 입력 제어 권한과 별개이며 해제할 수 있다.
-- 송신 PC의 관리 앱에서 현재 배포 묶음을 전달한다. 파일 검증과 별도 폴더 저장 이후 입력 연결을 안전하게 해제하고 새 관리 앱과 에이전트를 실행한다.
-- 현재 개발 빌드는 배포자 서명이 없으므로 허용한 PC를 코드 공급자로 신뢰한다는 점을 알린다. 공식 서명된 배포본으로 표시하지 않는다.
-- 최초 지원 버전은 양쪽에 수동 설치해야 한다. 수신 측 관리 앱은 창 또는 트레이에서 실행 중이어야 자동 적용된다.
-- 이전 실행 파일과 페어링 정보는 보존한다. 전송 완료와 새 에이전트 실행 확인은 별도로 표시·기록한다.
-- 새 버전을 직접 실행하면 기존 연결을 안전하게 해제하고 관리 앱·에이전트와 이미 설치된 보호 입력을 갱신한 뒤 같은 신뢰 기기로 재연결한다. 보호 입력 갱신에 필요한 Windows 관리자 확인은 유지하며, 취소·실패 시 일반 입력을 복구한다. 설치 결과가 미확정이면 재설치와 재연결을 중단한다.
-- 업데이트 후 재연결은 초기 준비가 끝난 뒤 관리 앱의 네이티브 관리 루프가 최대 3회·90초 동안 시도한다. 같은 배포 버전과 저장한 기기 지문을 확인하며, 연결 중에는 중복 요청하지 않는다. 기기 목록 조회 실패와 신뢰 변경을 구분하며, 결과가 불명확한 연결 요청은 조회만 계속하고 재전송하지 않는다. 앱 또는 CLI의 연결 해제·다른 기기 선택·앱 종료·신뢰 변경·확정된 설치 실패가 발생하면 중단한다. 에이전트는 수동 해제 이후 도착한 자동 재연결 요청을 거절한다.
-- 업데이트 연결 확인 시간이 끝나도 같은 신뢰 기기로 에이전트가 정상 연결·재연결 중이면 복구 실패로 표시하지 않는다. 새 요청이나 에이전트 재시작 없이 실제 진행 상태를 표시한다. 요청 결과가 불명확하면 자동 복구에도 재전송 금지를 넘겨 유지하고, 실제 오류·거절의 시도 제한은 유지한다.
-- 일반 자동 복구·화면 변경 복구·보호 입력 갱신·업데이트 실패 후 복구도 같은 수동 해제 보호를 사용한다. 갱신용 임시 해제는 기존 수동 해제 상태를 지우거나 새로 만들지 않는다. 구버전 에이전트를 교체할 때는 기존 해제 명령을 사용하며, 교체 실패로 구버전이 남으면 수동 연결이 필요할 수 있다.
-- 일반 자동 복구와 화면 변경 복구에서도 전송된 재연결 요청의 결과가 불명확하면 재시작·재전송을 중단하고 조회만 한다. 같은 지문의 실제 연결이 확인되거나 사용자가 새 연결·해제·복구 작업을 시작할 때까지 유지하며, 신뢰 변경이 확인되면 중단한다.
-- 수동 해제 상태는 재연결 설정에 저장해 에이전트 교체 후에도 유지한다. 자동 연결은 저장 상태를 다시 확인하며, 읽기 실패 시 보류한다. 해제 상태 저장 실패는 성공으로 표시하지 않는다. 명시적 사용자 연결이 저장 상태를 갱신한다.
-- 재연결 설정 파일이 없는 최초 상태와 저장된 파일의 손상을 구분한다. 빈 객체·null·필수 필드 누락은 정상적인 빈 설정으로 취급하지 않으며, 기존의 완전한 설정 형식은 계속 읽을 수 있다.
-- 로그인 자동연결에서 설정 형식 오류는 즉시 안내하고, 일시적인 읽기 실패는 최대 3회 확인한 뒤 안내한다. 정상적으로 저장된 수동 해제와 설정 없음은 오류로 표시하지 않는다. 조회만 재시도하며 설정 수정이나 연결 요청 재전송은 하지 않는다.
-- 연결 중 보호 입력을 갱신하려면 상대 기기와 지문을 먼저 확인해야 한다. 조회 실패·지문 누락·중복·페어링 중에는 연결을 유지하고 갱신을 보류한다.
-- 보호 입력 갱신 결과와 재연결 요청 결과는 따로 보존한다. 갱신 실패가 재연결의 결과 불명·수동 해제·지문 변경을 덮지 않는다. 주기적인 상태 조회로 두 결과를 지우지 않으며, 새 갱신이나 명시적인 연결·해제·복구 작업에서 초기화한다. 문제가 있을 때만 짧게 표시하고 요청 수락을 연결 완료로 표시하지 않는다.
-- 자동 갱신에서도 설치 취소·실패를 그대로 기록한다. 일반 에이전트의 시작·복구를 허용하는 정책과 설치 성공 여부를 분리하며, 재시도에는 명시적인 사용자 요청이 필요하다.
-- 갱신 콜백 전에 에이전트 종료를 확인했다면, 설치가 보류·취소·실패해도 설치를 재요청하지 않고 에이전트를 복구한다. 설치가 진행 중이거나 종료가 미확인인 경우에는 복구를 보류한다. 복구 준비가 확인되면 같은 신뢰 기기의 재연결을 허용하며 설치 결과는 유지한다.
-- 시작 시 설치 실패와 에이전트 준비 여부를 따로 판단한다. 에이전트 복구가 확인되면 시작 경로 등록과 로그인 자동연결 준비를 계속하고 설치 결과는 보존한다. 이미 보낸 재연결 요청의 결과 불명·거절을 새 로그인 연결로 우회하지 않는다.
-- 에이전트 종료가 확인된 보류 설치는 기존 관리 루프가 최대 5분간 완료를 관측한다. 완료가 확인되면 설치를 재요청하지 않고 에이전트 복구·준비를 한 번 이어간다. 재연결은 기존 기기 지문과 수동 해제를 다시 확인하며, 복구 실패·응답 불명은 반복하지 않는다.
-- 5분 대기가 끝나면 자동 확인 종료와 새로고침 후 연결 방법을 안내한다. 이후 조회에서도 종료 안내를 유지하며 설치 결과와 구분한다. 늦게 정상 상태가 확인돼도 만료된 연결 요청을 다시 실행하지 않는다.
-- 사용자가 누른 연결이 설치 대기로 넘어가면 요청한 기기 별칭·지문을 그대로 보존한다. 설치 완료 후 다른 로그인 기기로 바꾸지 않으며, 대기 이후의 연결도 현재 수동 해제·신뢰 상태를 다시 확인한다.
-- 관리 작업의 일시적인 잠금 충돌 응답은 기기 목록이나 선택을 지우지 않는다. 작업 중 안내만 표시하며 요청을 자동 재전송하지 않는다.
-- 보류 설치 후 에이전트 복구 완료와 연결 준비 확인을 구분한다. 복구 후 상태·신뢰 조회가 일시적으로 실패하면 원래 기기와 시간 제한을 유지한 채 조회만 이어간다. 복구·시작 등록은 반복하지 않으며, 연결 요청이 전송됐을 가능성이 있으면 재요청하지 않는다.
-- 복구 전에 시작 잠금을 얻지 못한 경우에만 5초 간격으로 다시 확인한다. 원래 대상과 5분 마감은 유지하며, 수동 해제와 마감 이후에는 재시도하지 않는다.
-- 복구가 실패하면 자동 연결 중단과 진단 저장·명시적인 재시도 방법을 안내한다. 설치 결과를 복구 실패로 바꾸지 않으며, 복구 종료 후 계속 기다리는 것처럼 표시하지 않는다.
-- 현재 보호 입력 상태와 마지막 설치 시도 결과를 별도로 보관한다. 자동 검사·수동 새로고침은 이전 취소·실패 결과를 지우지 않는다. 같은 앱의 자동 준비가 다시 호출돼도 기록된 실패를 반환하며 설치를 재실행하지 않는다. 실제 상태가 정상인 경우 과거 실패를 현재 장애처럼 표시하지 않는다.
-- 이전 에이전트 준비 오류는 현재 빌드·정상 상태·배포 파일이 확인되면 해제한다. 이 확인만으로 에이전트를 재시작하거나 연결을 요청하지 않으며, 설치 결과·진단 실패·자동연결 설정 오류는 유지한다.
-- 보호 입력의 준비·미설치·확인 불가 상태는 30초가 지나면 다음 조회에서 백그라운드로 재확인한다. 조회만으로 서비스 시작이나 설치를 실행하지 않으며, 설치 취소·실패 기록은 유지한다.
-- 보호 입력 상태 미확인은 일반 입력 사용으로 표시하지 않는다. 시작 준비 중과 확인 실패를 구분해 안내하며, 미확인 상태에서는 설치·갱신 버튼을 제공하지 않는다. 정상 준비 상태는 입력 경로가 일반 입력일 때만 안내한다.
-- 수동 새로고침은 보호 입력 상태의 캐시 만료를 기다리지 않고 새 검사를 요청한다. 주기적 조회는 캐시를 사용하며, 중복 검사는 합친다. 새로고침만으로 설치·에이전트 복구·연결 변경을 실행하지 않고, 이전 설치 결과는 별도로 유지한다.
-- 최초 보호 입력 조회와 설치 대기 완료 조회도 백그라운드로 수행한다. 대기 상태의 주기적 검사는 1초 이상 간격을 두고, 네이티브 시작 준비는 진행 중인 읽기 전용 검사만 취소 가능한 범위에서 기다린다. 설치가 진행 중이면 기존 보류 규칙을 유지한다.
-- 보류 설치 후 복구 검사도 같은 읽기 전용 작업을 공유하고, 마감이나 연결 해제 시 검사 완료를 기다리는 호출을 취소한다. 느린 검사는 끝날 때까지 하나만 유지하며 설치·복구를 실행하지 않는다.
-- 관리 앱에서 선택한 상대 지문은 연결 요청과 실제 세션 준비까지 유지한다. 별칭이 같아도 지문이 변경되면 연결하지 않고 다시 선택하도록 안내한다.
-- 연결 요청 수락과 다음 실행을 위한 설정 저장 결과는 구분한다. 저장 실패만으로 현재 연결을 끊거나 재요청하지 않는다. 관리 앱과 CLI에 저장 실패를 알리고, 에이전트가 이후의 성공적인 저장까지 실패 상태를 유지한다.
-- 업데이트 재연결 요청을 보내기 전 상태·신뢰 조회 실패는 기존 횟수·시간 제한 안에서 재시도한다. 요청 전송 후 응답이나 상태 확인이 실패하면 결과 불명으로 보존하고 조회만 계속한다.
-- 수신 업데이트 적용이 명시적인 busy 응답으로 보류되면 5초 간격으로 최대 3회 시도한다. 응답 유실은 재시도하지 않는다. 준비 검사·세션 변경·claim 실패는 구분된 진단 코드로 남기고, 정확히 일치하는 미적용 작업의 실패는 송신 PC에도 전달한다.
-- 수신 대기 작업의 만료는 관리 앱의 조회 여부에 의존하지 않는다. 새 전송·수신·상태 교환 시 만료된 미적용 작업을 해제하며, 실제 적용 중인 작업은 기존 별도 제한을 유지한다.
-- 백그라운드 수신 적용 검사는 연결·복구 작업과 같은 잠금에서 차례를 기다린다. 잠금 대기는 15초로 제한하고 앱 종료 시 취소하며, 주기적인 상태 확인이 매번 검사를 건너뛰게 하지 않는다. UI의 중복 조작은 기존 즉시 busy 응답을 유지한다.
+- The update dialog prioritizes both versions, update eligibility, and transfer progress. Build identifiers and receive permission settings belong in collapsed details. Explain blocking states in the default view. Do not repeat a healthy Protected Input installation status here.
+- A receiving PC explicitly grants a selected paired device permission to supply updates. The grant is separate from input control and can be revoked.
+- The sending app transfers the distribution bundle it is running. The receiver verifies the files and stages them separately before safely disconnecting input and launching the new app and agent.
+- Unsigned development builds must explain that an approved PC is trusted to supply executable code. Do not present them as official publisher-signed builds.
+- The first version supporting this workflow must be installed manually on both devices. The receiver's management app must be running in a window or tray for automatic application.
+- Keep the previous executable files and pairing data. Show and record transfer completion separately from verification that the new agent is running.
+- Launching a newer build directly should safely disconnect the old connection, update the app, agent, and any installed Protected Input components, then reconnect to the same trusted device. Keep Windows administrator confirmation for Protected Input updates. Restore ordinary input after cancellation or failure. If the installation outcome is unknown, do not reinstall or reconnect.
+- After update readiness, the native management loop attempts reconnection at most three times and for no more than 90 seconds. Verify the same distribution version and the saved device fingerprint. Do not send another request while connecting. Distinguish a peer-list read failure from a trust change. Poll uncertain requests without resending. Stop on disconnect from the app or CLI, selection of another peer, app exit, trust change, or confirmed installation failure. The agent rejects automatic requests arriving after a manual disconnect.
+- Expiry of the update reconnect observation window is not a recovery failure while the healthy agent is connected or reconnecting to the same trusted device. Show actual progress without sending another request or restarting the agent. Preserve a no-resend decision for an uncertain request when control passes to automatic recovery. Keep the retry limit for actual failures and rejections.
+- Automatic recovery, display-change recovery, Protected Input updates, and recovery after failed updates all respect manual disconnect intent. A temporary update disconnect neither creates nor clears that intent. Replacing an older agent uses its existing disconnect command. If replacement fails and leaves the old agent running, a manual reconnection may be required.
+- When an automatic or display-change recovery request has an unknown result, stop restarts and resends and continue polling only. Keep this state until a real connection to the same fingerprint is observed or the user explicitly connects, disconnects, or requests recovery. Stop if the trust record changes.
+- Persist manual disconnect intent in reconnect settings across agent replacement. Automatic connection checks the saved state and defers when it cannot read it. Do not show a failed save as success. An explicit user connection updates the saved state.
+- Distinguish an absent reconnect file on first launch from a damaged file. An empty object, null, and missing required fields are not valid empty settings. Continue to read complete legacy records.
+- At sign-in, report a malformed reconnect file immediately. Check a transient read failure at most three times before reporting it. A saved manual disconnect and absent settings are not errors. Retry reads only, without editing settings or resending requests.
+- Before refreshing Protected Input while connected, check the peer and its fingerprint. Keep the connection and defer refresh if lookup fails, the fingerprint is missing or duplicated, or pairing is in progress.
+- Preserve Protected Input refresh and reconnection results separately. A failed refresh must not mask an uncertain connection result, manual disconnect, or fingerprint change. Periodic reads do not clear results. A new refresh or explicit connection, disconnect, or recovery operation resets them. Show a concise message only when needed, and do not label an accepted request a completed connection.
+- For an automatic refresh, record installation cancellation or failure as it occurred. The policy permitting ordinary agent startup or recovery is separate from installation success. A retry requires an explicit user request.
+- If agent shutdown was verified before the refresh callback, recover the agent after a deferred, cancelled, or failed installation without requesting another installation. Defer recovery while installation is running or shutdown remains unverified. Once recovery readiness is confirmed, allow reconnection to the same trusted peer and keep the installation result.
+- On startup, evaluate installation failure and agent readiness separately. Once agent recovery is confirmed, continue startup registration and sign-in reconnection preparation without losing the installation result. A new sign-in connection cannot bypass an already-sent request whose outcome is uncertain or rejected.
+- For a deferred installation after verified agent shutdown, the existing management loop observes completion for up to five minutes. If completion is verified, resume agent recovery and preparation once without requesting another installation. Before reconnecting, check the original fingerprint and manual disconnect intent again. Do not repeat recovery failures or uncertain requests.
+- When the five-minute wait expires, explain that automatic checks have ended and how to refresh and connect. Keep this message on later reads and separate it from the installation result. Late readiness does not replay the expired connection request.
+- If a user-initiated connection enters deferred installation, preserve the requested alias and fingerprint. Do not switch to another sign-in peer after installation. Before connecting, recheck manual disconnect and current trust.
+- A transient management lock conflict does not clear the peer list or selection. Show a busy message without automatically resending the request.
+- After deferred installation, distinguish completed agent recovery from confirmed reconnect readiness. For transient state or trust read failures, continue polling the original peer until the original deadline. Do not repeat recovery or startup registration. Do not resend a connection request that may have been transmitted.
+- Poll at five-second intervals only when the startup lock could not be acquired before recovery. Preserve the original target and five-minute deadline. Stop on manual disconnect or expiry.
+- If recovery fails, explain that automatic connection stopped and how to save diagnostics and explicitly retry. Do not rewrite the installation result as a recovery failure or show an ended recovery as still waiting.
+- Preserve current Protected Input state separately from the last installation attempt. Automatic checks and manual refresh do not erase a cancellation or failure. Re-entering automatic preparation in the same app returns the recorded failure rather than rerunning installation. If current state is healthy, do not display an old failure as an active problem.
+- Clear an older agent preparation error after verifying the current build, healthy state, and distribution files. The check alone does not restart the agent or request a connection. Keep installation results, diagnostics failures, and auto-connect settings errors.
+- After 30 seconds, the next read rechecks Protected Input readiness, absence, or uncertainty in the background. Reads do not start the service or install it. Preserve recorded cancellation and failure.
+- Do not display unknown Protected Input state as ordinary input. Distinguish preparation in progress from a failed check. Hide install and refresh actions while state is unknown. Show the ready notice only when ordinary input is the active path.
+- Manual refresh requests a new Protected Input check without waiting for the cache to expire. Periodic reads use the cache and coalesce duplicate checks. Refresh alone does not install, recover the agent, or change connections. Preserve the previous installation result separately.
+- The initial Protected Input check and the pending installation completion check run in the background. Poll pending state no more than once per second. Native startup preparation waits only for an in-progress read-only check, with cancellation. Existing deferral rules still apply while installation is in progress.
+- Recovery checks after deferred installation share the same read-only operation. Cancel callers waiting for completion at the deadline or on disconnect. Keep only one slow check in flight until it finishes. Do not install or recover as part of the check.
+- Preserve the selected peer fingerprint from the connection request through session preparation. If the fingerprint changed, do not connect and ask the user to select the peer again even if its alias stayed the same.
+- Distinguish acceptance of a connect request from saving settings for the next launch. A save failure alone does not disconnect or resend. Report it in the app and CLI. The agent preserves that failure until a later save succeeds.
+- Before sending a post-update reconnect request, retry state and trust read failures within the existing time and attempt limits. After sending, a lost response or failed status check leaves the result unknown and permits polling only.
+- If applying a received update returns an explicit busy response, make at most three attempts at five-second intervals. Do not retry a lost response. Use separate diagnostic codes for readiness check, session change, and claim failures. Send an exact matching unapplied job failure back to the sender.
+- Expiry of a pending receive job does not depend on polling from the app. New transfers, receive operations, and status exchanges discard expired unapplied jobs. Keep the separate existing bounds for jobs already applying.
+- Background receive-apply checks wait for the same lock used by connection and recovery operations. Limit the wait to 15 seconds and cancel on app exit. Periodic polling must not cause every check to be skipped. Duplicate UI operations keep their immediate busy response.
 
-### 입력 제어
+### Input control
 
-설정 창을 다시 열면 실제 자동 시작·업데이트 설정을 새로 확인한다. 키보드 상태는
-설정 창에서 해당 항목을 펼쳤을 때만 조회한다. 업데이트 확인 요청은 즉시 진행
-상태로 표시하고 중복 요청을 합친다. 상대보다 새로운 빌드만 전송할 수 있으며,
-기기 등록이 기존 연결 때문에 제한될 때는 연결 해제가 필요하다는 안내를 표시한다.
+Reopening settings rereads actual startup and update settings. Read keyboard status only when the user expands its settings section. Show update checks as in progress immediately and coalesce duplicate requests. Only a newer build can be sent to a peer. If an existing connection blocks device enrollment, explain that it must be disconnected first.
 
-자동 시작 변경 실패 시 영향을 받은 시작 설정과 복구 예약 작업의 복원을 검증하고,
-복원 미확인은 오류로 유지한다. 자동 업데이트를 끈 경우는 다운로드 실패와 구분한다.
-다운로드 완료와 자동 적용 대기는 구분한다. 자동 업데이트가 꺼져 있으면 파일을
-보존하고 설정을 켜면 적용된다고 안내한다. 설정 조회 중이거나 읽지 못했을 때는
-자동 적용을 예고하지 않는다. 실제 적용 직전에도 저장된 설정을 다시 확인한다.
-취소 중에 자동 업데이트를 다시 켜거나 확인을 요청하면 취소 완료 후 새 확인을 한 번
-진행한다. 다시 끄거나 앱을 종료하면 이 요청을 버린다. 설정값을 읽지 못한 경우는
-꺼짐과 구분해 표시하고 변경을 막는다. 메인 화면과 설정 창은 같은 업데이트 안내를
-사용하며, 설정 조회 중에는 이전 값으로 자동 적용을 예고하지 않는다.
-재확인 작업의 실패·취소와 검증된 다운로드의 보존 상태를 따로 표시한다. 저장된
-묶음은 새 확인과 적용 직전에 다시 검증한다. 앱을 켜며 설정을 읽는 동안에는 오류로
-표시하지 않는다. 사용자가 새 버전을 직접 실행한 경우 교체의 준비·대기·실패 상태를
-본문에 표시한다. 실패 후 다시 시도는 앞서 연 파일을 재검증하며 임의 경로를 받지 않는다.
-새 버전 요청은 준비 작업 완료를 기다리지 않고 기존 창을 먼저 보여준다. 교체 상태
-조회에 실패해도 마지막 확인 내용은 유지하되 현재 확인 불가임을 표시하고 재시도를
-막는다. 실행 실패 후에는 저장한 복사본을 원래 묶음의 해시와 대조해 재사용한다.
-변경된 복사본은 적용하지 않고 실패로 유지하며, 다시 시도만으로 복사본을 늘리지 않는다.
-상대 앱 열기 요청은 기기별로 추적하며, 다시 선택하면 기존 요청 ID와 만료 시각으로
-확인을 이어간다. 만료 기록 때문에 새 요청이 저장되지 않는 상황을 방지한다.
+If changing startup fails, verify restoration of both the affected startup setting and the recovery task. Keep unverified restoration as an error. Distinguish disabled automatic updates from a failed download. A completed download is not the same state as waiting to apply. If automatic updates are off, keep the files and explain they can be applied after enabling the setting. Do not promise automatic application while reading settings or after a read failed. Reread the saved setting immediately before applying an update.
 
-1. 두 기기는 명시적인 사용자 확인을 거쳐 서로를 신뢰한다.
-2. source가 설정된 화면 가장자리에서 전환 의도를 감지한다.
-3. destination이 입력 수신 준비를 확인한 뒤에만 source가 해당 물리 입력을 억제한다.
-4. 활성 제어권은 한 번에 한 방향과 한 destination에만 존재한다.
-5. 로컬 긴급 해제, 연결 단절, 절전, 잠금, 프로세스 종료 또는 상태 불일치가 생기면 기존 제어권을 폐기한다.
-6. 양쪽은 눌린 키와 버튼을 해제하는 `ReleaseAll`을 수행한 뒤 `LOCAL` 상태로 수렴한다.
-7. 재연결은 이전 제어권을 이어받지 않고 새 세션으로 시작한다.
+If the user reenables automatic updates or requests a check while cancellation is in progress, run one fresh check after cancellation finishes. Discard it if they disable automatic updates again or exit. Treat an unavailable setting as distinct from off and prevent changes while it cannot be read. Use the same update notice in the main view and settings. During lookup, do not use an old value to promise automatic application.
 
-선택적 보호 입력 서비스와 현재 빌드가 일치하는 설치 agent는 관리자 프로그램과
-Windows PIN 창의 입력 경로를 제공한다. 서비스·고정 이미지·peer·새 lease 검증이
-필요하며, PIN 값과 화면 내용은 수집하지 않는다. HP15↔GRAM13 g116~g118에서 일반 입력과
-PIN 창 Esc·취소 클릭 성공이 사용자 보고로 확인됐다. PIN 값 입력 및 모든 보안 화면의
-지원은 이 증거 범위에 포함하지 않는다. 설치·정식 배포의 남은 조건은 #16에 있다.
+Show a failed or cancelled recheck separately from the status of a retained, verified download. Verify the retained bundle again on a fresh check and immediately before application. Reading settings at startup is not an error. If the user launches a newer version directly, show replacement preparation, waiting, and failure in the main view. A retry revalidates the original opened files and does not accept an arbitrary path.
 
-## 안전 불변조건
+Show the existing window before waiting for preparation on a replacement request. If replacement status lookup fails, preserve the last known result but show that current status is unavailable and disable retry. After a launch failure, compare the saved copy with the original bundle's hash before reusing it. Do not apply a changed copy or create more copies on each retry.
 
-- destination 준비 전에는 source 입력을 막지 않는다.
-- 합성 입력을 다시 상대에게 전달하지 않는다.
-- 순서나 전달 여부가 불확실한 입력을 추측해서 재생하지 않는다.
-- destination의 실제 로컬 입력이 원격 입력보다 우선한다.
-- GUI는 실시간 입력 전달 경로와 제어권 소유자가 아니다. 현재 제품 projection은 Go/Win32다.
-- 원시 키 입력, 마우스 궤적, 클립보드 또는 화면 내용을 로그에 남기지 않는다.
+Track requests to open a peer app per device. When the device is reselected, continue polling with the same request ID and deadline. An expired record must not prevent a new request from being saved.
 
-## 미결정 사항
+1. Both devices establish trust through explicit user confirmation.
+2. The source detects handoff intent at the configured screen edge.
+3. The source suppresses only the relevant physical input after the destination confirms it is ready.
+4. Only one direction and one destination can hold the active control lease.
+5. Emergency release, disconnection, suspend, lock, process exit, or state mismatch revokes the current lease.
+6. Both sides run `ReleaseAll` to release held keys and buttons and return to `LOCAL`.
+7. Reconnection starts a new session rather than carrying the old lease forward.
 
-- 지원 Windows 버전과 CPU 아키텍처
-- 입력 캡처 방식: 저수준 hook 단독, Raw Input 결합, 또는 작은 native 모듈
-- control payload 직렬화 형식
-- transport 인증서의 제품 갱신 주기와 갱신 UX
-- 화면 경계 감도, dwell, 압력과 지연 예산
-- 긴급 해제 키 조합
-- 설치 범위, 코드 서명, 방화벽 규칙
+The optional Protected Input service with an installed agent of the matching build provides an input path to elevated apps and the Windows PIN dialog. It requires verification of the service, pinned executable image, peer, and a new lease. It does not collect PINs or screen content. For g116–g118, users reported success with ordinary input and Esc or Cancel in the PIN dialog on the Phase 0 laptop pair. Those reports do not cover entering a PIN or every security screen. Remaining installation and official distribution requirements are tracked in #16.
 
-## 수용 기준
+## Safety invariants
 
-- Phase 0에서 실제 네 대의 대상 노트북으로 입력 캡처, 차단, 주입, 합성 입력 식별, 비정상 종료 복구를 검증한다.
-- 한 기기 또는 네트워크를 강제로 끊어도 사용자가 로컬 입력을 잃지 않는다.
-- 눌린 키와 버튼이 연결 장애 뒤 원격 기기에 남지 않는다.
-- GUI 종료가 활성 입력 세션의 안전 종료를 방해하지 않는다.
-- 진단 자료에 원시 사용자 입력이 포함되지 않는다.
-- 관리 앱의 `진단 저장`은 이 PC의 새 진단을 저장하고 현재 연결 상대의 새 진단을 자동으로 요청해 이 PC에 모은다. 상대 PC에서 다시 누를 필요가 없다.
-- 연결 상대는 에이전트의 현재 세션과 신뢰 정보로 결정한다. 과거에 받은 파일을 이번 요청의 성공으로 표시하지 않으며, 요청 ID가 일치하는 양쪽 새 파일을 확인한 뒤에만 완료로 표시한다.
-- 연결 상대가 없으면 로컬 진단만 저장한다. 상대 응답 실패·수집 시간 초과·지원하지 않는 버전이면 로컬 저장과 상대 수집 실패를 구분해 알린다. 같은 요청의 상태 조회는 수집을 재시작하지 않는다.
-- 진단 저장·상태 조회는 화면을 막지 않는다. 관리 앱을 다시 실행하면 보존된 수집 요청의 상태를 이어서 조회하며, `진단 폴더 열기`는 이번 수집의 로컬 파일을 선택한다. 저장 기록이나 실제 파일이 없으면 완료로 표시하지 않는다.
+- Never suppress source input before the destination is ready.
+- Never forward synthetic input back to the peer.
+- Never guess at ordering or replay input with uncertain delivery.
+- Physical input at the destination takes precedence over remote input.
+- The GUI does not forward real-time input or own the control lease. The Phase 0 product projection was Go/Win32.
+- Never log raw key input, mouse trajectories, clipboard contents, or screen contents.
 
-## 전제
+## Deferred decisions
 
-현재 확인된 사실은 모든 대상 기기가 Windows라는 것뿐이다. 외부 설계 패키지가 제안한 Windows 11 x64, 관리자 권한, 공용 Wi-Fi 대체망, 키를 누른 상태의 전환 금지는 검증 전제로만 취급한다.
+- Supported Windows versions and CPU architectures.
+- Input capture using only a low-level hook, a combination with Raw Input, or a small native module.
+- Control payload encoding.
+- Product transport certificate renewal interval and experience.
+- Edge sensitivity, dwell, pressure, and latency budget.
+- Emergency release key combination.
+- Installation scope, code signing, and firewall rules.
+
+## Acceptance criteria
+
+- During Phase 0, verify input capture, suppression, injection, synthetic input detection, and abnormal exit recovery on four physical target laptops.
+- A forced device or network disconnection does not take away local input.
+- Keys and buttons are not left held on the remote device after disconnection.
+- Exiting the GUI does not interfere with safe shutdown of an active input session.
+- Diagnostics do not contain raw user input.
+- **Save diagnostics** saves a fresh local report and automatically requests a fresh report from the connected peer. Both are collected on the requesting PC. No second click is required on the peer.
+- Identify the peer from the agent's current session and trust state. Do not count old reports. Report completion only after confirming two fresh files for the same request ID.
+- If there is no connected peer, save local diagnostics only. Distinguish local success from a peer response failure, timeout, or unsupported version. Checking the same request does not start collection again.
+- Saving and polling diagnostics do not block the UI. Relaunching the app resumes polling saved requests. **Open diagnostics folder** selects the local file for this collection. Do not report success if either the record or the actual file is missing.
+
+## Phase 0 assumptions
+
+At the start of Phase 0, the only confirmed device fact was that the target computers ran Windows. Windows 11 x64, administrative rights, an alternate network for public Wi-Fi, and disallowing handoff while a key is held were proposed by the external design package and were assumptions to verify, not product guarantees.
