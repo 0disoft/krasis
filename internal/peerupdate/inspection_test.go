@@ -89,7 +89,7 @@ func TestWorkspaceCapabilitiesAreNotReadinessAndIgnoreUnknownMetadata(t *testing
 	for _, raw := range []string{
 		`{"protocol":2,"generation":591,"platform":"linux"}`,
 		`{"protocol":2,"generation":592,"platform":"linux","features":"future"}`,
-		`{"protocol":2,"generation":592,"platform":"linux","features":{"layout":"VERTICAL","imageClipboard":"true","releaseUpdates":"CUSTOM"}}`,
+		`{"protocol":2,"generation":592,"platform":"linux","features":{"layout":"VERTICAL","placement":"TOP","imageClipboard":"true","releaseUpdates":"CUSTOM"}}`,
 	} {
 		decoded, err := readPeerInfo(strings.NewReader(raw))
 		if err != nil || decoded.Features != (PeerCapabilities{}) || decoded.Platform != "linux" {
@@ -98,7 +98,7 @@ func TestWorkspaceCapabilitiesAreNotReadinessAndIgnoreUnknownMetadata(t *testing
 	}
 	m := &Manager{}
 	info := PeerInfo{Protocol: 2, Generation: 592, Platform: "linux", UpdateChannel: "APT",
-		Features:   PeerCapabilities{Layout: "HORIZONTAL", ImageClipboard: true, ReleaseUpdates: "APT"},
+		Features:   PeerCapabilities{Layout: "HORIZONTAL", VerticalLayout: true, Placement: "TOP", ImageClipboard: true, ReleaseUpdates: "APT"},
 		InputState: InputWaitingPermission}
 	data, err := json.Marshal(info)
 	if err != nil {

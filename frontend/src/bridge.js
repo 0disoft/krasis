@@ -50,6 +50,7 @@ export function createBridge(binding) {
           ...(platforms.has(p.platform) ? { platform: p.platform } : {}),
           ...(p.layout === 'HORIZONTAL' ? { layout: p.layout } : {}),
           ...(p.verticalLayout === true ? { verticalLayout: true } : {}),
+          ...(p.verticalLayout === true && ['HORIZONTAL','TOP','BOTTOM'].includes(p.placement) ? { placement: p.placement } : {}),
           ...(p.imageClipboard === true ? { imageClipboard: true } : {}),
           ...(['APT','APP'].includes(p.releaseUpdates) ? { releaseUpdates: p.releaseUpdates } : {}),
           ...(p.clipboardReady === true ? { clipboardReady: true } : {}),

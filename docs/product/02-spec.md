@@ -24,7 +24,7 @@ Linux development builds share mouse, touchpad, and keyboard input bidirectional
 
 An image still in progress may show a clipboard notice in the workspace. The sending workspace reports transfer completion, not whether the other desktop has applied it. The receiving workspace reports paste readiness only after native clipboard installation. Neither status certifies a paste into another app. The clipboard protocol, limits, and approvals are unchanged.
 
-The g593 development preview can place the other device above or below instead of beside it. It is off by default and requires both resident agents to opt in and choose complementary edges. It is limited to two computers with one active display each, using a Windows user session or GNOME Wayland. A peer with a different arrangement or older input protocol cannot enter a vertical input session. Standard left/right handoff remains the supported default.
+g594 lets users place the other device above or below from Screen arrangement on each app, without restarting either agent. Both devices must choose complementary edges. Existing side-by-side layouts and g593 preview files are not activated as vertical layouts by updating. It is limited to two computers with one active display each, using a Windows user session or GNOME Wayland. A peer with a different arrangement or older input protocol cannot enter a vertical input session. Standard left/right handoff remains the supported default.
 
 ## Outside the MVP
 

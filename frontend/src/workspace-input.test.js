@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceInputDisplay } from './workspace-input.js';
+import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceInputDisplay, workspacePlacementNotice } from './workspace-input.js';
 
 const ready = inputState => ({ state: 'CONNECTED', inputState });
 const ubuntu = inputState => ({ platform: 'ubuntu', inputState });
@@ -76,4 +76,17 @@ test('above and below describe the same physical direction from both devices', (
   assert.equal(workspaceInputDisplay(ready('SEND_RECEIVE'), ubuntu('SEND_ONLY'), 'BOTTOM').indicator, 'up');
   assert.equal(workspaceInputDisplay(ready('SEND_ONLY'), ubuntu('SEND_RECEIVE'), 'BOTTOM').indicator, 'down');
   assert.equal(workspaceInputDisplay(ready('SEND_RECEIVE'), ubuntu('SEND_ONLY'), 'TOP').indicator, 'down');
+});
+
+test('vertical placement waits for fresh complementary choices without blocking legacy horizontal use', () => {
+  const app = placement => ({ platform: 'windows', verticalLayout: true, placement });
+  assert.equal(workspacePlacementNotice('RIGHT', { platform: 'windows' }), '');
+  assert.equal(workspacePlacementNotice('BOTTOM', undefined), 'placementWaitingForPeer');
+  assert.equal(workspacePlacementNotice('BOTTOM', { platform: 'windows' }), 'placementCheckVertical');
+  assert.equal(workspacePlacementNotice('BOTTOM', app('HORIZONTAL')), 'placementMatchVertical');
+  assert.equal(workspacePlacementNotice('BOTTOM', app('BOTTOM')), 'placementMatchVertical');
+  assert.equal(workspacePlacementNotice('RIGHT', app('TOP')), 'placementMatchVertical');
+  assert.equal(workspacePlacementNotice('BOTTOM', app('TOP')), '');
+  assert.equal(workspacePlacementNotice('TOP', app('BOTTOM')), '');
+  assert.equal(workspacePlacementNotice('BOTTOM', app(undefined)), ''); // opt-in g593
 });

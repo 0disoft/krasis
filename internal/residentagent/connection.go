@@ -38,10 +38,10 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 	var profile truststore.ConnectionProfile
 	var err error
 	workspace := request.Action == "SHOW_WORKSPACE_LAYOUT" || request.Action == "SET_WORKSPACE_EDGE"
-	preview := workspace && verticalPreviewEnabled()
+	supported := workspace && verticalLayoutSupported()
 	var workspaceEdge string
 	switch {
-	case request.Action == "SHOW_WORKSPACE_LAYOUT" && preview:
+	case request.Action == "SHOW_WORKSPACE_LAYOUT" && supported:
 		editor, ok := operations.trust.(interface {
 			WorkspaceConnection(string) (truststore.ConnectionProfile, truststore.PeerRecord, string, error)
 		})
@@ -60,7 +60,7 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 			return result, nil
 		}
 		if truststore.ValidVerticalEdge(request.Edge) {
-			if !preview {
+			if !supported {
 				result.Code = "vertical_layout_unavailable"
 				return result, nil
 			}
@@ -114,7 +114,7 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 	}
 	result.Status, result.Code, result.Profile = "COMPLETED", "connection_loaded", &profile
 	if workspace {
-		result.VerticalAvailable, result.WorkspaceEdge = preview, workspaceEdge
+		result.VerticalAvailable, result.WorkspaceEdge = supported, workspaceEdge
 	}
 	if !readOnly {
 		result.Code = "connection_saved"

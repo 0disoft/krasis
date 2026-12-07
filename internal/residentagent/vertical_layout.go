@@ -8,10 +8,7 @@ import (
 	"github.com/0disoft/krasis/internal/wininput"
 )
 
-func verticalPreviewEnabled() bool {
-	if os.Getenv("KRASIS_EXPERIMENTAL_VERTICAL") != "1" {
-		return false
-	}
+func verticalLayoutSupported() bool {
 	switch runtime.GOOS {
 	case "windows":
 		return true

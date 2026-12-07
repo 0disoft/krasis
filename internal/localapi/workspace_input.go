@@ -12,12 +12,13 @@ type WorkspacePeerInput struct {
 	Features *WorkspacePeerFeatures `json:"features,omitempty"`
 }
 
-// WorkspacePeerFeatures is returned only by the v2 workspace projection.
+// WorkspacePeerFeatures is returned by v2 and later. Placement is v3-only.
 // Capabilities describe the implementation. Readiness is a recent observation,
 // never permission to start a session, move clipboard data or transfer updates.
 type WorkspacePeerFeatures struct {
 	VerticalLayout    bool   `json:"verticalLayout,omitempty"`
 	Layout            string `json:"layout,omitempty"`
+	Placement         string `json:"placement,omitempty"`
 	ImageClipboard    bool   `json:"imageClipboard,omitempty"`
 	ReleaseUpdates    string `json:"releaseUpdates,omitempty"`
 	ClipboardReady    bool   `json:"clipboardReady"`

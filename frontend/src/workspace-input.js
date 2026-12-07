@@ -26,6 +26,20 @@ export function workspaceInputDisplay(snapshot, selectedPeer, edge) {
   return { indicator: indicators[fromLocal ? edge : opposite[edge]], platform };
 }
 
+// A recent peer setting may guide the UI but cannot authorize input. The
+// authenticated session negotiation still verifies both selected edges.
+export function workspacePlacementNotice(edge, peer) {
+  if (!Object.hasOwn(opposite, edge)) return '';
+  const localVertical = edge === 'TOP' || edge === 'BOTTOM';
+  const remoteVertical = peer?.placement === 'TOP' || peer?.placement === 'BOTTOM';
+  if (!localVertical && !remoteVertical) return '';
+  if (localVertical && !peer?.verticalLayout) {
+    return peer?.platform ? 'placementCheckVertical' : 'placementWaitingForPeer';
+  }
+  if (localVertical && !peer?.placement) return ''; // g593's opt-in preview has no selected-edge hint.
+  return localVertical && remoteVertical && peer.placement === opposite[edge] ? '' : 'placementMatchVertical';
+}
+
 export function workspaceConnectionBadge(snapshot, input, canRetryPermission) {
   if (input.permission === 'local') return 'input_permission_waiting';
   if (canRetryPermission || input.permission === 'peer-expired') return 'input_permission_expired';

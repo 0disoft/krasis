@@ -56,6 +56,16 @@ func (client *Client) WorkspaceStatusV2(ctx context.Context) (Status, error) {
 	return value, err
 }
 
+// WorkspaceStatusV3 opts into live placement hints. Older agents keep their
+// strict v2 response shape; an actual request failure is never downgraded.
+func (client *Client) WorkspaceStatusV3(ctx context.Context) (Status, error) {
+	value, err := client.readStatus(ctx, "/v1/status?workspaceInput=3")
+	if err == nil && value.WorkspaceInput == nil {
+		return client.WorkspaceStatusV2(ctx)
+	}
+	return value, err
+}
+
 func (client *Client) readStatus(ctx context.Context, path string) (Status, error) {
 	var value Status
 	err := client.get(ctx, path, &value)

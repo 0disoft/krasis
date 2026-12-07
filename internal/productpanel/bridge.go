@@ -45,6 +45,7 @@ type BridgePeer struct {
 	InputState          string `json:"inputState,omitempty"`
 	Platform            string `json:"platform,omitempty"`
 	Layout              string `json:"layout,omitempty"`
+	Placement           string `json:"placement,omitempty"`
 	ImageClipboard      bool   `json:"imageClipboard,omitempty"`
 	ReleaseUpdates      string `json:"releaseUpdates,omitempty"`
 	ClipboardReady      bool   `json:"clipboardReady,omitempty"`
@@ -170,7 +171,7 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 				p.InputState, p.Platform = input.State, input.Platform
 				if f := input.Features; f != nil {
 					p.Layout, p.ImageClipboard, p.ReleaseUpdates = f.Layout, f.ImageClipboard, f.ReleaseUpdates
-					p.VerticalLayout = f.VerticalLayout
+					p.VerticalLayout, p.Placement = f.VerticalLayout, f.Placement
 					p.ClipboardReady, p.PeerUpdateAllowed = f.ClipboardReady, f.PeerUpdateAllowed
 				}
 			}
@@ -220,6 +221,10 @@ func (c *bridgeClient) Trust(ctx context.Context) (localapi.Trust, error) {
 func (c *bridgeClient) Status(ctx context.Context) (localapi.Status, error) {
 	status := c.Client.Status
 	if workspace, ok := c.Client.(interface {
+		WorkspaceStatusV3(context.Context) (localapi.Status, error)
+	}); ok {
+		status = workspace.WorkspaceStatusV3
+	} else if workspace, ok := c.Client.(interface {
 		WorkspaceStatusV2(context.Context) (localapi.Status, error)
 	}); ok {
 		status = workspace.WorkspaceStatusV2

@@ -181,6 +181,16 @@ func TestVerticalPlacementLeavesLegacyProfileAndTrustByteIdentical(t *testing.T)
 		return v
 	}
 	originalProfile, originalTrust := read(connectionFilename(peer.CertificateSHA256)), read(storeFilename)
+	preview := "vertical-" + peer.CertificateSHA256 + ".edge"
+	if err := os.WriteFile(filepath.Join(store.directory, preview), []byte("TOP\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if profile, _, edge, err := store.WorkspaceConnection("peer"); err != nil || profile != baseline || edge != "" {
+		t.Fatal("old preview activation was not explicit", profile, edge, err)
+	}
+	if store.WorkspacePlacement(peer.CertificateSHA256) != "HORIZONTAL" || store.WorkspacePlacement(strings.Repeat("c", 64)) != "" {
+		t.Fatal("advertised a preview selection or unrelated profile")
+	}
 	if _, err := store.SetWorkspaceVerticalEdge("peer", strings.Repeat("c", 64), "TOP"); !errors.Is(err, ErrPeerNotFound) {
 		t.Fatal("wrong pinned device was accepted", err)
 	}
@@ -190,7 +200,7 @@ func TestVerticalPlacementLeavesLegacyProfileAndTrustByteIdentical(t *testing.T)
 			t.Fatal(actual, err)
 		}
 		profile, record, side, err := store.WorkspaceConnection("peer")
-		if err != nil || profile != baseline || record.Fingerprint != peer.CertificateSHA256 || side != edge {
+		if err != nil || profile != baseline || record.Fingerprint != peer.CertificateSHA256 || side != edge || store.WorkspacePlacement(peer.CertificateSHA256) != edge {
 			t.Fatal(profile, side, err)
 		}
 		legacy, err := store.Connection("peer")
@@ -200,6 +210,9 @@ func TestVerticalPlacementLeavesLegacyProfileAndTrustByteIdentical(t *testing.T)
 	}
 	if _, err := store.SetWorkspaceHorizontalEdge("peer", peer.CertificateSHA256, "RIGHT"); err != nil {
 		t.Fatal(err)
+	}
+	if string(read(preview)) != "TOP\n" {
+		t.Fatal("older preview data was modified")
 	}
 	profile, _, side, err := store.WorkspaceConnection("peer")
 	if err != nil || side != "" || profile.Edge != "RIGHT" || profile.Address != baseline.Address || profile.Rearm() != baseline.Rearm() {

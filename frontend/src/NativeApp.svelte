@@ -24,7 +24,7 @@
   import { createPairingController } from './pairing-controller.js';
   import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
   import { createTrayLocaleSync } from './tray-locale.js';
-  import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceInputDisplay } from './workspace-input.js';
+  import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceInputDisplay, workspacePlacementNotice } from './workspace-input.js';
   const linux = import.meta.env.VITE_KRASIS_PLATFORM === 'linux';
   let saved;
   try { saved = localStorage.getItem('krasis.workspace.locale'); } catch {}
@@ -171,9 +171,9 @@
   const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
   const canRetryPermission = $derived(linux && snapshot.inputPermissionExpired && !!selectedPeer && selectedPeer.alias === snapshot.peerAlias);
   const progressNotice = $derived(workspaceConnectionNotice(snapshot, inputDisplay, canRetryPermission, !!selectedPeer));
-  const connectionNotice = $derived(verticalPlacement && progressNotice === 'workspace_peer_waiting'
-    ? (selectedPeer?.verticalLayout ? 'placementMatchVertical' : 'placementCheckVertical')
-    : progressNotice);
+  const placementNotice = $derived(workspacePlacementNotice(shownEdge, selectedPeer));
+  const connectionNotice = $derived(snapshot.state !== 'CONNECTED' && placementNotice &&
+    (!progressNotice || progressNotice === 'workspace_peer_waiting') ? placementNotice : progressNotice);
   const localPlatform = linux ? 'Ubuntu' : 'Windows';
   const peerName = $derived(snapshot.peerAlias || selectedPeer?.alias || '—');
   const indicatorIcons = { both: 'arrows-horizontal', left: 'arrow-left', right: 'arrow-right', waiting: 'wait' };
@@ -230,7 +230,7 @@
   }
   async function run(action, background = false) {
     if (action === 'refresh' && background) return workspacePoll.refresh();
-    if (busy || !bridge || disposed) return;
+    if (busy || !bridge || disposed || (action === 'connect' && placementNotice)) return;
     const peer = selectedPeer;
     await workspaceOperation(async () => {
       if (disposed) return;
@@ -389,7 +389,7 @@
     <span class="connection" class:fault={snapshot.state !== 'CONNECTED' || !!snapshot.updateStage} role="status" aria-atomic="true"><span class="status-dot"></span>{t(workspaceConnectionBadge(snapshot, inputDisplay, canRetryPermission))}</span>
     <button class="icon-button" aria-label={t('refresh')} title={t('refresh')} disabled={busy || !bridge} onclick={() => run('recheck')}><Icon name="arrows-clockwise" size={18} /></button>
     {#if snapshot.state === 'LOCAL'}
-      <button class="primary" disabled={busy || !selectedPeer || !!pairing.job} onclick={() => run('connect')}>{t(canRetryPermission ? 'input_permission_retry' : 'connect')}</button>
+      <button class="primary" disabled={busy || !selectedPeer || !!pairing.job || !!placementNotice} onclick={() => run('connect')}>{t(canRetryPermission ? 'input_permission_retry' : 'connect')}</button>
     {:else if snapshot.state === 'FAULTED' || snapshot.state === 'UNKNOWN'}
       <button disabled={busy || !bridge} onclick={() => run('restart')}>{t('restart')}</button>
     {:else}
@@ -486,7 +486,7 @@
         {/if}
         <label class="rearm-field">{t('rearm')}<select disabled={!canPlace} value={layoutPeer === selected ? layout.rearm ?? '' : ''} onchange={e => setRearm(Number(e.currentTarget.value))}><option value="" disabled>—</option>{#each [32,64,128] as value}<option {value}>{value}px</option>{/each}</select></label>
       </div>
-      {#if verticalPlacement}<p>{t(selectedPeer?.verticalLayout ? 'placementMatchVertical' : 'placementCheckVertical')}</p>{/if}
+      {#if placementNotice}<p role="status">{t(placementNotice)}</p>{/if}
       {#if snapshot.state !== 'LOCAL'}<p>{t('placementLocked')}</p>
       {:else if selectedPeer && layoutPeer === selected && layout.code === 'unconfigured'}<p>{t('unconfigured')}</p>{/if}
     </section>

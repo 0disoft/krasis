@@ -85,19 +85,18 @@ func TestConnectionCLIThroughAuthenticatedResidentAPI(t *testing.T) {
 	}
 	t.Setenv("KRASIS_EXPERIMENTAL_VERTICAL", "")
 	vertical := localapi.ConnectionRequest{Action: "SET_WORKSPACE_EDGE", PeerAlias: "peer", Fingerprint: edgeRequest.Fingerprint, Edge: "BOTTOM"}
-	disabled, err := client.Connection(ctx, vertical)
-	if err != nil || disabled.Code != "vertical_layout_unavailable" || disabled.Profile != nil {
-		t.Fatal("preview was enabled by default", disabled, err)
-	}
-	t.Setenv("KRASIS_EXPERIMENTAL_VERTICAL", "1")
 	t.Setenv("XDG_SESSION_TYPE", "wayland")
 	t.Setenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
-	if verticalPreviewEnabled() {
+	if verticalLayoutSupported() {
+		read := localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_LAYOUT", PeerAlias: "peer", Fingerprint: vertical.Fingerprint}
+		initial, err := client.Connection(ctx, read)
+		if err != nil || !initial.VerticalAvailable || initial.WorkspaceEdge != "" || initial.Profile == nil || initial.Profile.Edge != "LEFT" {
+			t.Fatal("app options unavailable or vertical selected without opt-in", initial, err)
+		}
 		placed, err := client.Connection(ctx, vertical)
 		if err != nil || placed.WorkspaceEdge != "BOTTOM" || !placed.VerticalAvailable || placed.Profile.Edge != "LEFT" {
 			t.Fatal("mixed profile or preview write failed", placed, err)
 		}
-		read := localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_LAYOUT", PeerAlias: "peer", Fingerprint: vertical.Fingerprint}
 		present, err := client.Connection(ctx, read)
 		if err != nil || present.WorkspaceEdge != "BOTTOM" {
 			t.Fatal(present, err)
@@ -110,6 +109,11 @@ func TestConnectionCLIThroughAuthenticatedResidentAPI(t *testing.T) {
 		legacy, err := client.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW", PeerAlias: "peer"})
 		if err != nil || legacy.VerticalAvailable || legacy.WorkspaceEdge != "" || legacy.Profile.Edge != "LEFT" {
 			t.Fatal(legacy, err)
+		}
+	} else {
+		disabled, err := client.Connection(ctx, vertical)
+		if err != nil || disabled.Code != "vertical_layout_unavailable" || disabled.Profile != nil {
+			t.Fatal("unsupported host accepted an app selection", disabled, err)
 		}
 	}
 	if _, err := operations.Connect(ctx, localapi.OperationRequest{PeerAlias: "peer"}); err != nil {

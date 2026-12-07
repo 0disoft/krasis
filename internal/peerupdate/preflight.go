@@ -55,6 +55,9 @@ func (m *Manager) info(peer string) PeerInfo {
 	case "linux", "windows":
 		info.Features.Layout = "HORIZONTAL"
 		info.Features.VerticalLayout = m.VerticalLayout
+		if info.Features.VerticalLayout && m.PlacementHint != nil {
+			info.Features.Placement = m.PlacementHint(peer)
+		}
 		info.Features.ImageClipboard = true
 	}
 	if info.UpdateChannel == "APT" {

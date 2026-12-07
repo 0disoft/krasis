@@ -9,9 +9,11 @@ import (
 	"github.com/0disoft/krasis/internal/securefs"
 )
 
-// Older agents read only the existing LEFT/RIGHT connection files. The preview
-// cannot change their address, horizontal placement, or strict JSON schema.
-func verticalFilename(fingerprint string) string { return "vertical-" + fingerprint + ".edge" }
+// An app selection never activates an abandoned g593 preview on upgrade.
+// Older agents ignore this file and keep their existing horizontal profile.
+func verticalFilename(fingerprint string) string {
+	return "workspace-vertical-" + fingerprint + ".edge"
+}
 
 func readVertical(directory *securefs.Directory, fingerprint string) (string, error) {
 	file, err := directory.Open(verticalFilename(fingerprint))
@@ -36,6 +38,32 @@ func readVertical(directory *securefs.Directory, fingerprint string) (string, er
 		return "BOTTOM", nil
 	}
 	return "", errors.New("invalid vertical layout")
+}
+
+// WorkspacePlacement reports only this peer's app selection for the authenticated
+// status exchange. It does not confer any permission or start a connection.
+func (store *Store) WorkspacePlacement(fingerprint string) string {
+	if store == nil || validateFingerprint(fingerprint) != nil {
+		return ""
+	}
+	document, directory, release, err := store.openReadLocked()
+	if err != nil {
+		return ""
+	}
+	defer release()
+	for _, peer := range document.Peers {
+		if peer.Fingerprint == fingerprint && peer.RevokedAt == nil {
+			edge, err := readVertical(directory, fingerprint)
+			if err != nil {
+				return ""
+			}
+			if edge == "" {
+				return "HORIZONTAL"
+			}
+			return edge
+		}
+	}
+	return ""
 }
 
 func (store *Store) SetWorkspaceVerticalEdge(alias, fingerprint, edge string) (ConnectionProfile, error) {

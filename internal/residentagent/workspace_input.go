@@ -82,14 +82,18 @@ func (o *Operations) peerInputState(peer string) string {
 }
 
 func (o *Operations) WorkspaceStatus(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, false)
+	return o.workspaceStatus(ctx, false, false)
 }
 
 func (o *Operations) WorkspaceStatusV2(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, true)
+	return o.workspaceStatus(ctx, true, false)
 }
 
-func (o *Operations) workspaceStatus(ctx context.Context, features bool) (localapi.Status, error) {
+func (o *Operations) WorkspaceStatusV3(ctx context.Context) (localapi.Status, error) {
+	return o.workspaceStatus(ctx, true, true)
+}
+
+func (o *Operations) workspaceStatus(ctx context.Context, features, placement bool) (localapi.Status, error) {
 	trust, err := o.Trust(ctx)
 	o.mu.Lock()
 	status, input := o.statusLocked(), o.workspaceInput
@@ -115,6 +119,9 @@ func (o *Operations) workspaceStatus(ctx context.Context, features bool) (locala
 		if cap := observed.Capabilities; features && cap != (peerupdate.PeerCapabilities{}) {
 			v.Features = &localapi.WorkspacePeerFeatures{Layout: cap.Layout, VerticalLayout: cap.VerticalLayout, ImageClipboard: cap.ImageClipboard,
 				ReleaseUpdates: cap.ReleaseUpdates, ClipboardReady: observed.ClipboardReady, PeerUpdateAllowed: observed.PeerUpdateAllowed}
+			if placement {
+				v.Features.Placement = cap.Placement
+			}
 		}
 		if v.State != "" || v.Platform != "" || v.Features != nil {
 			workspace.Peers[peer.Fingerprint] = v
