@@ -24,16 +24,6 @@ func (r *AutomaticRecovery) Next(now time.Time, view View) string {
 	if r.blocked {
 		return ""
 	}
-	if r.uncertain {
-		if view.Fingerprints[r.Alias] != r.Fingerprint || view.State == "CONNECTED" && view.PeerAlias != r.Alias {
-			r.Stop()
-			return "stale_peer"
-		}
-		if view.State != "CONNECTED" || view.PeerAlias != r.Alias {
-			return "outcome_unknown"
-		}
-		r.uncertain = false // Only the pinned peer's connected state resolves it.
-	}
 	if view.State == "CONNECTED" {
 		if view.PeerAlias != "" && len(view.Fingerprints[view.PeerAlias]) == 64 {
 			r.Alias, r.Fingerprint = view.PeerAlias, view.Fingerprints[view.PeerAlias]

@@ -15,6 +15,14 @@ func (b *DesktopLifecycle) ScheduledRecover(allowed func() bool, ensure func(con
 	ctx, done := b.operation()
 	defer done()
 	value := NewDesktopBridge(ctx, b.open).Refresh()
+	if b.recovery.uncertain {
+		value, _ = b.observeResume(value)
+		b.save(value)
+		return
+	}
+	if b.updatedResume != nil || b.pendingInput != nil || b.recovery.blocked {
+		return
+	}
 	if value.State != "UNKNOWN" || value.Code != "unavailable" {
 		return // Responding, faulted or unverified agents are not absent.
 	}
@@ -33,7 +41,7 @@ func (b *DesktopLifecycle) ScheduledRecover(allowed func() bool, ensure func(con
 	}
 	value = NewDesktopBridge(ctx, b.open).Refresh()
 	if resume != nil {
-		value = resume(ctx, value)
+		value = b.runSavedResume(ctx, value, resume)
 	}
 	b.save(value)
 }

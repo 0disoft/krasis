@@ -178,3 +178,13 @@ test('keeps the optional expiry only on a paired peer, not as a local input stat
   assert.equal(status.inputPermissionExpired, false);
   assert.equal(status.peers[0].inputState, 'PERMISSION_EXPIRED');
 });
+
+test('capability hints and permission/readiness are projected independently', async () => {
+  let reported = { ...peer, layout: 'HORIZONTAL', imageClipboard: true, releaseUpdates: 'APT', clipboardReady: false, peerUpdateAllowed: false };
+  const bridge = createBridge({ Refresh: () => ({ ...snapshot('LOCAL'), peers: [reported] }), Connect() {}, Disconnect() {} });
+  assert.deepEqual((await bridge.refresh()).peers[0], { ...peer, layout: 'HORIZONTAL', imageClipboard: true, releaseUpdates: 'APT' });
+  reported = { ...reported, clipboardReady: true, peerUpdateAllowed: true, layout: 'unsupported', releaseUpdates: 'custom' };
+  assert.deepEqual((await bridge.refresh()).peers[0], { ...peer, imageClipboard: true, clipboardReady: true, peerUpdateAllowed: true });
+  reported = peer;
+  assert.deepEqual((await bridge.refresh()).peers[0], peer);
+});

@@ -139,7 +139,7 @@ func (b *DesktopLifecycle) continuePendingInput(ctx context.Context, now time.Ti
 			value = b.recoveryResume(NewDesktopBridge(ctx, b.open), p.alias, p.fingerprint)
 			value.ReconnectCode = value.Code
 		} else if p.startup && b.StartupResume != nil {
-			value = b.StartupResume(ctx, value)
+			value = b.runSavedResume(ctx, value, b.StartupResume)
 		}
 		value.InputRefreshCode = p.refreshCode
 		if value.ReconnectCode == "" {

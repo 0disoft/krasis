@@ -82,6 +82,14 @@ func (o *Operations) peerInputState(peer string) string {
 }
 
 func (o *Operations) WorkspaceStatus(ctx context.Context) (localapi.Status, error) {
+	return o.workspaceStatus(ctx, false)
+}
+
+func (o *Operations) WorkspaceStatusV2(ctx context.Context) (localapi.Status, error) {
+	return o.workspaceStatus(ctx, true)
+}
+
+func (o *Operations) workspaceStatus(ctx context.Context, features bool) (localapi.Status, error) {
 	trust, err := o.Trust(ctx)
 	o.mu.Lock()
 	status, input := o.statusLocked(), o.workspaceInput
@@ -99,11 +107,17 @@ func (o *Operations) WorkspaceStatus(ctx context.Context) (localapi.Status, erro
 		if peer.Fingerprint == input.peer {
 			workspace.State = input.state(status.State, peer.AllowInboundControl)
 		}
-		if o.updates != nil {
-			state, platform := o.updates.InspectInput(peer.Fingerprint, now)
-			if state != "" || platform != "" {
-				workspace.Peers[peer.Fingerprint] = localapi.WorkspacePeerInput{State: state, Platform: platform}
-			}
+		if o.updates == nil {
+			continue
+		}
+		observed := o.updates.InspectWorkspace(peer.Fingerprint, now)
+		v := localapi.WorkspacePeerInput{State: observed.State, Platform: observed.Platform}
+		if cap := observed.Capabilities; features && cap != (peerupdate.PeerCapabilities{}) {
+			v.Features = &localapi.WorkspacePeerFeatures{Layout: cap.Layout, ImageClipboard: cap.ImageClipboard,
+				ReleaseUpdates: cap.ReleaseUpdates, ClipboardReady: observed.ClipboardReady, PeerUpdateAllowed: observed.PeerUpdateAllowed}
+		}
+		if v.State != "" || v.Platform != "" || v.Features != nil {
+			workspace.Peers[peer.Fingerprint] = v
 		}
 	}
 	status.WorkspaceInput = workspace

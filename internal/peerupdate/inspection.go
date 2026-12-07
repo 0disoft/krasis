@@ -1,6 +1,42 @@
 package peerupdate
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// PeerCapabilities are additive hints in the authenticated management exchange.
+// Unknown fields and invalid optional values cannot break older negotiation.
+type PeerCapabilities struct {
+	Layout         string `json:"layout,omitempty"`
+	ImageClipboard bool   `json:"imageClipboard,omitempty"`
+	ReleaseUpdates string `json:"releaseUpdates,omitempty"`
+}
+
+func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
+	*v = PeerCapabilities{}
+	var f map[string]json.RawMessage
+	if json.Unmarshal(data, &f) != nil {
+		return nil
+	}
+	var layout, update string
+	_ = json.Unmarshal(f["layout"], &layout)
+	_ = json.Unmarshal(f["releaseUpdates"], &update)
+	_ = json.Unmarshal(f["imageClipboard"], &v.ImageClipboard)
+	if layout == "HORIZONTAL" {
+		v.Layout = layout
+	}
+	if update == "APT" || update == "APP" {
+		v.ReleaseUpdates = update
+	}
+	return nil
+}
+
+type WorkspaceInspection struct {
+	State, Platform                   string
+	Capabilities                      PeerCapabilities
+	ClipboardReady, PeerUpdateAllowed bool
+}
 
 const (
 	InputWaitingPermission = "WAITING_PERMISSION"
@@ -12,29 +48,38 @@ const (
 // InspectInput has a shorter freshness window than version inspection because
 // permission prompts and connected input can change on the next status poll.
 func (m *Manager) InspectInput(peer string, now time.Time) (state, platform string) {
+	v := m.InspectWorkspace(peer, now)
+	return v.State, v.Platform
+}
+
+// A single fresh authenticated observation supplies the workspace display.
+// No feature or readiness bit is consulted by operation authorization.
+func (m *Manager) InspectWorkspace(peer string, now time.Time) (v WorkspaceInspection) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	observation, ok := m.peers[peer]
 	age := now.Sub(observation.at)
 	if !ok || age < 0 || age > 6*time.Second {
-		return "", ""
+		return v
 	}
 	switch observation.info.InputState {
 	case InputWaitingPermission, InputSendOnly, InputSendReceive:
-		state = observation.info.InputState
+		v.State = observation.info.InputState
 	case InputPermissionExpired:
 		if observation.info.Platform == "linux" {
-			state = InputPermissionExpired
+			v.State = InputPermissionExpired
 		}
 	}
 	switch observation.info.Platform {
 	case "windows", "linux":
-		platform = observation.info.Platform
-		if platform == "linux" && observation.info.UpdateChannel == "APT" {
-			platform = "ubuntu"
+		v.Platform = observation.info.Platform
+		if v.Platform == "linux" && observation.info.UpdateChannel == "APT" {
+			v.Platform = "ubuntu"
 		}
 	}
-	return state, platform
+	v.Capabilities = observation.info.Features
+	v.ClipboardReady, v.PeerUpdateAllowed = observation.info.Clipboard, observation.info.Allowed
+	return v
 }
 
 // PeerMaintenanceIdle is a short-lived hint from the authenticated status exchange.

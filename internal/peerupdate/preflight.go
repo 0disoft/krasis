@@ -2,11 +2,12 @@ package peerupdate
 
 import (
 	"encoding/json"
-	"github.com/0disoft/krasis/internal/keyboardstate"
 	"io"
 	"net/http"
 	"runtime"
 	"time"
+
+	"github.com/0disoft/krasis/internal/keyboardstate"
 )
 
 // PackageUpdateChannel is linked into the agent shipped by the APT repository.
@@ -14,6 +15,7 @@ var PackageUpdateChannel string
 
 // PeerInfo is exchanged only inside the pinned mutually authenticated channel.
 type PeerInfo struct {
+	Features             PeerCapabilities     `json:"features,omitzero"`
 	Keyboard             *keyboardstate.State `json:"keyboard,omitempty"`
 	KeyboardAgeMillis    int64                `json:"keyboardAgeMillis,omitempty"`
 	UpdateID             string               `json:"updateID,omitempty"`
@@ -49,6 +51,16 @@ func (m *Manager) info(peer string) PeerInfo {
 		info.UpdateChannel = PackageUpdateChannel
 	}
 	info.Platform = runtime.GOOS
+	switch info.Platform {
+	case "linux", "windows":
+		info.Features.Layout = "HORIZONTAL"
+		info.Features.ImageClipboard = true
+	}
+	if info.UpdateChannel == "APT" {
+		info.Features.ReleaseUpdates = "APT"
+	} else if info.Platform == "windows" {
+		info.Features.ReleaseUpdates = "APP"
+	}
 	if m.PeerInputState != nil {
 		info.InputState = m.PeerInputState(peer)
 	}

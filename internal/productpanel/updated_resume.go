@@ -65,32 +65,48 @@ func (b *DesktopLifecycle) resumeUpdatedConnection(ctx context.Context, now time
 	}
 	stop := func(code string) (BridgeSnapshot, bool) {
 		b.updatedResume = nil
+		if code == "stale_peer" {
+			b.recovery.Stop()
+		}
 		value.Code = code
 		return value, true
 	}
 	if b.ctx.Err() != nil || ctx.Err() != nil || b.updateHandedOff {
 		return stop("cancelled")
 	}
+	fence := func(code string) (BridgeSnapshot, bool) {
+		b.recovery.Alias, b.recovery.Fingerprint = r.launch.Alias, r.launch.Fingerprint
+		b.recovery.uncertain = true
+		return stop(code)
+	}
 	if r.deadline.IsZero() {
 		return value, true
+	}
+	if b.recovery.uncertain {
+		// Another gate-owned maintenance continuation possibly sent first.
+		// Transfer observation to ordinary recovery, never replay from here.
+		b.updatedResume = nil
+		return value, false
+	}
+	if b.recovery.blocked {
+		return stop("cancelled")
 	}
 	// Pin legacy received-update launches on their first complete trust read.
 	// New direct-launch requests already supply the pre-update fingerprint.
 	verifiedPeer := false
-	if value.Code == "ok" && len(value.Peers) > 0 {
-		fp := ""
-		for _, peer := range value.Peers {
-			if peer.Alias == r.launch.Alias {
-				fp = peer.Fingerprint
-			}
-		}
-		if fp == "" || (r.launch.Fingerprint != "" && fp != r.launch.Fingerprint) {
+	if value.Code == "ok" {
+		fp, ok := (resumeTarget{r.launch.Alias, r.launch.Fingerprint}).resolve(value.Peers)
+		if !ok {
 			return stop("stale_peer")
 		}
 		if r.launch.Fingerprint == "" {
 			r.launch.Fingerprint = fp
 		}
 		verifiedPeer = true
+	}
+	if (r.uncertain || r.accepted) && (resumeTarget{r.launch.Alias, r.launch.Fingerprint}).permissionExpired(value) {
+		b.recovery.Stop()
+		return stop("ok")
 	}
 	switch value.State {
 	case "CONNECTED", "CONNECTING", "RECONNECTING":
@@ -103,6 +119,9 @@ func (b *DesktopLifecycle) resumeUpdatedConnection(ctx context.Context, now time
 		}
 	case "LOCAL", "UNKNOWN":
 	case "FAULTED":
+		if r.uncertain || r.accepted {
+			return fence("outcome_unknown")
+		}
 		return stop("recovery_required")
 	default:
 		return stop("agent_busy") // Never interrupt pairing.
@@ -110,13 +129,14 @@ func (b *DesktopLifecycle) resumeUpdatedConnection(ctx context.Context, now time
 	if !now.Before(r.deadline) {
 		if r.uncertain || r.accepted && (value.State == "LOCAL" || value.State == "UNKNOWN") {
 			// Keep the no-replay fence when the bounded update monitor ends.
-			b.recovery.Alias, b.recovery.Fingerprint = r.launch.Alias, r.launch.Fingerprint
-			b.recovery.uncertain = true
-			return stop("outcome_unknown")
+			return fence("outcome_unknown")
 		}
 		if value.Code == "ok" && verifiedPeer && (value.State == "CONNECTING" || value.State == "RECONNECTING") {
-			// Only management confirmation expired. The healthy supervisor is
-			// still connecting; never label that as exhausted agent recovery.
+			// Only management confirmation expired. Keep observing an accepted
+			// dispatch even after this window, without masking the live state.
+			if r.accepted {
+				return fence("ok")
+			}
 			return stop("ok")
 		}
 		return stop("recovery_exhausted")
@@ -158,28 +178,19 @@ func (b *DesktopLifecycle) resumeUpdatedConnection(ctx context.Context, now time
 	if info.Protocol != localapi.AgentProtocol || info.Generation != localapi.AgentGeneration || info.Build != r.launch.Revision {
 		return stop("agent_incompatible")
 	}
-	trust, err := client.Trust(attempt)
-	if err != nil {
-		return bridgeFailure("unavailable"), true
-	}
-	fp, matches := "", 0
-	for _, peer := range trust.Peers {
-		if peer.Alias == r.launch.Alias && !peer.Revoked {
-			fp = peer.Fingerprint
-			matches++
-		}
-	}
-	if matches != 1 || len(fp) != 64 || (r.launch.Fingerprint != "" && fp != r.launch.Fingerprint) {
-		return stop("stale_peer")
-	}
-	if r.launch.Fingerprint == "" {
-		r.launch.Fingerprint = fp
-	}
-	// Read fresh status/trust after startup; it may have changed during Ensure.
+	// Refresh after Ensure; it includes a complete trust read and rejects
+	// ambiguous aliases. Resume rechecks this pin again at dispatch.
 	bridge := NewDesktopBridge(attempt, func() (Client, error) { return client, nil })
 	value = bridge.Refresh()
 	if value.Code != "ok" {
 		return value, true
+	}
+	fp, trusted := (resumeTarget{r.launch.Alias, r.launch.Fingerprint}).resolve(value.Peers)
+	if !trusted {
+		return stop("stale_peer")
+	}
+	if r.launch.Fingerprint == "" {
+		r.launch.Fingerprint = fp
 	}
 	if value.State != "LOCAL" {
 		return value, true

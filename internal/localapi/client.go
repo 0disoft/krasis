@@ -46,6 +46,16 @@ func (client *Client) WorkspaceStatus(ctx context.Context) (Status, error) {
 	return client.readStatus(ctx, "/v1/status?workspaceInput=1")
 }
 
+// Older agents answer the new query with standard status. Ask for the v1
+// projection in that case, without making a failed read look like success.
+func (client *Client) WorkspaceStatusV2(ctx context.Context) (Status, error) {
+	value, err := client.readStatus(ctx, "/v1/status?workspaceInput=2")
+	if err == nil && value.WorkspaceInput == nil {
+		return client.WorkspaceStatus(ctx)
+	}
+	return value, err
+}
+
 func (client *Client) readStatus(ctx context.Context, path string) (Status, error) {
 	var value Status
 	err := client.get(ctx, path, &value)

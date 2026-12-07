@@ -16,6 +16,7 @@ const BridgeSchema = "krasis.desktop/v1"
 // Notice is legacy localized panel copy; native integration must map it to catalog
 // codes before advertising complete localization of agent failures.
 type BridgeSnapshot struct {
+	pendingResume    resumeTarget // Process-local proof, never part of renderer JSON.
 	agentPrepared    bool         // Native lifecycle proof, never renderer input/output.
 	InputRefreshCode string       `json:"inputRefreshCode,omitempty"`
 	InputAttemptCode string       `json:"inputAttemptCode,omitempty"`
@@ -42,6 +43,11 @@ type BridgePeer struct {
 	Fingerprint         string `json:"fingerprint"`
 	InputState          string `json:"inputState,omitempty"`
 	Platform            string `json:"platform,omitempty"`
+	Layout              string `json:"layout,omitempty"`
+	ImageClipboard      bool   `json:"imageClipboard,omitempty"`
+	ReleaseUpdates      string `json:"releaseUpdates,omitempty"`
+	ClipboardReady      bool   `json:"clipboardReady,omitempty"`
+	PeerUpdateAllowed   bool   `json:"peerUpdateAllowed,omitempty"`
 }
 
 // DesktopBridge is owned by the native window, not the input worker. Its host
@@ -64,6 +70,9 @@ func (b *DesktopBridge) Connect(alias, fingerprint string) BridgeSnapshot {
 func (b *DesktopBridge) Resume(alias, fingerprint string) BridgeSnapshot {
 	return b.execute("resume", alias, fingerprint)
 }
+func (b *DesktopBridge) resume(ctx context.Context, alias, fingerprint string) BridgeSnapshot {
+	return b.executeContext(ctx, "resume", alias, fingerprint)
+}
 func (b *DesktopBridge) Disconnect() BridgeSnapshot { return b.execute("disconnect", "", "") }
 func (b *DesktopBridge) PauseForMaintenance() BridgeSnapshot {
 	return b.execute("maintenance_stop", "", "")
@@ -79,7 +88,14 @@ func validBridgePeer(alias, fingerprint string) bool {
 }
 
 func (b *DesktopBridge) execute(action, alias, fingerprint string) BridgeSnapshot {
-	if b == nil || b.lifetime == nil || b.open == nil {
+	if b == nil {
+		return bridgeFailure("unavailable")
+	}
+	return b.executeContext(b.lifetime, action, alias, fingerprint)
+}
+
+func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, fingerprint string) BridgeSnapshot {
+	if b == nil || lifetime == nil || b.open == nil {
 		return bridgeFailure("unavailable")
 	}
 	// Busy is visible to callers: never queue a stale connect behind disconnect.
@@ -87,7 +103,7 @@ func (b *DesktopBridge) execute(action, alias, fingerprint string) BridgeSnapsho
 		return bridgeFailure("busy")
 	}
 	defer b.mu.Unlock()
-	ctx, cancel := context.WithTimeout(b.lifetime, 10*time.Second)
+	ctx, cancel := context.WithTimeout(lifetime, 10*time.Second)
 	defer cancel()
 	if ctx.Err() != nil {
 		return bridgeInterruption(ctx, false, false)
@@ -151,6 +167,10 @@ func (b *DesktopBridge) execute(action, alias, fingerprint string) BridgeSnapsho
 			if guard.workspaceInput != nil {
 				input := guard.workspaceInput.Peers[fp]
 				p.InputState, p.Platform = input.State, input.Platform
+				if f := input.Features; f != nil {
+					p.Layout, p.ImageClipboard, p.ReleaseUpdates = f.Layout, f.ImageClipboard, f.ReleaseUpdates
+					p.ClipboardReady, p.PeerUpdateAllowed = f.ClipboardReady, f.PeerUpdateAllowed
+				}
 			}
 			result.Peers = append(result.Peers, p)
 		}
@@ -198,6 +218,10 @@ func (c *bridgeClient) Trust(ctx context.Context) (localapi.Trust, error) {
 func (c *bridgeClient) Status(ctx context.Context) (localapi.Status, error) {
 	status := c.Client.Status
 	if workspace, ok := c.Client.(interface {
+		WorkspaceStatusV2(context.Context) (localapi.Status, error)
+	}); ok {
+		status = workspace.WorkspaceStatusV2
+	} else if workspace, ok := c.Client.(interface {
 		WorkspaceStatus(context.Context) (localapi.Status, error)
 	}); ok {
 		status = workspace.WorkspaceStatus

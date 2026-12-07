@@ -84,3 +84,52 @@ func TestPermissionExpiryIsAnOptionalAuthenticatedInputState(t *testing.T) {
 		t.Fatalf("peer without a refreshed timeout = %q", state)
 	}
 }
+
+func TestWorkspaceCapabilitiesAreNotReadinessAndIgnoreUnknownMetadata(t *testing.T) {
+	for _, raw := range []string{
+		`{"protocol":2,"generation":591,"platform":"linux"}`,
+		`{"protocol":2,"generation":592,"platform":"linux","features":"future"}`,
+		`{"protocol":2,"generation":592,"platform":"linux","features":{"layout":"VERTICAL","imageClipboard":"true","releaseUpdates":"CUSTOM"}}`,
+	} {
+		decoded, err := readPeerInfo(strings.NewReader(raw))
+		if err != nil || decoded.Features != (PeerCapabilities{}) || decoded.Platform != "linux" {
+			t.Fatalf("unknown/old feature changed the authenticated exchange: %+v, %v", decoded, err)
+		}
+	}
+	m := &Manager{}
+	info := PeerInfo{Protocol: 2, Generation: 592, Platform: "linux", UpdateChannel: "APT",
+		Features:   PeerCapabilities{Layout: "HORIZONTAL", ImageClipboard: true, ReleaseUpdates: "APT"},
+		InputState: InputWaitingPermission}
+	data, err := json.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := readPeerInfo(bytes.NewReader(data))
+	if err != nil || decoded.Features != info.Features {
+		t.Fatal(decoded, err)
+	}
+	var legacy struct {
+		Protocol, Generation int
+		UpdateChannel        string
+	}
+	if err := json.Unmarshal(data, &legacy); err != nil || legacy.Protocol != 2 || legacy.Generation != 592 || legacy.UpdateChannel != "APT" {
+		t.Fatal("legacy protocol did not ignore the additive field", legacy, err)
+	}
+	m.observePeer("paired", decoded)
+	v := m.InspectWorkspace("paired", time.Now())
+	if v.Capabilities != info.Features || v.State != InputWaitingPermission || v.ClipboardReady || v.PeerUpdateAllowed {
+		t.Fatalf("capability implied readiness: %+v", v)
+	}
+	decoded.Clipboard, decoded.Allowed = true, true
+	m.observePeer("paired", decoded)
+	now := time.Now()
+	v = m.InspectWorkspace("paired", now)
+	if v.Capabilities != info.Features || !v.ClipboardReady || !v.PeerUpdateAllowed {
+		t.Fatalf("fresh state did not change independently: %+v", v)
+	}
+	for _, unseen := range []WorkspaceInspection{m.InspectWorkspace("unrelated", now), m.InspectWorkspace("paired", now.Add(8*time.Second))} {
+		if unseen != (WorkspaceInspection{}) {
+			t.Fatalf("metadata leaked from a different or stale observation: %+v", unseen)
+		}
+	}
+}

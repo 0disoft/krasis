@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/localapi"
 )
 
 func TestLoginResumeSeparatesReadFailuresAndNeverReplaysConnection(t *testing.T) {
@@ -90,5 +92,89 @@ func TestLoginResumeFailureRemainsVisibleUntilExplicitConnection(t *testing.T) {
 	}
 	if v := b.Connect("B", c.peers[0].Fingerprint); v.Code != "ok" {
 		t.Fatal(v)
+	}
+}
+
+func TestLifecycleResumeHasOneSenderAcrossStartupAndUpdate(t *testing.T) {
+	b, c, now := newResumeTest(t, nil)
+	loads := 0
+	b.StartupResume = func(ctx context.Context, v BridgeSnapshot) BridgeSnapshot {
+		return ResumeAtLogin(ctx, v, func() (appsettings.Resume, error) {
+			loads++
+			return appsettings.Resume{Alias: "B", Fingerprint: c.peers[0].Fingerprint}, nil
+		}, NewDesktopBridge(ctx, b.open).Resume)
+	}
+	ctx := context.Background()
+	b.initialize(ctx, NewDesktopBridge(ctx, b.open).Refresh())
+	if loads != 0 || c.connects != 0 {
+		t.Fatal("ordinary startup stole the update continuation", loads, c.connects)
+	}
+	b.tick(now)
+	if c.connects != 1 || !b.updatedResume.accepted {
+		t.Fatal("pinned update did not dispatch exactly once", b.Refresh(), c.connects)
+	}
+	c.state, c.stopReason = "LOCAL", localapi.StopReasonInputPermissionExpired
+	b.tick(now.Add(7 * time.Second))
+	b.tick(now.Add(90 * time.Second))
+	if v := b.Refresh(); v.Code != "ok" || v.StopReason != localapi.StopReasonInputPermissionExpired || c.connects != 1 || !b.recovery.blocked {
+		t.Fatal("timeout was obscured or replayed", v, c.connects)
+	}
+}
+
+func TestAmbiguousLoginResumeBlocksScheduledRestartAndLaterResume(t *testing.T) {
+	b, c, now := newResumeTest(t, nil)
+	b.updatedResume = nil
+	c.uncertain = true
+	loads, starts := 0, 0
+	ctx := context.Background()
+	b.StartupResume = func(ctx context.Context, v BridgeSnapshot) BridgeSnapshot {
+		return ResumeAtLogin(ctx, v, func() (appsettings.Resume, error) {
+			loads++
+			return appsettings.Resume{Alias: "B", Fingerprint: c.peers[0].Fingerprint}, nil
+		}, NewDesktopBridge(ctx, b.open).Resume)
+	}
+	b.initialize(ctx, NewDesktopBridge(ctx, b.open).Refresh())
+	c.state = "LOCAL"
+	if v := b.runSavedResume(ctx, NewDesktopBridge(ctx, b.open).Refresh(), b.StartupResume); v.Code != "outcome_unknown" {
+		t.Fatal("idle status let another sender take ownership", v)
+	}
+	open := b.open
+	b.open = func() (Client, error) { return nil, localapi.ErrUnavailable }
+	b.ScheduledRecover(func() bool { return true }, func(context.Context) error { starts++; return nil }, b.StartupResume)
+	if c.connects != 1 || loads != 1 || starts != 0 {
+		t.Fatal("scheduled recovery replayed or restarted after an ambiguous send", c.connects, loads, starts)
+	}
+	b.open = open
+	c.state = "CONNECTED"
+	b.tick(now)
+	if v := b.Refresh(); v.Code != "ok" || b.recovery.uncertain || c.connects != 1 {
+		t.Fatal("the confirmed pinned connection did not resolve the fence", v)
+	}
+}
+
+func TestPackageResumeDoesNotReplayAndExplicitConnectionSupersedesIt(t *testing.T) {
+	b, c, _ := newResumeTest(t, nil)
+	ctx := context.Background()
+	bridge := NewDesktopBridge(ctx, b.open)
+	var s SavedResume
+	loads, wakes := 0, 0
+	load := func() (appsettings.Resume, error) {
+		loads++
+		return appsettings.Resume{Alias: "B", Fingerprint: c.peers[0].Fingerprint}, nil
+	}
+	wake := func(string) { wakes++ }
+	if v := s.Run(ctx, bridge, load, wake); v.Code != "ok" || v.State != "CONNECTING" {
+		t.Fatal(v)
+	}
+	c.state = "LOCAL"
+	if v := s.Run(ctx, bridge, load, wake); v.Code != "outcome_unknown" || c.connects != 1 || loads != 1 || wakes != 1 {
+		t.Fatal("second package callback replayed the saved intent", v, c.connects, loads, wakes)
+	}
+	c.peers[0].Fingerprint = strings.Repeat("e", 64)
+	if v := s.Run(ctx, bridge, load, wake); v.Code != "stale_peer" || c.connects != 1 {
+		t.Fatal("changed trust was reused", v, c.connects)
+	}
+	if v := s.Explicit(func() BridgeSnapshot { return bridge.Connect("B", c.peers[0].Fingerprint) }); v.Code != "ok" || c.connects != 2 {
+		t.Fatal("explicit action could not supersede automatic ownership", v, c.connects)
 	}
 }

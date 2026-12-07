@@ -109,24 +109,36 @@ func (*workspaceStatusOperations) WorkspaceStatus(context.Context) (Status, erro
 	return Status{SchemaVersion: StatusSchemaVersion, State: "CONNECTING", WorkspaceInput: &WorkspaceInput{State: "WAITING_PERMISSION"}}, nil
 }
 
+func (o *workspaceStatusOperations) WorkspaceStatusV2(ctx context.Context) (Status, error) {
+	value, err := o.WorkspaceStatus(ctx)
+	value.WorkspaceInput.Peers = map[string]WorkspacePeerInput{"paired": {
+		Platform: "ubuntu", Features: &WorkspacePeerFeatures{Layout: "HORIZONTAL", ReleaseUpdates: "APT"},
+	}}
+	return value, err
+}
+
 func TestWorkspaceStatusIsAuthenticatedAndOptIn(t *testing.T) {
 	token := strings.Repeat("a", 64)
 	h := &handler{token: token, operations: &workspaceStatusOperations{}}
 	for _, tc := range []struct {
-		path, token string
-		status      int
-		workspace   bool
+		path, token         string
+		status              int
+		workspace, features bool
 	}{
-		{"/v1/status", token, http.StatusOK, false},
-		{"/v1/status?workspaceInput=1", token, http.StatusOK, true},
-		{"/v1/status?workspaceInput=1", strings.Repeat("b", 64), http.StatusUnauthorized, false},
+		{"/v1/status", token, http.StatusOK, false, false},
+		{"/v1/status?workspaceInput=1", token, http.StatusOK, true, false},
+		{"/v1/status?workspaceInput=2", token, http.StatusOK, true, true},
+		{"/v1/status?workspaceInput=2&extra=1", token, http.StatusOK, false, false},
+		{"/v1/status?workspaceInput=1", strings.Repeat("b", 64), http.StatusUnauthorized, false, false},
+		{"/v1/status?workspaceInput=2", strings.Repeat("b", 64), http.StatusUnauthorized, false, false},
 	} {
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		req.Header.Set("Authorization", "Bearer "+tc.token)
 		res := httptest.NewRecorder()
 		h.ServeHTTP(res, req)
-		if res.Code != tc.status || strings.Contains(res.Body.String(), `"workspaceInput"`) != tc.workspace {
-			t.Fatalf("%s: status %d, body %s", tc.path, res.Code, res.Body.String())
+		body := res.Body.String()
+		if res.Code != tc.status || strings.Contains(body, `"workspaceInput"`) != tc.workspace || strings.Contains(body, `"features"`) != tc.features {
+			t.Fatalf("%s: status %d, body %s", tc.path, res.Code, body)
 		}
 	}
 }

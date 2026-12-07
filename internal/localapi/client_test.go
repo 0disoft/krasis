@@ -71,3 +71,45 @@ func TestClientClassifiesUnavailableAndAuthenticationFailures(t *testing.T) {
 		t.Fatalf("Status() error = %v", err)
 	}
 }
+
+func TestWorkspaceFeaturesNegotiateWithoutChangingLegacyCalls(t *testing.T) {
+	for _, mode := range []string{"legacy", "current", "denied"} {
+		t.Run(mode, func(t *testing.T) {
+			var queries []string
+			client := &Client{
+				credentials: ClientCredentials{Endpoint: Endpoint{Address: "127.0.0.1:1234"}, Token: strings.Repeat("a", 64)},
+				http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					queries = append(queries, req.URL.RawQuery)
+					extra, status := "", http.StatusOK
+					switch {
+					case mode == "denied":
+						status = http.StatusUnauthorized
+					case req.URL.RawQuery == "workspaceInput=1":
+						extra = `,"workspaceInput":{"peers":{"paired":{"platform":"ubuntu"}}}`
+					case req.URL.RawQuery == "workspaceInput=2" && mode == "current":
+						extra = `,"workspaceInput":{"peers":{"paired":{"platform":"ubuntu","features":{"layout":"HORIZONTAL","clipboardReady":false}}}}`
+					}
+					body := `{"schemaVersion":"` + StatusSchemaVersion + `","state":"LOCAL","actions":[]` + extra + `}`
+					return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+				})},
+			}
+			v, err := client.WorkspaceStatusV2(context.Background())
+			if mode == "denied" {
+				if !errors.Is(err, ErrAuthentication) || len(queries) != 1 {
+					t.Fatal("authentication failure triggered fallback", err, queries)
+				}
+				return
+			}
+			if err != nil || v.WorkspaceInput == nil || v.WorkspaceInput.Peers["paired"].Platform != "ubuntu" {
+				t.Fatal(v, err)
+			}
+			want := "workspaceInput=2"
+			if mode == "legacy" {
+				want += " workspaceInput=1"
+			}
+			if strings.Join(queries, " ") != want || (v.WorkspaceInput.Peers["paired"].Features != nil) != (mode == "current") {
+				t.Fatal(v.WorkspaceInput, queries)
+			}
+		})
+	}
+}

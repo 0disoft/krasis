@@ -74,7 +74,7 @@ func TestUpdateResumeRetriesOnlyFailuresBeforeSending(t *testing.T) {
 			case "status_before_send":
 				c.failStatus = 3 // Tick, fresh observation, then Resume preflight.
 			case "trust_before_send":
-				c.failTrust = 5 // Last identity check immediately before Resume.
+				c.failTrust = 4 // Last identity check immediately before dispatch.
 			case "status_after_send":
 				c.failStatus = 4 // Successful command, then lost confirmation.
 			}

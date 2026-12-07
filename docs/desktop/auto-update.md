@@ -65,6 +65,12 @@ After package installation, the new workspace replaces the old one. An automatic
 Windows peers use their own update feed. Do not ask an Ubuntu receiver to enable Windows peer updates. Windows can offer **Disconnect briefly and update now** when a signed bundle is ready. Both devices need an idle-aware agent before automatic pause is available. Use the existing update flow once to get older builds onto the first idle-aware version. Neither automatic nor explicit replacement bypasses desktop permission prompts.
 
 
+## Reconnection ownership
+
+Windows application replacement and Ubuntu package installation keep their own installers and agent-version checks. On Windows, a pinned update continuation takes precedence over sign-in and scheduled recovery. On Ubuntu, package resume and manual connection commands are serialized by the workspace. A missing reply is observed without automatically replaying the command. These checks use the existing saved fingerprint and manual disconnect state without changing the file format. A still-connecting agent owns its retry loop.
+
+The extended authenticated workspace status (`/v1/status?workspaceInput=2`) projects advertised capabilities and short-lived observations separately. Standard CLI status and `workspaceInput=1` keep their existing response shape. If the peer sends no usable metadata, the UI uses its existing update-channel checks.
+
 ## Desktop permission after restart
 
 A verified update completing does not establish that input sharing has resumed. If Ubuntu asks for input permission, approve it in the system dialog on Ubuntu. A permission timeout leaves the pairing saved and does not keep opening the system dialog. Use **Request permission again** on Ubuntu when ready.

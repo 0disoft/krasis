@@ -90,7 +90,7 @@ func (b *DesktopLifecycle) initialize(ctx context.Context, initial BridgeSnapsho
 				if value.agentPrepared && value.Code == value.InputRefreshCode && value.ReconnectCode == "not_attempted" {
 					resumeValue = NewDesktopBridge(ctx, b.open).Refresh()
 				}
-				resumed := b.StartupResume(ctx, resumeValue)
+				resumed := b.runSavedResume(ctx, resumeValue, b.StartupResume)
 				resumed.InputRefreshCode, resumed.ReconnectCode = value.InputRefreshCode, value.ReconnectCode
 				value = resumed
 			}
@@ -102,7 +102,7 @@ func (b *DesktopLifecycle) initialize(ctx context.Context, initial BridgeSnapsho
 	}
 	value := NewDesktopBridge(ctx, b.open).Refresh()
 	if b.StartupResume != nil {
-		value = b.StartupResume(ctx, value)
+		value = b.runSavedResume(ctx, value, b.StartupResume)
 	}
 	return value
 }

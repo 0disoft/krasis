@@ -69,3 +69,15 @@ func TestRecoveryFailureNoticeClearsOnlyForHealthyActiveObservation(t *testing.T
 		})
 	}
 }
+
+func TestUpdateFaultAfterDispatchLeavesRecoveryInObservation(t *testing.T) {
+	b, c, now := newResumeTest(t, nil)
+	c.uncertain = true
+	b.tick(now)
+	c.state = "FAULTED"
+	b.tick(now.Add(5 * time.Second))
+	b.tick(now.Add(35 * time.Second))
+	if b.updatedResume != nil || !b.recovery.uncertain || b.Refresh().Code != "outcome_unknown" || c.connects != 1 {
+		t.Fatal("fault allowed a competing recovery after dispatch", b.Refresh(), c.connects)
+	}
+}

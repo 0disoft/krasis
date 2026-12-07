@@ -47,7 +47,12 @@ export function createBridge(binding) {
         peers: value.peers.map(p => ({ alias: p.alias, fingerprint: p.fingerprint,
           ...(p.allowInboundControl === true ? { allowInboundControl: true } : {}),
           ...(peerInputStates.has(p.inputState) ? { inputState: p.inputState } : {}),
-          ...(platforms.has(p.platform) ? { platform: p.platform } : {}) })) };
+          ...(platforms.has(p.platform) ? { platform: p.platform } : {}),
+          ...(p.layout === 'HORIZONTAL' ? { layout: p.layout } : {}),
+          ...(p.imageClipboard === true ? { imageClipboard: true } : {}),
+          ...(['APT','APP'].includes(p.releaseUpdates) ? { releaseUpdates: p.releaseUpdates } : {}),
+          ...(p.clipboardReady === true ? { clipboardReady: true } : {}),
+          ...(p.peerUpdateAllowed === true ? { peerUpdateAllowed: true } : {}) })) };
       if (result.revision > 0) latest = copy(result);
       return result;
     } catch (error) {

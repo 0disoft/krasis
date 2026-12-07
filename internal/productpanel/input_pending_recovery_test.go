@@ -223,7 +223,7 @@ func TestPendingStartupCompletesBeforeUpdatedReconnectBudgetStarts(t *testing.T)
 	b.tick(now)
 	setup = "READY"
 	b.tick(now.Add(time.Minute))
-	if starts != 1 || loginCalls != 1 || b.pendingInput != nil || b.updatedResume.deadline != now.Add(time.Minute+90*time.Second) || c.connects != 0 {
+	if starts != 1 || loginCalls != 0 || b.pendingInput != nil || b.updatedResume.deadline != now.Add(time.Minute+90*time.Second) || c.connects != 0 {
 		t.Fatal(b.Refresh(), starts, loginCalls, b.updatedResume)
 	}
 }

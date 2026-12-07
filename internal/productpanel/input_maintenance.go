@@ -2,7 +2,6 @@ package productpanel
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"time"
 
@@ -139,14 +138,8 @@ func (b *DesktopLifecycle) refreshProtectedInput(ctx context.Context, before Bri
 	b.clearMaintenanceOutcome()
 	before.InputRefreshCode, before.ReconnectCode = "", ""
 	bridge := NewDesktopBridge(ctx, b.open)
-	alias, fingerprint := before.PeerAlias, ""
-	matches := 0
-	for _, peer := range before.Peers {
-		if peer.Alias == alias {
-			fingerprint = peer.Fingerprint
-			matches++
-		}
-	}
+	alias := before.PeerAlias
+	fingerprint, trusted := (resumeTarget{alias: alias}).resolve(before.Peers)
 	switch before.State {
 	case "LOCAL", "FAULTED", "UNKNOWN":
 		// Startup's verified ownership check still precedes stopping/installing
@@ -155,8 +148,7 @@ func (b *DesktopLifecycle) refreshProtectedInput(ctx context.Context, before Bri
 		if before.Code != "ok" {
 			return b.save(before)
 		}
-		decoded, err := hex.DecodeString(fingerprint)
-		if alias == "" || len(alias) > 256 || matches != 1 || err != nil || len(decoded) != 32 {
+		if !trusted {
 			before.Code = "stale_peer"
 			return b.save(before)
 		}
@@ -180,7 +172,7 @@ func (b *DesktopLifecycle) refreshProtectedInput(ctx context.Context, before Bri
 	bridge = NewDesktopBridge(reconnect, b.open)
 	value := bridge.Refresh()
 	reconnectCode := "not_attempted"
-	if b.ctx.Err() == nil && ctx.Err() == nil && alias != "" && fingerprint != "" && !errors.Is(err, ErrInputRefreshPending) && (!errors.Is(err, ErrStartupBusy) || restoredInputAgent(err)) {
+	if b.ctx.Err() == nil && ctx.Err() == nil && trusted && !errors.Is(err, ErrInputRefreshPending) && (!errors.Is(err, ErrStartupBusy) || restoredInputAgent(err)) {
 		value = b.recoveryResume(bridge, alias, fingerprint)
 		reconnectCode = value.Code
 	}

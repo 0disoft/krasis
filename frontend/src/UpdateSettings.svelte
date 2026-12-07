@@ -26,11 +26,14 @@
   const operation = createOperationGate(value => { if (!disposed) busy = value; });
   const t = key => nativeText(locale, key);
   const current = $derived(value.peer === selected ? value : emptyUpdateSettings(selected));
-  const peerUsesAPT = $derived(current.peerUpdateChannel === 'APT');
+  // Fresh capability hints can identify the distribution route before the
+  // legacy version poll. Send authority still comes from update inspection.
+  const selectedPeer = $derived(peers.find(peer => peer.fingerprint === selected));
+  const peerUsesAPT = $derived(selectedPeer?.releaseUpdates === 'APT' || current.peerUpdateChannel === 'APT');
   const job = $derived(transfer.peer === selected ? transfer : emptyUpdateTransfer(selected));
   const sendReady = $derived(!peerUsesAPT && !!selected && !!bridge && !inputBusy && current.appGeneration > 0 && current.localGeneration === current.appGeneration && current.peerState === 'ONLINE' && current.comparison === 'LOCAL_NEWER' && current.remotePermission === 'ALLOWED' && !transferActive(job.state));
   const canSend = $derived(sendReady && !busy);
-  const selectedName = $derived(peers.find(peer => peer.fingerprint === selected)?.alias ?? '');
+  const selectedName = $derived(selectedPeer?.alias ?? '');
   const permissionText = permission => t(permission === 'ALLOWED' ? 'upd_allowed' : permission === 'DENIED' ? 'upd_denied' : 'upd_permission_unknown');
   const version = (generation, build) => generation ? `g${generation} · ${build ? build === 'development' ? build : build.slice(0,8) : t('upd_version_unknown')}` : t('upd_version_unknown');
   $effect(() => {

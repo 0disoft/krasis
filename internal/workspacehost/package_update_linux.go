@@ -14,7 +14,6 @@ import (
 	"github.com/0disoft/krasis/internal/buildinfo"
 	"github.com/0disoft/krasis/internal/launcher"
 	"github.com/0disoft/krasis/internal/localapi"
-	"github.com/0disoft/krasis/internal/productpanel"
 	"github.com/godbus/dbus/v5"
 )
 
@@ -302,14 +301,7 @@ func retirePackagedAgent(ctx context.Context, client interface {
 }
 
 func (s *WorkspaceService) resumePackagePeer(ctx context.Context) {
-	bridge := productpanel.NewDesktopBridge(ctx, s.open)
-	productpanel.ResumeAtLogin(ctx, bridge.Refresh(),
+	s.packageResume.Run(ctx, s.raw,
 		func() (appsettings.Resume, error) { return appsettings.LoadResume(s.base) },
-		func(alias, fp string) productpanel.BridgeSnapshot {
-			v := bridge.Resume(alias, fp)
-			if v.Code == "ok" {
-				s.requestPeerConnection(fp)
-			}
-			return v
-		})
+		s.requestPeerConnection)
 }

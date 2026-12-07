@@ -282,11 +282,15 @@ func (b *DesktopLifecycle) tick(now time.Time) {
 	}
 	// Missing trust is an unavailable observation, not a removed identity or
 	// permission to prepare another agent. Keep the recovery budget unchanged.
-	if !observationKnown {
-		if b.recovery.uncertain {
-			value.Code = "outcome_unknown"
-			b.save(value)
+	if b.recovery.uncertain {
+		var resolved bool
+		value, resolved = b.observeResume(value)
+		b.save(value)
+		if !resolved {
+			return
 		}
+	}
+	if !observationKnown {
 		return
 	}
 	view := View{State: value.State, PeerAlias: value.PeerAlias, StopReason: value.StopReason, DisplayReady: true, Fingerprints: map[string]string{}}
@@ -304,7 +308,7 @@ func (b *DesktopLifecycle) tick(now time.Time) {
 		}
 		return
 	}
-	if action == "display_recovery_expired" || action == "outcome_unknown" || action == "stale_peer" {
+	if action == "display_recovery_expired" {
 		value.Code = action
 		b.save(value)
 		return
@@ -353,4 +357,40 @@ func (b *DesktopLifecycle) recoveryResume(bridge *DesktopBridge, alias, fingerpr
 		b.recovery.uncertain = true
 	}
 	return value
+}
+
+// runSavedResume is called under gate, before reading or dispatching a saved
+// intent. The dedicated update continuation owns its budget and version proof.
+func (b *DesktopLifecycle) runSavedResume(ctx context.Context, value BridgeSnapshot, resume func(context.Context, BridgeSnapshot) BridgeSnapshot) BridgeSnapshot {
+	if resume == nil || b.stopped.Load() || b.updateHandedOff || b.updatedResume != nil || b.recovery.blocked {
+		return value
+	}
+	if b.recovery.uncertain {
+		value, _ = b.observeResume(value)
+		return value
+	}
+	value = resume(ctx, value)
+	if target := value.pendingResume; target.alias != "" {
+		b.recovery.Alias, b.recovery.Fingerprint, b.recovery.uncertain = target.alias, target.fingerprint, true
+	}
+	if value.Code == "cancelled" && ctx.Err() == nil {
+		b.recovery.Stop()
+	}
+	return value
+}
+
+func (b *DesktopLifecycle) observeResume(value BridgeSnapshot) (BridgeSnapshot, bool) {
+	target := resumeTarget{b.recovery.Alias, b.recovery.Fingerprint}
+	if target.permissionExpired(value) {
+		b.recovery.Stop()
+		return value, false
+	}
+	resolved, code := target.observe(value)
+	value.Code = code
+	if resolved {
+		b.recovery.uncertain = false
+	} else if code == "stale_peer" {
+		b.recovery.Stop()
+	}
+	return value, resolved
 }

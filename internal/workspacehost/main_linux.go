@@ -28,6 +28,7 @@ type WorkspaceService struct {
 	diagnostics         *productpanel.DiagnosticsBridge
 	updates             *productpanel.UpdateSettingsBridge
 	packages            packageUpdate
+	packageResume       productpanel.SavedResume
 	ctx                 context.Context
 	control, base, self string
 	raw                 *productpanel.DesktopBridge
@@ -60,9 +61,11 @@ func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
 	}
 	return s.Refresh()
 }
-func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot { return s.raw.Disconnect() }
+func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot {
+	return s.packageResume.Explicit(s.raw.Disconnect)
+}
 func (s *WorkspaceService) Connect(alias, fp string) productpanel.BridgeSnapshot {
-	v := s.raw.Connect(alias, fp)
+	v := s.packageResume.Explicit(func() productpanel.BridgeSnapshot { return s.raw.Connect(alias, fp) })
 	if v.Code == "ok" {
 		s.requestPeerConnection(fp)
 	}

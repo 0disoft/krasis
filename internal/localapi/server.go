@@ -255,7 +255,14 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			return
 		}
 		status := handler.operations.Status
-		if request.URL.RawQuery == "workspaceInput=1" {
+		switch request.URL.RawQuery {
+		case "workspaceInput=2":
+			if workspace, ok := handler.operations.(interface {
+				WorkspaceStatusV2(context.Context) (Status, error)
+			}); ok {
+				status = workspace.WorkspaceStatusV2
+			}
+		case "workspaceInput=1":
 			if workspace, ok := handler.operations.(interface {
 				WorkspaceStatus(context.Context) (Status, error)
 			}); ok {
