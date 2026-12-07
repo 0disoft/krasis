@@ -49,6 +49,7 @@ export function createBridge(binding) {
           ...(peerInputStates.has(p.inputState) ? { inputState: p.inputState } : {}),
           ...(platforms.has(p.platform) ? { platform: p.platform } : {}),
           ...(p.layout === 'HORIZONTAL' ? { layout: p.layout } : {}),
+          ...(p.verticalLayout === true ? { verticalLayout: true } : {}),
           ...(p.imageClipboard === true ? { imageClipboard: true } : {}),
           ...(['APT','APP'].includes(p.releaseUpdates) ? { releaseUpdates: p.releaseUpdates } : {}),
           ...(p.clipboardReady === true ? { clipboardReady: true } : {}),

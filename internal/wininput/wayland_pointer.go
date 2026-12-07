@@ -87,13 +87,14 @@ func (p *WaylandPointer) DeactivateProfile(ctx context.Context) {
 	if p.id == 0 {
 		return
 	}
-	y := p.y
+	along := p.y
+	_, span := p.edge.Axis(p.size.Width, p.size.Height)
 	if height := control.EdgeHeightFromContext(ctx); height != 0 {
-		if v, err := height.Coordinate(0, p.size.Height); err == nil {
-			y = v
+		if v, err := height.Coordinate(0, span); err == nil {
+			along = v
 		}
 	}
-	if _, err := fmt.Fprintf(p.input, "release %d %d\n", p.id, y); err != nil {
+	if _, err := fmt.Fprintf(p.input, "release %d %d\n", p.id, along); err != nil {
 		p.stop()
 	}
 	p.id, p.granted, p.buttons = 0, false, 0
@@ -174,19 +175,32 @@ func (p *WaylandPointer) observe(s *SourceSession, b BoundaryObserver, m pointer
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if m.kind == "edge" {
-		if p.id != 0 || m.x <= 0 || m.x > 1<<32-1 || m.y < 0 || m.y >= int64(p.size.Height) {
+		extent, span := p.edge.Axis(p.size.Width, p.size.Height)
+		if p.id != 0 || m.x <= 0 || m.x > 1<<32-1 || m.y < 0 || m.y >= int64(span) {
 			return ErrSourceSession
 		}
-		p.id, p.y = m.x, int32(m.y)
-		x, dx := int32(0), int32(-1)
-		if p.edge == control.ScreenEdgeRight {
-			x, dx = p.size.Width-1, 1
+		along := int32(m.y)
+		anchor := control.NormalizeEdgeHeight(along, 0, span)
+		if !(control.BoundaryConfig{AvoidCorners: true}).AllowsEntryHeight(anchor) {
+			// A diagonal movement may be reported just outside the configured
+			// barrier segment. Return the compositor grab without a lease.
+			if _, err := fmt.Fprintf(p.input, "release %d %d\n", m.x, along); err != nil {
+				p.stop()
+				return err
+			}
+			return nil
 		}
+		p.id, p.y = m.x, along
+		normal, direction := int32(0), int32(-1)
+		if !p.edge.Low() {
+			normal, direction = extent-1, 1
+		}
+		dx, dy := p.edge.Point(direction, 0)
 		// A new compositor activation follows a release inside the screen.
-		if err := ObserveBoundaryHeight(b, control.InputAction{Kind: control.InputPointerMove, DeltaX: -dx}, x-dx*p.rearm, 0); err != nil {
+		if err := ObserveBoundaryHeight(b, control.InputAction{Kind: control.InputPointerMove, DeltaX: -dx, DeltaY: -dy}, normal-direction*p.rearm, 0); err != nil {
 			return err
 		}
-		return ObserveBoundaryHeight(b, control.InputAction{Kind: control.InputPointerMove, DeltaX: dx}, x, control.NormalizeEdgeHeight(p.y, 0, p.size.Height))
+		return ObserveBoundaryHeight(b, control.InputAction{Kind: control.InputPointerMove, DeltaX: dx, DeltaY: dy}, normal, anchor)
 	}
 	// Ignore events already in the pipe when a lease returned.
 	if p.id == 0 {

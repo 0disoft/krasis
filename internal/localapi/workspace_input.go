@@ -16,6 +16,7 @@ type WorkspacePeerInput struct {
 // Capabilities describe the implementation. Readiness is a recent observation,
 // never permission to start a session, move clipboard data or transfer updates.
 type WorkspacePeerFeatures struct {
+	VerticalLayout    bool   `json:"verticalLayout,omitempty"`
 	Layout            string `json:"layout,omitempty"`
 	ImageClipboard    bool   `json:"imageClipboard,omitempty"`
 	ReleaseUpdates    string `json:"releaseUpdates,omitempty"`

@@ -15,7 +15,7 @@ export function createLayoutController(bridge, operation, { currentPeer, canChan
       if (currentPeer() !== peer) return;
       if (next.code === 'ok' || next.code === 'unconfigured') {
         acceptedPeer = peer;
-        accepted = {edge:next.edge, rearm:next.rearm};
+        accepted = {edge:next.edge, rearm:next.rearm, ...(next.verticalAvailable === true ? {verticalAvailable:true} : {})};
       }
       const layout = acceptedPeer === peer ? accepted : {edge:null, rearm:null};
       apply({...layout, code:next.code}, peer);

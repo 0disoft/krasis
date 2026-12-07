@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+
+	"github.com/0disoft/krasis/internal/control"
 )
 
 const ALPNProtocol = "krasis/1"
@@ -15,6 +17,41 @@ const ALPNProtocol = "krasis/1"
 const ALPNInputPreparation = "krasis/1.prepare"
 
 const ALPNCursorHeight = "krasis/1.height"
+
+const (
+	alpnVerticalTop    = "krasis/1.vertical-top"
+	alpnVerticalBottom = "krasis/1.vertical-bottom"
+)
+
+// The selected protocol names the listener's exit edge. When layout is
+// vertical, advertise only that arrangement: mismatched or older peers must
+// not start an input session with a different idea of the physical layout.
+func EnableVerticalLayout(config *tls.Config, local control.ScreenEdge, listener bool) {
+	if !listener {
+		local = local.Opposite()
+	}
+	switch local {
+	case control.ScreenEdgeTop:
+		config.NextProtos = []string{alpnVerticalTop}
+	case control.ScreenEdgeBottom:
+		config.NextProtos = []string{alpnVerticalBottom}
+	}
+}
+
+func verticalListenerEdge(protocol string) control.ScreenEdge {
+	switch protocol {
+	case alpnVerticalTop:
+		return control.ScreenEdgeTop
+	case alpnVerticalBottom:
+		return control.ScreenEdgeBottom
+	}
+	return ""
+}
+
+func validPeerProtocol(protocol string) bool {
+	return protocol == ALPNProtocol || protocol == ALPNInputPreparation ||
+		protocol == ALPNCursorHeight || verticalListenerEdge(protocol).Vertical()
+}
 
 func EnableCursorHeight(config *tls.Config) {
 	config.NextProtos = []string{ALPNCursorHeight, ALPNInputPreparation, ALPNProtocol}
@@ -113,7 +150,7 @@ func AuthenticatePeerContext(ctx context.Context, connection *tls.Conn) (Authent
 	if state.Version != tls.VersionTLS13 {
 		return AuthenticatedPeerContext{}, errors.Join(ErrPeerAuthentication, ErrPeerTLSVersion)
 	}
-	if state.NegotiatedProtocol != ALPNProtocol && state.NegotiatedProtocol != ALPNInputPreparation && state.NegotiatedProtocol != ALPNCursorHeight {
+	if !validPeerProtocol(state.NegotiatedProtocol) {
 		return AuthenticatedPeerContext{}, errors.Join(ErrPeerAuthentication, ErrPeerALPN)
 	}
 	if len(state.PeerCertificates) == 0 || len(state.VerifiedChains) == 0 {

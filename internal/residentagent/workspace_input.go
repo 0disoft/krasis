@@ -113,7 +113,7 @@ func (o *Operations) workspaceStatus(ctx context.Context, features bool) (locala
 		observed := o.updates.InspectWorkspace(peer.Fingerprint, now)
 		v := localapi.WorkspacePeerInput{State: observed.State, Platform: observed.Platform}
 		if cap := observed.Capabilities; features && cap != (peerupdate.PeerCapabilities{}) {
-			v.Features = &localapi.WorkspacePeerFeatures{Layout: cap.Layout, ImageClipboard: cap.ImageClipboard,
+			v.Features = &localapi.WorkspacePeerFeatures{Layout: cap.Layout, VerticalLayout: cap.VerticalLayout, ImageClipboard: cap.ImageClipboard,
 				ReleaseUpdates: cap.ReleaseUpdates, ClipboardReady: observed.ClipboardReady, PeerUpdateAllowed: observed.PeerUpdateAllowed}
 		}
 		if v.State != "" || v.Platform != "" || v.Features != nil {

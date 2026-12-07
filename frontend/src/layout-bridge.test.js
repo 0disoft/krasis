@@ -30,3 +30,16 @@ test('malformed successful layouts never become default settings', async () => {
   assert.deepEqual(await bridge.set(id,'LEFT'),{code:'unavailable'});
   assert.deepEqual(await bridge.rearm(id,64),{code:'rejected'});
 });
+
+test('vertical layout is shown only when the native preview is available', async () => {
+  let enabled = true;
+  const bridge = createLayoutBridge({
+    LayoutStatus: async () => ({edge:'BOTTOM', rearm:64, code:'ok', verticalAvailable:enabled}),
+    LayoutSet: async (_peer, edge) => ({edge, rearm:64, code:'ok', verticalAvailable:enabled}),
+    LayoutRearm: async () => ({edge:'BOTTOM', rearm:64, code:'ok', verticalAvailable:enabled}),
+  });
+  const id = 'a'.repeat(64);
+  assert.deepEqual(await bridge.set(id, 'TOP'), {edge:'TOP', rearm:64, code:'ok', verticalAvailable:true});
+  enabled = false;
+  assert.equal((await bridge.status(id)).code, 'unavailable');
+});

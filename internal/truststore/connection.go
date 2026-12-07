@@ -38,6 +38,8 @@ func (settings ConnectionSettings) Rearm() int32 {
 
 func ValidRearm(distance int32) bool { return distance == 32 || distance == 64 || distance == 128 }
 
+func ValidVerticalEdge(edge string) bool { return edge == "TOP" || edge == "BOTTOM" }
+
 func ValidEdge(edge string) bool { return edge == "LEFT" || edge == "RIGHT" }
 
 type ConnectionProfile struct {
@@ -77,7 +79,7 @@ func (settings ConnectionSettings) Validate() error {
 // SetConnection uses the trust-store lock so alias resolution and persistence
 // cannot race with a trust change. It never grants trust or inbound permission.
 func (store *Store) SetConnection(alias string, settings ConnectionSettings) (ConnectionProfile, error) {
-	return store.setConnection(alias, "", settings, false, "")
+	return store.setConnection(alias, "", settings, false, "", false)
 }
 
 // SetConnectionAddress preserves layout and rejects stale routing discoveries.
@@ -86,7 +88,7 @@ func (store *Store) SetConnectionAddress(alias, fingerprint, expectedAddress, ad
 	if validateFingerprint(fingerprint) != nil || expectedAddress == "" || (ConnectionSettings{Address: address, Edge: "LEFT"}).Validate() != nil {
 		return ConnectionProfile{}, errors.New("invalid address edit")
 	}
-	return store.setConnection(alias, fingerprint, ConnectionSettings{Address: address}, true, expectedAddress)
+	return store.setConnection(alias, fingerprint, ConnectionSettings{Address: address}, true, expectedAddress, false)
 }
 
 // SetConnectionEdge binds the edit to a device and preserves its address under
@@ -95,17 +97,24 @@ func (store *Store) SetConnectionEdge(alias, fingerprint, edge string) (Connecti
 	if validateFingerprint(fingerprint) != nil || !ValidEdge(edge) {
 		return ConnectionProfile{}, errors.New("invalid edge selection")
 	}
-	return store.setConnection(alias, fingerprint, ConnectionSettings{Edge: edge}, true, "")
+	return store.setConnection(alias, fingerprint, ConnectionSettings{Edge: edge}, true, "", false)
 }
 
 func (store *Store) SetConnectionRearm(alias, fingerprint string, distance int32) (ConnectionProfile, error) {
 	if validateFingerprint(fingerprint) != nil || !ValidRearm(distance) {
 		return ConnectionProfile{}, errors.New("invalid rearm selection")
 	}
-	return store.setConnection(alias, fingerprint, ConnectionSettings{RearmDistance: distance}, true, "")
+	return store.setConnection(alias, fingerprint, ConnectionSettings{RearmDistance: distance}, true, "", false)
 }
 
-func (store *Store) setConnection(alias, fingerprint string, settings ConnectionSettings, edgeOnly bool, expectedAddress string) (ConnectionProfile, error) {
+func (store *Store) SetWorkspaceHorizontalEdge(alias, fingerprint, edge string) (ConnectionProfile, error) {
+	if validateFingerprint(fingerprint) != nil || !ValidEdge(edge) {
+		return ConnectionProfile{}, errors.New("invalid edge selection")
+	}
+	return store.setConnection(alias, fingerprint, ConnectionSettings{Edge: edge}, true, "", true)
+}
+
+func (store *Store) setConnection(alias, fingerprint string, settings ConnectionSettings, edgeOnly bool, expectedAddress string, clearVertical bool) (ConnectionProfile, error) {
 	if store == nil {
 		return ConnectionProfile{}, errors.New("trust store is not initialized")
 	}
@@ -149,28 +158,38 @@ func (store *Store) setConnection(alias, fingerprint string, settings Connection
 	if err != nil {
 		return ConnectionProfile{}, err
 	}
+	if err := writeConnectionFile(directory, connectionFilename(peer.Fingerprint), data); err != nil {
+		return ConnectionProfile{}, err
+	}
+	if clearVertical {
+		err := directory.Remove(verticalFilename(peer.Fingerprint))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return ConnectionProfile{}, err
+		}
+	}
+	return profile, nil
+}
+
+func writeConnectionFile(directory *securefs.Directory, destination string, data []byte) error {
 	file, name, err := directory.CreateTemporary(".connection-", 0o600)
 	if err != nil {
-		return ConnectionProfile{}, err
+		return err
 	}
 	defer directory.Remove(name)
 	defer file.Close()
 	if err := peercredentials.ProtectSecurityFileHandle(file); err != nil {
-		return ConnectionProfile{}, err
+		return err
 	}
 	if _, err := file.Write(data); err != nil {
-		return ConnectionProfile{}, err
+		return err
 	}
 	if err := file.Sync(); err != nil {
-		return ConnectionProfile{}, err
+		return err
 	}
 	if err := file.Close(); err != nil {
-		return ConnectionProfile{}, err
+		return err
 	}
-	if err := directory.Replace(name, connectionFilename(peer.Fingerprint)); err != nil {
-		return ConnectionProfile{}, err
-	}
-	return profile, nil
+	return directory.Replace(name, destination)
 }
 
 func (store *Store) Connection(alias string) (ConnectionProfile, error) {
@@ -182,20 +201,33 @@ func (store *Store) Connection(alias string) (ConnectionProfile, error) {
 // the same shared lock. It avoids a second full-store read just to recover the
 // peer's role; subsequent certificate/permission checks must still use live trust.
 func (store *Store) ConnectionWithPeer(alias string) (ConnectionProfile, PeerRecord, error) {
+	profile, peer, _, err := store.workspaceConnection(alias, false)
+	return profile, peer, err
+}
+
+func (store *Store) WorkspaceConnection(alias string) (ConnectionProfile, PeerRecord, string, error) {
+	return store.workspaceConnection(alias, true)
+}
+
+func (store *Store) workspaceConnection(alias string, loadVertical bool) (ConnectionProfile, PeerRecord, string, error) {
 	if store == nil {
-		return ConnectionProfile{}, PeerRecord{}, errors.New("trust store is not initialized")
+		return ConnectionProfile{}, PeerRecord{}, "", errors.New("trust store is not initialized")
 	}
 	document, directory, release, err := store.openReadLocked()
 	if err != nil {
-		return ConnectionProfile{}, PeerRecord{}, err
+		return ConnectionProfile{}, PeerRecord{}, "", err
 	}
 	defer release()
 	peer, err := resolveConnectionPeer(document, alias)
 	if err != nil {
-		return ConnectionProfile{}, PeerRecord{}, err
+		return ConnectionProfile{}, PeerRecord{}, "", err
 	}
 	profile, err := readConnection(directory, peer.Fingerprint)
-	return profile, peer, err
+	if err != nil || !loadVertical {
+		return profile, peer, "", err
+	}
+	edge, err := readVertical(directory, peer.Fingerprint)
+	return profile, peer, edge, err
 }
 
 func resolveConnectionPeer(document Document, alias string) (PeerRecord, error) {

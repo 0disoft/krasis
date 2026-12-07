@@ -41,3 +41,23 @@ func TestSourceHeightBoundToBoundaryOrDeactivate(t *testing.T) {
 		}
 	}
 }
+
+func TestVerticalOrientationCanOnlyBeSentOnSourceStart(t *testing.T) {
+	p := sourcePacket{kind: sourceCommand, op: sourceStart, binding: Binding{1}, sequence: 1, vertical: true}
+	data, err := encodeSourcePacket(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := readSourcePacket(bytes.NewReader(data[:]))
+	if err != nil || got != p {
+		t.Fatal(got, err)
+	}
+	data[55] = 2
+	if _, err := readSourcePacket(bytes.NewReader(data[:])); err == nil {
+		t.Fatal("unknown orientation accepted")
+	}
+	p.op = sourceDeactivate
+	if _, err := encodeSourcePacket(p); err == nil {
+		t.Fatal("axis changed in an active capture")
+	}
+}

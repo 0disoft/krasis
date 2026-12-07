@@ -103,3 +103,75 @@ func TestReturnIntentHeightDoesNotChangeLeaseIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestVerticalEntryAndReturnKeepHorizontalPositionAcrossDisplaySizes(t *testing.T) {
+	for _, edge := range []control.ScreenEdge{control.ScreenEdgeTop, control.ScreenEdgeBottom} {
+		t.Run(string(edge), func(t *testing.T) {
+			const upperOrigin, upperWidth, lowerOrigin, lowerWidth int32 = -360, 1440, 140, 2560
+			h := control.NormalizeEdgeHeight(711, upperOrigin, upperWidth)
+			wantX, err := h.Coordinate(lowerOrigin, lowerWidth)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x, y, err := cursorEntryPoint(edge, lowerOrigin, -200, lowerWidth, 1200, h)
+			entryY, target := int32(-199), int32(-200)
+			if edge == control.ScreenEdgeTop {
+				entryY, target = 998, 999
+			}
+			if err != nil || x != wantX || y != entryY {
+				t.Fatal(x, y, wantX, entryY, err)
+			}
+			a := newInputAdapter()
+			a.setReturnGeometry(-200, 1200)
+			owner := control.ReturnIntent{SessionID: "s", Epoch: "e"}
+			if err := a.ArmReturn(owner, edge); err != nil {
+				t.Fatal(err)
+			}
+			observe := func(x, y int32) {
+				t.Helper()
+				if err := a.observeReturnPosition(x, lowerOrigin, lowerWidth, y); err != nil {
+					t.Fatal(err)
+				}
+			}
+			none := func() {
+				t.Helper()
+				select {
+				case got := <-a.ReturnIntents():
+					t.Fatal("unarmed or held return", got)
+				default:
+				}
+			}
+			observe(x, y)
+			observe(x, target)
+			none()
+			observe(x, 400)
+			token := control.PressedToken{Kind: control.PressedMouseButton, Code: 1}
+			if err := a.recordReturnInput(token, true); err != nil {
+				t.Fatal(err)
+			}
+			observe(x, target)
+			none()
+			if err := a.recordReturnInput(token, false); err != nil {
+				t.Fatal(err)
+			}
+			const movedX int32 = 2010
+			observe(movedX, target)
+			var got control.ReturnIntent
+			select {
+			case got = <-a.ReturnIntents():
+			default:
+				t.Fatal("missing authorized return")
+			}
+			if got.SessionID != owner.SessionID || got.Epoch != owner.Epoch || got.Height != control.NormalizeEdgeHeight(movedX, lowerOrigin, lowerWidth) {
+				t.Fatal(got)
+			}
+			wantHome, _ := got.Height.Coordinate(upperOrigin, upperWidth)
+			port := &heightCursorPort{x: 711, y: 888}
+			if err := restoreCursorHeight(control.WithVerticalReturn(t.Context()), port, got.Height, upperOrigin, upperWidth); err != nil || port.x != wantHome || port.y != 888 {
+				t.Fatal(port, wantHome, err)
+			}
+			observe(movedX, target)
+			none()
+		})
+	}
+}

@@ -19,11 +19,15 @@ type BoundarySummary struct {
 }
 
 func (s BoundarySummary) valid() bool {
+	extent := s.Width
+	if s.Edge == "TOP" || s.Edge == "BOTTOM" {
+		extent = s.Height
+	}
 	return s.Width > 1 && s.Width <= 131072 && s.Height > 0 && s.Height <= 131072 &&
 		s.Left >= -131072 && s.Left <= 131072 && s.Top >= -131072 && s.Top <= 131072 &&
 		s.PhysicalWidth <= 131072 && s.PhysicalHeight <= 131072 &&
-		s.DPIAwareness >= -1 && s.DPIAwareness <= 2 && (s.Edge == "LEFT" || s.Edge == "RIGHT") &&
-		s.Gap >= 0 && s.Gap < s.Width && s.Rearm > s.Gap && s.Rearm < s.Width &&
+		s.DPIAwareness >= -1 && s.DPIAwareness <= 2 && (s.Edge == "LEFT" || s.Edge == "RIGHT" || s.Edge == "TOP" || s.Edge == "BOTTOM") &&
+		s.Gap >= 0 && s.Gap < extent && s.Rearm > s.Gap && s.Rearm < extent &&
 		s.LastOffset >= -4294967295 && s.LastOffset <= 4294967295 && (s.Candidates != 0 || s.LastOffset == 0)
 }
 

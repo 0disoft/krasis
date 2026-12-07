@@ -14,6 +14,8 @@ const (
 	controlEdgeNone       uint8 = 0
 	controlEdgeLeft       uint8 = 1
 	controlEdgeRight      uint8 = 2
+	controlEdgeTop        uint8 = 3
+	controlEdgeBottom     uint8 = 4
 )
 
 var (
@@ -149,8 +151,8 @@ func (command ControlCommand) Validate() error {
 	}
 	switch command.Kind {
 	case ControlLeaseRequest:
-		if command.LeaseID != "" || (command.Edge != control.ScreenEdgeLeft && command.Edge != control.ScreenEdgeRight) {
-			return errors.New("lease request requires a LEFT or RIGHT edge and no lease")
+		if command.LeaseID != "" || (!command.Edge.Valid()) {
+			return errors.New("lease request requires a valid edge and no lease")
 		}
 	case ControlLeaseReject:
 		if command.LeaseID != "" {
@@ -173,6 +175,10 @@ func encodeControlEdge(edge control.ScreenEdge) uint8 {
 		return controlEdgeLeft
 	case control.ScreenEdgeRight:
 		return controlEdgeRight
+	case control.ScreenEdgeTop:
+		return controlEdgeTop
+	case control.ScreenEdgeBottom:
+		return controlEdgeBottom
 	default:
 		return controlEdgeNone
 	}
@@ -186,6 +192,10 @@ func decodeControlEdge(value uint8) (control.ScreenEdge, error) {
 		return control.ScreenEdgeLeft, nil
 	case controlEdgeRight:
 		return control.ScreenEdgeRight, nil
+	case controlEdgeTop:
+		return control.ScreenEdgeTop, nil
+	case controlEdgeBottom:
+		return control.ScreenEdgeBottom, nil
 	default:
 		return "", fmt.Errorf("%w: control edge", ErrUnsupportedControlPayload)
 	}

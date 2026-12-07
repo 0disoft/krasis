@@ -9,6 +9,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/0disoft/krasis/internal/control"
 )
 
 type PeerConnection struct {
@@ -17,6 +19,7 @@ type PeerConnection struct {
 	writer          *Writer
 	writeGate       chan struct{}
 	peer            AuthenticatedPeerContext
+	verticalExit    control.ScreenEdge
 	diagnosticID    string
 	keepAlivePolicy string
 	ackPolicy       string
@@ -31,7 +34,7 @@ func (connection *PeerConnection) SupportsInputPreparation() bool {
 }
 
 func (connection *PeerConnection) SupportsCursorHeight() bool {
-	return connection != nil && connection.connection != nil && connection.connection.ConnectionState().NegotiatedProtocol == ALPNCursorHeight
+	return connection != nil && connection.connection != nil && (connection.verticalExit.Vertical() || connection.connection.ConnectionState().NegotiatedProtocol == ALPNCursorHeight)
 }
 
 func NewPeerConnection(ctx context.Context, connection *tls.Conn, anchors ...*x509.Certificate) (*PeerConnection, error) {
@@ -52,7 +55,7 @@ func NewPeerConnection(ctx context.Context, connection *tls.Conn, anchors ...*x5
 		err = connection.HandshakeContext(ctx)
 		if err == nil {
 			state := connection.ConnectionState()
-			if state.NegotiatedProtocol != ALPNProtocol && state.NegotiatedProtocol != ALPNInputPreparation && state.NegotiatedProtocol != ALPNCursorHeight {
+			if !validPeerProtocol(state.NegotiatedProtocol) {
 				err = ErrPeerALPN
 			} else {
 				peer, err = AuthenticateProductKey(state, anchor, time.Now())
@@ -79,7 +82,11 @@ func NewPeerConnection(ctx context.Context, connection *tls.Conn, anchors ...*x5
 		clear(material)
 		diagnosticID = hex.EncodeToString(digest[:])
 	}
-	return &PeerConnection{connection: connection, reader: reader, writer: writer, writeGate: writeGate, peer: peer, diagnosticID: diagnosticID, keepAlivePolicy: configureConnectionKeepAlive(connection.NetConn()), ackPolicy: configureConnectionACK(connection.NetConn())}, nil
+	verticalExit := verticalListenerEdge(state.NegotiatedProtocol)
+	if peer.Role == AuthenticatedPeerListener {
+		verticalExit = verticalExit.Opposite()
+	}
+	return &PeerConnection{connection: connection, reader: reader, writer: writer, writeGate: writeGate, peer: peer, verticalExit: verticalExit, diagnosticID: diagnosticID, keepAlivePolicy: configureConnectionKeepAlive(connection.NetConn()), ackPolicy: configureConnectionACK(connection.NetConn())}, nil
 }
 
 // DiagnosticID is a label-specific digest shared only by this TLS connection.
@@ -106,10 +113,39 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 		return Frame{}, errors.New("peer connection is not initialized")
 	}
 	frame, err := connection.reader.ReadFrame()
-	if err == nil && frame.Kind == MessageControl && len(frame.Payload) > 0 && frame.Payload[0] == 5 && !connection.SupportsCursorHeight() {
-		return Frame{}, ErrUnsupportedControlPayload
+	if err == nil {
+		err = connection.checkControlLayout(frame, false)
+		if err != nil {
+			return Frame{}, err
+		}
 	}
 	return frame, err
+}
+
+// Validate direction while the frame still belongs to this authenticated
+// connection, before dispatch to native input or an outbound lease mutation.
+func (connection *PeerConnection) checkControlLayout(frame Frame, sending bool) error {
+	if frame.Kind != MessageControl || len(frame.Payload) == 0 {
+		return nil
+	}
+	if frame.Payload[0] == 5 && !connection.SupportsCursorHeight() {
+		return ErrUnsupportedControlPayload
+	}
+	if len(frame.Payload) < controlHeaderSize || ControlCommandKind(frame.Payload[1]) != ControlLeaseRequest {
+		return nil
+	}
+	edge, err := decodeControlEdge(frame.Payload[5])
+	if err != nil {
+		return err
+	}
+	want := connection.verticalExit
+	if !sending {
+		want = want.Opposite()
+	}
+	if want.Vertical() && edge != want || !want.Vertical() && edge.Vertical() {
+		return ErrUnsupportedControlPayload
+	}
+	return nil
 }
 
 // SetReadProgressObserver is configured before the session reader starts.
@@ -139,6 +175,9 @@ func (connection *PeerConnection) WriteFrameContext(ctx context.Context, frame F
 	}
 	if ctx == nil {
 		return errors.New("write context is required")
+	}
+	if err := connection.checkControlLayout(frame, true); err != nil {
+		return failure("admission", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return failure("admission", err)

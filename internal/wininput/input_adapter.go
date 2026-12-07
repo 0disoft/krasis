@@ -44,30 +44,31 @@ func cursorEntryPoint(
 	height int32,
 	entryHeight ...control.EdgeHeight,
 ) (int32, int32, error) {
-	if sourceEdge != control.ScreenEdgeLeft && sourceEdge != control.ScreenEdgeRight {
-		return 0, 0, fmt.Errorf("%w: source edge must be LEFT or RIGHT", ErrUnsupportedInput)
+	if !sourceEdge.Valid() {
+		return 0, 0, fmt.Errorf("%w: invalid source edge", ErrUnsupportedInput)
 	}
-	if width <= cursorEntryInset*2 || height <= 0 {
+	start, along := sourceEdge.Axis(left, top)
+	size, span := sourceEdge.Axis(width, height)
+	if size <= cursorEntryInset*2 || span <= 0 {
 		return 0, 0, fmt.Errorf("%w: virtual screen dimensions are invalid", ErrUnsupportedInput)
 	}
-	right := int64(left) + int64(width) - 1
-	bottom := int64(top) + int64(height) - 1
-	if right > int64(^uint32(0)>>1) || right < -int64(^uint32(0)>>1)-1 ||
-		bottom > int64(^uint32(0)>>1) || bottom < -int64(^uint32(0)>>1)-1 {
+	end := int64(start) + int64(size) - 1
+	if end > int64(^uint32(0)>>1) {
 		return 0, 0, fmt.Errorf("%w: virtual screen coordinates overflow int32", ErrUnsupportedInput)
 	}
-	x := left + cursorEntryInset
-	if sourceEdge == control.ScreenEdgeLeft {
-		x = int32(right) - cursorEntryInset
+	normal := start + cursorEntryInset
+	if sourceEdge.Low() {
+		normal = int32(end) - cursorEntryInset
 	}
 	var anchor control.EdgeHeight
 	if len(entryHeight) != 0 {
 		anchor = entryHeight[0]
 	}
-	y, err := anchor.Coordinate(top, height)
+	tangent, err := anchor.Coordinate(along, span)
 	if err != nil {
 		return 0, 0, fmt.Errorf("%w: %w", ErrUnsupportedInput, err)
 	}
+	x, y := sourceEdge.Point(normal, tangent)
 	return x, y, nil
 }
 

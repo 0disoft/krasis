@@ -21,6 +21,7 @@ type SourceActivation interface {
 }
 
 type OutboundController struct {
+	LocalEdge   control.ScreenEdge
 	Coordinator *SessionWriteCoordinator
 	Runtime     *application.SessionRuntime
 	Source      SourceActivation
@@ -85,8 +86,8 @@ func (controller *OutboundController) BeginBoundary(
 	intent control.BoundaryIntent,
 	identity OutboundIdentity,
 ) error {
-	if !intent.Height.Valid() || intent.Edge != control.ScreenEdgeLeft && intent.Edge != control.ScreenEdgeRight {
-		return errors.New("outbound boundary intent requires a LEFT or RIGHT edge")
+	if !intent.Height.Valid() || !intent.Edge.Valid() {
+		return errors.New("outbound boundary intent requires a valid edge")
 	}
 	ctx = handoff.Begin(ctx, "source", identity.SessionID, identity.Epoch, intent.DecidedAt)
 	ctx = control.WithEdgeHeight(ctx, intent.Height)
@@ -227,7 +228,11 @@ func (controller *OutboundController) RevokePeer(ctx context.Context, command tr
 			snapshot.Control.SessionID == command.SessionID && snapshot.Control.LeaseID == command.LeaseID &&
 			snapshot.HasOutboundStream && snapshot.OutboundStream.Epoch == command.Epoch
 		if profiled, ok := controller.Source.(interface{ DeactivateProfile(context.Context) }); ok && matched && command.Height != 0 {
-			profiled.DeactivateProfile(control.WithEdgeHeight(ctx, command.Height))
+			profile := control.WithEdgeHeight(ctx, command.Height)
+			if controller.LocalEdge.Vertical() {
+				profile = control.WithVerticalReturn(profile)
+			}
+			profiled.DeactivateProfile(profile)
 		} else {
 			controller.Source.Deactivate()
 		}

@@ -2,6 +2,7 @@ package productpanel
 
 import (
 	"context"
+	"errors"
 
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/truststore"
@@ -78,9 +79,11 @@ func layoutPeerAlias(view View, fingerprint string) string {
 }
 
 type LayoutSnapshot struct {
-	Edge  string `json:"edge"`
-	Rearm int32  `json:"rearm"`
-	Code  string `json:"code"`
+	workspaceProtocol bool
+	VerticalAvailable bool   `json:"verticalAvailable,omitempty"`
+	Edge              string `json:"edge"`
+	Rearm             int32  `json:"rearm"`
+	Code              string `json:"code"`
 }
 
 func layoutFailure(code string) LayoutSnapshot {
@@ -106,7 +109,11 @@ func LayoutStatus(ctx context.Context, open func() (Client, error), fingerprint 
 	if !ok {
 		return layoutFailure("unavailable")
 	}
-	got, err := editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW", PeerAlias: alias})
+	got, err := editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_LAYOUT", PeerAlias: alias, Fingerprint: fingerprint})
+	extended := !errors.Is(err, localapi.ErrProtocol)
+	if !extended {
+		got, err = editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW", PeerAlias: alias})
+	}
 	if err != nil {
 		return layoutFailure("unavailable")
 	}
@@ -119,7 +126,9 @@ func LayoutStatus(ctx context.Context, open func() (Client, error), fingerprint 
 	if got.Profile.Fingerprint != fingerprint {
 		return layoutFailure("invalid_peer")
 	}
-	return LayoutSnapshot{Edge: got.Profile.Edge, Rearm: got.Profile.Rearm(), Code: "ok"}
+	v := layoutSnapshot(got)
+	v.workspaceProtocol = extended
+	return v
 }
 
 func LayoutSet(ctx context.Context, open func() (Client, error), fingerprint, edge string) LayoutSnapshot {
@@ -137,6 +146,12 @@ func writeLayout(ctx context.Context, open func() (Client, error), fingerprint, 
 	}
 	view := Execute(ctx, func() (Client, error) { return c, nil }, "refresh", "")
 	request, valid := layoutEditRequest(view, fingerprint, edge, distance)
+	if distance == 0 && truststore.ValidVerticalEdge(edge) {
+		if alias := layoutPeerAlias(view, fingerprint); alias != "" {
+			request = localapi.ConnectionRequest{PeerAlias: alias, Fingerprint: fingerprint, Action: "SET_WORKSPACE_EDGE", Edge: edge}
+			valid = true
+		}
+	}
 	if !valid {
 		return layoutFailure("invalid_peer")
 	}
@@ -151,15 +166,38 @@ func writeLayout(ctx context.Context, open func() (Client, error), fingerprint, 
 	if !ok {
 		return layoutFailure("unavailable")
 	}
+	if request.Action == "SET_EDGE" {
+		current := LayoutStatus(ctx, func() (Client, error) { return c, nil }, fingerprint)
+		if current.Code != "ok" {
+			return current
+		}
+		if current.workspaceProtocol {
+			request.Action = "SET_WORKSPACE_EDGE"
+		}
+	}
 	got, err := editor.Connection(ctx, request)
 	if err != nil {
 		return layoutFailure("unavailable")
 	}
 	if got.Status != "COMPLETED" || got.Code != "connection_saved" || got.Profile == nil {
+		if got.Code == "vertical_layout_unavailable" {
+			return layoutFailure(got.Code)
+		}
 		if got.Code == "connection_not_configured" {
 			return layoutFailure("unconfigured")
 		}
 		return layoutFailure("rejected")
 	}
-	return LayoutSnapshot{Edge: got.Profile.Edge, Rearm: got.Profile.Rearm(), Code: "ok"}
+	if request.Action == "SET_REARM" {
+		return LayoutStatus(ctx, func() (Client, error) { return c, nil }, fingerprint)
+	}
+	return layoutSnapshot(got)
+}
+
+func layoutSnapshot(got localapi.ConnectionResult) LayoutSnapshot {
+	edge := got.Profile.Edge
+	if got.VerticalAvailable && truststore.ValidVerticalEdge(got.WorkspaceEdge) {
+		edge = got.WorkspaceEdge
+	}
+	return LayoutSnapshot{Edge: edge, Rearm: got.Profile.Rearm(), Code: "ok", VerticalAvailable: got.VerticalAvailable}
 }

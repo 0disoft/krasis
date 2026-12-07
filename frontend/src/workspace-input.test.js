@@ -70,3 +70,10 @@ test('a fresh remote expiry identifies the PC that must request permission again
   assert.equal(workspaceConnectionNotice(waiting, workspaceInputDisplay(waiting, ubuntu(''), 'LEFT'), false, true), 'workspace_peer_waiting');
   assert.equal(workspaceInputDisplay(waiting, ubuntu('WAITING_PERMISSION'), 'LEFT').permission, 'peer');
 });
+
+test('above and below describe the same physical direction from both devices', () => {
+  assert.equal(workspaceInputDisplay(ready('SEND_ONLY'), ubuntu('SEND_RECEIVE'), 'TOP').indicator, 'up');
+  assert.equal(workspaceInputDisplay(ready('SEND_RECEIVE'), ubuntu('SEND_ONLY'), 'BOTTOM').indicator, 'up');
+  assert.equal(workspaceInputDisplay(ready('SEND_ONLY'), ubuntu('SEND_RECEIVE'), 'BOTTOM').indicator, 'down');
+  assert.equal(workspaceInputDisplay(ready('SEND_RECEIVE'), ubuntu('SEND_ONLY'), 'TOP').indicator, 'down');
+});

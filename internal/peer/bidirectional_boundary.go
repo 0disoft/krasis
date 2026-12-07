@@ -33,8 +33,8 @@ func (boundary *BidirectionalBoundary) BeginBoundary(ctx context.Context, intent
 	if !boundary.Ready() {
 		return ErrOutboundNotReady
 	}
-	if intent.Edge != control.ScreenEdgeLeft && intent.Edge != control.ScreenEdgeRight {
-		return errors.New("bidirectional boundary requires a LEFT or RIGHT edge")
+	if !intent.Edge.Valid() {
+		return errors.New("bidirectional boundary requires a valid edge")
 	}
 	snapshot := boundary.Outbound.Runtime.Snapshot()
 	if snapshot.Control.State == control.StateInboundActive {

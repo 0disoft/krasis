@@ -29,7 +29,7 @@ static XdpInputCaptureSession *session;
 static struct ei *receiver;
 static guint width, height, activation;
 static gint left, top;
-static gboolean right_edge, enabled, granted, report_permission, configure_for_enable, pause_after_barrier;
+static gboolean vertical_edge, high_edge, enabled, granted, report_permission, configure_for_enable, pause_after_barrier;
 static guint held_buttons, held_keys;
 static gboolean key_down[KEY_CNT];
 static int rearm;
@@ -61,7 +61,7 @@ static void activated(XdpInputCaptureSession *s, guint id, GVariant *options, gp
         return;
     if (activation || !id || !g_variant_lookup(options, "barrier_id", "u", &barrier) ||
         barrier != 1 || !g_variant_lookup(options, "cursor_position", "(dd)", &x, &y) ||
-        !isfinite(y))
+        (!isfinite(x) || !isfinite(y)))
         fail("unexpected barrier activation");
     activation = id;
     fraction_x = fraction_y = scroll_x = scroll_y = 0;
@@ -70,7 +70,9 @@ static void activated(XdpInputCaptureSession *s, guint id, GVariant *options, gp
     held_buttons = held_keys = 0;
     memset(key_down, 0, sizeof(key_down));
     lease_timer = g_timeout_add_seconds(3, timed_out, NULL);
-    printf("edge %u %d\n", id, (int)CLAMP(y - top, 0, height - 1));
+    const double along = vertical_edge ? x - left : y - top;
+    const int span = vertical_edge ? (int)width : (int)height;
+    printf("edge %u %d\n", id, (int)CLAMP(along, 0, span - 1));
 }
 static void deactivated(XdpInputCaptureSession *s, guint id, GVariant *options, gpointer unused) {
     if (activation == id && id)
@@ -218,9 +220,12 @@ static gboolean command(GIOChannel *channel, GIOCondition flags, gpointer unused
     } else if (sscanf(line, "release %u %d", &id, &y) == 2 && id && activation == id) {
         stop_timer();
         activation = 0;
-        xdp_input_capture_session_release_at(
-            session, id, (double)left + (right_edge ? (int)width - 1 - rearm : rearm),
-            top + CLAMP(y, 0, (int)height - 1));
+        const int extent = vertical_edge ? (int)height : (int)width;
+        const int span = vertical_edge ? (int)width : (int)height;
+        const int normal = high_edge ? extent - 1 - rearm : rearm;
+        const int along = CLAMP(y, 0, span - 1);
+        xdp_input_capture_session_release_at(session, id, (double)left + (vertical_edge ? along : normal),
+                                             (double)top + (vertical_edge ? normal : along));
     } else
         fail("out-of-order resident command");
     g_free(line);
@@ -248,11 +253,16 @@ static void barriers_ready(GObject *source, GAsyncResult *res, gpointer unused) 
 }
 
 static void configure_barrier(void) {
-    gint x = left + (right_edge ? (gint)width : 0);
+    const gint extent = vertical_edge ? (gint)height : (gint)width;
+    const gint span = vertical_edge ? (gint)width : (gint)height;
+    const gint normal = (vertical_edge ? top : left) + (high_edge ? extent : 0);
+    const gint start = vertical_edge ? left : top;
     // Match the shared boundary guard and let GNOME own its hot corners.
-    gint inset = (gint)(height / 50u);
-    GObject *barrier = g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER, "id", 1u, "x1", x, "y1",
-                                    top + inset, "x2", x, "y2", top + (gint)height - 1 - inset, NULL);
+    const gint inset = span / 50;
+    const gint first = start + inset, last = start + span - 1 - inset;
+    GObject *barrier = g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER, "id", 1u,
+                                    "x1", vertical_edge ? first : normal, "y1", vertical_edge ? normal : first,
+                                    "x2", vertical_edge ? last : normal, "y2", vertical_edge ? normal : last, NULL);
     configured_barrier = XDP_INPUT_CAPTURE_POINTER_BARRIER(barrier);
     GList *barriers = g_list_append(NULL, barrier);
     xdp_input_capture_session_set_pointer_barriers(session, barriers, NULL, barriers_ready,
@@ -269,7 +279,7 @@ static void session_ready(void) {
     if (!zones || zones->next)
         fail("one active display required");
     g_object_get(zones->data, "width", &width, "height", &height, "x", &left, "y", &top, NULL);
-    if (width <= (guint)rearm || width < 3 || height < 3 || width > 32767 || height > 32767 ||
+    if ((vertical_edge ? height : width) <= (guint)rearm || width < 3 || height < 3 || width > 32767 || height > 32767 ||
         (gint64)left + width > G_MAXINT || (gint64)top + height > G_MAXINT)
         fail("unsupported display geometry");
     g_signal_connect(session, "activated", G_CALLBACK(activated), NULL);
@@ -328,14 +338,16 @@ static gboolean supports_capture_v2(XdpPortal *portal) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3 || (strcmp(argv[1], "LEFT") && strcmp(argv[1], "RIGHT")))
+    if (argc != 3 || (strcmp(argv[1], "LEFT") && strcmp(argv[1], "RIGHT") &&
+                      strcmp(argv[1], "TOP") && strcmp(argv[1], "BOTTOM")))
         return 2;
     char *end = NULL;
     long inset = strtol(argv[2], &end, 10);
     if (!end || *end || inset < 1 || inset > 32766)
         return 2;
     rearm = (int)inset;
-    right_edge = strcmp(argv[1], "RIGHT") == 0;
+    vertical_edge = strcmp(argv[1], "TOP") == 0 || strcmp(argv[1], "BOTTOM") == 0;
+    high_edge = strcmp(argv[1], "RIGHT") == 0 || strcmp(argv[1], "BOTTOM") == 0;
     setvbuf(stdout, NULL, _IOLBF, 0);
     GIOChannel *in = g_io_channel_unix_new(0);
     g_io_add_watch(in, G_IO_IN | G_IO_HUP | G_IO_ERR, command, NULL);

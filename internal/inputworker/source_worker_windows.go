@@ -247,8 +247,20 @@ func (w *sourceWriter) Fail(context.Context, error) error { return nil }
 
 type sourcePointerQueue struct {
 	events    chan sourcePacket
+	axis      atomic.Uint32
 	emergency wininput.EmergencyReleaseDetector
 	session   *wininput.SourceSession
+}
+
+const (
+	sourceAxisHorizontal uint32 = iota
+	sourceAxisAwaitingStart
+	sourceAxisVertical
+)
+
+func (q *sourcePointerQueue) BoundaryAxis() (vertical, ready bool) {
+	axis := q.axis.Load()
+	return axis == sourceAxisVertical, axis != sourceAxisAwaitingStart
 }
 
 func (q *sourcePointerQueue) Observe(a control.InputAction, x int32) error {
@@ -303,6 +315,7 @@ func runSourceCapture(ctx context.Context, channel, service *Channel, lease Leas
 		return err
 	}
 	queue := &sourcePointerQueue{events: make(chan sourcePacket, 64), session: session}
+	queue.axis.Store(sourceAxisAwaitingStart)
 	boundaryStart, boundaryDone := make(chan struct{}), make(chan error, 1)
 	go func() {
 		var err error
@@ -417,6 +430,11 @@ func runSourceCapture(ctx context.Context, channel, service *Channel, lease Leas
 	if err := writer.sendCompletedReply(first, sourcePacket{kind: sourceReply, op: sourceStart, reply: first.sequence}); err != nil {
 		return err
 	}
+	axis := sourceAxisHorizontal
+	if first.vertical {
+		axis = sourceAxisVertical
+	}
+	queue.axis.Store(axis)
 	writer.started.Store(true)
 	close(boundaryStart)
 	presenceDone := make(chan error, 1)
@@ -511,7 +529,11 @@ func runSourceCapture(ctx context.Context, channel, service *Channel, lease Leas
 						session.Deactivate()
 						writer.epoch.Store(0)
 						if capture, ok := hook.SourceCapture().(wininput.SourceProfiledDeactivation); ok {
-							capture.DeactivateProfile(control.WithEdgeHeight(commandContext, p.height))
+							profile := control.WithEdgeHeight(commandContext, p.height)
+							if vertical, _ := queue.BoundaryAxis(); vertical {
+								profile = control.WithVerticalReturn(profile)
+							}
+							capture.DeactivateProfile(profile)
 						} else {
 							hook.SourceCapture().Deactivate()
 						}

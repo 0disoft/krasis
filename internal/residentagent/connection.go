@@ -30,13 +30,46 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if request.Action != "SHOW" && operations.sessionDone != nil {
+	readOnly := request.Action == "SHOW" || request.Action == "SHOW_WORKSPACE_LAYOUT"
+	if !readOnly && operations.sessionDone != nil {
 		result.Code = "active_session_requires_disconnect"
 		return result, nil
 	}
 	var profile truststore.ConnectionProfile
 	var err error
-	if request.Action == "SET_REARM" {
+	workspace := request.Action == "SHOW_WORKSPACE_LAYOUT" || request.Action == "SET_WORKSPACE_EDGE"
+	preview := workspace && verticalPreviewEnabled()
+	var workspaceEdge string
+	switch {
+	case request.Action == "SHOW_WORKSPACE_LAYOUT" && preview:
+		editor, ok := operations.trust.(interface {
+			WorkspaceConnection(string) (truststore.ConnectionProfile, truststore.PeerRecord, string, error)
+		})
+		if !ok {
+			result.Code = "not_configured"
+			return result, nil
+		}
+		profile, _, workspaceEdge, err = editor.WorkspaceConnection(request.PeerAlias)
+	case request.Action == "SET_WORKSPACE_EDGE":
+		editor, ok := operations.trust.(interface {
+			SetWorkspaceVerticalEdge(string, string, string) (truststore.ConnectionProfile, error)
+			SetWorkspaceHorizontalEdge(string, string, string) (truststore.ConnectionProfile, error)
+		})
+		if !ok {
+			result.Code = "not_configured"
+			return result, nil
+		}
+		if truststore.ValidVerticalEdge(request.Edge) {
+			if !preview {
+				result.Code = "vertical_layout_unavailable"
+				return result, nil
+			}
+			profile, err = editor.SetWorkspaceVerticalEdge(request.PeerAlias, request.Fingerprint, request.Edge)
+			workspaceEdge = request.Edge
+		} else {
+			profile, err = editor.SetWorkspaceHorizontalEdge(request.PeerAlias, request.Fingerprint, request.Edge)
+		}
+	case request.Action == "SET_REARM":
 		editor, ok := operations.trust.(interface {
 			SetConnectionRearm(string, string, int32) (truststore.ConnectionProfile, error)
 		})
@@ -45,7 +78,7 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 			return result, nil
 		}
 		profile, err = editor.SetConnectionRearm(request.PeerAlias, request.Fingerprint, request.RearmDistance)
-	} else if request.Action == "SET_EDGE" {
+	case request.Action == "SET_EDGE":
 		editor, ok := operations.trust.(interface {
 			SetConnectionEdge(string, string, string) (truststore.ConnectionProfile, error)
 		})
@@ -54,9 +87,9 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 			return result, nil
 		}
 		profile, err = editor.SetConnectionEdge(request.PeerAlias, request.Fingerprint, request.Edge)
-	} else if request.Action == "SET" {
+	case request.Action == "SET":
 		profile, err = store.SetConnection(request.PeerAlias, truststore.ConnectionSettings{Address: request.Address, Edge: request.Edge})
-	} else {
+	default:
 		profile, err = store.Connection(request.PeerAlias)
 	}
 	if err != nil {
@@ -75,8 +108,15 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 		}
 		return result, nil
 	}
+	if workspace && profile.Fingerprint != request.Fingerprint {
+		result.Code = "peer_not_found"
+		return result, nil
+	}
 	result.Status, result.Code, result.Profile = "COMPLETED", "connection_loaded", &profile
-	if request.Action != "SHOW" {
+	if workspace {
+		result.VerticalAvailable, result.WorkspaceEdge = preview, workspaceEdge
+	}
+	if !readOnly {
 		result.Code = "connection_saved"
 		operations.recordLocked(result.Code)
 	}

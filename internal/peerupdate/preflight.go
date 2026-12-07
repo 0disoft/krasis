@@ -54,6 +54,7 @@ func (m *Manager) info(peer string) PeerInfo {
 	switch info.Platform {
 	case "linux", "windows":
 		info.Features.Layout = "HORIZONTAL"
+		info.Features.VerticalLayout = m.VerticalLayout
 		info.Features.ImageClipboard = true
 	}
 	if info.UpdateChannel == "APT" {

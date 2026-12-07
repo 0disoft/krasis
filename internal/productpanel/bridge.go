@@ -38,6 +38,7 @@ type BridgeSnapshot struct {
 }
 
 type BridgePeer struct {
+	VerticalLayout      bool   `json:"verticalLayout,omitempty"`
 	AllowInboundControl bool   `json:"allowInboundControl,omitempty"`
 	Alias               string `json:"alias"`
 	Fingerprint         string `json:"fingerprint"`
@@ -169,6 +170,7 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 				p.InputState, p.Platform = input.State, input.Platform
 				if f := input.Features; f != nil {
 					p.Layout, p.ImageClipboard, p.ReleaseUpdates = f.Layout, f.ImageClipboard, f.ReleaseUpdates
+					p.VerticalLayout = f.VerticalLayout
 					p.ClipboardReady, p.PeerUpdateAllowed = f.ClipboardReady, f.PeerUpdateAllowed
 				}
 			}

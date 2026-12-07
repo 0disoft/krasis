@@ -14,9 +14,12 @@ func restoreCursorHeight(ctx context.Context, port application.CursorPositionPor
 	if err != nil {
 		return err
 	}
-	x, _, err := port.CursorPosition(ctx)
+	x, previousY, err := port.CursorPosition(ctx)
 	if err != nil {
 		return err
+	}
+	if control.VerticalReturnFromContext(ctx) {
+		return port.SetCursorPosition(ctx, y, previousY)
 	}
 	return port.SetCursorPosition(ctx, x, y)
 }

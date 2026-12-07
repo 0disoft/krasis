@@ -10,6 +10,15 @@ type BoundaryObserver interface {
 	Observe(control.InputAction, int32) error
 }
 
+// BoundaryAxis tells native observers which independently configured coordinate
+// is normal to the screen edge. Legacy observers use X.
+func VerticalBoundary(boundary BoundaryObserver) bool {
+	if oriented, ok := boundary.(interface{ VerticalBoundary() bool }); ok {
+		return oriented.VerticalBoundary()
+	}
+	return false
+}
+
 var ErrBoundaryObserverPanic = errors.New("boundary observer panicked")
 
 func routePhysicalAction(

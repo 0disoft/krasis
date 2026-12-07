@@ -304,6 +304,12 @@ func (c *sourceClient) callLockedAuthorized(ctx context.Context, op byte, heartb
 		c.epoch.Store(0)
 	}
 	p := sourcePacket{kind: sourceCommand, op: op, sequence: c.sequence, binding: c.binding}
+	if op == sourceStart && len(reference) == 1 {
+		if reference[0] != 1 {
+			return sourcePacket{}, ErrProtocol
+		}
+		p.vertical = true
+	}
 	if op == sourceDeactivate && len(reference) == 1 {
 		if reference[0] > 65536 {
 			return sourcePacket{}, ErrProtocol
@@ -655,7 +661,11 @@ func (c *CaptureSource) RunWithBoundary(ctx context.Context, session *wininput.S
 			}
 		}
 	})
-	if _, err = live.call(ctx, sourceStart); err != nil {
+	var axis []uint64
+	if wininput.VerticalBoundary(boundary) {
+		axis = []uint64{1}
+	}
+	if _, err = live.call(ctx, sourceStart, axis...); err != nil {
 		if CleanSourceRetirement(err) && c.observe != nil {
 			c.observe("installed_source_startup_retired")
 		}

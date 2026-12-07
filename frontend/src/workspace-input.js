@@ -1,4 +1,6 @@
 const readyStates = new Set(['SEND_ONLY', 'SEND_RECEIVE']);
+const opposite = { LEFT: 'RIGHT', RIGHT: 'LEFT', TOP: 'BOTTOM', BOTTOM: 'TOP' };
+const indicators = { LEFT:'left', RIGHT:'right', TOP:'up', BOTTOM:'down' };
 const platformNames = { ubuntu: 'Ubuntu', linux: 'Linux', windows: 'Windows' };
 
 export function workspaceInputDisplay(snapshot, selectedPeer, edge) {
@@ -19,10 +21,9 @@ export function workspaceInputDisplay(snapshot, selectedPeer, edge) {
   if (snapshot.state !== 'CONNECTED') return { platform };
   if (!readyStates.has(local) || !readyStates.has(peer)) return { indicator: 'unknown', platform };
   if (local === peer) return { indicator: local === 'SEND_RECEIVE' ? 'both' : 'disabled', platform };
-  if (!edge) return { indicator: 'unknown', platform };
+  if (!Object.hasOwn(opposite, edge)) return { indicator: 'unknown', platform };
   const fromLocal = peer === 'SEND_RECEIVE';
-  const towardRight = fromLocal === (edge === 'RIGHT');
-  return { indicator: towardRight ? 'right' : 'left', platform };
+  return { indicator: indicators[fromLocal ? edge : opposite[edge]], platform };
 }
 
 export function workspaceConnectionBadge(snapshot, input, canRetryPermission) {

@@ -103,6 +103,16 @@ native Workspace. The PIN and search address are owned by Go, and the renderer o
 code, 6 digits PIN, and opaque candidate ID. After completing PIN registration, try connecting with the
 saved alias. Updates to the other device are also sent from Workspace.
 
+## Preview an above/below arrangement
+
+This opt-in preview is for isolated test sessions, not a change to the supported default. Start both g593 resident agents with `KRASIS_EXPERIMENTAL_VERTICAL=1` in their own process environments. On Linux, the flag applies only in a GNOME Wayland session. Keep the existing OS permissions and pairing.
+
+1. Disconnect input sharing, open the native Workspace settings, and select the other device.
+2. In **Screen arrangement**, choose **Above** on one device and **Below** on the other, then connect. The program checks the complementary choices on the authenticated input channel itself. A capability hint in the UI does not grant input authority.
+3. To roll back, choose **Left** and **Right** again while disconnected, or remove the preview environment variable from both agents before restarting them. The legacy layout file, address, and trust data remain readable on older builds. Changes to re-entry distance do not reset the selected edge.
+
+Input lease rules and portal approval still apply. The along-edge coordinate is normalized to the destination display, and the former source must leave the edge before another crossing. Top and bottom barriers follow the [XDG Input Capture portal geometry](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.InputCapture.html#org-freedesktop-portal-inputcapture-setpointerbarriers). Connection rejection with an older or mismatched peer does not alter pairing, clipboard compatibility, or management/update protocol negotiation.
+
 ## Change left and right placement of two PCs
 
 Disconnect, select the other device from the list, and press `Peer on the left` or `Peer on the right`.

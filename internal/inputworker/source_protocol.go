@@ -44,6 +44,7 @@ type sourcePacket struct {
 	action           control.InputAction
 	x                int32
 	height           control.EdgeHeight
+	vertical         bool // Axis selection only on the authenticated source-start command.
 	decision         peer.BoundaryAdmissionDecision
 	pressedEvidence  byte
 	timing           [3]byte               // Activation or heartbeat reply; fixed operation-specific buckets.
@@ -53,6 +54,9 @@ type sourcePacket struct {
 }
 
 func (p sourcePacket) valid() bool {
+	if p.vertical && (p.kind != sourceCommand || p.op != sourceStart) {
+		return false
+	}
 	if !p.height.Valid() || p.height != 0 && p.kind != sourceBoundary && !(p.kind == sourceCommand && p.op == sourceDeactivate) {
 		return false
 	}
@@ -123,6 +127,9 @@ func encodeSourcePacket(p sourcePacket) ([sourcePacketSize]byte, error) {
 	binary.BigEndian.PutUint32(data[44:48], uint32(p.action.DeltaX))
 	binary.BigEndian.PutUint32(data[48:52], uint32(p.action.DeltaY))
 	binary.BigEndian.PutUint32(data[52:56], uint32(p.x))
+	if p.vertical {
+		binary.BigEndian.PutUint32(data[52:56], 1)
+	}
 	data[56] = p.pressedEvidence
 	copy(data[57:60], p.timing[:])
 	if p.kind == sourceBoundary || p.kind == sourceCommand && p.op == sourceDeactivate {
@@ -149,6 +156,9 @@ func readSourcePacket(r io.Reader) (sourcePacket, error) {
 		return sourcePacket{}, ErrProtocol
 	}
 	p := sourcePacket{kind: data[4], op: data[5], status: data[6], sequence: binary.BigEndian.Uint64(data[8:16]), reply: binary.BigEndian.Uint64(data[32:40]), x: int32(binary.BigEndian.Uint32(data[52:56]))}
+	if p.kind == sourceCommand && p.op == sourceStart && p.x == 1 {
+		p.vertical, p.x = true, 0
+	}
 	activationReply := p.kind == sourceReply && p.op == sourceActivate
 	extendedAuthority := activationReply && data[56] == sourceActivationAuthorityFlag
 	extended := activationReply && (data[56] == sourceActivationIPCFlag || extendedAuthority)

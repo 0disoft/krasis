@@ -24,7 +24,7 @@ func OpenWaylandPointer(ctx context.Context, edge control.ScreenEdge, rearm int3
 	if !IsWaylandSession() {
 		return nil, nil
 	}
-	if edge != control.ScreenEdgeLeft && edge != control.ScreenEdgeRight {
+	if !edge.Valid() {
 		return nil, control.ErrInvalidBoundaryConfig
 	}
 	exe, err := os.Executable()
@@ -116,7 +116,11 @@ func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan
 			case "permission_finished":
 				report(false)
 			case "ready":
-				if m.x <= int64(p.rearm) || m.x < 3 || m.x > 32767 || m.y < 3 || m.y > 32767 {
+				if m.x < 3 || m.x > 32767 || m.y < 3 || m.y > 32767 {
+					return ErrDisplayGeometryChanged
+				}
+				axis, _ := p.edge.Axis(int32(m.x), int32(m.y))
+				if axis <= p.rearm {
 					return ErrDisplayGeometryChanged
 				}
 				p.size = DisplayGeometry{Count: 1, Width: int32(m.x), Height: int32(m.y)}

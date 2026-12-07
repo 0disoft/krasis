@@ -164,9 +164,16 @@
 	const clipboardTransferLabel = $derived(clipboardTransfer ? t(clipboardTransferLabelKey(clipboardTransfer)) : '');
   const canDisconnect = $derived(['CONNECTING','CONNECTED','RECONNECTING'].includes(snapshot.state));
   const shownEdge = $derived(layoutPeer && layoutPeer === selected ? layout.edge : null);
+  const verticalPlacement = $derived(shownEdge === 'TOP' || shownEdge === 'BOTTOM');
+  const peerFirst = $derived(shownEdge === 'LEFT' || shownEdge === 'TOP');
+  const firstPosition = $derived(verticalPlacement ? 'above' : 'left');
+  const secondPosition = $derived(verticalPlacement ? 'below' : 'right');
   const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
   const canRetryPermission = $derived(linux && snapshot.inputPermissionExpired && !!selectedPeer && selectedPeer.alias === snapshot.peerAlias);
-  const connectionNotice = $derived(workspaceConnectionNotice(snapshot, inputDisplay, canRetryPermission, !!selectedPeer));
+  const progressNotice = $derived(workspaceConnectionNotice(snapshot, inputDisplay, canRetryPermission, !!selectedPeer));
+  const connectionNotice = $derived(verticalPlacement && progressNotice === 'workspace_peer_waiting'
+    ? (selectedPeer?.verticalLayout ? 'placementMatchVertical' : 'placementCheckVertical')
+    : progressNotice);
   const localPlatform = linux ? 'Ubuntu' : 'Windows';
   const peerName = $derived(snapshot.peerAlias || selectedPeer?.alias || '—');
   const indicatorIcons = { both: 'arrows-horizontal', left: 'arrow-left', right: 'arrow-right', waiting: 'wait' };
@@ -212,6 +219,10 @@
   async function swap() {
     if (!layoutController || !selectedPeer || !canPlace) return;
     await layoutController.set(selectedPeer.fingerprint, layout.edge === 'LEFT' ? 'RIGHT' : 'LEFT');
+  }
+  async function setPlacement(edge) {
+    if (!layoutController || !selectedPeer || !canPlace || edge === layout.edge) return;
+    await layoutController.set(selectedPeer.fingerprint, edge);
   }
   async function setRearm(distance) {
     if (!layoutController || !selectedPeer || !canPlace) return;
@@ -415,22 +426,24 @@
         <button class="primary" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('welcome_start')}</button>
       </div>
     {:else}
-    <div class="screens">
-      {#if shownEdge === 'LEFT'}
-        {@render deviceScreen(inputDisplay.platform || peerName, false, 'left', peerName)}
+    <div class="screens" class:vertical={verticalPlacement}>
+      {#if peerFirst}
+        {@render deviceScreen(inputDisplay.platform || peerName, false, firstPosition, peerName)}
       {:else}
-        {@render deviceScreen(localPlatform, true, shownEdge && 'left', '')}
+        {@render deviceScreen(localPlatform, true, shownEdge && firstPosition, '')}
       {/if}
       {#if inputDisplay.indicator}
-        <div class="input-indicator" class:active={['both', 'left', 'right'].includes(inputDisplay.indicator)} role="status">
-          {#if indicatorIcons[inputDisplay.indicator]}<Icon name={indicatorIcons[inputDisplay.indicator]} size={27} />{/if}
+        <div class="input-indicator" class:active={['both', 'left', 'right', 'up', 'down'].includes(inputDisplay.indicator)} role="status">
+          {#if inputDisplay.indicator === 'up' || inputDisplay.indicator === 'down' || (verticalPlacement && inputDisplay.indicator === 'both')}
+            <span class="vertical-direction" aria-hidden="true">{inputDisplay.indicator === 'up' ? '↑' : inputDisplay.indicator === 'down' ? '↓' : '↕'}</span>
+          {:else if indicatorIcons[inputDisplay.indicator]}<Icon name={indicatorIcons[inputDisplay.indicator]} size={27} />{/if}
           <span>{t('input_direction_' + inputDisplay.indicator)}</span>
         </div>
       {/if}
-      {#if shownEdge === 'LEFT'}
-        {@render deviceScreen(localPlatform, true, 'right', '')}
+      {#if peerFirst}
+        {@render deviceScreen(localPlatform, true, secondPosition, '')}
       {:else}
-        {@render deviceScreen(inputDisplay.platform || peerName, false, shownEdge && 'right', peerName)}
+        {@render deviceScreen(inputDisplay.platform || peerName, false, shownEdge && secondPosition, peerName)}
       {/if}
     </div>
     {/if}
@@ -461,9 +474,19 @@
     <section class="settings-section">
       <h3>{t('placement_settings')}</h3>
       <div class="placement-settings">
-        <button disabled={!canPlace} onclick={swap}><Icon name="arrows-left-right" size={18} />{t('swap')}</button>
+        {#if layout.verticalAvailable}
+          <label class="rearm-field">{t('placementReady')}
+            <select disabled={!canPlace} value={shownEdge ?? ''} onchange={e => setPlacement(e.currentTarget.value)}>
+              <option value="" disabled>—</option><option value="LEFT">{t('left')}</option><option value="RIGHT">{t('right')}</option>
+              <option value="TOP">{t('above')}</option><option value="BOTTOM">{t('below')}</option>
+            </select>
+          </label>
+        {:else}
+          <button disabled={!canPlace} onclick={swap}><Icon name="arrows-left-right" size={18} />{t('swap')}</button>
+        {/if}
         <label class="rearm-field">{t('rearm')}<select disabled={!canPlace} value={layoutPeer === selected ? layout.rearm ?? '' : ''} onchange={e => setRearm(Number(e.currentTarget.value))}><option value="" disabled>—</option>{#each [32,64,128] as value}<option {value}>{value}px</option>{/each}</select></label>
       </div>
+      {#if verticalPlacement}<p>{t(selectedPeer?.verticalLayout ? 'placementMatchVertical' : 'placementCheckVertical')}</p>{/if}
       {#if snapshot.state !== 'LOCAL'}<p>{t('placementLocked')}</p>
       {:else if selectedPeer && layoutPeer === selected && layout.code === 'unconfigured'}<p>{t('unconfigured')}</p>{/if}
     </section>
@@ -546,6 +569,10 @@
   .workspace-canvas::before { display:none; }
   .screens { gap:clamp(8px, 1.7vw, 20px); padding-block:42px; }
   .input-permission + .screens { padding-block-start:24px; }
+  .screens.vertical { flex-direction:column; gap:8px; padding-block:12px; }
+  .screens.vertical .screen { width: min(85%, 285px); }
+  .screens.vertical .input-indicator { flex:0 0 auto; flex-direction:row; gap:8px; }
+  .vertical-direction { font-size:24px; line-height:1; }
   .screen { width:42%; max-width:365px; }
   .screen-content { gap:8px; }
   .screen-content strong { font-size:32px; font-weight:600; }

@@ -177,6 +177,7 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			if productlog.SaveCleanup(localAppData, productlog.CleanupSummary{Time: time.Now().UTC().Format(time.RFC3339Nano), Code: cleanupCode, Removed: removed}) != nil {
 				dependencies.log.Event("peer_stage_cleanup_failed")
 			}
+			updates.VerticalLayout = verticalPreviewEnabled()
 			operations.updates = updates
 			updates.ReceiveDiagnostic = func(peer string, data []byte) (string, error) {
 				return productlog.SaveRemoteSupport(localAppData, peer, data)

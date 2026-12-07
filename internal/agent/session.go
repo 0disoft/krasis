@@ -159,6 +159,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	if err != nil {
 		return Result{}, err
 	}
+	outbound.LocalEdge = config.Boundary.Edge
 	outbound.Returns = dependencies.Input
 	var admissionGate peer.BoundaryAdmissionGate
 	if gate, ok := dependencies.Hook.(peer.BoundaryAdmissionGate); ok {
@@ -569,6 +570,9 @@ func (activation *combinedSourceActivation) DeactivateProfile(ctx context.Contex
 			profile = context.Background()
 		}
 		profile = control.WithEdgeHeight(profile, height)
+		if control.VerticalReturnFromContext(ctx) {
+			profile = control.WithVerticalReturn(profile)
+		}
 	}
 	started := time.Now()
 	defer func() { handoff.Record(profile, handoff.SourceDeactivate, time.Since(started)) }()

@@ -28,6 +28,7 @@ import (
 
 type productConnection struct {
 	profile  truststore.ConnectionProfile
+	edge     control.ScreenEdge
 	peer     transport.AuthenticatedPeerContext
 	tls      *tls.Config
 	deadline time.Time
@@ -36,7 +37,19 @@ type productConnection struct {
 }
 
 func prepareProductConnection(identities *productidentity.Store, trust *truststore.Store, alias string, selected ...string) (productConnection, error) {
-	profile, record, err := trust.ConnectionWithPeer(alias)
+	return prepareProductConnectionMode(identities, trust, alias, false, selected...)
+}
+
+func prepareProductConnectionMode(identities *productidentity.Store, trust *truststore.Store, alias string, vertical bool, selected ...string) (productConnection, error) {
+	var profile truststore.ConnectionProfile
+	var record truststore.PeerRecord
+	var extra string
+	var err error
+	if vertical {
+		profile, record, extra, err = trust.WorkspaceConnection(alias)
+	} else {
+		profile, record, err = trust.ConnectionWithPeer(alias)
+	}
 	if err != nil {
 		return productConnection{}, err
 	}
@@ -88,7 +101,11 @@ func prepareProductConnection(identities *productidentity.Store, trust *truststo
 		return productConnection{}, err
 	}
 	transport.EnableCursorHeight(config)
-	return productConnection{profile: profile, peer: peer, tls: config, anchor: leaf, localKey: localKey}, nil
+	edge := control.ScreenEdge(profile.Edge)
+	if extra != "" {
+		edge = control.ScreenEdge(extra)
+	}
+	return productConnection{profile: profile, edge: edge, peer: peer, tls: config, anchor: leaf, localKey: localKey}, nil
 }
 
 func productRunner(identities *productidentity.Store, trust *truststore.Store, log *productlog.Logger, auxiliary ...func(context.Context, string, productConnection)) SessionRunner {
@@ -106,7 +123,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 	})
 	profiles.ObserveSlowServiceACK(sampleTrace)
 	return func(parent context.Context, alias string, observer agent.SupervisorObserver) (err error) {
-		prepared, err := prepareProductConnection(identities, trust, alias, localapi.PeerFingerprint(parent))
+		prepared, err := prepareProductConnectionMode(identities, trust, alias, verticalPreviewEnabled(), localapi.PeerFingerprint(parent))
 		if err != nil {
 			return err
 		}
@@ -115,7 +132,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if reporter, ok := observer.(interface{ ObserveInputPermission(string, bool) }); ok {
 			permission = func(waiting bool) { reporter.ObserveInputPermission(fingerprint, waiting) }
 		}
-		pointer, err := wininput.OpenWaylandPointer(parent, control.ScreenEdge(prepared.profile.Edge), prepared.profile.Rearm(), permission)
+		pointer, err := wininput.OpenWaylandPointer(parent, prepared.edge, prepared.profile.Rearm(), permission)
 		if err != nil {
 			return err
 		}
@@ -232,9 +249,14 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		for _, start := range auxiliary {
 			start(ctx, alias, prepared)
 		}
+		sessionTLS := prepared.tls
+		if prepared.edge.Vertical() {
+			sessionTLS = sessionTLS.Clone()
+			transport.EnableVerticalLayout(sessionTLS, prepared.edge, prepared.peer.Role == transport.AuthenticatedPeerConnector)
+		}
 		var source agent.ConnectionSource
 		if prepared.peer.Role == transport.AuthenticatedPeerConnector {
-			source, err = newProductListen(ctx, prepared.profile, prepared.tls, func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) }, func(p truststore.ConnectionProfile, address string) error {
+			source, err = newProductListen(ctx, prepared.profile, sessionTLS, func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) }, func(p truststore.ConnectionProfile, address string) error {
 				_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
 				return err
 			}, log.Event, prepared.anchor)
@@ -243,7 +265,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				observeDial: dialMonitor.Observe,
 				load:        func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) },
 				fingerprint: prepared.peer.CertificateSHA256,
-				tlsConfig:   prepared.tls,
+				tlsConfig:   sessionTLS,
 				anchor:      prepared.anchor,
 				discover:    peerdiscovery.Discover,
 				save: func(p truststore.ConnectionProfile, address string) error {
@@ -313,7 +335,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}()
 		defer func() { cancel(); <-protectedDone }()
-		config := agent.DefaultConfig(control.BoundaryConfig{Edge: control.ScreenEdge(prepared.profile.Edge), ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true})
+		config := agent.DefaultConfig(control.BoundaryConfig{Edge: prepared.edge, ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, ScreenTop: diagnostics.Display.Top, ScreenHeight: diagnostics.Display.Height, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true})
 		physicalWidth, physicalHeight, awareness := uint32(diagnostics.Display.Width), uint32(diagnostics.Display.Height), int32(0)
 		if pointer == nil {
 			physicalWidth, physicalHeight, awareness = wininput.DisplayCoordinates()

@@ -20,10 +20,12 @@ type ConnectionRequest struct {
 }
 
 type ConnectionResult struct {
-	SchemaVersion string                        `json:"schemaVersion"`
-	Status        string                        `json:"status"`
-	Code          string                        `json:"code"`
-	Profile       *truststore.ConnectionProfile `json:"profile,omitempty"`
+	SchemaVersion     string                        `json:"schemaVersion"`
+	Status            string                        `json:"status"`
+	Code              string                        `json:"code"`
+	Profile           *truststore.ConnectionProfile `json:"profile,omitempty"`
+	WorkspaceEdge     string                        `json:"workspaceEdge,omitempty"`
+	VerticalAvailable bool                          `json:"verticalAvailable,omitempty"`
 }
 
 type connectionOperations interface {
@@ -42,6 +44,10 @@ func (request ConnectionRequest) Valid() bool {
 		return request.Address == "" && request.Edge == "" && validFingerprint(request.Fingerprint) && truststore.ValidRearm(request.RearmDistance)
 	case "SHOW":
 		return request.Address == "" && request.Edge == "" && request.Fingerprint == ""
+	case "SHOW_WORKSPACE_LAYOUT":
+		return request.Address == "" && request.Edge == "" && validFingerprint(request.Fingerprint)
+	case "SET_WORKSPACE_EDGE":
+		return request.Address == "" && validFingerprint(request.Fingerprint) && (truststore.ValidEdge(request.Edge) || truststore.ValidVerticalEdge(request.Edge))
 	case "SET":
 		return request.Fingerprint == "" && (truststore.ConnectionSettings{Address: request.Address, Edge: request.Edge}).Validate() == nil
 	case "SET_EDGE":
@@ -83,6 +89,13 @@ func (client *Client) Connection(ctx context.Context, request ConnectionRequest)
 	err := client.request(ctx, http.MethodPost, "/v1/connection", request, &result)
 	if err == nil && result.SchemaVersion != ConnectionSchemaVersion {
 		err = ErrProtocol
+	}
+	if err == nil && (result.VerticalAvailable || result.WorkspaceEdge != "") {
+		if (request.Action != "SHOW_WORKSPACE_LAYOUT" && request.Action != "SET_WORKSPACE_EDGE") ||
+			(result.WorkspaceEdge != "" && (!result.VerticalAvailable || !truststore.ValidVerticalEdge(result.WorkspaceEdge))) ||
+			result.Status != "COMPLETED" {
+			err = ErrProtocol
+		}
 	}
 	if err == nil {
 		switch result.Status {

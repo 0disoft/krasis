@@ -23,7 +23,8 @@ func (p *preparationBoundary) preview(action control.InputAction, x int32, now t
 	if action.Kind != control.InputPointerMove || now.IsZero() {
 		return false
 	}
-	left, width := int64(p.config.ScreenLeft), int64(p.config.ScreenWidth)
+	origin, size := p.config.AxisBounds()
+	left, width := int64(origin), int64(size)
 	if width <= 1 || int64(x) < left || int64(x) >= left+width {
 		p.sampleAt = time.Time{}
 		p.resumeUntil = time.Time{}
@@ -43,10 +44,11 @@ func (p *preparationBoundary) preview(action control.InputAction, x int32, now t
 	}
 	p.movementAt = now
 	distance := int64(x) - left
-	outward := action.DeltaX < 0
-	if p.config.Edge == control.ScreenEdgeRight {
+	delta, _ := p.config.Edge.Axis(action.DeltaX, action.DeltaY)
+	outward := delta < 0
+	if !p.config.Edge.Low() {
 		distance = left + width - 1 - int64(x)
-		outward = action.DeltaX > 0
+		outward = delta > 0
 	}
 	band := p.previewBand(x, now)
 	if p.sent && distance > p.rearmAt {
@@ -81,13 +83,15 @@ func (p *preparationBoundary) preparationHintSent(now time.Time) {
 	// cannot rearm the same outward approach. Retreat or a bounded expiry
 	// followed by fresh outward movement is required.
 	p.rearmAt = p.band + int64(p.config.RearmDistance)
-	p.rearmAt = min(p.rearmAt, int64(p.config.ScreenWidth)-2)
+	_, size := p.config.AxisBounds()
+	p.rearmAt = min(p.rearmAt, int64(size)-2)
 }
 
 func (p *preparationBoundary) previewBand(x int32, now time.Time) int64 {
-	base := min(int64(192), int64(p.config.ScreenWidth)/4)
+	_, size := p.config.AxisBounds()
+	base := min(int64(192), int64(size)/4)
 	change := int64(x) - int64(p.sampleX)
-	if p.config.Edge == control.ScreenEdgeLeft {
+	if p.config.Edge.Low() {
 		change = -change
 	}
 	elapsed := now.Sub(p.sampleAt)
@@ -98,7 +102,7 @@ func (p *preparationBoundary) previewBand(x int32, now time.Time) int64 {
 	if elapsed >= previewSampleMinimum {
 		// The short observation window smooths duplicate/high-frequency
 		// reports; the region cap bounds preparation on abrupt movements.
-		p.band = max(base, min(change*int64(preparationPreviewLead)/int64(elapsed), int64(p.config.ScreenWidth)*3/4))
+		p.band = max(base, min(change*int64(preparationPreviewLead)/int64(elapsed), int64(size)*3/4))
 	}
 	if elapsed >= previewSampleAdvance {
 		p.sampleX, p.sampleAt = x, now

@@ -6,7 +6,7 @@ import (
 	"math"
 )
 
-// EdgeHeight is a normalized vertical crossing coordinate, independent of DPI
+// EdgeHeight is a normalized crossing coordinate along the edge, independent of DPI
 // and resolution. Zero means unspecified; 1 and 65536 are the top and bottom.
 type EdgeHeight uint32
 
@@ -50,4 +50,14 @@ func EdgeHeightFromContext(ctx context.Context) EdgeHeight {
 	}
 	h, _ := ctx.Value(edgeHeightContextKey{}).(EdgeHeight)
 	return h
+}
+
+type verticalReturnContextKey struct{}
+
+func WithVerticalReturn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, verticalReturnContextKey{}, true)
+}
+
+func VerticalReturnFromContext(ctx context.Context) bool {
+	return ctx != nil && ctx.Value(verticalReturnContextKey{}) == true
 }

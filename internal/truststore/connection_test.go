@@ -161,3 +161,48 @@ func TestConnectionSettingsValidateLocalNetworkBoundary(t *testing.T) {
 		t.Fatal("accepted unsupported edge")
 	}
 }
+
+func TestVerticalPlacementLeavesLegacyProfileAndTrustByteIdentical(t *testing.T) {
+	store := mustStore(t)
+	peer := testPeer()
+	if _, err := store.Import(peer, "peer", false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	baseline, err := store.SetConnection("peer", ConnectionSettings{Address: "127.0.0.1:4567", Edge: "LEFT", RearmDistance: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) []byte {
+		t.Helper()
+		v, err := os.ReadFile(filepath.Join(store.directory, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	originalProfile, originalTrust := read(connectionFilename(peer.CertificateSHA256)), read(storeFilename)
+	if _, err := store.SetWorkspaceVerticalEdge("peer", strings.Repeat("c", 64), "TOP"); !errors.Is(err, ErrPeerNotFound) {
+		t.Fatal("wrong pinned device was accepted", err)
+	}
+	for _, edge := range []string{"TOP", "BOTTOM"} {
+		actual, err := store.SetWorkspaceVerticalEdge("peer", peer.CertificateSHA256, edge)
+		if err != nil || actual != baseline {
+			t.Fatal(actual, err)
+		}
+		profile, record, side, err := store.WorkspaceConnection("peer")
+		if err != nil || profile != baseline || record.Fingerprint != peer.CertificateSHA256 || side != edge {
+			t.Fatal(profile, side, err)
+		}
+		legacy, err := store.Connection("peer")
+		if err != nil || legacy != baseline || !bytes.Equal(originalProfile, read(connectionFilename(peer.CertificateSHA256))) || !bytes.Equal(originalTrust, read(storeFilename)) {
+			t.Fatal("vertical edit rewrote legacy state", legacy, err)
+		}
+	}
+	if _, err := store.SetWorkspaceHorizontalEdge("peer", peer.CertificateSHA256, "RIGHT"); err != nil {
+		t.Fatal(err)
+	}
+	profile, _, side, err := store.WorkspaceConnection("peer")
+	if err != nil || side != "" || profile.Edge != "RIGHT" || profile.Address != baseline.Address || profile.Rearm() != baseline.Rearm() {
+		t.Fatal("return to horizontal did not preserve other settings", profile, side, err)
+	}
+}

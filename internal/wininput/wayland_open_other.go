@@ -11,3 +11,5 @@ import (
 func OpenWaylandPointer(context.Context, control.ScreenEdge, int32, func(bool)) (*WaylandPointer, error) {
 	return nil, nil
 }
+
+func IsWaylandSession() bool { return false }

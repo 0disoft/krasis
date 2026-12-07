@@ -35,7 +35,13 @@ func (current *sourceWheelCaptureRun) deactivateWindowProfile(profile context.Co
 	if err := sourceLoginDesktopCheck(current.loginContext); err != nil {
 		return nil // Cleanup already succeeded; never move on a replacement desktop.
 	}
-	return restoreCursorHeight(context.Background(), nativeInjectionPort{}, height, systemMetric(smYVIRTUALSCREEN), systemMetric(smCYVIRTUALSCREEN))
+	ctx := context.Background()
+	origin, span := systemMetric(smYVIRTUALSCREEN), systemMetric(smCYVIRTUALSCREEN)
+	if control.VerticalReturnFromContext(profile) {
+		ctx = control.WithVerticalReturn(ctx)
+		origin, span = systemMetric(smXVIRTUALSCREEN), systemMetric(smCXVIRTUALSCREEN)
+	}
+	return restoreCursorHeight(ctx, nativeInjectionPort{}, height, origin, span)
 }
 
 func (current *sourceWheelCaptureRun) deactivateWindowWithFocus(profile context.Context, restoreFocus bool) error {

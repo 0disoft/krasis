@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -17,11 +18,11 @@ type pointerCommands struct{ bytes.Buffer }
 func (*pointerCommands) Close() error { return nil }
 
 func TestWaylandMouseLeaseAndReturn(t *testing.T) {
-	for _, edge := range []control.ScreenEdge{control.ScreenEdgeLeft, control.ScreenEdgeRight} {
+	for _, edge := range []control.ScreenEdge{control.ScreenEdgeLeft, control.ScreenEdgeRight, control.ScreenEdgeTop, control.ScreenEdgeBottom} {
 		t.Run(string(edge), func(t *testing.T) {
 			commands := &pointerCommands{}
 			p := &WaylandPointer{input: commands, edge: edge, size: DisplayGeometry{Count: 1, Width: 1920, Height: 1080}, rearm: 32}
-			detector, err := control.NewBoundaryDetector(control.BoundaryConfig{Edge: edge, ScreenWidth: 1920, RearmDistance: 32})
+			detector, err := control.NewBoundaryDetector(control.BoundaryConfig{Edge: edge, ScreenWidth: 1920, ScreenHeight: 1080, RearmDistance: 32})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -44,10 +45,11 @@ func TestWaylandMouseLeaseAndReturn(t *testing.T) {
 			if !errors.Is(p.Activate(), ErrSourceSession) {
 				t.Fatal("accepted without barrier")
 			}
+			_, span := edge.Axis(p.size.Width, p.size.Height)
 			send("edge 8 400")
 			select {
 			case intent := <-b.Intents():
-				if intent.Edge != edge || intent.Height != control.NormalizeEdgeHeight(400, 0, 1080) {
+				if intent.Edge != edge || intent.Height != control.NormalizeEdgeHeight(400, 0, span) {
 					t.Fatal(intent)
 				}
 			default:
@@ -72,7 +74,7 @@ func TestWaylandMouseLeaseAndReturn(t *testing.T) {
 			}
 			p.DeactivateProfile(control.WithEdgeHeight(context.Background(), 65536))
 			send("move 7 4")
-			if commands.String() != "grant 8\nrelease 8 1079\n" || p.Active() {
+			if commands.String() != fmt.Sprintf("grant 8\nrelease 8 %d\n", span-1) || p.Active() {
 				t.Fatal(commands.String())
 			}
 			send("edge 9 100")
@@ -143,5 +145,16 @@ func TestWaylandCaptureRearmsAfterTransportAttemptWithoutClosingPortal(t *testin
 		if ctx.Err() != nil {
 			t.Fatal("transport retirement closed the portal owner")
 		}
+	}
+}
+
+func TestWaylandVerticalCornerActivationReleasesWithoutAnInputLease(t *testing.T) {
+	commands := &pointerCommands{}
+	p := &WaylandPointer{input: commands, edge: control.ScreenEdgeBottom, size: DisplayGeometry{Width: 1920, Height: 1080}, rearm: 32}
+	if err := p.observe(nil, nil, pointerMessage{kind: "edge", x: 10, y: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if commands.String() != "release 10 1\n" || p.id != 0 || p.Active() {
+		t.Fatal("corner retained the compositor capture", commands.String(), p.id)
 	}
 }

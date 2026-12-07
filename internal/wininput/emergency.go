@@ -89,6 +89,10 @@ func (observer *EmergencyBoundaryObserver) Observe(action control.InputAction, p
 	return observer.ObserveHeight(action, pointerX, 0)
 }
 
+func (observer *EmergencyBoundaryObserver) VerticalBoundary() bool {
+	return observer != nil && VerticalBoundary(observer.next)
+}
+
 func (observer *EmergencyBoundaryObserver) ObserveHeight(action control.InputAction, pointerX int32, height control.EdgeHeight) error {
 	if observer == nil || observer.detector == nil || observer.session == nil || observer.next == nil {
 		return errors.New("emergency boundary observer is not initialized")

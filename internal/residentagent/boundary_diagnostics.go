@@ -19,9 +19,12 @@ func (d *boundaryDiagnostics) ObserveBoundaryIntent(intent control.BoundaryInten
 	if d.summary.Candidates != ^uint64(0) {
 		d.summary.Candidates++
 	}
-	edge := int64(d.summary.Left)
-	if d.summary.Edge == "RIGHT" {
-		edge += int64(d.summary.Width) - 1
+	side := control.ScreenEdge(d.summary.Edge)
+	origin, _ := side.Axis(d.summary.Left, d.summary.Top)
+	extent, _ := side.Axis(d.summary.Width, d.summary.Height)
+	edge := int64(origin)
+	if !side.Low() {
+		edge += int64(extent) - 1
 	}
 	d.summary.LastOffset = int64(intent.X) - edge
 }

@@ -9,9 +9,44 @@ import (
 type ScreenEdge string
 
 const (
-	ScreenEdgeLeft  ScreenEdge = "LEFT"
-	ScreenEdgeRight ScreenEdge = "RIGHT"
+	ScreenEdgeLeft   ScreenEdge = "LEFT"
+	ScreenEdgeRight  ScreenEdge = "RIGHT"
+	ScreenEdgeTop    ScreenEdge = "TOP"
+	ScreenEdgeBottom ScreenEdge = "BOTTOM"
 )
+
+func (e ScreenEdge) Vertical() bool { return e == ScreenEdgeTop || e == ScreenEdgeBottom }
+func (e ScreenEdge) Low() bool      { return e == ScreenEdgeLeft || e == ScreenEdgeTop }
+func (e ScreenEdge) Valid() bool    { return e == ScreenEdgeLeft || e == ScreenEdgeRight || e.Vertical() }
+
+func (e ScreenEdge) Opposite() ScreenEdge {
+	switch e {
+	case ScreenEdgeLeft:
+		return ScreenEdgeRight
+	case ScreenEdgeRight:
+		return ScreenEdgeLeft
+	case ScreenEdgeTop:
+		return ScreenEdgeBottom
+	case ScreenEdgeBottom:
+		return ScreenEdgeTop
+	}
+	return ""
+}
+
+// Axis returns the coordinate normal to the edge, then the coordinate along it.
+func (e ScreenEdge) Axis(x, y int32) (normal, along int32) {
+	if e.Vertical() {
+		return y, x
+	}
+	return x, y
+}
+
+func (e ScreenEdge) Point(normal, along int32) (x, y int32) {
+	if e.Vertical() {
+		return along, normal
+	}
+	return normal, along
+}
 
 var ErrInvalidBoundaryConfig = errors.New("invalid screen boundary configuration")
 
@@ -19,6 +54,8 @@ type BoundaryConfig struct {
 	Edge          ScreenEdge
 	ScreenLeft    int32
 	ScreenWidth   int32
+	ScreenTop     int32
+	ScreenHeight  int32
 	ActivationGap int32
 	RearmDistance int32
 	AvoidCorners  bool
@@ -26,36 +63,44 @@ type BoundaryConfig struct {
 
 type BoundaryIntent struct {
 	Edge      ScreenEdge
-	X         int32
+	X         int32 // Coordinate normal to Edge (Y for TOP/BOTTOM).
 	Height    EdgeHeight
 	DecidedAt time.Time `json:"-"`
 }
 
 type BoundaryDetector struct {
-	config  BoundaryConfig
-	right   int32
-	armed   bool
-	pressed PressedState
+	config      BoundaryConfig
+	origin, end int32
+	armed       bool
+	pressed     PressedState
+}
+
+func (config BoundaryConfig) AxisBounds() (origin, extent int32) {
+	if config.Edge.Vertical() {
+		return config.ScreenTop, config.ScreenHeight
+	}
+	return config.ScreenLeft, config.ScreenWidth
 }
 
 func NewBoundaryDetector(config BoundaryConfig) (*BoundaryDetector, error) {
-	if config.Edge != ScreenEdgeLeft && config.Edge != ScreenEdgeRight {
-		return nil, fmt.Errorf("%w: edge must be LEFT or RIGHT", ErrInvalidBoundaryConfig)
+	if !config.Edge.Valid() {
+		return nil, fmt.Errorf("%w: unsupported edge", ErrInvalidBoundaryConfig)
 	}
-	if config.ScreenWidth <= 1 {
-		return nil, fmt.Errorf("%w: screen width must be greater than one", ErrInvalidBoundaryConfig)
+	origin, extent := config.AxisBounds()
+	if extent <= 1 {
+		return nil, fmt.Errorf("%w: normal extent must be greater than one", ErrInvalidBoundaryConfig)
 	}
-	if config.ActivationGap < 0 || config.ActivationGap >= config.ScreenWidth {
+	if config.ActivationGap < 0 || config.ActivationGap >= extent {
 		return nil, fmt.Errorf("%w: activation gap is outside the screen", ErrInvalidBoundaryConfig)
 	}
-	if config.RearmDistance <= config.ActivationGap || config.RearmDistance >= config.ScreenWidth {
+	if config.RearmDistance <= config.ActivationGap || config.RearmDistance >= extent {
 		return nil, fmt.Errorf("%w: rearm distance must be greater than activation gap and inside the screen", ErrInvalidBoundaryConfig)
 	}
-	right := int64(config.ScreenLeft) + int64(config.ScreenWidth) - 1
+	right := int64(origin) + int64(extent) - 1
 	if right > int64(^uint32(0)>>1) || right < -int64(^uint32(0)>>1)-1 {
 		return nil, fmt.Errorf("%w: screen coordinates overflow int32", ErrInvalidBoundaryConfig)
 	}
-	return &BoundaryDetector{config: config, right: int32(right), armed: true}, nil
+	return &BoundaryDetector{config: config, origin: origin, end: int32(right), armed: true}, nil
 }
 
 func (detector *BoundaryDetector) Observe(action InputAction, pointerX int32) (BoundaryIntent, bool, error) {
@@ -84,8 +129,9 @@ func (detector *BoundaryDetector) observe(action InputAction, pointerX int32, he
 	if action.Kind != InputPointerMove {
 		return BoundaryIntent{}, false, nil
 	}
+	delta, _ := detector.config.Edge.Axis(action.DeltaX, action.DeltaY)
 	detector.rearm(pointerX)
-	if !detector.armed || detector.pressed.Count() != 0 || !detector.reached(pointerX, action.DeltaX) || !detector.config.AllowsEntryHeight(height) {
+	if !detector.armed || detector.pressed.Count() != 0 || !detector.reached(pointerX, delta) || !detector.config.AllowsEntryHeight(height) {
 		return BoundaryIntent{}, false, nil
 	}
 	detector.armed = false
@@ -93,7 +139,7 @@ func (detector *BoundaryDetector) observe(action InputAction, pointerX int32, he
 }
 
 // Keep the outer two percent of the edge available to the local desktop.
-// A source without vertical coordinates retains its existing behavior.
+// A source without an along-edge coordinate retains its existing behavior.
 func (config BoundaryConfig) AllowsEntryHeight(height EdgeHeight) bool {
 	const margin = EdgeHeight(edgeHeightScale / 50)
 	return !config.AvoidCorners || height == 0 || (height > margin && height <= EdgeHeight(edgeHeightScale+1)-margin)
@@ -110,29 +156,17 @@ func (detector *BoundaryDetector) PressedCount() int {
 	return detector.pressed.Count()
 }
 
-func (detector *BoundaryDetector) reached(pointerX, deltaX int32) bool {
-	left := detector.config.ScreenLeft
-	right := detector.right
-	switch detector.config.Edge {
-	case ScreenEdgeLeft:
-		return pointerX <= left+detector.config.ActivationGap && deltaX < 0
-	case ScreenEdgeRight:
-		return pointerX >= right-detector.config.ActivationGap && deltaX > 0
-	default:
-		return false
+func (detector *BoundaryDetector) reached(normal, delta int32) bool {
+	if detector.config.Edge.Low() {
+		return normal <= detector.origin+detector.config.ActivationGap && delta < 0
 	}
+	return normal >= detector.end-detector.config.ActivationGap && delta > 0
 }
 
-func (detector *BoundaryDetector) rearm(pointerX int32) {
-	if detector.armed {
-		return
-	}
-	left := detector.config.ScreenLeft
-	right := detector.right
-	if detector.config.Edge == ScreenEdgeLeft && pointerX >= left+detector.config.RearmDistance {
-		detector.armed = true
-	}
-	if detector.config.Edge == ScreenEdgeRight && pointerX <= right-detector.config.RearmDistance {
-		detector.armed = true
+func (detector *BoundaryDetector) rearm(normal int32) {
+	if detector.config.Edge.Low() {
+		detector.armed = detector.armed || normal >= detector.origin+detector.config.RearmDistance
+	} else {
+		detector.armed = detector.armed || normal <= detector.end-detector.config.RearmDistance
 	}
 }

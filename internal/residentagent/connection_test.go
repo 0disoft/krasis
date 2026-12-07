@@ -83,6 +83,35 @@ func TestConnectionCLIThroughAuthenticatedResidentAPI(t *testing.T) {
 	if err != nil || edited.Code != "connection_saved" || edited.Profile == nil || edited.Profile.Edge != "LEFT" || edited.Profile.Address != "192.168.1.2:4567" {
 		t.Fatalf("edge API: %+v %v", edited, err)
 	}
+	t.Setenv("KRASIS_EXPERIMENTAL_VERTICAL", "")
+	vertical := localapi.ConnectionRequest{Action: "SET_WORKSPACE_EDGE", PeerAlias: "peer", Fingerprint: edgeRequest.Fingerprint, Edge: "BOTTOM"}
+	disabled, err := client.Connection(ctx, vertical)
+	if err != nil || disabled.Code != "vertical_layout_unavailable" || disabled.Profile != nil {
+		t.Fatal("preview was enabled by default", disabled, err)
+	}
+	t.Setenv("KRASIS_EXPERIMENTAL_VERTICAL", "1")
+	t.Setenv("XDG_SESSION_TYPE", "wayland")
+	t.Setenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+	if verticalPreviewEnabled() {
+		placed, err := client.Connection(ctx, vertical)
+		if err != nil || placed.WorkspaceEdge != "BOTTOM" || !placed.VerticalAvailable || placed.Profile.Edge != "LEFT" {
+			t.Fatal("mixed profile or preview write failed", placed, err)
+		}
+		read := localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_LAYOUT", PeerAlias: "peer", Fingerprint: vertical.Fingerprint}
+		present, err := client.Connection(ctx, read)
+		if err != nil || present.WorkspaceEdge != "BOTTOM" {
+			t.Fatal(present, err)
+		}
+		read.Fingerprint = strings.Repeat("b", 64)
+		unknown, err := client.Connection(ctx, read)
+		if err != nil || unknown.Code != "peer_not_found" || unknown.Profile != nil || unknown.WorkspaceEdge != "" {
+			t.Fatal(unknown, err)
+		}
+		legacy, err := client.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW", PeerAlias: "peer"})
+		if err != nil || legacy.VerticalAvailable || legacy.WorkspaceEdge != "" || legacy.Profile.Edge != "LEFT" {
+			t.Fatal(legacy, err)
+		}
+	}
 	if _, err := operations.Connect(ctx, localapi.OperationRequest{PeerAlias: "peer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +123,11 @@ func TestConnectionCLIThroughAuthenticatedResidentAPI(t *testing.T) {
 	profile, err := trust.Connection("peer")
 	if err != nil || profile.Edge != "LEFT" {
 		t.Fatalf("active profile changed: %+v %v", profile, err)
+	}
+	vertical.Edge = "TOP"
+	active, err := client.Connection(ctx, vertical)
+	if err != nil || active.Code != "active_session_requires_disconnect" {
+		t.Fatal(active, err)
 	}
 	edgeRequest.Edge = "RIGHT"
 	blocked, err := client.Connection(ctx, edgeRequest)

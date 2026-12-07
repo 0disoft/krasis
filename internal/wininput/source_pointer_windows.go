@@ -58,14 +58,14 @@ func (actions *rawMouseActions) append(action control.InputAction) error {
 }
 
 type sourcePointerState struct {
-	progress    *sourceHookProgress
-	position    atomic.Uint64
-	top, height int32
-	known       atomic.Bool
+	progress                 *sourceHookProgress
+	position                 atomic.Uint64
+	top, height, left, width int32
+	known                    atomic.Bool
 }
 
 func newSourcePointerState(position point) *sourcePointerState {
-	state := &sourcePointerState{top: systemMetric(smYVIRTUALSCREEN), height: systemMetric(smCYVIRTUALSCREEN)}
+	state := &sourcePointerState{top: systemMetric(smYVIRTUALSCREEN), height: systemMetric(smCYVIRTUALSCREEN), left: systemMetric(smXVIRTUALSCREEN), width: systemMetric(smCXVIRTUALSCREEN)}
 	state.observe(position)
 	return state
 }
@@ -233,10 +233,20 @@ func routeRawMouse(
 	var pointerX int32
 	var height control.EdgeHeight
 	known := state != nil && state.known.Load()
+	vertical := VerticalBoundary(boundary)
+	if oriented, ok := boundary.(interface{ BoundaryAxis() (bool, bool) }); ok {
+		var ready bool
+		vertical, ready = oriented.BoundaryAxis()
+		known = known && ready
+	}
 	if known {
 		position := state.position.Load()
-		pointerX = int32(position >> 32)
-		height = control.NormalizeEdgeHeight(int32(position), state.top, state.height)
+		x, y := int32(position>>32), int32(position)
+		if vertical {
+			pointerX, height = y, control.NormalizeEdgeHeight(x, state.left, state.width)
+		} else {
+			pointerX, height = x, control.NormalizeEdgeHeight(y, state.top, state.height)
+		}
 	}
 	for index := 0; index < actions.count; index++ {
 		action := actions.values[index]

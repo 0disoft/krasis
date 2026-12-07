@@ -122,8 +122,8 @@ func (adapter *InputAdapter) ArmReturn(intent control.ReturnIntent, sourceEdge c
 	if err := intent.Validate(); err != nil {
 		return err
 	}
-	if sourceEdge != control.ScreenEdgeLeft && sourceEdge != control.ScreenEdgeRight {
-		return fmt.Errorf("%w: return source edge must be LEFT or RIGHT", ErrUnsupportedInput)
+	if !sourceEdge.Valid() {
+		return fmt.Errorf("%w: invalid return source edge", ErrUnsupportedInput)
 	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
@@ -212,38 +212,44 @@ func (adapter *InputAdapter) observeReturnPosition(pointerX, screenLeft, screenW
 	if err != nil {
 		return err
 	}
-	if screenWidth <= 1 {
-		return fmt.Errorf("%w: return screen width is invalid", ErrUnsupportedInput)
-	}
-	right := int64(screenLeft) + int64(screenWidth) - 1
-	if right > int64(^uint32(0)>>1) || right < -int64(^uint32(0)>>1)-1 {
-		return fmt.Errorf("%w: return screen coordinates overflow int32", ErrUnsupportedInput)
-	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if !state.armed || state.pressed.Count() != 0 {
 		return nil
 	}
+	position, start, extent := pointerX, screenLeft, screenWidth
+	if state.sourceEdge.Vertical() {
+		if len(pointerY) == 0 {
+			return nil
+		}
+		position, start, extent = pointerY[0], state.screenTop, state.screenHeight
+	}
+	if extent <= state.rearmDistance && state.sourceEdge.Vertical() || extent <= 1 {
+		return fmt.Errorf("%w: return screen extent is invalid", ErrUnsupportedInput)
+	}
+	end := int64(start) + int64(extent) - 1
+	if end > int64(^uint32(0)>>1) {
+		return fmt.Errorf("%w: return screen coordinates overflow int32", ErrUnsupportedInput)
+	}
 	if !state.returnReady {
 		state.returnReady = returnBoundaryDepartedEntryEdge(
 			state.sourceEdge,
-			pointerX,
-			screenLeft,
-			int32(right),
+			position,
+			start,
+			int32(end),
 			state.rearmDistance,
 		)
 		return nil
 	}
-	reached := state.sourceEdge == control.ScreenEdgeRight && pointerX <= screenLeft
-	if state.sourceEdge == control.ScreenEdgeLeft {
-		reached = pointerX >= int32(right)
-	}
+	reached := !state.sourceEdge.Low() && position <= start || state.sourceEdge.Low() && position >= int32(end)
 	if !reached {
 		return nil
 	}
 	state.armed = false
 	intent := state.intent
-	if len(pointerY) != 0 {
+	if state.sourceEdge.Vertical() {
+		intent.Height = control.NormalizeEdgeHeight(pointerX, screenLeft, screenWidth)
+	} else if len(pointerY) != 0 {
 		intent.Height = control.NormalizeEdgeHeight(pointerY[0], state.screenTop, state.screenHeight)
 	}
 	select {
@@ -261,9 +267,9 @@ func returnBoundaryDepartedEntryEdge(
 	distance int32,
 ) bool {
 	switch sourceEdge {
-	case control.ScreenEdgeRight:
+	case control.ScreenEdgeRight, control.ScreenEdgeBottom:
 		return int64(pointerX) >= int64(left)+int64(distance)
-	case control.ScreenEdgeLeft:
+	case control.ScreenEdgeLeft, control.ScreenEdgeTop:
 		return int64(pointerX) <= int64(right)-int64(distance)
 	default:
 		return false

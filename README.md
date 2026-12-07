@@ -18,7 +18,7 @@ On one computer, create a pairing PIN. On the other, find the nearby computer an
 | Windows to Windows | Keyboard and pointer sharing, with optional text, image, file, and folder clipboard sharing. |
 | Ubuntu Wayland and Windows 11 | Keyboard and pointer handoff in both directions when authorized. Optional text and image clipboard sharing. Desktop permissions and permission restoration depend on the installed portal. |
 | Linux X11 | Development backend with keyboard, pointer, text, and PNG clipboard sharing. See the Linux guide for requirements and limits. |
-| Screen layout | One active display per computer, with left/right handoff. Stacked displays and three or more computers are not supported. |
+| Screen layout | One active display per computer, with left/right handoff. The development-only above/below preview is [off by default](docs/desktop/product-control.md#preview-an-abovebelow-arrangement). Three or more computers are not supported. |
 | Protected Windows input | Separate Windows-only installation path. Pre-login input is experimental. |
 
 ## Development

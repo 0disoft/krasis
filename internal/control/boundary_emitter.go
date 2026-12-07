@@ -33,6 +33,10 @@ func NewBoundaryIntentEmitterObserved(detector *BoundaryDetector, observer func(
 	}, nil
 }
 
+func (emitter *BoundaryIntentEmitter) VerticalBoundary() bool {
+	return emitter.detector.config.Edge.Vertical()
+}
+
 func (emitter *BoundaryIntentEmitter) Observe(action InputAction, pointerX int32) error {
 	return emitter.ObserveHeight(action, pointerX, 0)
 }
