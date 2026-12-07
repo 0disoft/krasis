@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/0disoft/krasis/internal/peerupdate"
@@ -23,6 +24,16 @@ type clipboardEchoOperations struct {
 type clipboardStreamOperations struct {
 	*clipboardEchoOperations
 	streamed int
+}
+
+type clipboardDecodedImageOperations struct {
+	*clipboardEchoOperations
+	owned atomic.Int32
+}
+
+func (o *clipboardDecodedImageOperations) ClipboardDecodedImage(ctx context.Context, r ClipboardRequest) (ClipboardResult, error) {
+	o.owned.Add(1)
+	return o.Clipboard(ctx, r)
 }
 
 func (o *clipboardStreamOperations) ClipboardStream(ctx context.Context, r ClipboardRequest) (ClipboardResult, *bytes.Reader, error) {
@@ -74,12 +85,14 @@ func TestClipboardBinaryTransport(t *testing.T) {
 		{"no retry on failure", upload, false, false, true, []string{clipboardBinaryPath}, []string{"application/json"}, ErrProtocol},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := &handler{token: peer, operations: &clipboardEchoOperations{want: tc.request, value: peerupdate.ClipboardValue{
+			echo := &clipboardEchoOperations{want: tc.request, value: peerupdate.ClipboardValue{
 				ID: strings.Repeat("b", 32), Format: "dib", Data: data,
-			}}}
+			}}
+			owned := &clipboardDecodedImageOperations{clipboardEchoOperations: echo}
+			h := &handler{token: peer, operations: owned}
 			var streamer *clipboardStreamOperations
 			if tc.name == "streamed download" {
-				streamer = &clipboardStreamOperations{clipboardEchoOperations: h.operations.(*clipboardEchoOperations)}
+				streamer = &clipboardStreamOperations{clipboardEchoOperations: echo}
 				h.operations = streamer
 			}
 			var paths, responseTypes []string
@@ -135,6 +148,13 @@ func TestClipboardBinaryTransport(t *testing.T) {
 			}
 			if streamer != nil && streamer.streamed != 1 {
 				t.Fatalf("stream must be used only for the binary response: %d calls", streamer.streamed)
+			}
+			var wantOwned int32
+			if tc.name == "upload" {
+				wantOwned = 1
+			}
+			if got := owned.owned.Load(); got != wantOwned {
+				t.Fatalf("ownership must be handed off only on an authenticated binary image upload: %d calls, want %d", got, wantOwned)
 			}
 		})
 	}

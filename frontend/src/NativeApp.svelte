@@ -160,8 +160,8 @@
   const clipboardKnown = $derived(clipboard.code === 'ok');
   const clipboardEnabled = $derived(clipboardKnown && !!clipboard.peer);
   const clipboardAlias = $derived(snapshot.peers.find(p => p.fingerprint === clipboard.peer)?.alias ?? '');
-	const fileTransfer = $derived(clipboardEnabled ? clipboard.transfer : null);
-	const fileTransferLabel = $derived(fileTransfer ? t(clipboardTransferLabelKey(fileTransfer)) : '');
+	const clipboardTransfer = $derived(clipboardEnabled ? clipboard.transfer : null);
+	const clipboardTransferLabel = $derived(clipboardTransfer ? t(clipboardTransferLabelKey(clipboardTransfer)) : '');
   const canDisconnect = $derived(['CONNECTING','CONNECTED','RECONNECTING'].includes(snapshot.state));
   const shownEdge = $derived(layoutPeer && layoutPeer === selected ? layout.edge : null);
   const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
@@ -448,7 +448,7 @@
       <button aria-haspopup="dialog" onclick={() => openDialog(settingsDlg)}><Icon name="gear-six" size={18} />{t('settings')}</button>
     </div>
   </section>
-  {#if fileTransfer && ['PREPARING','QUEUED','SENDING','RECEIVING','READY','FAILED'].includes(fileTransfer.state)}<p class="transfer-notice" role="status">{fileTransferLabel}{#if ['SENDING', 'RECEIVING'].includes(fileTransfer.state) && fileTransfer.total > 0} · {Math.floor(fileTransfer.bytes * 100 / fileTransfer.total)}%{/if}</p>{/if}
+  {#if clipboardTransfer && (clipboardTransfer.format!=='files' || ['PREPARING','QUEUED','SENDING','RECEIVING','READY','FAILED'].includes(clipboardTransfer.state))}<p class="transfer-notice" role="status">{clipboardTransferLabel}{#if ['SENDING', 'RECEIVING'].includes(clipboardTransfer.state) && clipboardTransfer.total > 0} · {Math.floor(clipboardTransfer.bytes * 100 / clipboardTransfer.total)}%{/if}</p>{/if}
   {#if clipNotice}<p class="transfer-notice" role="alert" tabindex="-1" bind:this={clipError}>{t(clipNotice)}</p>{/if}
   {#if selectedPeer && layoutPeer === selected && layout.code !== 'ok' && layout.code !== 'unconfigured'}
     <p role="status">{t(layout.code)}</p>

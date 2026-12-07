@@ -3,20 +3,31 @@ package residentagent
 import (
 	"bytes"
 	"context"
+
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 func (o *Operations) Clipboard(ctx context.Context, r localapi.ClipboardRequest) (localapi.ClipboardResult, error) {
-	result, _, err := o.clipboard(ctx, r, false)
+	result, _, err := o.clipboard(ctx, r, false, false)
 	return result, err
 }
 
 func (o *Operations) ClipboardStream(ctx context.Context, r localapi.ClipboardRequest) (localapi.ClipboardResult, *bytes.Reader, error) {
-	return o.clipboard(ctx, r, true)
+	return o.clipboard(ctx, r, true, false)
 }
 
-func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest, stream bool) (localapi.ClipboardResult, *bytes.Reader, error) {
+// ClipboardDecodedImage consumes the buffer allocated by the binary request
+// decoder. It is not the general-purpose operation for a borrowed slice.
+func (o *Operations) ClipboardDecodedImage(ctx context.Context, r localapi.ClipboardRequest) (localapi.ClipboardResult, error) {
+	if r.Action != "SYNC" || (r.Format != "png" && r.Format != "dib") {
+		return localapi.ClipboardResult{Code: "rejected"}, nil
+	}
+	result, _, err := o.clipboard(ctx, r, false, true)
+	return result, err
+}
+
+func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest, stream, ownsImage bool) (localapi.ClipboardResult, *bytes.Reader, error) {
 	v := localapi.ClipboardResult{Code: "rejected"}
 	if !r.Valid() || o.updates == nil {
 		return v, nil, nil
@@ -28,6 +39,12 @@ func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest,
 		return v, nil, nil
 	}
 	if !o.updateAuthorized(ctx, "", r.Peer) {
+		return v, nil, nil
+	}
+	if ownsImage {
+		if o.updates.QueueOwnedClipboardImage(ctx, r.Peer, r.Format, r.Data) == nil {
+			v.Code = "ok"
+		}
 		return v, nil, nil
 	}
 	if r.Action == "ENABLE" {

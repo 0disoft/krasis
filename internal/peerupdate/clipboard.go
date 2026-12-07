@@ -234,7 +234,7 @@ func (m *Manager) clipboardIncomingSnapshot(peer, ack string, changed bool) (Cli
 	return *m.clipboard.in, nil
 }
 
-// Queued payloads are copied on admission and never mutated afterward. Each
+// Queued payloads are exclusively owned and never mutated after admission. Each
 // transfer gets its own reader, retaining the old bytes if the queue changes
 // without exposing a writable slice or copying up to 64MiB under the mutex.
 type clipboardSnapshot struct {

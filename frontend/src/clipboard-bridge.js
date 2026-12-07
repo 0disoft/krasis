@@ -3,7 +3,7 @@ export function projectClipboardTransfer(value) {
  if (!value) return null;
  const format=value.format===undefined?'':value.format;
  if (!['','png','dib','files'].includes(format) || !['PREPARING','QUEUED','SENDING','SENT','RECEIVING','READY','APPLIED','FAILED'].includes(value.state)) return null;
- if (format!=='files' && value.state!=='FAILED') return null;
+ if (format==='' && value.state!=='FAILED') return null;
  const bytes=value.bytes??0,total=value.total??0;
  const limit=format==='files'?64*1024*1024:format===''?64*1024:40*1024*1024;
  if (![bytes,total].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=limit) || total>0&&bytes>total) return null;
@@ -12,19 +12,56 @@ export function projectClipboardTransfer(value) {
 }
 export function clipboardTransferLabelKey(value) {
  if (value.format==='files') return 'clipboard_files_'+(value.state==='FAILED'&&value.code?value.code:value.state.toLowerCase());
+ if (value.state!=='FAILED') return 'clipboard_image_'+value.state.toLowerCase();
  if (value.code==='size_limit') return value.format===''?'clipboard_text_size_limit':'clipboard_image_size_limit';
  if (['apply_failed','clipboard_changed','expired','apply_expired'].includes(value.code)) return 'clipboard_files_'+value.code;
  return 'clipboard_content_failed';
 }
-export function createClipboardBridge(binding) {
+const imageSendStates = ['PREPARING','QUEUED','SENDING','SENT'];
+const imageProgressSize = 1024 * 1024;
+const imageProgressDelay = 1000;
+const imageReceiptDuration = 5000;
+
+// Sample the existing state rather than adding a new payload ID or a remote
+// native-clipboard acknowledgement. Fast copies that finish between polls
+// stay quiet. Only the receiver's APPLIED status means ready to paste here.
+function createClipboardNotice(now) {
+ let previous;
+ return (peer, transfer) => {
+  if (!peer || !transfer || transfer.format==='' || transfer.format==='files' || transfer.state==='FAILED') {
+   previous=undefined;
+   return peer ? transfer : null;
+  }
+  const time=now();
+  const key=peer+':'+transfer.format+':'+(imageSendStates.includes(transfer.state)?'send':'receive');
+  const terminal=transfer.state==='SENT' || transfer.state==='APPLIED';
+  if (terminal) {
+   if (previous?.key!==key || !previous.shown) {
+    previous=undefined;
+    return null;
+   }
+   previous.finished??=time;
+   return time-previous.finished<imageReceiptDuration ? transfer : null;
+  }
+  if (previous?.key!==key || previous.finished!==undefined) previous={key, started:time, shown:false};
+  previous.shown ||= Math.max(transfer.bytes,transfer.total)>=imageProgressSize || time-previous.started>=imageProgressDelay;
+  return previous.shown ? transfer : null;
+ };
+}
+
+export function createClipboardBridge(binding, now=()=>performance.now()) {
+ const notice=createClipboardNotice(now);
  async function call(method,...args) {
   try {
    const value=await binding[method](...args);
    if (!value || typeof value.code!=='string' || typeof value.peer!=='string' ||
        (value.peer!=='' && !/^[a-f0-9]{64}$/i.test(value.peer))) throw new Error();
-   const transfer=projectClipboardTransfer(value.transfer);
+   const transfer=notice(value.code==='ok'?value.peer:'',projectClipboardTransfer(value.transfer));
    return {peer:value.peer,code:value.code,...(transfer?{transfer}:{})};
-  } catch {return {peer:'',code:'unavailable'};}
+  } catch {
+   notice('',null);
+   return {peer:'',code:'unavailable'};
+  }
  }
  return Object.freeze({
   status:()=>call('ClipboardStatus'),

@@ -177,7 +177,13 @@ func (h *handler) clipboard(w http.ResponseWriter, r *http.Request) {
 	var result ClipboardResult
 	var body *bytes.Reader
 	acceptBinary := r.Header.Get("Accept") == clipboardAccept
-	if streamer, ok := h.operations.(interface {
+	// The binary decoder just allocated the image bytes. Only this route can
+	// surrender that buffer. Ordinary operations still borrow their input.
+	if receiver, ok := h.operations.(interface {
+		ClipboardDecodedImage(context.Context, ClipboardRequest) (ClipboardResult, error)
+	}); ok && r.URL.Path == clipboardBinaryPath && (req.Format == "png" || req.Format == "dib") {
+		result, err = receiver.ClipboardDecodedImage(r.Context(), req)
+	} else if streamer, ok := h.operations.(interface {
 		ClipboardStream(context.Context, ClipboardRequest) (ClipboardResult, *bytes.Reader, error)
 	}); acceptBinary && ok {
 		result, body, err = streamer.ClipboardStream(r.Context(), req)

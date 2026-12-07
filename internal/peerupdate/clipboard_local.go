@@ -91,7 +91,23 @@ func (m *Manager) queueClipboardLocal(ctx context.Context, peer string, local *C
 	return nil
 }
 
+// QueueOwnedClipboardImage takes exclusive ownership of an image buffer, even
+// on error. The caller must stop using its slice when calling this method. All
+// other local entry points take a defensive copy of borrowed payloads.
+func (m *Manager) QueueOwnedClipboardImage(ctx context.Context, peer, format string, data []byte) error {
+	if ctx == nil || (format != "png" && format != "dib") {
+		return ErrDenied
+	}
+	return m.queueClipboardLocal(ctx, peer, &ClipboardValue{Format: format, Data: data}, func(local *ClipboardValue) (*ClipboardValue, error) {
+		return prepareClipboardValue(local, false)
+	})
+}
+
 func prepareClipboardLocal(local *ClipboardValue) (*ClipboardValue, error) {
+	return prepareClipboardValue(local, true)
+}
+
+func prepareClipboardValue(local *ClipboardValue, cloneData bool) (*ClipboardValue, error) {
 	if local.Format == "" {
 		if len(local.Data) != 0 || !validClipboardText(local.Text) {
 			return nil, ErrDenied
@@ -99,7 +115,10 @@ func prepareClipboardLocal(local *ClipboardValue) (*ClipboardValue, error) {
 	} else if local.Text != "" || len(local.Data) == 0 || len(local.Data) > clipboardPayloadLimit(local.Format) {
 		return nil, ErrDenied
 	}
-	value := &ClipboardValue{ID: randomID(), Text: local.Text, Format: local.Format, Data: bytes.Clone(local.Data)}
+	value := &ClipboardValue{ID: randomID(), Text: local.Text, Format: local.Format, Data: local.Data}
+	if cloneData {
+		value.Data = bytes.Clone(value.Data)
+	}
 	if value.Format == "files" {
 		valid, expanded := validateClipboardFileMetadata(value.Data)
 		if !valid {

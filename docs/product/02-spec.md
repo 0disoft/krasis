@@ -22,6 +22,8 @@
 
 Linux development builds share mouse, touchpad, and keyboard input bidirectionally between Ubuntu Wayland and an ordinary Windows 11 user session. Receiving input on Ubuntu requires permission for the existing paired device and approval of the OS keyboard and pointer prompt. Moving to one screen edge enters the peer display. Moving to the peer's return edge brings input back. Text and PNG clipboard sharing requires selecting the devices on both sides and approving it in the portal.
 
+An image still in progress may show a clipboard notice in the workspace. The sending workspace reports transfer completion, not whether the other desktop has applied it. The receiving workspace reports paste readiness only after native clipboard installation. Neither status certifies a paste into another app. The clipboard protocol, limits, and approvals are unchanged.
+
 ## Outside the MVP
 
 - Three or more devices or multi-monitor topologies.

@@ -30,7 +30,7 @@ test('text and image failures reach the UI with format-specific limits and no co
   assert.equal(clipboardTransferLabelKey(value),format===''?'clipboard_text_size_limit':'clipboard_image_size_limit');
   const limit=format===''?64*1024:40*1024*1024;
   assert.equal(projectClipboardTransfer({format,state:'FAILED',bytes:limit+1}),null);
-  assert.equal(projectClipboardTransfer({format,state:'READY'}),null);
+  assert.equal(projectClipboardTransfer({format,state:'READY'})?.state,format?'READY':undefined);
   for (const code of ['prepare_failed','apply_failed','receive_failed','expired','apply_expired','private path']) {
    const failure=projectClipboardTransfer({format,state:'FAILED',code});
    const key=clipboardTransferLabelKey(failure);
@@ -44,4 +44,35 @@ test('text and image failures reach the UI with format-specific limits and no co
 test('clipboard failures do not expose native exceptions or guess success',async()=>{
  const b=createClipboardBridge({ClipboardStatus:async()=>{throw new Error('private path')}});
  assert.deepEqual(await b.status(),{peer:'',code:'unavailable'});
+});
+
+test('only observed image progress yields a brief, truthful terminal notice',async()=>{
+ const peer='a'.repeat(64), total=8*1024*1024;
+ let time=0, current={peer,code:'ok'};
+ const b=createClipboardBridge({ClipboardStatus:async()=>current},()=>time);
+ async function label(state, bytes=total, size=total, format='png') {
+  current.transfer={state,format,bytes,total:size,data:'private',id:'private'};
+  const {transfer}=await b.status();
+  if (!transfer) return undefined;
+  assert.deepEqual(Object.keys(transfer).sort(), ['bytes','code','format','state','total']);
+  const key=clipboardTransferLabelKey(transfer);
+  for (const locale of ['ko','en']) assert.ok(nativeCatalogs[locale][key], `${locale} missing ${key}`);
+  return key;
+ }
+ assert.equal(await label('APPLIED'),undefined,'do not replay an already-completed copy');
+ assert.equal(await label('SENDING',200),'clipboard_image_sending');
+ assert.equal(await label('SENT'),'clipboard_image_sent');
+ assert.match(nativeCatalogs.en.clipboard_image_sent,/unconfirmed/);
+ assert.equal(await label('APPLIED'),undefined,'a send does not imply native receipt');
+ assert.equal(await label('RECEIVING',250,512,'dib'),undefined);
+ time=1100;
+ assert.equal(await label('RECEIVING',400,512,'dib'),'clipboard_image_receiving');
+ assert.equal(await label('READY',512,512,'dib'),'clipboard_image_ready');
+ assert.equal(await label('APPLIED',512,512,'dib'),'clipboard_image_applied');
+ time=6100;
+ assert.equal(await label('APPLIED',512,512,'dib'),undefined,'a latched receipt does not linger');
+ assert.equal(await label('QUEUED'),'clipboard_image_queued');
+ current.peer='b'.repeat(64);
+ assert.equal(await label('SENT'),undefined,'a different peer does not inherit the notice');
+ assert.equal(await label('READY',512,512,'files'),'clipboard_files_ready');
 });
