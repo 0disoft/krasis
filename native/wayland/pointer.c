@@ -32,7 +32,7 @@ static gint left, top;
 static gboolean vertical_edge, high_edge, enabled, granted, report_permission, configure_for_enable, pause_after_barrier;
 static guint held_buttons, held_keys;
 static gboolean key_down[KEY_CNT];
-static int rearm;
+static int rearm, band_start, band_end;
 static double frame_dx, frame_dy;
 static int frame_steps_x, frame_steps_y;
 static double fraction_x, fraction_y, scroll_x, scroll_y;
@@ -252,6 +252,12 @@ static void barriers_ready(GObject *source, GAsyncResult *res, gpointer unused) 
     }
 }
 
+static gint partial_endpoint(int percent, gint span) {
+    // Same two rounds as EdgeSpan.Capture and EdgeHeight.Coordinate.
+    const gint64 normalized = (percent * 65535 + 50) / 100;
+    return (gint)((normalized * (span - 1) + 32767) / 65535);
+}
+
 static void configure_barrier(void) {
     const gint extent = vertical_edge ? (gint)height : (gint)width;
     const gint span = vertical_edge ? (gint)width : (gint)height;
@@ -259,7 +265,10 @@ static void configure_barrier(void) {
     const gint start = vertical_edge ? left : top;
     // Match the shared boundary guard and let GNOME own its hot corners.
     const gint inset = span / 50;
-    const gint first = start + inset, last = start + span - 1 - inset;
+    const gint first = start + (band_end ? partial_endpoint(band_start, span) : inset);
+    const gint last = start + (band_end ? partial_endpoint(band_end, span) : span - 1 - inset);
+    if (first >= last)
+        fail("configured pointer barrier has no usable segment");
     GObject *barrier = g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER, "id", 1u,
                                     "x1", vertical_edge ? first : normal, "y1", vertical_edge ? normal : first,
                                     "x2", vertical_edge ? last : normal, "y2", vertical_edge ? normal : last, NULL);
@@ -338,7 +347,7 @@ static gboolean supports_capture_v2(XdpPortal *portal) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3 || (strcmp(argv[1], "LEFT") && strcmp(argv[1], "RIGHT") &&
+    if ((argc != 3 && argc != 5) || (strcmp(argv[1], "LEFT") && strcmp(argv[1], "RIGHT") &&
                       strcmp(argv[1], "TOP") && strcmp(argv[1], "BOTTOM")))
         return 2;
     char *end = NULL;
@@ -346,6 +355,16 @@ int main(int argc, char **argv) {
     if (!end || *end || inset < 1 || inset > 32766)
         return 2;
     rearm = (int)inset;
+    if (argc == 5) {
+        const long first = strtol(argv[3], &end, 10);
+        if (end == argv[3] || *end || first < 2 || first > 93)
+            return 2;
+        const long last = strtol(argv[4], &end, 10);
+        if (end == argv[4] || *end || last < first + 5 || last > 98)
+            return 2;
+        band_start = (int)first;
+        band_end = (int)last;
+    }
     vertical_edge = strcmp(argv[1], "TOP") == 0 || strcmp(argv[1], "BOTTOM") == 0;
     high_edge = strcmp(argv[1], "RIGHT") == 0 || strcmp(argv[1], "BOTTOM") == 0;
     setvbuf(stdout, NULL, _IOLBF, 0);

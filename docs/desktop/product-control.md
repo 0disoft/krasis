@@ -107,6 +107,11 @@ saved alias. Updates to the other device are also sent from Workspace.
 
 On Windows and GNOME Wayland with one active display on each device, disconnect input sharing and open **Settings → Screen arrangement** on both g594 apps. Select the other device, then choose **Above** on one app and **Below** on the other. Reconnect from either app once the choices match. There is no environment variable, restart, or new PIN.
 
+For **Shared edge segment (Preview)** in g596, choose where the peer sits, then set both screens' start and end percentages while disconnected. For example, with a laptop on the left, use 20–80% for the local edge and 5–95% for the remote edge. On the other device choose the opposite side and swap the two ranges, or load the matching values from the peer and save them. The monitor cards highlight the saved segment. Reconnect using the existing pairing.
+
+The preview keeps the outer 2% on each side available to the desktop and requires a span of at least five percentage points. A mismatched or older peer cannot open a partial-edge input session. Use the full-edge option on both devices to roll back without changing placement, connection address, or pairing. Windows and GNOME Wayland with one active display per device are the preview scope. Mixed scale and compositor behavior must be checked on the intended devices before treating the preview as validated there.
+
+
 The setting is local to the selected paired device. The placement notice uses the latest authenticated observation and never grants input authority. The authenticated input session verifies the complementary choices itself. Ubuntu portal approval, input lease rules, and hot corners still apply. Moving the pointer to the complementary edge returns input to its source.
 
 To return to side-by-side use, disconnect and select **Left** and **Right** again on the two devices. App placement files are separate from the legacy horizontal profile. Upgrading preserves the horizontal profile and does not enable an old g593 preview selection. Older apps still use the legacy profile.

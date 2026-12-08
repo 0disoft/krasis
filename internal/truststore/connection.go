@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/peercredentials"
 	"github.com/0disoft/krasis/internal/securefs"
 )
@@ -201,33 +202,45 @@ func (store *Store) Connection(alias string) (ConnectionProfile, error) {
 // the same shared lock. It avoids a second full-store read just to recover the
 // peer's role; subsequent certificate/permission checks must still use live trust.
 func (store *Store) ConnectionWithPeer(alias string) (ConnectionProfile, PeerRecord, error) {
-	profile, peer, _, err := store.workspaceConnection(alias, false)
+	profile, peer, _, _, err := store.workspaceConnection(alias, false, false)
 	return profile, peer, err
 }
 
 func (store *Store) WorkspaceConnection(alias string) (ConnectionProfile, PeerRecord, string, error) {
-	return store.workspaceConnection(alias, true)
+	profile, peer, edge, _, err := store.workspaceConnection(alias, true, false)
+	return profile, peer, edge, err
 }
 
-func (store *Store) workspaceConnection(alias string, loadVertical bool) (ConnectionProfile, PeerRecord, string, error) {
+func (store *Store) WorkspaceConnectionOverlap(alias string, loadVertical bool) (ConnectionProfile, PeerRecord, string, control.EdgeOverlap, error) {
+	return store.workspaceConnection(alias, loadVertical, true)
+}
+
+func (store *Store) workspaceConnection(alias string, loadVertical, withOverlap bool) (ConnectionProfile, PeerRecord, string, control.EdgeOverlap, error) {
 	if store == nil {
-		return ConnectionProfile{}, PeerRecord{}, "", errors.New("trust store is not initialized")
+		return ConnectionProfile{}, PeerRecord{}, "", control.EdgeOverlap{}, errors.New("trust store is not initialized")
 	}
 	document, directory, release, err := store.openReadLocked()
 	if err != nil {
-		return ConnectionProfile{}, PeerRecord{}, "", err
+		return ConnectionProfile{}, PeerRecord{}, "", control.EdgeOverlap{}, err
 	}
 	defer release()
 	peer, err := resolveConnectionPeer(document, alias)
 	if err != nil {
-		return ConnectionProfile{}, PeerRecord{}, "", err
+		return ConnectionProfile{}, PeerRecord{}, "", control.EdgeOverlap{}, err
 	}
 	profile, err := readConnection(directory, peer.Fingerprint)
-	if err != nil || !loadVertical {
-		return profile, peer, "", err
+	if err != nil {
+		return profile, peer, "", control.EdgeOverlap{}, err
 	}
-	edge, err := readVertical(directory, peer.Fingerprint)
-	return profile, peer, edge, err
+	var edge string
+	if loadVertical {
+		edge, err = readVertical(directory, peer.Fingerprint)
+	}
+	var overlap control.EdgeOverlap
+	if err == nil && withOverlap {
+		overlap, err = readOverlap(directory, peer.Fingerprint)
+	}
+	return profile, peer, edge, overlap, err
 }
 
 func resolveConnectionPeer(document Document, alias string) (PeerRecord, error) {

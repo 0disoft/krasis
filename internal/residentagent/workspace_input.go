@@ -82,18 +82,22 @@ func (o *Operations) peerInputState(peer string) string {
 }
 
 func (o *Operations) WorkspaceStatus(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, false, false)
+	return o.workspaceStatus(ctx, false, false, false)
 }
 
 func (o *Operations) WorkspaceStatusV2(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, true, false)
+	return o.workspaceStatus(ctx, true, false, false)
 }
 
 func (o *Operations) WorkspaceStatusV3(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, true, true)
+	return o.workspaceStatus(ctx, true, true, false)
 }
 
-func (o *Operations) workspaceStatus(ctx context.Context, features, placement bool) (localapi.Status, error) {
+func (o *Operations) WorkspaceStatusV4(ctx context.Context) (localapi.Status, error) {
+	return o.workspaceStatus(ctx, true, true, true)
+}
+
+func (o *Operations) workspaceStatus(ctx context.Context, features, placement, overlap bool) (localapi.Status, error) {
 	trust, err := o.Trust(ctx)
 	o.mu.Lock()
 	status, input := o.statusLocked(), o.workspaceInput
@@ -121,6 +125,9 @@ func (o *Operations) workspaceStatus(ctx context.Context, features, placement bo
 				ReleaseUpdates: cap.ReleaseUpdates, ClipboardReady: observed.ClipboardReady, PeerUpdateAllowed: observed.PeerUpdateAllowed}
 			if placement {
 				v.Features.Placement = cap.Placement
+			}
+			if overlap {
+				v.Features.OverlapAvailable, v.Features.EdgeProfile = cap.OverlapAvailable, cap.EdgeProfile
 			}
 		}
 		if v.State != "" || v.Platform != "" || v.Features != nil {

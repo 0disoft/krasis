@@ -20,6 +20,7 @@ var ErrWaylandPermissionExpired = errors.New("Wayland input permission request e
 type WaylandPointer struct {
 	size      DisplayGeometry
 	edge      control.ScreenEdge
+	band      control.EdgeSpan
 	rearm     int32
 	input     io.WriteCloser
 	events    chan pointerMessage
@@ -181,7 +182,7 @@ func (p *WaylandPointer) observe(s *SourceSession, b BoundaryObserver, m pointer
 		}
 		along := int32(m.y)
 		anchor := control.NormalizeEdgeHeight(along, 0, span)
-		if !(control.BoundaryConfig{AvoidCorners: true}).AllowsEntryHeight(anchor) {
+		if !(control.BoundaryConfig{Edge: p.edge, ScreenWidth: p.size.Width, ScreenHeight: p.size.Height, AvoidCorners: true, EdgeSpan: p.band}).AllowsEntryHeight(anchor) {
 			// A diagonal movement may be reported just outside the configured
 			// barrier segment. Return the compositor grab without a lease.
 			if _, err := fmt.Fprintf(p.input, "release %d %d\n", m.x, along); err != nil {

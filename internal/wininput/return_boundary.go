@@ -52,6 +52,7 @@ type returnBoundaryState struct {
 	armed                   bool
 	returnReady             bool
 	rearmDistance           int32
+	edgeSpan                control.EdgeSpan
 	screenTop, screenHeight int32
 	pressed                 control.PressedState
 	intents                 chan control.ReturnIntent
@@ -207,6 +208,17 @@ func (adapter *InputAdapter) setReturnGeometry(top, height int32) {
 	state.mu.Unlock()
 }
 
+// SetReturnEdgeSpan is called before starting a session. The same local
+// band governs capture in both the outbound and returning directions.
+func (adapter *InputAdapter) SetReturnEdgeSpan(span control.EdgeSpan) {
+	if adapter == nil || adapter.returns == nil {
+		return
+	}
+	adapter.returns.mu.Lock()
+	defer adapter.returns.mu.Unlock()
+	adapter.returns.edgeSpan = span
+}
+
 func (adapter *InputAdapter) observeReturnPosition(pointerX, screenLeft, screenWidth int32, pointerY ...int32) error {
 	state, err := adapter.returnState()
 	if err != nil {
@@ -245,13 +257,22 @@ func (adapter *InputAdapter) observeReturnPosition(pointerX, screenLeft, screenW
 	if !reached {
 		return nil
 	}
-	state.armed = false
 	intent := state.intent
+	alongExtent := state.screenHeight
 	if state.sourceEdge.Vertical() {
+		alongExtent = screenWidth
 		intent.Height = control.NormalizeEdgeHeight(pointerX, screenLeft, screenWidth)
 	} else if len(pointerY) != 0 {
 		intent.Height = control.NormalizeEdgeHeight(pointerY[0], state.screenTop, state.screenHeight)
 	}
+	if state.edgeSpan != (control.EdgeSpan{}) {
+		height, ok := state.edgeSpan.Capture(intent.Height, alongExtent)
+		if !ok {
+			return nil // Sliding along the edge can still reach the shared band.
+		}
+		intent.Height = height
+	}
+	state.armed = false
 	select {
 	case state.intents <- intent:
 	default:

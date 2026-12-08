@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"sync"
@@ -19,7 +20,8 @@ type PeerConnection struct {
 	writer          *Writer
 	writeGate       chan struct{}
 	peer            AuthenticatedPeerContext
-	verticalExit    control.ScreenEdge
+	layoutExit      control.ScreenEdge
+	overlap         control.EdgeOverlap
 	diagnosticID    string
 	keepAlivePolicy string
 	ackPolicy       string
@@ -34,7 +36,7 @@ func (connection *PeerConnection) SupportsInputPreparation() bool {
 }
 
 func (connection *PeerConnection) SupportsCursorHeight() bool {
-	return connection != nil && connection.connection != nil && (connection.verticalExit.Vertical() || connection.connection.ConnectionState().NegotiatedProtocol == ALPNCursorHeight)
+	return connection != nil && connection.connection != nil && (connection.layoutExit.Valid() || connection.connection.ConnectionState().NegotiatedProtocol == ALPNCursorHeight)
 }
 
 func NewPeerConnection(ctx context.Context, connection *tls.Conn, anchors ...*x509.Certificate) (*PeerConnection, error) {
@@ -82,11 +84,11 @@ func NewPeerConnection(ctx context.Context, connection *tls.Conn, anchors ...*x5
 		clear(material)
 		diagnosticID = hex.EncodeToString(digest[:])
 	}
-	verticalExit := verticalListenerEdge(state.NegotiatedProtocol)
+	layoutExit, overlap := peerLayout(state.NegotiatedProtocol)
 	if peer.Role == AuthenticatedPeerListener {
-		verticalExit = verticalExit.Opposite()
+		layoutExit, overlap = layoutExit.Opposite(), overlap.Reversed()
 	}
-	return &PeerConnection{connection: connection, reader: reader, writer: writer, writeGate: writeGate, peer: peer, verticalExit: verticalExit, diagnosticID: diagnosticID, keepAlivePolicy: configureConnectionKeepAlive(connection.NetConn()), ackPolicy: configureConnectionACK(connection.NetConn())}, nil
+	return &PeerConnection{connection: connection, reader: reader, writer: writer, writeGate: writeGate, peer: peer, layoutExit: layoutExit, overlap: overlap, diagnosticID: diagnosticID, keepAlivePolicy: configureConnectionKeepAlive(connection.NetConn()), ackPolicy: configureConnectionACK(connection.NetConn())}, nil
 }
 
 // DiagnosticID is a label-specific digest shared only by this TLS connection.
@@ -131,18 +133,34 @@ func (connection *PeerConnection) checkControlLayout(frame Frame, sending bool) 
 	if frame.Payload[0] == 5 && !connection.SupportsCursorHeight() {
 		return ErrUnsupportedControlPayload
 	}
-	if len(frame.Payload) < controlHeaderSize || ControlCommandKind(frame.Payload[1]) != ControlLeaseRequest {
+	if len(frame.Payload) < controlHeaderSize {
+		return nil
+	}
+	kind := ControlCommandKind(frame.Payload[1])
+	if connection.overlap.Enabled() && (kind == ControlLeaseRequest || kind == ControlLeaseRevoke && frame.Payload[0] == 5) {
+		if frame.Payload[0] != 5 || len(frame.Payload) < controlHeaderSize+4 {
+			return ErrUnsupportedControlPayload
+		}
+		span := connection.overlap.Remote
+		if sending {
+			span = connection.overlap.Local
+		}
+		if !span.Contains(control.EdgeHeight(binary.BigEndian.Uint32(frame.Payload[8:12]))) {
+			return ErrUnsupportedControlPayload
+		}
+	}
+	if kind != ControlLeaseRequest {
 		return nil
 	}
 	edge, err := decodeControlEdge(frame.Payload[5])
 	if err != nil {
 		return err
 	}
-	want := connection.verticalExit
+	want := connection.layoutExit
 	if !sending {
 		want = want.Opposite()
 	}
-	if want.Vertical() && edge != want || !want.Vertical() && edge.Vertical() {
+	if want.Valid() && edge != want || !want.Valid() && edge.Vertical() {
 		return ErrUnsupportedControlPayload
 	}
 	return nil

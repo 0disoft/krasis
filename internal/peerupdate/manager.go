@@ -59,43 +59,43 @@ type stagedBundle interface {
 	Close() error
 }
 type Manager struct {
-	clipChanges       clipboardChanges
-	keyboard          keyboardObservation
-	appOpen           appOpenState
-	peerConnect       peerConnectState
-	ConnectPeer       func(context.Context, string) string
-	PeerInputState    func(string) string
-	VerticalLayout    bool // Native availability, set before workers start.
-	PlacementHint     func(string) string
-	MaintenanceIdle   func(string) bool
-	OpenUI            func(string) string
-	UIReady           func(time.Time) bool
-	clipboard         clipboardState
-	diagnostic        diagnosticTransfer
-	ReceiveDiagnostic func(string, []byte) (string, error)
-	ReceiveCollection func(string, string, []byte) (string, error)
-	ExportDiagnostic  func(string, string) error
-	peers             map[string]peerObservation
-	deliveredUntil    time.Time
-	workers           sync.WaitGroup
-	closed            bool
-	closeDone         chan struct{}
-	closeErr          error
-	cancels           map[uint64]context.CancelFunc
-	nextWorker        uint64
-	Observe           func(string)
-	mu                sync.Mutex
-	root              *os.Root
-	path              string
-	generation        int
-	revision          string
-	allowed           map[string]bool
-	status            Status
-	stagedUntil       time.Time
-	out               *offer
-	receiving         bool
-	packing           bool
-	validate          func(io.ReaderAt, int64) (stagedBundle, error)
+	clipChanges          clipboardChanges
+	keyboard             keyboardObservation
+	appOpen              appOpenState
+	peerConnect          peerConnectState
+	ConnectPeer          func(context.Context, string) string
+	PeerInputState       func(string) string
+	VerticalLayout       bool // Native availability, set before workers start.
+	WorkspaceLayoutHints func(string) (placement, overlapProfile string)
+	MaintenanceIdle      func(string) bool
+	OpenUI               func(string) string
+	UIReady              func(time.Time) bool
+	clipboard            clipboardState
+	diagnostic           diagnosticTransfer
+	ReceiveDiagnostic    func(string, []byte) (string, error)
+	ReceiveCollection    func(string, string, []byte) (string, error)
+	ExportDiagnostic     func(string, string) error
+	peers                map[string]peerObservation
+	deliveredUntil       time.Time
+	workers              sync.WaitGroup
+	closed               bool
+	closeDone            chan struct{}
+	closeErr             error
+	cancels              map[uint64]context.CancelFunc
+	nextWorker           uint64
+	Observe              func(string)
+	mu                   sync.Mutex
+	root                 *os.Root
+	path                 string
+	generation           int
+	revision             string
+	allowed              map[string]bool
+	status               Status
+	stagedUntil          time.Time
+	out                  *offer
+	receiving            bool
+	packing              bool
+	validate             func(io.ReaderAt, int64) (stagedBundle, error)
 
 	ExportDiagnosticContext func(context.Context, string, string) error
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/truststore"
 )
@@ -30,17 +31,41 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	readOnly := request.Action == "SHOW" || request.Action == "SHOW_WORKSPACE_LAYOUT"
+	readOnly := request.Action == "SHOW" || request.Action == "SHOW_WORKSPACE_LAYOUT" || request.Action == "SHOW_WORKSPACE_OVERLAP"
 	if !readOnly && operations.sessionDone != nil {
 		result.Code = "active_session_requires_disconnect"
 		return result, nil
 	}
 	var profile truststore.ConnectionProfile
 	var err error
-	workspace := request.Action == "SHOW_WORKSPACE_LAYOUT" || request.Action == "SET_WORKSPACE_EDGE"
+	extended := request.Action == "SHOW_WORKSPACE_OVERLAP" || request.Action == "SET_WORKSPACE_OVERLAP"
+	workspace := extended || request.Action == "SHOW_WORKSPACE_LAYOUT" || request.Action == "SET_WORKSPACE_EDGE"
 	supported := workspace && verticalLayoutSupported()
 	var workspaceEdge string
+	var overlap control.EdgeOverlap
 	switch {
+	case extended:
+		editor, ok := operations.trust.(interface {
+			WorkspaceConnectionOverlap(string, bool) (truststore.ConnectionProfile, truststore.PeerRecord, string, control.EdgeOverlap, error)
+			SetWorkspaceOverlap(string, string, control.EdgeOverlap) (truststore.ConnectionProfile, string, error)
+		})
+		if !ok {
+			result.Code = "not_configured"
+			return result, nil
+		}
+		if readOnly {
+			profile, _, workspaceEdge, overlap, err = editor.WorkspaceConnectionOverlap(request.PeerAlias, supported)
+		} else {
+			overlap = *request.Overlap
+			if overlap.Enabled() && !supported {
+				result.Code = "overlap_unavailable"
+				return result, nil
+			}
+			profile, workspaceEdge, err = editor.SetWorkspaceOverlap(request.PeerAlias, request.Fingerprint, overlap)
+			if !supported {
+				workspaceEdge = ""
+			}
+		}
 	case request.Action == "SHOW_WORKSPACE_LAYOUT" && supported:
 		editor, ok := operations.trust.(interface {
 			WorkspaceConnection(string) (truststore.ConnectionProfile, truststore.PeerRecord, string, error)
@@ -115,6 +140,9 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 	result.Status, result.Code, result.Profile = "COMPLETED", "connection_loaded", &profile
 	if workspace {
 		result.VerticalAvailable, result.WorkspaceEdge = supported, workspaceEdge
+	}
+	if extended {
+		result.OverlapAvailable, result.Overlap = supported, &overlap
 	}
 	if !readOnly {
 		result.Code = "connection_saved"

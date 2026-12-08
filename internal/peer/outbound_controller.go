@@ -22,6 +22,7 @@ type SourceActivation interface {
 
 type OutboundController struct {
 	LocalEdge   control.ScreenEdge
+	EdgeOverlap control.EdgeOverlap
 	Coordinator *SessionWriteCoordinator
 	Runtime     *application.SessionRuntime
 	Source      SourceActivation
@@ -228,7 +229,11 @@ func (controller *OutboundController) RevokePeer(ctx context.Context, command tr
 			snapshot.Control.SessionID == command.SessionID && snapshot.Control.LeaseID == command.LeaseID &&
 			snapshot.HasOutboundStream && snapshot.OutboundStream.Epoch == command.Epoch
 		if profiled, ok := controller.Source.(interface{ DeactivateProfile(context.Context) }); ok && matched && command.Height != 0 {
-			profile := control.WithEdgeHeight(ctx, command.Height)
+			height, ok := controller.EdgeOverlap.FromRemote(command.Height)
+			if !ok {
+				return control.ErrInvalidBoundaryConfig
+			}
+			profile := control.WithEdgeHeight(ctx, height)
 			if controller.LocalEdge.Vertical() {
 				profile = control.WithVerticalReturn(profile)
 			}

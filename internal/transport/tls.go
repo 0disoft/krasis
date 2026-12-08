@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/0disoft/krasis/internal/control"
 )
@@ -38,6 +39,32 @@ func EnableVerticalLayout(config *tls.Config, local control.ScreenEdge, listener
 	}
 }
 
+const overlapALPN = "krasis/1.overlap/"
+
+// Both ends must offer the identical listener-oriented profile. No legacy
+// protocol is offered while a partial edge is selected.
+func EnableEdgeOverlap(config *tls.Config, edge control.ScreenEdge, overlap control.EdgeOverlap, listener bool) error {
+	if !listener {
+		edge, overlap = edge.Opposite(), overlap.Reversed()
+	}
+	profile := overlap.Profile(edge)
+	if profile == "" {
+		return control.ErrInvalidBoundaryConfig
+	}
+	config.NextProtos = []string{overlapALPN + profile}
+	return nil
+}
+
+func peerLayout(protocol string) (control.ScreenEdge, control.EdgeOverlap) {
+	if raw, ok := strings.CutPrefix(protocol, overlapALPN); ok {
+		edge, profile, err := control.ParseEdgeProfile(raw)
+		if err == nil {
+			return edge, profile
+		}
+	}
+	return verticalListenerEdge(protocol), control.EdgeOverlap{}
+}
+
 func verticalListenerEdge(protocol string) control.ScreenEdge {
 	switch protocol {
 	case alpnVerticalTop:
@@ -49,8 +76,8 @@ func verticalListenerEdge(protocol string) control.ScreenEdge {
 }
 
 func validPeerProtocol(protocol string) bool {
-	return protocol == ALPNProtocol || protocol == ALPNInputPreparation ||
-		protocol == ALPNCursorHeight || verticalListenerEdge(protocol).Vertical()
+	edge, _ := peerLayout(protocol)
+	return protocol == ALPNProtocol || protocol == ALPNInputPreparation || protocol == ALPNCursorHeight || edge.Valid()
 }
 
 func EnableCursorHeight(config *tls.Config) {

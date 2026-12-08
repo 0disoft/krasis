@@ -16,6 +16,8 @@
   import { createClipboardBridge, clipboardTransferLabelKey } from './clipboard-bridge.js';
   import { createPairingBridge } from './pairing-bridge.js';
   import { createLayoutBridge } from './layout-bridge.js';
+  import EdgeOverlap from './EdgeOverlap.svelte';
+  import { overlapNotice, oppositeEdge, validOverlap } from './edge-overlap.js';
   import { createLayoutController, hasSavedLayout } from './layout-controller.js';
   import { createDiagnosticsBridge } from './diagnostics-bridge.js';
   import { resolveLocale } from './i18n.js';
@@ -171,7 +173,8 @@
   const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
   const canRetryPermission = $derived(linux && snapshot.inputPermissionExpired && !!selectedPeer && selectedPeer.alias === snapshot.peerAlias);
   const progressNotice = $derived(workspaceConnectionNotice(snapshot, inputDisplay, canRetryPermission, !!selectedPeer));
-  const placementNotice = $derived(workspacePlacementNotice(shownEdge, selectedPeer));
+  const savedOverlap = $derived(shownEdge && validOverlap(layout.overlap) ? layout.overlap : null);
+  const placementNotice = $derived(overlapNotice(shownEdge, savedOverlap, selectedPeer) || workspacePlacementNotice(shownEdge, selectedPeer));
   const connectionNotice = $derived(snapshot.state !== 'CONNECTED' && placementNotice &&
     (!progressNotice || progressNotice === 'workspace_peer_waiting') ? placementNotice : progressNotice);
   const localPlatform = linux ? 'Ubuntu' : 'Windows';
@@ -223,6 +226,10 @@
   async function setPlacement(edge) {
     if (!layoutController || !selectedPeer || !canPlace || edge === layout.edge) return;
     await layoutController.set(selectedPeer.fingerprint, edge);
+  }
+  async function setOverlap(value) {
+    if (!layoutController || !selectedPeer || !canPlace) return;
+    await layoutController.overlap(selectedPeer.fingerprint, value);
   }
   async function setRearm(distance) {
     if (!layoutController || !selectedPeer || !canPlace) return;
@@ -334,6 +341,7 @@
           LayoutStatus:(fp)=>Call.ByName(name+'LayoutStatus',fp),
           LayoutSet:(fp,edge)=>Call.ByName(name+'LayoutSet',fp,edge),
           LayoutRearm:(fp,distance)=>Call.ByName(name+'LayoutRearm',fp,distance),
+          LayoutOverlap:(fp,a,b,c,d)=>Call.ByName(name+'LayoutOverlap',fp,a,b,c,d),
         });
         layoutController=createLayoutController(layoutBridge, workspaceOperation, {
           currentPeer: () => disposed ? '' : selected,
@@ -369,6 +377,13 @@
 {#snippet deviceScreen(name, isLocal, side, alias)}
   <div class="screen" class:peer={!isLocal} title={alias || undefined}>
     <img class="monitor-art" src={monitor} alt="" />
+    {#if savedOverlap}
+      {@const range = isLocal ? savedOverlap.local : savedOverlap.remote}
+      <div class="monitor-overlap" aria-hidden="true" class:confirmed={snapshot.state === 'CONNECTED'}>
+        <span data-edge={isLocal ? shownEdge : oppositeEdge[shownEdge]}
+          style:--band-start={range.start + '%'} style:--band-size={(range.end - range.start) + '%'}></span>
+      </div>
+    {/if}
     <div class="screen-content">
       <strong class="peer-name" dir="auto">{name}</strong>
       <span>{t(isLocal ? 'local' : 'peer')}{#if side} · {t(side)}{/if}</span>
@@ -486,6 +501,15 @@
         {/if}
         <label class="rearm-field">{t('rearm')}<select disabled={!canPlace} value={layoutPeer === selected ? layout.rearm ?? '' : ''} onchange={e => setRearm(Number(e.currentTarget.value))}><option value="" disabled>—</option>{#each [32,64,128] as value}<option {value}>{value}px</option>{/each}</select></label>
       </div>
+      {#if layoutPeer === selected && shownEdge && (layout.overlapAvailable || savedOverlap)}
+        {#key selected + ':' + shownEdge + ':' + JSON.stringify(savedOverlap)}
+          <EdgeOverlap edge={shownEdge} peer={selectedPeer} saved={savedOverlap} disabled={!canPlace}
+            available={layout.overlapAvailable === true} {t} save={setOverlap} />
+        {/key}
+        {#if layout.code === 'overlap_unavailable' || layout.code === 'rejected' || layout.code === 'unavailable'}
+          <p role="status">{t('overlap_save_failed')}</p>
+        {/if}
+      {/if}
       {#if placementNotice}<p role="status">{t(placementNotice)}</p>{/if}
       {#if snapshot.state !== 'LOCAL'}<p>{t('placementLocked')}</p>
       {:else if selectedPeer && layoutPeer === selected && layout.code === 'unconfigured'}<p>{t('unconfigured')}</p>{/if}
@@ -575,6 +599,15 @@
   .vertical-direction { font-size:24px; line-height:1; }
   .screen { width:42%; max-width:365px; }
   .screen-content { gap:8px; }
+  .monitor-overlap { position:absolute; inset:7% 4% 23%; pointer-events:none; opacity:.65; }
+  .monitor-overlap.confirmed { opacity:1; }
+  .monitor-overlap span { position:absolute; background:#bda2ff; border-radius:8px; box-shadow:0 0 6px #a77cff88; }
+  .monitor-overlap [data-edge=LEFT], .monitor-overlap [data-edge=RIGHT] { top:var(--band-start); height:var(--band-size); width:4px; }
+  .monitor-overlap [data-edge=TOP], .monitor-overlap [data-edge=BOTTOM] { left:var(--band-start); width:var(--band-size); height:4px; }
+  .monitor-overlap [data-edge=LEFT] { left:0; }
+  .monitor-overlap [data-edge=RIGHT] { right:0; }
+  .monitor-overlap [data-edge=TOP] { top:0; }
+  .monitor-overlap [data-edge=BOTTOM] { bottom:0; }
   .screen-content strong { font-size:32px; font-weight:600; }
   .screen-content span { font-size:13px; color:var(--muted); }
   .input-permission { display:flex; align-items:center; gap:10px; margin:0; padding:10px 14px; background:#382e21; border:1px solid #88673b; color:#ffe3b5; border-radius:8px; font-size:14px; }

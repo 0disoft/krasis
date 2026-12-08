@@ -178,7 +178,7 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 				dependencies.log.Event("peer_stage_cleanup_failed")
 			}
 			updates.VerticalLayout = verticalLayoutSupported()
-			updates.PlacementHint = trust.WorkspacePlacement
+			updates.WorkspaceLayoutHints = trust.WorkspaceLayoutHints
 			operations.updates = updates
 			updates.ReceiveDiagnostic = func(peer string, data []byte) (string, error) {
 				return productlog.SaveRemoteSupport(localAppData, peer, data)

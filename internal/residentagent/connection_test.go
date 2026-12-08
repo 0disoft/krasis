@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/productcli"
 	"github.com/0disoft/krasis/internal/productidentity"
@@ -106,8 +107,31 @@ func TestConnectionCLIThroughAuthenticatedResidentAPI(t *testing.T) {
 		if err != nil || unknown.Code != "peer_not_found" || unknown.Profile != nil || unknown.WorkspaceEdge != "" {
 			t.Fatal(unknown, err)
 		}
+		overlap := control.EdgeOverlap{Local: control.EdgeSpan{Start: 16, End: 76}, Remote: control.EdgeSpan{Start: 33, End: 93}}
+		set := localapi.ConnectionRequest{Action: "SET_WORKSPACE_OVERLAP", PeerAlias: "peer", Fingerprint: vertical.Fingerprint, Overlap: &overlap}
+		wrongPin := set
+		wrongPin.Fingerprint = strings.Repeat("b", 64)
+		if got, err := client.Connection(ctx, wrongPin); err != nil || got.Code != "peer_not_found" || got.Overlap != nil {
+			t.Fatal("partial write ignored the selected peer's pin", got, err)
+		}
+		saved, err := client.Connection(ctx, set)
+		if err != nil || saved.Code != "connection_saved" || saved.WorkspaceEdge != "BOTTOM" || !saved.OverlapAvailable || saved.Overlap == nil || *saved.Overlap != overlap || *saved.Profile != *placed.Profile {
+			t.Fatal("partial save altered arrangement or profile", saved, err)
+		}
+		got, err := client.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_OVERLAP", PeerAlias: "peer", Fingerprint: vertical.Fingerprint})
+		if err != nil || got.Overlap == nil || *got.Overlap != overlap {
+			t.Fatal("partial segment did not persist", got, err)
+		}
+		placement, hint := trust.WorkspaceLayoutHints(vertical.Fingerprint)
+		if placement != "BOTTOM" || hint != "BOTTOM:16:76:33:93" {
+			t.Fatal("inconsistent peer hint", placement, hint)
+		}
+		cleared, err := client.Connection(ctx, localapi.ConnectionRequest{Action: "SET_WORKSPACE_OVERLAP", PeerAlias: "peer", Fingerprint: vertical.Fingerprint, Overlap: &control.EdgeOverlap{}})
+		if err != nil || cleared.Overlap == nil || cleared.Overlap.Enabled() || cleared.WorkspaceEdge != "BOTTOM" {
+			t.Fatal("fallback did not preserve arrangement", cleared, err)
+		}
 		legacy, err := client.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW", PeerAlias: "peer"})
-		if err != nil || legacy.VerticalAvailable || legacy.WorkspaceEdge != "" || legacy.Profile.Edge != "LEFT" {
+		if err != nil || legacy.VerticalAvailable || legacy.WorkspaceEdge != "" || legacy.Overlap != nil || legacy.Profile.Edge != "LEFT" {
 			t.Fatal(legacy, err)
 		}
 	} else {
@@ -118,6 +142,11 @@ func TestConnectionCLIThroughAuthenticatedResidentAPI(t *testing.T) {
 	}
 	if _, err := operations.Connect(ctx, localapi.OperationRequest{PeerAlias: "peer"}); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := client.Connection(ctx, localapi.ConnectionRequest{
+		Action: "SET_WORKSPACE_OVERLAP", PeerAlias: "peer", Fingerprint: edgeRequest.Fingerprint, Overlap: &control.EdgeOverlap{},
+	}); err != nil || got.Code != "active_session_requires_disconnect" {
+		t.Fatal("changed the overlap during a live connection", got, err)
 	}
 	request := localapi.ConnectionRequest{SchemaVersion: localapi.ConnectionSchemaVersion, Action: "SET", PeerAlias: "peer", Address: "192.168.1.3:4567", Edge: "LEFT"}
 	result, err := operations.Connection(ctx, request)

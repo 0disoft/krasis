@@ -1,3 +1,5 @@
+import { parseEdgeProfile } from './edge-overlap.js';
+
 const updateOutcomes = new Set([
   'VERIFYING_AGENT', 'AGENT_UNVERIFIED', 'NO_SAVED_CONNECTION', 'RECONNECTING', 'RECONNECTED',
   'WAITING_PERMISSION_LOCAL', 'WAITING_PERMISSION_PEER', 'PERMISSION_EXPIRED', 'PERMISSION_EXPIRED_PEER', 'OUTCOME_UNKNOWN', 'NOT_RESUMED',
@@ -55,6 +57,8 @@ export function createBridge(binding) {
           ...(platforms.has(p.platform) ? { platform: p.platform } : {}),
           ...(p.layout === 'HORIZONTAL' ? { layout: p.layout } : {}),
           ...(p.verticalLayout === true ? { verticalLayout: true } : {}),
+          ...(p.overlapAvailable === true ? { overlapAvailable:true } : {}),
+          ...(p.overlapAvailable === true && parseEdgeProfile(p.edgeProfile) ? { edgeProfile:p.edgeProfile } : {}),
           ...(p.verticalLayout === true && ['HORIZONTAL','TOP','BOTTOM'].includes(p.placement) ? { placement: p.placement } : {}),
           ...(p.imageClipboard === true ? { imageClipboard: true } : {}),
           ...(['APT','APP'].includes(p.releaseUpdates) ? { releaseUpdates: p.releaseUpdates } : {}),

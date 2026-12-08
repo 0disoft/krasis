@@ -1,0 +1,53 @@
+<script>
+  import { untrack } from 'svelte';
+  import { matchingOverlap, validOverlap } from './edge-overlap.js';
+
+  let { edge, peer, saved, disabled, available, t, save } = $props();
+  const initial = untrack(() => validOverlap(saved) ? saved : { local:{start:15, end:85}, remote:{start:20, end:90} });
+  let localStart = $state(initial.local.start);
+  let localEnd = $state(initial.local.end);
+  let remoteStart = $state(initial.remote.start);
+  let remoteEnd = $state(initial.remote.end);
+  const draft = $derived({local:{start:localStart, end:localEnd}, remote:{start:remoteStart, end:remoteEnd}});
+  const mirror = $derived(matchingOverlap(edge, peer));
+  const vertical = $derived(edge === 'TOP' || edge === 'BOTTOM');
+  function usePeer() {
+    if (!mirror) return;
+    ({ start:localStart, end:localEnd } = mirror.local);
+    ({ start:remoteStart, end:remoteEnd } = mirror.remote);
+  }
+</script>
+
+<fieldset class="overlap-fields" {disabled}>
+  <legend>{t('overlap_title')} <small>{t('overlap_preview')}</small></legend>
+  <p>{t(vertical ? 'overlap_from_left' : 'overlap_from_top')}</p>
+  {#if available}
+    <div class="ranges">
+      <span>{t('local')}</span>
+      <label>{t('overlap_start')} <input type="number" min="2" max="93" step="1" bind:value={localStart} /></label>
+      <label>{t('overlap_end')} <input type="number" min="7" max="98" step="1" bind:value={localEnd} /></label>
+      <span>{t('peer')}</span>
+      <label>{t('overlap_start')} <input type="number" min="2" max="93" step="1" bind:value={remoteStart} /></label>
+      <label>{t('overlap_end')} <input type="number" min="7" max="98" step="1" bind:value={remoteEnd} /></label>
+    </div>
+    {#if !validOverlap(draft)}<p role="status">{t('overlap_invalid')}</p>{/if}
+  {/if}
+  <div class="overlap-actions">
+    {#if available}
+      <button type="button" disabled={!validOverlap(draft)} onclick={() => save(draft)}>{t('overlap_save')}</button>
+      {#if mirror}<button type="button" onclick={usePeer}>{t('overlap_match_peer')}</button>{/if}
+    {/if}
+    {#if validOverlap(saved)}<button type="button" onclick={() => save(null)}>{t('overlap_full')}</button>{/if}
+  </div>
+</fieldset>
+
+<style>
+  .overlap-fields { margin-block:16px 0; padding:10px 12px; border:1px solid #424850; border-radius:9px; min-width:0; }
+  .overlap-fields small { color:var(--muted); margin-inline-start:4px; font-size:11px; }
+  .overlap-fields p { margin:4px 0 10px; font-size:13px; }
+  .ranges { display:grid; grid-template-columns:minmax(max-content, 1fr) minmax(max-content, 1fr) minmax(max-content, 1fr); gap:8px; align-items:center; font-size:13px; }
+  .ranges label { display:flex; align-items:center; gap:5px; }
+  .ranges input { width:4.6ch; font:inherit; color:inherit; background:#242834; border:1px solid #686f82; padding:4px; border-radius:5px; }
+  .overlap-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .overlap-actions button { min-height:32px; font-size:13px; padding:5px 9px; }
+</style>

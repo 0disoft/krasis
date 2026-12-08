@@ -41,6 +41,7 @@ type Connection interface {
 
 type Config struct {
 	Boundary                  control.BoundaryConfig
+	EdgeOverlap               control.EdgeOverlap
 	QueueCapacity             int
 	Now                       peer.ObservationClock
 	Liveness                  *LivenessPolicy
@@ -159,7 +160,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	if err != nil {
 		return Result{}, err
 	}
-	outbound.LocalEdge = config.Boundary.Edge
+	outbound.LocalEdge, outbound.EdgeOverlap = config.Boundary.Edge, config.EdgeOverlap
 	outbound.Returns = dependencies.Input
 	var admissionGate peer.BoundaryAdmissionGate
 	if gate, ok := dependencies.Hook.(peer.BoundaryAdmissionGate); ok {
@@ -179,7 +180,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 		return Result{}, err
 	}
 	responder := &peer.LeaseResponder{
-		Coordinator: coordinator, Runtime: runtime, Authorizer: dependencies.Authorizer,
+		Coordinator: coordinator, Runtime: runtime, Authorizer: dependencies.Authorizer, EdgeOverlap: config.EdgeOverlap,
 		Peer: authenticatedPeer, Entry: dependencies.Input, Returns: dependencies.Input, Observer: config.ControlObserver,
 	}
 	if cursor, ok := dependencies.Hook.(peer.ReturnCursorPresentation); ok {

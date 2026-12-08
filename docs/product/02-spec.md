@@ -26,6 +26,10 @@ An image still in progress may show a clipboard notice in the workspace. The sen
 
 g594 lets users place the other device above or below from Screen arrangement on each app, without restarting either agent. Both devices must choose complementary edges. Existing side-by-side layouts and g593 preview files are not activated as vertical layouts by updating. It is limited to two computers with one active display each, using a Windows user session or GNOME Wayland. A peer with a different arrangement or older input protocol cannot enter a vertical input session. Standard left/right handoff remains the supported default.
 
+g596 adds opt-in **Shared edge segment (Preview)** under Screen arrangement for one display per device on Windows and GNOME Wayland. Set one percentage range per physical display. The range runs top to bottom for left/right placement and left to right for above/below placement. Both devices must select opposite edges and the same ranges with their local and remote roles reversed. Pointer crossings outside the agreed segment remain on the current display. Inside it, entry and return preserve relative position within the segment. The ordinary release and emergency controls still work independently of edge location.
+
+The input session must negotiate the exact complementary profile using the existing authenticated transport. The UI's live hints help explain mismatches but do not authorize a lease. There is no fallback to a full-edge session while one side has selected a segment. To return to the old behavior, disconnect and choose **Use full edge** on each device that saved a segment. Unconfigured and legacy full-edge settings are unchanged, and activating the preview never changes pairing data or OS permission.
+
 ## Outside the MVP
 
 - Three or more devices or multi-monitor topologies.

@@ -4,19 +4,21 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/truststore"
 )
 
 const ConnectionSchemaVersion = "krasis.agent.connection/v1"
 
 type ConnectionRequest struct {
-	SchemaVersion string `json:"schemaVersion"`
-	Action        string `json:"action"`
-	PeerAlias     string `json:"peerAlias"`
-	Address       string `json:"address,omitempty"`
-	Edge          string `json:"edge,omitempty"`
-	Fingerprint   string `json:"fingerprint,omitempty"`
-	RearmDistance int32  `json:"rearmDistance,omitempty"`
+	SchemaVersion string               `json:"schemaVersion"`
+	Action        string               `json:"action"`
+	PeerAlias     string               `json:"peerAlias"`
+	Address       string               `json:"address,omitempty"`
+	Edge          string               `json:"edge,omitempty"`
+	Fingerprint   string               `json:"fingerprint,omitempty"`
+	RearmDistance int32                `json:"rearmDistance,omitempty"`
+	Overlap       *control.EdgeOverlap `json:"overlap,omitempty"`
 }
 
 type ConnectionResult struct {
@@ -26,6 +28,8 @@ type ConnectionResult struct {
 	Profile           *truststore.ConnectionProfile `json:"profile,omitempty"`
 	WorkspaceEdge     string                        `json:"workspaceEdge,omitempty"`
 	VerticalAvailable bool                          `json:"verticalAvailable,omitempty"`
+	OverlapAvailable  bool                          `json:"overlapAvailable,omitempty"`
+	Overlap           *control.EdgeOverlap          `json:"overlap,omitempty"`
 }
 
 type connectionOperations interface {
@@ -39,7 +43,14 @@ func (request ConnectionRequest) Valid() bool {
 	if request.Action != "SET_REARM" && request.RearmDistance != 0 {
 		return false
 	}
+	if (request.Action == "SET_WORKSPACE_OVERLAP") != (request.Overlap != nil) {
+		return false
+	}
 	switch request.Action {
+	case "SHOW_WORKSPACE_OVERLAP":
+		return request.Address == "" && request.Edge == "" && validFingerprint(request.Fingerprint)
+	case "SET_WORKSPACE_OVERLAP":
+		return request.Address == "" && request.Edge == "" && validFingerprint(request.Fingerprint) && request.Overlap.Valid()
 	case "SET_REARM":
 		return request.Address == "" && request.Edge == "" && validFingerprint(request.Fingerprint) && truststore.ValidRearm(request.RearmDistance)
 	case "SHOW":
@@ -91,11 +102,15 @@ func (client *Client) Connection(ctx context.Context, request ConnectionRequest)
 		err = ErrProtocol
 	}
 	if err == nil && (result.VerticalAvailable || result.WorkspaceEdge != "") {
-		if (request.Action != "SHOW_WORKSPACE_LAYOUT" && request.Action != "SET_WORKSPACE_EDGE") ||
+		if (!request.workspaceOverlap() && request.Action != "SHOW_WORKSPACE_LAYOUT" && request.Action != "SET_WORKSPACE_EDGE") ||
 			(result.WorkspaceEdge != "" && (!result.VerticalAvailable || !truststore.ValidVerticalEdge(result.WorkspaceEdge))) ||
 			result.Status != "COMPLETED" {
 			err = ErrProtocol
 		}
+	}
+	if err == nil && (result.OverlapAvailable || result.Overlap != nil) &&
+		(!request.workspaceOverlap() || result.Status != "COMPLETED" || result.Overlap == nil || !result.Overlap.Valid()) {
+		err = ErrProtocol
 	}
 	if err == nil {
 		switch result.Status {
@@ -112,4 +127,8 @@ func (client *Client) Connection(ctx context.Context, request ConnectionRequest)
 		}
 	}
 	return result, err
+}
+
+func (request ConnectionRequest) workspaceOverlap() bool {
+	return request.Action == "SET_WORKSPACE_OVERLAP" || request.Action == "SHOW_WORKSPACE_OVERLAP"
 }

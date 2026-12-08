@@ -16,6 +16,8 @@ type WorkspacePeerInput struct {
 // Capabilities describe the implementation. Readiness is a recent observation,
 // never permission to start a session, move clipboard data or transfer updates.
 type WorkspacePeerFeatures struct {
+	OverlapAvailable  bool   `json:"overlapAvailable,omitempty"` // v4 only
+	EdgeProfile       string `json:"edgeProfile,omitempty"`      // v4 only
 	VerticalLayout    bool   `json:"verticalLayout,omitempty"`
 	Layout            string `json:"layout,omitempty"`
 	Placement         string `json:"placement,omitempty"`

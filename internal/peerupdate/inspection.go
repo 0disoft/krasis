@@ -3,16 +3,20 @@ package peerupdate
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/0disoft/krasis/internal/control"
 )
 
 // PeerCapabilities are additive hints in the authenticated management exchange.
 // Unknown fields and invalid optional values cannot break older negotiation.
 type PeerCapabilities struct {
-	Layout         string `json:"layout,omitempty"`
-	Placement      string `json:"placement,omitempty"`
-	VerticalLayout bool   `json:"verticalLayout,omitempty"`
-	ImageClipboard bool   `json:"imageClipboard,omitempty"`
-	ReleaseUpdates string `json:"releaseUpdates,omitempty"`
+	OverlapAvailable bool   `json:"overlapAvailable,omitempty"`
+	EdgeProfile      string `json:"edgeProfile,omitempty"`
+	Layout           string `json:"layout,omitempty"`
+	Placement        string `json:"placement,omitempty"`
+	VerticalLayout   bool   `json:"verticalLayout,omitempty"`
+	ImageClipboard   bool   `json:"imageClipboard,omitempty"`
+	ReleaseUpdates   string `json:"releaseUpdates,omitempty"`
 }
 
 func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
@@ -29,6 +33,13 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 	_ = json.Unmarshal(f["placement"], &placement)
 	if v.VerticalLayout && (placement == "HORIZONTAL" || placement == "TOP" || placement == "BOTTOM") {
 		v.Placement = placement
+	}
+	_ = json.Unmarshal(f["overlapAvailable"], &v.OverlapAvailable)
+	var edgeProfile string
+	if v.OverlapAvailable && json.Unmarshal(f["edgeProfile"], &edgeProfile) == nil {
+		if _, _, err := control.ParseEdgeProfile(edgeProfile); err == nil {
+			v.EdgeProfile = edgeProfile
+		}
 	}
 	if layout == "HORIZONTAL" {
 		v.Layout = layout

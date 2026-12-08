@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/peercredentials"
 	"github.com/0disoft/krasis/internal/securefs"
 )
@@ -40,30 +41,48 @@ func readVertical(directory *securefs.Directory, fingerprint string) (string, er
 	return "", errors.New("invalid vertical layout")
 }
 
-// WorkspacePlacement reports only this peer's app selection for the authenticated
-// status exchange. It does not confer any permission or start a connection.
-func (store *Store) WorkspacePlacement(fingerprint string) string {
+// WorkspaceLayoutHints reports preferences for this authenticated peer only.
+// A single read guard keeps the arrangement and segment snapshot consistent.
+func (store *Store) WorkspaceLayoutHints(fingerprint string) (placement, profile string) {
 	if store == nil || validateFingerprint(fingerprint) != nil {
-		return ""
+		return "", ""
 	}
 	document, directory, release, err := store.openReadLocked()
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer release()
 	for _, peer := range document.Peers {
-		if peer.Fingerprint == fingerprint && peer.RevokedAt == nil {
-			edge, err := readVertical(directory, fingerprint)
-			if err != nil {
-				return ""
-			}
-			if edge == "" {
-				return "HORIZONTAL"
-			}
-			return edge
+		if peer.Fingerprint != fingerprint || peer.RevokedAt != nil {
+			continue
 		}
+		edge, err := readVertical(directory, fingerprint)
+		if err != nil {
+			return "", ""
+		}
+		placement = edge
+		if edge == "" {
+			placement = "HORIZONTAL"
+		}
+		overlap, err := readOverlap(directory, fingerprint)
+		if err != nil || !overlap.Enabled() {
+			return placement, ""
+		}
+		if edge == "" {
+			connection, err := readConnection(directory, fingerprint)
+			if err != nil {
+				return placement, ""
+			}
+			edge = connection.Edge
+		}
+		return placement, overlap.Profile(control.ScreenEdge(edge))
 	}
-	return ""
+	return "", ""
+}
+
+func (store *Store) WorkspacePlacement(fingerprint string) string {
+	placement, _ := store.WorkspaceLayoutHints(fingerprint)
+	return placement
 }
 
 func (store *Store) SetWorkspaceVerticalEdge(alias, fingerprint, edge string) (ConnectionProfile, error) {

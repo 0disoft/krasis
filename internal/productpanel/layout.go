@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/truststore"
 )
@@ -80,10 +81,12 @@ func layoutPeerAlias(view View, fingerprint string) string {
 
 type LayoutSnapshot struct {
 	workspaceProtocol bool
-	VerticalAvailable bool   `json:"verticalAvailable,omitempty"`
-	Edge              string `json:"edge"`
-	Rearm             int32  `json:"rearm"`
-	Code              string `json:"code"`
+	OverlapAvailable  bool                 `json:"overlapAvailable,omitempty"`
+	Overlap           *control.EdgeOverlap `json:"overlap,omitempty"`
+	VerticalAvailable bool                 `json:"verticalAvailable,omitempty"`
+	Edge              string               `json:"edge"`
+	Rearm             int32                `json:"rearm"`
+	Code              string               `json:"code"`
 }
 
 func layoutFailure(code string) LayoutSnapshot {
@@ -109,7 +112,10 @@ func LayoutStatus(ctx context.Context, open func() (Client, error), fingerprint 
 	if !ok {
 		return layoutFailure("unavailable")
 	}
-	got, err := editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_LAYOUT", PeerAlias: alias, Fingerprint: fingerprint})
+	got, err := editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_OVERLAP", PeerAlias: alias, Fingerprint: fingerprint})
+	if errors.Is(err, localapi.ErrProtocol) {
+		got, err = editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_LAYOUT", PeerAlias: alias, Fingerprint: fingerprint})
+	}
 	extended := !errors.Is(err, localapi.ErrProtocol)
 	if !extended {
 		got, err = editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW", PeerAlias: alias})
@@ -132,20 +138,30 @@ func LayoutStatus(ctx context.Context, open func() (Client, error), fingerprint 
 }
 
 func LayoutSet(ctx context.Context, open func() (Client, error), fingerprint, edge string) LayoutSnapshot {
-	return writeLayout(ctx, open, fingerprint, edge, 0)
+	return writeLayout(ctx, open, fingerprint, edge, 0, nil)
 }
 
 func LayoutRearm(ctx context.Context, open func() (Client, error), fingerprint string, distance int32) LayoutSnapshot {
-	return writeLayout(ctx, open, fingerprint, "", distance)
+	return writeLayout(ctx, open, fingerprint, "", distance, nil)
 }
 
-func writeLayout(ctx context.Context, open func() (Client, error), fingerprint, edge string, distance int32) LayoutSnapshot {
+func LayoutOverlap(ctx context.Context, open func() (Client, error), fingerprint string, overlap control.EdgeOverlap) LayoutSnapshot {
+	return writeLayout(ctx, open, fingerprint, "", 0, &overlap)
+}
+
+func writeLayout(ctx context.Context, open func() (Client, error), fingerprint, edge string, distance int32, overlap *control.EdgeOverlap) LayoutSnapshot {
 	c, err := open()
 	if err != nil {
 		return layoutFailure("unavailable")
 	}
 	view := Execute(ctx, func() (Client, error) { return c, nil }, "refresh", "")
 	request, valid := layoutEditRequest(view, fingerprint, edge, distance)
+	if overlap != nil && overlap.Valid() {
+		if alias := layoutPeerAlias(view, fingerprint); alias != "" {
+			request = localapi.ConnectionRequest{Action: "SET_WORKSPACE_OVERLAP", PeerAlias: alias, Fingerprint: fingerprint, Overlap: overlap}
+			valid = true
+		}
+	}
 	if distance == 0 && truststore.ValidVerticalEdge(edge) {
 		if alias := layoutPeerAlias(view, fingerprint); alias != "" {
 			request = localapi.ConnectionRequest{PeerAlias: alias, Fingerprint: fingerprint, Action: "SET_WORKSPACE_EDGE", Edge: edge}
@@ -180,7 +196,7 @@ func writeLayout(ctx context.Context, open func() (Client, error), fingerprint, 
 		return layoutFailure("unavailable")
 	}
 	if got.Status != "COMPLETED" || got.Code != "connection_saved" || got.Profile == nil {
-		if got.Code == "vertical_layout_unavailable" {
+		if got.Code == "vertical_layout_unavailable" || got.Code == "overlap_unavailable" {
 			return layoutFailure(got.Code)
 		}
 		if got.Code == "connection_not_configured" {
@@ -188,7 +204,7 @@ func writeLayout(ctx context.Context, open func() (Client, error), fingerprint, 
 		}
 		return layoutFailure("rejected")
 	}
-	if request.Action == "SET_REARM" {
+	if request.Action == "SET_REARM" || request.Action == "SET_WORKSPACE_EDGE" {
 		return LayoutStatus(ctx, func() (Client, error) { return c, nil }, fingerprint)
 	}
 	return layoutSnapshot(got)
@@ -199,5 +215,5 @@ func layoutSnapshot(got localapi.ConnectionResult) LayoutSnapshot {
 	if got.VerticalAvailable && truststore.ValidVerticalEdge(got.WorkspaceEdge) {
 		edge = got.WorkspaceEdge
 	}
-	return LayoutSnapshot{Edge: edge, Rearm: got.Profile.Rearm(), Code: "ok", VerticalAvailable: got.VerticalAvailable}
+	return LayoutSnapshot{Edge: edge, Rearm: got.Profile.Rearm(), Code: "ok", VerticalAvailable: got.VerticalAvailable, OverlapAvailable: got.OverlapAvailable, Overlap: got.Overlap}
 }

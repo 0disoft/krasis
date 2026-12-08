@@ -15,7 +15,8 @@ export function createLayoutController(bridge, operation, { currentPeer, canChan
       if (currentPeer() !== peer) return;
       if (next.code === 'ok' || next.code === 'unconfigured') {
         acceptedPeer = peer;
-        accepted = {edge:next.edge, rearm:next.rearm, ...(next.verticalAvailable === true ? {verticalAvailable:true} : {})};
+        accepted = {edge:next.edge, rearm:next.rearm, ...(next.verticalAvailable === true ? {verticalAvailable:true} : {}),
+          ...(next.overlapAvailable === true ? {overlapAvailable:true} : {}), ...(next.overlap ? {overlap:next.overlap} : {})};
       }
       const layout = acceptedPeer === peer ? accepted : {edge:null, rearm:null};
       apply({...layout, code:next.code}, peer);
@@ -25,5 +26,6 @@ export function createLayoutController(bridge, operation, { currentPeer, canChan
     status: peer => run('status', peer),
     set: (peer, edge) => run('set', peer, edge),
     rearm: (peer, distance) => run('rearm', peer, distance),
+    overlap: (peer, value) => run('overlap', peer, value),
   });
 }

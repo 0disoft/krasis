@@ -59,6 +59,7 @@ type BoundaryConfig struct {
 	ActivationGap int32
 	RearmDistance int32
 	AvoidCorners  bool
+	EdgeSpan      EdgeSpan
 }
 
 type BoundaryIntent struct {
@@ -85,6 +86,12 @@ func (config BoundaryConfig) AxisBounds() (origin, extent int32) {
 func NewBoundaryDetector(config BoundaryConfig) (*BoundaryDetector, error) {
 	if !config.Edge.Valid() {
 		return nil, fmt.Errorf("%w: unsupported edge", ErrInvalidBoundaryConfig)
+	}
+	if config.EdgeSpan != (EdgeSpan{}) {
+		_, span := config.Edge.Axis(config.ScreenWidth, config.ScreenHeight)
+		if _, _, ok := config.EdgeSpan.PixelBounds(span); !ok {
+			return nil, fmt.Errorf("%w: unsupported edge segment", ErrInvalidBoundaryConfig)
+		}
 	}
 	origin, extent := config.AxisBounds()
 	if extent <= 1 {
@@ -131,18 +138,31 @@ func (detector *BoundaryDetector) observe(action InputAction, pointerX int32, he
 	}
 	delta, _ := detector.config.Edge.Axis(action.DeltaX, action.DeltaY)
 	detector.rearm(pointerX)
-	if !detector.armed || detector.pressed.Count() != 0 || !detector.reached(pointerX, delta) || !detector.config.AllowsEntryHeight(height) {
+	if !detector.armed || detector.pressed.Count() != 0 || !detector.reached(pointerX, delta) {
+		return BoundaryIntent{}, false, nil
+	}
+	height, allowed := detector.config.entryHeight(height)
+	if !allowed {
 		return BoundaryIntent{}, false, nil
 	}
 	detector.armed = false
-	return BoundaryIntent{Edge: detector.config.Edge, X: pointerX}, true, nil
+	return BoundaryIntent{Edge: detector.config.Edge, X: pointerX, Height: height}, true, nil
 }
 
 // Keep the outer two percent of the edge available to the local desktop.
 // A source without an along-edge coordinate retains its existing behavior.
 func (config BoundaryConfig) AllowsEntryHeight(height EdgeHeight) bool {
+	_, ok := config.entryHeight(height)
+	return ok
+}
+
+func (config BoundaryConfig) entryHeight(height EdgeHeight) (EdgeHeight, bool) {
+	if config.EdgeSpan != (EdgeSpan{}) {
+		_, span := config.Edge.Axis(config.ScreenWidth, config.ScreenHeight)
+		return config.EdgeSpan.Capture(height, span)
+	}
 	const margin = EdgeHeight(edgeHeightScale / 50)
-	return !config.AvoidCorners || height == 0 || (height > margin && height <= EdgeHeight(edgeHeightScale+1)-margin)
+	return height, !config.AvoidCorners || height == 0 || (height > margin && height <= EdgeHeight(edgeHeightScale+1)-margin)
 }
 
 func (detector *BoundaryDetector) Armed() bool {

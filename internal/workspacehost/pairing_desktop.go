@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/productpanel"
 )
@@ -79,6 +80,16 @@ func (s *WorkspaceService) LayoutSet(fingerprint, edge string) productpanel.Layo
 func (s *WorkspaceService) LayoutRearm(fingerprint string, distance int32) productpanel.LayoutSnapshot {
 	return s.layout(func(ctx context.Context) productpanel.LayoutSnapshot {
 		return productpanel.LayoutRearm(ctx, s.open, fingerprint, distance)
+	})
+}
+
+func (s *WorkspaceService) LayoutOverlap(fingerprint string, localStart, localEnd, remoteStart, remoteEnd int32) productpanel.LayoutSnapshot {
+	overlap := control.EdgeOverlap{
+		Local:  control.EdgeSpan{Start: localStart, End: localEnd},
+		Remote: control.EdgeSpan{Start: remoteStart, End: remoteEnd},
+	}
+	return s.layout(func(ctx context.Context) productpanel.LayoutSnapshot {
+		return productpanel.LayoutOverlap(ctx, s.open, fingerprint, overlap)
 	})
 }
 

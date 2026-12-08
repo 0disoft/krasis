@@ -39,6 +39,8 @@ type BridgeSnapshot struct {
 }
 
 type BridgePeer struct {
+	OverlapAvailable    bool   `json:"overlapAvailable,omitempty"`
+	EdgeProfile         string `json:"edgeProfile,omitempty"`
 	VerticalLayout      bool   `json:"verticalLayout,omitempty"`
 	AllowInboundControl bool   `json:"allowInboundControl,omitempty"`
 	Alias               string `json:"alias"`
@@ -173,6 +175,7 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 				if f := input.Features; f != nil {
 					p.Layout, p.ImageClipboard, p.ReleaseUpdates = f.Layout, f.ImageClipboard, f.ReleaseUpdates
 					p.VerticalLayout, p.Placement = f.VerticalLayout, f.Placement
+					p.OverlapAvailable, p.EdgeProfile = f.OverlapAvailable, f.EdgeProfile
 					p.ClipboardReady, p.PeerUpdateAllowed = f.ClipboardReady, f.PeerUpdateAllowed
 				}
 			}
@@ -222,6 +225,10 @@ func (c *bridgeClient) Trust(ctx context.Context) (localapi.Trust, error) {
 func (c *bridgeClient) Status(ctx context.Context) (localapi.Status, error) {
 	status := c.Client.Status
 	if workspace, ok := c.Client.(interface {
+		WorkspaceStatusV4(context.Context) (localapi.Status, error)
+	}); ok {
+		status = workspace.WorkspaceStatusV4
+	} else if workspace, ok := c.Client.(interface {
 		WorkspaceStatusV3(context.Context) (localapi.Status, error)
 	}); ok {
 		status = workspace.WorkspaceStatusV3

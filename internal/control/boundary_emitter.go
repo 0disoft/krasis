@@ -51,7 +51,6 @@ func (emitter *BoundaryIntentEmitter) ObserveHeight(action InputAction, pointerX
 	}
 	// Preserve the local monotonic decision time before the consumer can run.
 	intent.DecidedAt = time.Now()
-	intent.Height = height
 	select {
 	case emitter.intents <- intent:
 		if emitter.observer != nil {

@@ -29,6 +29,7 @@ import (
 type productConnection struct {
 	profile  truststore.ConnectionProfile
 	edge     control.ScreenEdge
+	overlap  control.EdgeOverlap
 	peer     transport.AuthenticatedPeerContext
 	tls      *tls.Config
 	deadline time.Time
@@ -40,13 +41,18 @@ func prepareProductConnection(identities *productidentity.Store, trust *truststo
 	return prepareProductConnectionMode(identities, trust, alias, false, selected...)
 }
 
-func prepareProductConnectionMode(identities *productidentity.Store, trust *truststore.Store, alias string, vertical bool, selected ...string) (productConnection, error) {
+func prepareProductConnectionMode(identities *productidentity.Store, trust *truststore.Store, alias string, workspace bool, selected ...string) (productConnection, error) {
 	var profile truststore.ConnectionProfile
 	var record truststore.PeerRecord
 	var extra string
 	var err error
-	if vertical {
-		profile, record, extra, err = trust.WorkspaceConnection(alias)
+	var overlap control.EdgeOverlap
+	if workspace {
+		available := verticalLayoutSupported()
+		profile, record, extra, overlap, err = trust.WorkspaceConnectionOverlap(alias, available)
+		if err == nil && overlap.Enabled() && !available {
+			err = control.ErrInvalidBoundaryConfig
+		}
 	} else {
 		profile, record, err = trust.ConnectionWithPeer(alias)
 	}
@@ -105,7 +111,7 @@ func prepareProductConnectionMode(identities *productidentity.Store, trust *trus
 	if extra != "" {
 		edge = control.ScreenEdge(extra)
 	}
-	return productConnection{profile: profile, edge: edge, peer: peer, tls: config, anchor: leaf, localKey: localKey}, nil
+	return productConnection{profile: profile, edge: edge, overlap: overlap, peer: peer, tls: config, anchor: leaf, localKey: localKey}, nil
 }
 
 func productRunner(identities *productidentity.Store, trust *truststore.Store, log *productlog.Logger, auxiliary ...func(context.Context, string, productConnection)) SessionRunner {
@@ -123,7 +129,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 	})
 	profiles.ObserveSlowServiceACK(sampleTrace)
 	return func(parent context.Context, alias string, observer agent.SupervisorObserver) (err error) {
-		prepared, err := prepareProductConnectionMode(identities, trust, alias, verticalLayoutSupported(), localapi.PeerFingerprint(parent))
+		prepared, err := prepareProductConnectionMode(identities, trust, alias, true, localapi.PeerFingerprint(parent))
 		if err != nil {
 			return err
 		}
@@ -132,7 +138,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if reporter, ok := observer.(interface{ ObserveInputPermission(string, bool) }); ok {
 			permission = func(waiting bool) { reporter.ObserveInputPermission(fingerprint, waiting) }
 		}
-		pointer, err := wininput.OpenWaylandPointer(parent, prepared.edge, prepared.profile.Rearm(), permission)
+		pointer, err := wininput.OpenWaylandPointer(parent, prepared.edge, prepared.profile.Rearm(), permission, prepared.overlap.Local)
 		if err != nil {
 			return err
 		}
@@ -219,6 +225,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if err != nil {
 			return err
 		}
+		input.SetReturnEdgeSpan(prepared.overlap.Local)
+		if receiver != nil {
+			receiver.SetReturnEdgeSpan(prepared.overlap.Local)
+		}
 		protectedActive := func(context.Context) (bool, error) { return false, nil }
 		if reporter, ok := observer.(interface{ ObserveInputBackend(bool) }); ok {
 			reporter.ObserveInputBackend(worker != nil)
@@ -250,9 +260,16 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			start(ctx, alias, prepared)
 		}
 		sessionTLS := prepared.tls
-		if prepared.edge.Vertical() {
+		if prepared.overlap.Enabled() || prepared.edge.Vertical() {
 			sessionTLS = sessionTLS.Clone()
-			transport.EnableVerticalLayout(sessionTLS, prepared.edge, prepared.peer.Role == transport.AuthenticatedPeerConnector)
+			listener := prepared.peer.Role == transport.AuthenticatedPeerConnector
+			if prepared.overlap.Enabled() {
+				if err := transport.EnableEdgeOverlap(sessionTLS, prepared.edge, prepared.overlap, listener); err != nil {
+					return err
+				}
+			} else {
+				transport.EnableVerticalLayout(sessionTLS, prepared.edge, listener)
+			}
 		}
 		var source agent.ConnectionSource
 		if prepared.peer.Role == transport.AuthenticatedPeerConnector {
@@ -335,7 +352,8 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}()
 		defer func() { cancel(); <-protectedDone }()
-		config := agent.DefaultConfig(control.BoundaryConfig{Edge: prepared.edge, ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, ScreenTop: diagnostics.Display.Top, ScreenHeight: diagnostics.Display.Height, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true})
+		config := agent.DefaultConfig(control.BoundaryConfig{Edge: prepared.edge, ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, ScreenTop: diagnostics.Display.Top, ScreenHeight: diagnostics.Display.Height, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true, EdgeSpan: prepared.overlap.Local})
+		config.EdgeOverlap = prepared.overlap
 		physicalWidth, physicalHeight, awareness := uint32(diagnostics.Display.Width), uint32(diagnostics.Display.Height), int32(0)
 		if pointer == nil {
 			physicalWidth, physicalHeight, awareness = wininput.DisplayCoordinates()

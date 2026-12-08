@@ -229,6 +229,7 @@ type ReturnBoundaryPort interface {
 }
 
 type LeaseResponder struct {
+	EdgeOverlap control.EdgeOverlap
 	Preparation func(context.Context, time.Time)
 	Cursor      ReturnCursorPresentation
 	Coordinator *SessionWriteCoordinator
@@ -265,6 +266,10 @@ func (responder *LeaseResponder) HandleLeaseRequest(
 	}
 	if command.Kind != transport.ControlLeaseRequest {
 		return errors.New("lease responder requires a lease request")
+	}
+	height, ok := responder.EdgeOverlap.FromRemote(command.Height)
+	if !ok {
+		return control.ErrInvalidBoundaryConfig
 	}
 	requestStarted := time.Now()
 	ctx = handoff.Begin(ctx, "receiver", command.SessionID, command.Epoch, requestStarted)
@@ -340,7 +345,7 @@ func (responder *LeaseResponder) HandleLeaseRequest(
 		started = time.Now()
 		stage = "entry"
 		entryCtx, completeEntry := handoff.Entry(ctx)
-		entryErr := responder.Entry.PrepareEntry(control.WithEdgeHeight(entryCtx, command.Height), command.Edge)
+		entryErr := responder.Entry.PrepareEntry(control.WithEdgeHeight(entryCtx, height), command.Edge)
 		completeEntry(entryErr)
 		handoff.Record(ctx, handoff.EntryPrepare, time.Since(started))
 		if err := entryErr; err != nil {

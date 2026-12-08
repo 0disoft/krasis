@@ -55,8 +55,9 @@ func (m *Manager) info(peer string) PeerInfo {
 	case "linux", "windows":
 		info.Features.Layout = "HORIZONTAL"
 		info.Features.VerticalLayout = m.VerticalLayout
-		if info.Features.VerticalLayout && m.PlacementHint != nil {
-			info.Features.Placement = m.PlacementHint(peer)
+		if info.Features.VerticalLayout && m.WorkspaceLayoutHints != nil {
+			info.Features.OverlapAvailable = true
+			info.Features.Placement, info.Features.EdgeProfile = m.WorkspaceLayoutHints(peer)
 		}
 		info.Features.ImageClipboard = true
 	}
