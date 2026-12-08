@@ -1,20 +1,31 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { matchingOverlap, overlapNotice, parseEdgeProfile, validOverlap } from './edge-overlap.js';
+import { overlapNotice, parseEdgeProfile, peerOverlapSuggestion, validOverlap } from './edge-overlap.js';
 import { createLayoutBridge } from './layout-bridge.js';
 
 const partial = {local:{start:12,end:70}, remote:{start:35,end:95}};
 const peer = {platform:'ubuntu',overlapAvailable:true,edgeProfile:'LEFT:35:95:12:70'};
 
-test('notice distinguishes saved match, reversed edge, mismatched ranges, missing data, and legacy', () => {
-  assert.deepEqual(matchingOverlap('RIGHT', peer), partial);
+test('peer suggestion reverses the position and ranges for each supported edge', () => {
+  for (const [remote, local] of [['LEFT','RIGHT'], ['RIGHT','LEFT'], ['TOP','BOTTOM'], ['BOTTOM','TOP']]) {
+    assert.deepEqual(peerOverlapSuggestion({...peer, edgeProfile:`${remote}:35:95:12:70`}), {edge:local, overlap:partial});
+  }
+  assert.equal(peerOverlapSuggestion({...peer, overlapAvailable:false}), null);
+  assert.equal(peerOverlapSuggestion({...peer, edgeProfile:'LEFT:35:96:3:7'}), null);
+  assert.equal(peerOverlapSuggestion(undefined), null);
+});
+
+test('notice distinguishes mismatched directions and ranges from missing or unsupported peer data', () => {
   assert.equal(overlapNotice('RIGHT', partial, peer), '');
-  assert.equal(overlapNotice('BOTTOM', partial, peer), 'overlap_mismatch');
+  assert.equal(overlapNotice('BOTTOM', partial, peer), 'overlap_direction_mismatch');
+  assert.equal(overlapNotice('LEFT', null, peer), 'overlap_direction_mismatch');
   assert.equal(overlapNotice('RIGHT', partial, {...peer,edgeProfile:'LEFT:35:96:12:70'}), 'overlap_mismatch');
   assert.equal(overlapNotice('RIGHT', null, peer), 'overlap_mismatch');
+  assert.equal(overlapNotice('RIGHT', partial, {...peer,edgeProfile:undefined}), 'overlap_peer_segment_unavailable');
   assert.equal(overlapNotice('RIGHT', partial, {platform:'ubuntu'}), 'overlap_peer_unsupported');
   assert.equal(overlapNotice('RIGHT', partial, {}), 'overlap_waiting_peer');
   assert.equal(overlapNotice('RIGHT', null, {platform:'ubuntu'}), '');
+  assert.equal(overlapNotice('RIGHT', null, {...peer,overlapAvailable:false}), '');
   assert.equal(parseEdgeProfile('LEFT:00:40:35:95'), null);
   assert.equal(parseEdgeProfile('LEFT:12:70:35:99'), null);
 });

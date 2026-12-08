@@ -16,20 +16,24 @@ export function parseEdgeProfile(raw) {
   return validOverlap(value) ? value : null;
 }
 
-export function matchingOverlap(edge, peer) {
-  const theirs = parseEdgeProfile(peer?.edgeProfile);
-  if (!theirs || !Object.hasOwn(oppositeEdge, edge) || oppositeEdge[edge] !== theirs.edge) return null;
-  return { local:theirs.remote, remote:theirs.local };
+export function peerOverlapSuggestion(peer) {
+  if (peer?.overlapAvailable !== true) return null;
+  const theirs = parseEdgeProfile(peer.edgeProfile);
+  if (!theirs) return null;
+  return { edge:oppositeEdge[theirs.edge], overlap:{ local:theirs.remote, remote:theirs.local } };
 }
 
 export function overlapNotice(edge, saved, peer) {
   const local = validOverlap(saved);
-  if (!local && !parseEdgeProfile(peer?.edgeProfile)) return '';
+  const suggestion = peerOverlapSuggestion(peer);
+  if (!local && !suggestion) return '';
   if (!Object.hasOwn(oppositeEdge, edge)) return '';
   if (!peer?.platform && !peer?.overlapAvailable) return 'overlap_waiting_peer';
   if (!peer.overlapAvailable) return 'overlap_peer_unsupported';
-  const mirror = matchingOverlap(edge, peer);
-  if (!local || !mirror ||
+  if (!suggestion) return 'overlap_peer_segment_unavailable';
+  if (suggestion.edge !== edge) return 'overlap_direction_mismatch';
+  const mirror = suggestion.overlap;
+  if (!local ||
       mirror.local.start !== saved.local.start || mirror.local.end !== saved.local.end ||
       mirror.remote.start !== saved.remote.start || mirror.remote.end !== saved.remote.end) return 'overlap_mismatch';
   return '';

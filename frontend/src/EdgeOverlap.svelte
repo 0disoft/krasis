@@ -1,20 +1,21 @@
 <script>
   import { untrack } from 'svelte';
-  import { matchingOverlap, validOverlap } from './edge-overlap.js';
+  import { peerOverlapSuggestion, validOverlap } from './edge-overlap.js';
 
-  let { edge, peer, saved, disabled, available, t, save } = $props();
+  let { edge, peer, saved, disabled, available, t, save, setEdge } = $props();
+  const directionLabels = {LEFT:'left', RIGHT:'right', TOP:'above', BOTTOM:'below'};
   const initial = untrack(() => validOverlap(saved) ? saved : { local:{start:15, end:85}, remote:{start:20, end:90} });
   let localStart = $state(initial.local.start);
   let localEnd = $state(initial.local.end);
   let remoteStart = $state(initial.remote.start);
   let remoteEnd = $state(initial.remote.end);
   const draft = $derived({local:{start:localStart, end:localEnd}, remote:{start:remoteStart, end:remoteEnd}});
-  const mirror = $derived(matchingOverlap(edge, peer));
+  const suggestion = $derived(peerOverlapSuggestion(peer));
   const vertical = $derived(edge === 'TOP' || edge === 'BOTTOM');
   function usePeer() {
-    if (!mirror) return;
-    ({ start:localStart, end:localEnd } = mirror.local);
-    ({ start:remoteStart, end:remoteEnd } = mirror.remote);
+    if (suggestion?.edge !== edge) return;
+    ({ start:localStart, end:localEnd } = suggestion.overlap.local);
+    ({ start:remoteStart, end:remoteEnd } = suggestion.overlap.remote);
   }
 </script>
 
@@ -35,7 +36,13 @@
   <div class="overlap-actions">
     {#if available}
       <button type="button" disabled={!validOverlap(draft)} onclick={() => save(draft)}>{t('overlap_save')}</button>
-      {#if mirror}<button type="button" onclick={usePeer}>{t('overlap_match_peer')}</button>{/if}
+      {#if suggestion?.edge === edge}
+        <button type="button" onclick={usePeer}>{t('overlap_match_peer')}</button>
+      {:else if suggestion}
+        <button type="button" onclick={() => setEdge(suggestion.edge)}>
+          {t('overlap_set_direction').replace('{direction}', t(directionLabels[suggestion.edge]))}
+        </button>
+      {/if}
     {/if}
     {#if validOverlap(saved)}<button type="button" onclick={() => save(null)}>{t('overlap_full')}</button>{/if}
   </div>
