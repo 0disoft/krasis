@@ -18,14 +18,15 @@ import (
 )
 
 type portalFixture struct {
-	conn           *dbus.Conn
-	files          map[string]dbus.UnixFD
-	onSelect       func(options) *dbus.Error
-	onRequest      func(options)
-	startResult    func() (uint32, options)
-	onSetSelection func() *dbus.Error
-	selectionWrite dbus.UnixFD
-	writeDone      chan bool
+	conn               *dbus.Conn
+	files              map[string]dbus.UnixFD
+	onSelect           func(options) *dbus.Error
+	onClipboardRequest func() *dbus.Error
+	onRequest          func(options)
+	startResult        func() (uint32, options)
+	onSetSelection     func() *dbus.Error
+	selectionWrite     dbus.UnixFD
+	writeDone          chan bool
 }
 
 const fixtureSession = dbus.ObjectPath("/org/freedesktop/portal/desktop/session/krasis/test")
@@ -70,7 +71,12 @@ func (f *portalFixture) Start(path dbus.ObjectPath, parent string, opts options)
 	}
 	return f.reply("start", clipboardGrant(""))
 }
-func (f *portalFixture) RequestClipboard(path dbus.ObjectPath, opts options) *dbus.Error { return nil }
+func (f *portalFixture) RequestClipboard(path dbus.ObjectPath, opts options) *dbus.Error {
+	if f.onClipboardRequest != nil {
+		return f.onClipboardRequest()
+	}
+	return nil
+}
 func (f *portalFixture) SelectionRead(path dbus.ObjectPath, mime string) (dbus.UnixFD, *dbus.Error) {
 	fd, ok := f.files[mime]
 	if !ok {
@@ -89,7 +95,19 @@ func newPortalFixture(t *testing.T, version uint32, f *portalFixture) context.Co
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 8*time.Second)
 	t.Cleanup(stop)
-	cmd := exec.CommandContext(ctx, daemon, "--session", "--nofork", "--print-address=1")
+	config := filepath.Join(t.TempDir(), "test-bus.conf")
+	if err := os.WriteFile(config, []byte(`<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <policy context="default">
+    <allow send_destination="*"/>
+    <allow receive_sender="*"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, daemon, "--config-file="+config, "--nofork", "--print-address=1")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +121,12 @@ func newPortalFixture(t *testing.T, version uint32, f *portalFixture) context.Co
 		t.Fatal(err)
 	}
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", address[:len(address)-1])
+	publishPortalFixture(t, version, f)
+	return ctx
+}
+
+func publishPortalFixture(t *testing.T, version uint32, f *portalFixture) {
+	t.Helper()
 	bus, err := dbus.ConnectSessionBus()
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +146,6 @@ func newPortalFixture(t *testing.T, version uint32, f *portalFixture) context.Co
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return ctx
 }
 
 func clipboardGrant(token string) options {

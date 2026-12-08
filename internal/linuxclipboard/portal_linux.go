@@ -31,8 +31,11 @@ const clip = "org.freedesktop.portal.Clipboard."
 
 type options = map[string]dbus.Variant
 
-// One permission prompt per peer selection. Closing or denying it requires an
-// explicit off/on before another prompt; revocation closes the bus connection.
+var errPortalSessionLost = errors.New("clipboard portal session lost")
+
+// A selected peer owns at most one clipboard session. Recover terminal
+// transport failures while that peer remains selected. A denied, cancelled or
+// expired permission request requires an explicit off/on before retrying.
 func RunWayland(ctx context.Context, dir, root string, report func(error)) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
@@ -40,7 +43,7 @@ func RunWayland(ctx context.Context, dir, root string, report func(error)) {
 	retire := func() {}
 	defer func() { retire() }()
 	for {
-		selected := ""
+		selected := peer
 		client, err := localapi.OpenClient(dir)
 		if err == nil {
 			query, cancel := context.WithTimeout(ctx, time.Second)
@@ -71,12 +74,40 @@ func startPortalWorker(parent context.Context, dir, root, peer string, report fu
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		err := servePortal(ctx, dir, root, peer, report)
-		if err != nil && ctx.Err() == nil && report != nil {
-			report(err)
-		}
+		supervisePortal(ctx, func(ctx context.Context) error {
+			return servePortal(ctx, dir, root, peer, report)
+		}, report)
 	}()
 	return func() { cancel(); <-done }
+}
+
+func supervisePortal(ctx context.Context, run func(context.Context) error, report func(error)) {
+	const maxDelay = 16 * time.Second
+	delay := time.Second
+	for ctx.Err() == nil {
+		started := time.Now()
+		err := run(ctx)
+		if ctx.Err() != nil || err == nil {
+			return
+		}
+		if report != nil {
+			report(err)
+		}
+		if !errors.Is(err, errPortalSessionLost) {
+			return
+		}
+		if time.Since(started) >= maxDelay {
+			delay = time.Second
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		delay = min(2*delay, maxDelay)
+	}
 }
 
 type portalClipboard struct {
@@ -118,16 +149,16 @@ func servePortal(ctx context.Context, dir, root, peer string, report func(error)
 		}
 		select {
 		case <-p.ctx.Done():
-			return errors.New("clipboard portal session closed")
+			return errPortalSessionLost
 		case <-timer.C:
 		}
 	}
 }
 
 func openPortal(ctx context.Context, root string, report func(error)) (*portalClipboard, error) {
-	bus, err := dbus.ConnectSessionBus()
+	bus, err := dbus.ConnectSessionBus(dbus.WithContext(ctx))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: could not connect to the desktop bus", errPortalSessionLost)
 	}
 	lifetime, cancel := context.WithCancel(ctx)
 	p := &portalClipboard{bus: bus, signals: make(chan *dbus.Signal, 64), ctx: lifetime, cancel: cancel, slots: make(chan struct{}, 4)}
@@ -137,20 +168,28 @@ func openPortal(ctx context.Context, root string, report func(error)) (*portalCl
 			p.close()
 		}
 	}()
-	if err = bus.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.GetNameOwner", 0, desktop).Store(&p.owner); err != nil {
+	setup, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	bus.Signal(p.signals)
+	if err = bus.AddMatchSignalContext(setup, dbus.WithMatchSender("org.freedesktop.DBus"),
+		dbus.WithMatchInterface("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, desktop)); err != nil {
+		return nil, fmt.Errorf("%w: could not watch the desktop portal", errPortalSessionLost)
+	}
+	if err = p.findPortalOwner(setup); err != nil {
 		return nil, err
 	}
+
 	p.obj = bus.Object(p.owner, portalPath)
-	bus.Signal(p.signals)
 	for _, iface := range []string{"org.freedesktop.portal.Request", "org.freedesktop.portal.Session", "org.freedesktop.portal.Clipboard"} {
-		if err = bus.AddMatchSignalContext(ctx, dbus.WithMatchSender(p.owner), dbus.WithMatchInterface(iface)); err != nil {
-			return nil, err
+		if err = bus.AddMatchSignalContext(setup, dbus.WithMatchSender(p.owner), dbus.WithMatchInterface(iface)); err != nil {
+			return nil, fmt.Errorf("%w: could not watch the clipboard session", errPortalSessionLost)
 		}
 	}
-	setup, stop := context.WithTimeout(ctx, 2*time.Minute)
-	defer stop()
-	values, err := p.request(setup, rd+"CreateSession", options{"session_handle_token": dbus.MakeVariant("krasisclip")})
+	values, err := p.request(setup, rd+"CreateSession", options{"session_handle_token": dbus.MakeVariant("krasisclip_" + rand.Text())})
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%w: clipboard session creation timed out", errPortalSessionLost)
+		}
 		return nil, err
 	}
 	handle, ok := values["session_handle"].Value().(string)
@@ -162,6 +201,13 @@ func openPortal(ctx context.Context, root string, report func(error)) (*portalCl
 	p.session = dbus.ObjectPath(handle)
 	if !p.session.IsValid() || !strings.HasPrefix(handle, string(portalPath)+"/session/") {
 		return nil, errors.New("invalid portal session")
+	}
+	// Check clipboard availability before taking the single-use restore token.
+	if err = p.obj.CallWithContext(setup, clip+"RequestClipboard", 0, p.session, options{}).Err; err != nil {
+		if portalTransportError(err) || errors.Is(err, context.DeadlineExceeded) || portalInvalidState(err) {
+			return nil, fmt.Errorf("%w: clipboard interface unavailable", errPortalSessionLost)
+		}
+		return nil, errors.New("desktop portal did not accept clipboard-only access")
 	}
 	selectOptions := options{"types": dbus.MakeVariant(uint32(0))}
 	var store *securefs.Directory
@@ -183,7 +229,7 @@ func openPortal(ctx context.Context, root string, report func(error)) (*portalCl
 			}
 		}
 	}
-	values, err = p.startClipboardSession(setup, selectOptions)
+	values, err = p.startClipboardSession(setup, ctx, selectOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +245,50 @@ func openPortal(ctx context.Context, root string, report func(error)) (*portalCl
 	success = true
 	return p, nil
 }
+
+func (p *portalClipboard) findPortalOwner(ctx context.Context) error {
+	const getOwner = "org.freedesktop.DBus.GetNameOwner"
+	bus := p.bus.BusObject()
+	err := bus.CallWithContext(ctx, getOwner, 0, desktop).Store(&p.owner)
+	if dbusErr, ok := errors.AsType[dbus.Error](err); ok && dbusErr.Name == "org.freedesktop.DBus.Error.NameHasNoOwner" {
+		// Use normal D-Bus activation when the desktop portal is absent.
+		err = bus.CallWithContext(ctx, "org.freedesktop.DBus.StartServiceByName", 0, desktop, uint32(0)).Err
+		if err == nil {
+			err = bus.CallWithContext(ctx, getOwner, 0, desktop).Store(&p.owner)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("%w: desktop portal unavailable", errPortalSessionLost)
+	}
+	return nil
+}
+
+func portalTransportError(err error) bool {
+	if errors.Is(err, dbus.ErrClosed) {
+		return true
+	}
+	dbusErr, ok := errors.AsType[dbus.Error](err)
+	if !ok {
+		return false
+	}
+	switch dbusErr.Name {
+	case "org.freedesktop.DBus.Error.NameHasNoOwner", "org.freedesktop.DBus.Error.ServiceUnknown",
+		"org.freedesktop.DBus.Error.Disconnected", "org.freedesktop.DBus.Error.NoReply":
+		return true
+	}
+	return false
+}
+
+func portalInvalidState(err error) bool {
+	dbusErr, ok := errors.AsType[dbus.Error](err)
+	return ok && dbusErr.Name == "org.freedesktop.portal.Error.Failed" && len(dbusErr.Body) == 1 && dbusErr.Body[0] == "Invalid state"
+}
+
+func (p *portalClipboard) ownerLost(s *dbus.Signal) bool {
+	return s.Sender == "org.freedesktop.DBus" && s.Name == "org.freedesktop.DBus.NameOwnerChanged" &&
+		len(s.Body) == 3 && s.Body[0] == desktop && s.Body[1] == p.owner && s.Body[2] != p.owner
+}
+
 func (p *portalClipboard) remoteDesktopVersion(ctx context.Context) (uint32, error) {
 	var v dbus.Variant
 	if err := p.obj.CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, remoteDesktop, "version").Store(&v); err != nil {
@@ -208,16 +298,21 @@ func (p *portalClipboard) remoteDesktopVersion(ctx context.Context) (uint32, err
 	return version, nil
 }
 
-func (p *portalClipboard) startClipboardSession(ctx context.Context, selectOptions options) (options, error) {
-	if _, err := p.request(ctx, rd+"SelectDevices", selectOptions, p.session); err != nil {
+func (p *portalClipboard) startClipboardSession(setup, ctx context.Context, selectOptions options) (options, error) {
+	if _, err := p.request(setup, rd+"SelectDevices", selectOptions, p.session); err != nil {
 		// Do not propagate a portal error that might quote the restore token.
+		if errors.Is(err, errPortalSessionLost) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%w: device selection interrupted", errPortalSessionLost)
+		}
 		return nil, errors.New("could not request clipboard-only portal access")
 	}
-	if err := p.obj.CallWithContext(ctx, clip+"RequestClipboard", 0, p.session, options{}).Err; err != nil {
-		return nil, errors.New("desktop portal did not accept clipboard-only access")
-	}
-	values, err := p.request(ctx, rd+"Start", nil, p.session, "")
+	approval, stop := context.WithTimeout(ctx, 2*time.Minute)
+	defer stop()
+	values, err := p.request(approval, rd+"Start", nil, p.session, "")
 	if err != nil {
+		if errors.Is(err, errPortalSessionLost) {
+			return nil, err
+		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, errors.New("clipboard permission timed out; desktop may not support clipboard-only approval")
 		}
@@ -250,21 +345,31 @@ func (p *portalClipboard) request(ctx context.Context, method string, opts optio
 	args = append(args, requestOptions)
 	var path dbus.ObjectPath
 	if err := p.obj.CallWithContext(ctx, method, 0, args...).Store(&path); err != nil {
+		if portalTransportError(err) {
+			return nil, errPortalSessionLost
+		}
 		return nil, err
 	}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
+		case <-p.bus.Context().Done():
+			return nil, errPortalSessionLost
 		case s := <-p.signals:
-			if s == nil {
-				return nil, errors.New("portal disconnected")
+			if s == nil || p.ownerLost(s) {
+				return nil, errPortalSessionLost
 			}
 			if s.Sender != p.owner || s.Path != path || s.Name != "org.freedesktop.portal.Request.Response" || len(s.Body) != 2 {
 				continue
 			}
 			code, ok := s.Body[0].(uint32)
 			values, valid := s.Body[1].(options)
+			// Creation and device selection do not ask for user consent. A
+			// backend failure here can recover without repeating a prompt.
+			if ok && code == 2 && method != rd+"Start" {
+				return nil, errPortalSessionLost
+			}
 			if !ok || !valid || code != 0 {
 				return nil, fmt.Errorf("portal request %s declined (%d)", method, code)
 			}
@@ -285,8 +390,10 @@ func (p *portalClipboard) listen() {
 		select {
 		case <-p.ctx.Done():
 			return
+		case <-p.bus.Context().Done():
+			return
 		case s := <-p.signals:
-			if s == nil {
+			if s == nil || p.ownerLost(s) {
 				return
 			}
 			if s.Sender != p.owner {
