@@ -21,6 +21,7 @@ type portalFixture struct {
 	conn           *dbus.Conn
 	files          map[string]dbus.UnixFD
 	onSelect       func(options) *dbus.Error
+	onRequest      func(options)
 	startResult    func() (uint32, options)
 	onSetSelection func() *dbus.Error
 	selectionWrite dbus.UnixFD
@@ -40,9 +41,15 @@ func (f *portalFixture) respond(name string, code uint32, values options) (dbus.
 	return path, nil
 }
 func (f *portalFixture) CreateSession(opts options) (dbus.ObjectPath, *dbus.Error) {
+	if f.onRequest != nil {
+		f.onRequest(opts)
+	}
 	return f.reply("create", options{"session_handle": dbus.MakeVariant(string(fixtureSession))})
 }
 func (f *portalFixture) SelectDevices(path dbus.ObjectPath, opts options) (dbus.ObjectPath, *dbus.Error) {
+	if f.onRequest != nil {
+		f.onRequest(opts)
+	}
 	if path != fixtureSession || opts["types"].Value() != uint32(0) {
 		return "", dbus.NewError("org.test.Invalid", nil)
 	}
@@ -54,6 +61,9 @@ func (f *portalFixture) SelectDevices(path dbus.ObjectPath, opts options) (dbus.
 	return f.reply("select", options{})
 }
 func (f *portalFixture) Start(path dbus.ObjectPath, parent string, opts options) (dbus.ObjectPath, *dbus.Error) {
+	if f.onRequest != nil {
+		f.onRequest(opts)
+	}
 	if f.startResult != nil {
 		code, values := f.startResult()
 		return f.respond("start", code, values)
@@ -297,7 +307,7 @@ func TestPortalClipboardOldVersionDoesNotUsePersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.close()
-	if opts := <-selected; len(opts) != 1 || opts["types"].Value() != uint32(0) {
+	if opts := <-selected; len(opts) != 2 || opts["types"].Value() != uint32(0) || opts["handle_token"].Value() == nil {
 		t.Fatal("old portal received persistence options")
 	}
 	if data, err := os.ReadFile(file); err != nil || string(data) != testRestoreOne {
@@ -344,7 +354,7 @@ func TestPortalClipboardCanWorkWithoutPrivatePersistenceStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.close()
-	if opts := <-selected; len(opts) != 1 || opts["types"].Value() != uint32(0) {
+	if opts := <-selected; len(opts) != 2 || opts["types"].Value() != uint32(0) || opts["handle_token"].Value() == nil {
 		t.Fatal("requested persistence without a secure token directory")
 	}
 	if len(warnings) != 1 || !strings.Contains(warnings[0].Error(), "private storage unavailable") {
@@ -352,5 +362,31 @@ func TestPortalClipboardCanWorkWithoutPrivatePersistenceStorage(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, clipboardRestoreFile)); !os.IsNotExist(err) {
 		t.Fatal("unexpected persisted credential", err)
+	}
+}
+
+func TestPortalClipboardRequestsUseDistinctHandles(t *testing.T) {
+	tokens := make(chan string, 3)
+	f := &portalFixture{onRequest: func(opts options) {
+		token, _ := opts["handle_token"].Value().(string)
+		tokens <- token
+	}}
+	ctx := newPortalFixture(t, 2, f)
+	p, err := openPortal(ctx, privateTokenRoot(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	seen := map[string]bool{}
+	for _, method := range []string{"CreateSession", "SelectDevices", "Start"} {
+		select {
+		case token := <-tokens:
+			if token == "" || seen[token] || !dbus.ObjectPath("/request/"+token).IsValid() {
+				t.Fatalf("%s did not receive a distinct request path element", method)
+			}
+			seen[token] = true
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
 	}
 }

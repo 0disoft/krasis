@@ -4,9 +4,11 @@ package linuxclipboard
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -207,14 +209,14 @@ func (p *portalClipboard) remoteDesktopVersion(ctx context.Context) (uint32, err
 }
 
 func (p *portalClipboard) startClipboardSession(ctx context.Context, selectOptions options) (options, error) {
-	if _, err := p.request(ctx, rd+"SelectDevices", p.session, selectOptions); err != nil {
+	if _, err := p.request(ctx, rd+"SelectDevices", selectOptions, p.session); err != nil {
 		// Do not propagate a portal error that might quote the restore token.
 		return nil, errors.New("could not request clipboard-only portal access")
 	}
 	if err := p.obj.CallWithContext(ctx, clip+"RequestClipboard", 0, p.session, options{}).Err; err != nil {
 		return nil, errors.New("desktop portal did not accept clipboard-only access")
 	}
-	values, err := p.request(ctx, rd+"Start", p.session, "", options{})
+	values, err := p.request(ctx, rd+"Start", nil, p.session, "")
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, errors.New("clipboard permission timed out; desktop may not support clipboard-only approval")
@@ -239,7 +241,13 @@ func (p *portalClipboard) startClipboardSession(ctx context.Context, selectOptio
 	return values, nil
 }
 
-func (p *portalClipboard) request(ctx context.Context, method string, args ...any) (options, error) {
+func (p *portalClipboard) request(ctx context.Context, method string, opts options, args ...any) (options, error) {
+	// A backend may still own the previous Request object when it receives
+	// the next call. The session token is separate from each request token.
+	requestOptions := make(options, len(opts)+1)
+	maps.Copy(requestOptions, opts)
+	requestOptions["handle_token"] = dbus.MakeVariant("krasis_" + rand.Text())
+	args = append(args, requestOptions)
 	var path dbus.ObjectPath
 	if err := p.obj.CallWithContext(ctx, method, 0, args...).Store(&path); err != nil {
 		return nil, err
