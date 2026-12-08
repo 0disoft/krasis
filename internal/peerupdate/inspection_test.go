@@ -89,7 +89,7 @@ func TestWorkspaceCapabilitiesAreNotReadinessAndIgnoreUnknownMetadata(t *testing
 	for _, raw := range []string{
 		`{"protocol":2,"generation":591,"platform":"linux"}`,
 		`{"protocol":2,"generation":592,"platform":"linux","features":"future"}`,
-		`{"protocol":2,"generation":592,"platform":"linux","features":{"layout":"VERTICAL","placement":"TOP","imageClipboard":"true","releaseUpdates":"CUSTOM"}}`,
+		`{"protocol":2,"generation":592,"platform":"linux","features":{"layout":"VERTICAL","placement":"TOP","imageClipboard":"true","releaseUpdates":"CUSTOM","clipboardAccess":"CUSTOM"}}`,
 	} {
 		decoded, err := readPeerInfo(strings.NewReader(raw))
 		if err != nil || decoded.Features != (PeerCapabilities{}) || decoded.Platform != "linux" {
@@ -97,8 +97,8 @@ func TestWorkspaceCapabilitiesAreNotReadinessAndIgnoreUnknownMetadata(t *testing
 		}
 	}
 	m := &Manager{}
-	info := PeerInfo{Protocol: 2, Generation: 592, Platform: "linux", UpdateChannel: "APT",
-		Features:   PeerCapabilities{Layout: "HORIZONTAL", VerticalLayout: true, Placement: "TOP", ImageClipboard: true, ReleaseUpdates: "APT"},
+	info := PeerInfo{Protocol: 2, Generation: 597, Platform: "linux", UpdateChannel: "APT",
+		Features:   PeerCapabilities{Layout: "HORIZONTAL", VerticalLayout: true, Placement: "TOP", ImageClipboard: true, ReleaseUpdates: "APT", ClipboardAccess: ClipboardPermissionExpired},
 		InputState: InputWaitingPermission}
 	data, err := json.Marshal(info)
 	if err != nil {
@@ -112,7 +112,7 @@ func TestWorkspaceCapabilitiesAreNotReadinessAndIgnoreUnknownMetadata(t *testing
 		Protocol, Generation int
 		UpdateChannel        string
 	}
-	if err := json.Unmarshal(data, &legacy); err != nil || legacy.Protocol != 2 || legacy.Generation != 592 || legacy.UpdateChannel != "APT" {
+	if err := json.Unmarshal(data, &legacy); err != nil || legacy.Protocol != 2 || legacy.Generation != 597 || legacy.UpdateChannel != "APT" {
 		t.Fatal("legacy protocol did not ignore the additive field", legacy, err)
 	}
 	m.observePeer("paired", decoded)

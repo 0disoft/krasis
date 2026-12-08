@@ -3,10 +3,27 @@ package residentagent
 import (
 	"bytes"
 	"context"
+	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
+
+func (o *Operations) DesktopClipboard(ctx context.Context, retryPeer string) localapi.ClipboardAccessStatus {
+	if o.updates == nil {
+		return localapi.ClipboardAccessStatus{Code: "unavailable"}
+	}
+	if retryPeer != "" && (!o.updateAuthorized(ctx, "", retryPeer) || !o.updates.RetryClipboardAccess(retryPeer)) {
+		return localapi.ClipboardAccessStatus{Code: "rejected"}
+	}
+	now := time.Now()
+	peer, access, transfer := o.updates.DesktopClipboardStatus(now)
+	return localapi.ClipboardAccessStatus{
+		Code: "ok", Peer: peer, Access: access,
+		PeerAccess: o.updates.InspectWorkspace(peer, now).Capabilities.ClipboardAccess,
+		Transfer:   localapi.ClipboardTransferStatus(transfer),
+	}
+}
 
 func (o *Operations) Clipboard(ctx context.Context, r localapi.ClipboardRequest) (localapi.ClipboardResult, error) {
 	result, _, err := o.clipboard(ctx, r, false, false)

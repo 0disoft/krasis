@@ -14,6 +14,17 @@ var ErrClipboardDIB = errors.New("invalid or unsupported clipboard DIB")
 // A BI_RGB high byte is reserved, not alpha. BI_BITFIELDS may supply an
 // explicit alpha mask in the extended header.
 func DecodeClipboardDIB(ctx context.Context, data []byte) (*image.NRGBA, error) {
+	return decodeClipboardDIB(ctx, data, false)
+}
+
+// DecodeOwnedClipboardDIB may reuse and modify the input's pixel bytes, even
+// on cancellation. The caller must own the buffer and must not use it as DIB
+// again. The returned image may alias it.
+func DecodeOwnedClipboardDIB(ctx context.Context, data []byte) (*image.NRGBA, error) {
+	return decodeClipboardDIB(ctx, data, true)
+}
+
+func decodeClipboardDIB(ctx context.Context, data []byte, owned bool) (*image.NRGBA, error) {
 	layout, ok := clipboardDIBLayout(data)
 	if !ok {
 		return nil, ErrClipboardDIB
@@ -44,7 +55,22 @@ func DecodeClipboardDIB(ctx context.Context, data []byte) (*image.NRGBA, error) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	out := image.NewNRGBA(image.Rect(0, 0, layout.width, layout.height))
+	bounds := image.Rect(0, 0, layout.width, layout.height)
+	var out *image.NRGBA
+	if owned && layout.bits == 32 {
+		// Packed 32-bit rows already have the stride and size of NRGBA.
+		end := layout.offset + layout.stride*layout.height
+		pixels := data[layout.offset:end:end]
+		if !layout.topDown && layout.height > 1 {
+			if err := flipDIBRows(ctx, pixels, layout.stride, layout.height); err != nil {
+				return nil, err
+			}
+		}
+		layout.topDown = true
+		out = &image.NRGBA{Pix: pixels, Stride: layout.stride, Rect: bounds}
+	} else {
+		out = image.NewNRGBA(bounds)
+	}
 	for y := 0; y < layout.height; y++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -69,6 +95,21 @@ func DecodeClipboardDIB(ctx context.Context, data []byte) (*image.NRGBA, error) 
 		}
 	}
 	return out, nil
+}
+
+func flipDIBRows(ctx context.Context, pixels []byte, stride, height int) error {
+	scratch := make([]byte, stride)
+	for top, bottom := 0, height-1; top < bottom; top, bottom = top+1, bottom-1 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		a := pixels[top*stride : (top+1)*stride]
+		b := pixels[bottom*stride : (bottom+1)*stride]
+		copy(scratch, a)
+		copy(a, b)
+		copy(b, scratch)
+	}
+	return nil
 }
 
 type dibChannel struct {

@@ -48,6 +48,9 @@ type clipboardState struct {
 	out, in      *ClipboardValue
 	seen         []string
 	activeUntil  time.Time
+
+	accessRevision uint64
+	access         ClipboardAccess
 }
 
 func (m *Manager) SetClipboardPeer(peer string) error {
@@ -94,6 +97,8 @@ func (m *Manager) setClipboardPeerLocked(peer string) error {
 	}
 	m.clipboard.peer = peer
 	m.clipboard.localEpoch++
+	m.clipboard.accessRevision++
+	m.clipboard.access = ""
 	m.clipboard.imageAllowed = peer != "" && m.generation >= 69
 	m.clipboard.filesAllowed = peer != "" && m.generation >= 70
 	m.clipboard.in = nil

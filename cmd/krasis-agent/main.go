@@ -51,8 +51,6 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), residentSignals()...)
 	defer stop()
-	stopDesktop := startDesktopServices(ctx, localData)
-	defer stopDesktop()
 	if err := residentagent.Run(ctx, localData, recovery...); err != nil {
 		fmt.Fprintln(os.Stderr, "agent_error: resident agent stopped")
 		os.Exit(1)

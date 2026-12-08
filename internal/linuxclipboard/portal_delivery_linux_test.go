@@ -3,7 +3,9 @@ package linuxclipboard
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"math/rand/v2"
@@ -44,9 +46,15 @@ func (f *portalFixture) SelectionWriteDone(path dbus.ObjectPath, serial uint32, 
 }
 
 func TestPortalFirstImagePasteSurvivesQueuedOwnerChange(t *testing.T) {
+	t.Run("PNG", func(t *testing.T) { testPortalFirstImagePaste(t, false) })
+	t.Run("Windows DIB", func(t *testing.T) { testPortalFirstImagePaste(t, true) })
+}
+
+func testPortalFirstImagePaste(t *testing.T, windowsDIB bool) {
+	t.Helper()
 	f := &portalFixture{writeDone: make(chan bool, 2)}
 	ctx := newPortalFixture(t, 2, f)
-	p, err := openPortal(ctx, privateTokenRoot(t), nil)
+	p, err := openPortal(ctx, privateTokenRoot(t), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,16 +88,39 @@ func TestPortalFirstImagePasteSurvivesQueuedOwnerChange(t *testing.T) {
 		img.Pix[i+2] = byte(random.Uint32())
 		img.Pix[i+3] = 255
 	}
-	if err := png.Encode(&encoded, img); err != nil {
-		t.Fatal(err)
+	value := peerupdate.ClipboardValue{ID: strings.Repeat("a", 32), Format: "png"}
+	if windowsDIB {
+		bounds := img.Bounds()
+		const header = 40
+		packed := make([]byte, header+len(img.Pix))
+		binary.LittleEndian.PutUint32(packed, header)
+		binary.LittleEndian.PutUint32(packed[4:], uint32(bounds.Dx()))
+		binary.LittleEndian.PutUint32(packed[8:], uint32(bounds.Dy()))
+		binary.LittleEndian.PutUint16(packed[12:], 1)
+		binary.LittleEndian.PutUint16(packed[14:], 32)
+		for y := range bounds.Dy() {
+			for x := range bounds.Dx() {
+				pixel := img.NRGBAAt(x, y)
+				offset := header + (bounds.Dy()-1-y)*img.Stride + x*4
+				packed[offset], packed[offset+1], packed[offset+2] = pixel.B, pixel.G, pixel.R
+			}
+		}
+		value.Format, value.Data = "dib", packed
+		value, err = prepareIncomingValue(ctx, value)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err := png.Encode(&encoded, img); err != nil {
+			t.Fatal(err)
+		}
+		value.Data = encoded.Bytes()
 	}
-	if encoded.Len() <= 65536 {
+	if len(value.Data) <= 65536 {
 		t.Fatal("image must exceed a typical clipboard pipe buffer")
 	}
 	o, _ := p.observe(ctx)
-	if _, err := p.write(ctx, o.revision, peerupdate.ClipboardValue{
-		ID: strings.Repeat("a", 32), Format: "png", Data: encoded.Bytes(),
-	}); err != nil {
+	if _, err := p.write(ctx, o.revision, value); err != nil {
 		t.Fatal(err)
 	}
 
@@ -109,8 +140,19 @@ func TestPortalFirstImagePasteSurvivesQueuedOwnerChange(t *testing.T) {
 	}
 	select {
 	case data := <-decoded:
-		if !bytes.Equal(data, encoded.Bytes()) {
-			t.Fatalf("first paste got %d bytes, want %d", len(data), encoded.Len())
+		if !bytes.Equal(data, value.Data) {
+			t.Fatalf("first paste got %d bytes, want %d", len(data), len(value.Data))
+		}
+		pasted, err := png.Decode(bytes.NewReader(data))
+		if err != nil || pasted.Bounds() != img.Bounds() {
+			t.Fatalf("first pasted image could not be decoded: %v", err)
+		}
+		for y := range img.Bounds().Dy() {
+			for x := range img.Bounds().Dx() {
+				if color.NRGBAModel.Convert(pasted.At(x, y)) != img.NRGBAAt(x, y) {
+					t.Fatalf("pasted pixel changed at (%d, %d)", x, y)
+				}
+			}
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())

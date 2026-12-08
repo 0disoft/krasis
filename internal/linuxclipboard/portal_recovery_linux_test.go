@@ -6,9 +6,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
@@ -123,6 +126,16 @@ func TestWaylandRecoversClipboardForSamePeerAfterSessionCloses(t *testing.T) {
 		sent:        make(chan string, 1),
 		received:    make(chan peerupdate.ClipboardValue, 1),
 	}
+	access, err := peerupdate.Open(root, localapi.AgentGeneration)
+	if err != nil {
+		stop()
+		t.Fatal(err)
+	}
+	defer access.Close()
+	if err := access.SetClipboardPeer(peer.fingerprint); err != nil {
+		stop()
+		t.Fatal(err)
+	}
 	server, err := localapi.Listen(control, peer)
 	if err != nil {
 		stop()
@@ -134,7 +147,7 @@ func TestWaylandRecoversClipboardForSamePeerAfterSessionCloses(t *testing.T) {
 	failures := make(chan error, 3)
 	go func() {
 		defer close(done)
-		RunWayland(ctx, control, root, func(err error) { failures <- err })
+		RunWayland(ctx, control, root, access, func(err error) { failures <- err })
 	}()
 	defer func() {
 		stop()
@@ -146,6 +159,9 @@ func TestWaylandRecoversClipboardForSamePeerAfterSessionCloses(t *testing.T) {
 	if got := receiveRecoveryEvent(t, ctx, peer.synced); got != 1 {
 		t.Fatalf("initial clipboard session = %d", got)
 	}
+	if _, state, _ := access.DesktopClipboardStatus(time.Now()); state != peerupdate.ClipboardReady {
+		t.Fatalf("approved portal status = %q", state)
+	}
 	if got := receiveRecoveryEvent(t, ctx, selected); got != "" {
 		t.Fatal("initial session unexpectedly restored an approval")
 	}
@@ -156,6 +172,9 @@ func TestWaylandRecoversClipboardForSamePeerAfterSessionCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for receiveRecoveryEvent(t, ctx, peer.synced) < 2 {
+	}
+	if selected, state, _ := access.DesktopClipboardStatus(time.Now()); selected != peer.fingerprint || state != peerupdate.ClipboardReady {
+		t.Fatalf("replacement portal status = %q", state)
 	}
 	if got := receiveRecoveryEvent(t, ctx, selected); got != testRestoreOne {
 		t.Fatal("replacement session did not reuse the prior portal grant")
@@ -188,7 +207,7 @@ func TestPortalRetriesOwnerLossButStopsWhenApprovalIsCancelled(t *testing.T) {
 	first := &portalFixture{}
 	ctx := newPortalFixture(t, 2, first)
 	root := privateTokenRoot(t)
-	firstSession, err := openPortal(ctx, root, nil)
+	firstSession, err := openPortal(ctx, root, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,8 +219,9 @@ func TestPortalRetriesOwnerLossButStopsWhenApprovalIsCancelled(t *testing.T) {
 
 	var starts atomic.Int32
 	var failures []error
+	var states []peerupdate.ClipboardAccess
 	supervisePortal(ctx, func(ctx context.Context) error {
-		session, err := openPortal(ctx, root, nil)
+		session, err := openPortal(ctx, root, nil, nil)
 		if session != nil {
 			session.close()
 		}
@@ -214,9 +234,12 @@ func TestPortalRetriesOwnerLossButStopsWhenApprovalIsCancelled(t *testing.T) {
 				return 1, options{}
 			}})
 		}
-	})
+	}, func(state peerupdate.ClipboardAccess) { states = append(states, state) })
 	if starts.Load() != 1 || len(failures) != 2 || !errors.Is(failures[0], errPortalSessionLost) || errors.Is(failures[1], errPortalSessionLost) {
 		t.Fatalf("unexpected recovery or cancelled approval retried: %d starts, %v", starts.Load(), failures)
+	}
+	if states[len(states)-1] != peerupdate.ClipboardPermissionRequired {
+		t.Fatalf("cancelled approval state = %v", states)
 	}
 }
 
@@ -242,16 +265,108 @@ func TestPortalPreflightRetriesWithoutConsumingRestoreToken(t *testing.T) {
 	}
 	var failures []error
 	supervisePortal(ctx, func(ctx context.Context) error {
-		session, err := openPortal(ctx, root, nil)
+		session, err := openPortal(ctx, root, nil, nil)
 		if session != nil {
 			session.close()
 		}
 		return err
-	}, func(err error) { failures = append(failures, err) })
+	}, func(err error) { failures = append(failures, err) }, func(peerupdate.ClipboardAccess) {})
 	if calls.Load() != 2 || len(failures) != 1 || !errors.Is(failures[0], errPortalSessionLost) {
 		t.Fatalf("clipboard preflight did not recover: %d calls, %v", calls.Load(), failures)
 	}
 	if got := receiveRecoveryEvent(t, ctx, selected); got != testRestoreOne {
 		t.Fatal("transient failure discarded the saved approval")
+	}
+}
+
+func TestWaylandPermissionRetryKeepsTheSelectedPeer(t *testing.T) {
+	awaiting := make(chan struct{}, 1)
+	approve := make(chan struct{})
+	grant := sync.OnceFunc(func() { close(approve) })
+	var attempts atomic.Int32
+	base := newPortalFixture(t, 2, &portalFixture{
+		startResult: func() (uint32, options) {
+			if attempts.Add(1) == 1 {
+				return 1, options{}
+			}
+			awaiting <- struct{}{}
+			<-approve
+			return 0, clipboardGrant(testRestoreOne)
+		},
+	})
+	ctx, stop := context.WithCancel(base)
+	defer stop()
+	root := privateTokenRoot(t)
+	manager, err := peerupdate.Open(root, localapi.AgentGeneration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	peer := strings.Repeat("c", 64)
+	if err := manager.SetClipboardPeer(peer); err != nil {
+		t.Fatal(err)
+	}
+	control := privateTokenRoot(t)
+	done := make(chan struct{})
+	go func() { defer close(done); RunWayland(ctx, control, root, manager, nil) }()
+	defer func() { stop(); <-done }()
+	defer grant()
+	waitForState := func(want peerupdate.ClipboardAccess) {
+		t.Helper()
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			selected, state, _ := manager.DesktopClipboardStatus(time.Now())
+			if selected != peer {
+				t.Fatal("clipboard selection changed")
+			}
+			if state == want {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("clipboard state = %q, expected %q", state, want)
+			case <-tick.C:
+			}
+		}
+	}
+	waitForState(peerupdate.ClipboardPermissionRequired)
+	if !manager.RetryClipboardAccess(peer) || manager.RetryClipboardAccess(peer) {
+		t.Fatal("permission retry was not accepted exactly once")
+	}
+	receiveRecoveryEvent(t, ctx, awaiting)
+	waitForState(peerupdate.ClipboardWaitingPermission)
+	grant()
+	waitForState(peerupdate.ClipboardReady)
+	if attempts.Load() != 2 {
+		t.Fatalf("unexpected approval attempts: %d", attempts.Load())
+	}
+}
+
+func TestPortalApprovalTimeoutBecomesAnExplicitRetryState(t *testing.T) {
+	unblock := make(chan struct{})
+	ctx := newPortalFixture(t, 2, &portalFixture{
+		startResult: func() (uint32, options) {
+			<-unblock
+			return 0, clipboardGrant("")
+		},
+	})
+	defer close(unblock)
+	root := privateTokenRoot(t)
+	var states []peerupdate.ClipboardAccess
+	publish := func(state peerupdate.ClipboardAccess) { states = append(states, state) }
+	var failure error
+	supervisePortal(ctx, func(ctx context.Context) error {
+		attempt, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		p, err := openPortal(attempt, root, nil, func() { publish(peerupdate.ClipboardWaitingPermission) })
+		if p != nil {
+			p.close()
+		}
+		return err
+	}, func(err error) { failure = err }, publish)
+	want := []peerupdate.ClipboardAccess{peerupdate.ClipboardRecovering, peerupdate.ClipboardWaitingPermission, peerupdate.ClipboardPermissionExpired}
+	if !errors.Is(failure, errClipboardApprovalExpired) || !slices.Equal(states, want) {
+		t.Fatalf("timeout = %v, states = %v", failure, states)
 	}
 }

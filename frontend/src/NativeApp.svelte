@@ -13,7 +13,7 @@
   import WindowTitlebar from './WindowTitlebar.svelte';
   import monitor from './assets/monitor.png';
   import { createBridge } from './bridge.js';
-  import { createClipboardBridge, clipboardTransferLabelKey } from './clipboard-bridge.js';
+  import { createClipboardBridge, clipboardAccessNeedsApproval, clipboardTransferLabelKey } from './clipboard-bridge.js';
   import { createPairingBridge } from './pairing-bridge.js';
   import { createLayoutBridge } from './layout-bridge.js';
   import EdgeOverlap from './EdgeOverlap.svelte';
@@ -162,7 +162,9 @@
   const clipboardKnown = $derived(clipboard.code === 'ok');
   const clipboardEnabled = $derived(clipboardKnown && !!clipboard.peer);
   const clipboardAlias = $derived(snapshot.peers.find(p => p.fingerprint === clipboard.peer)?.alias ?? '');
-	const clipboardTransfer = $derived(clipboardEnabled ? clipboard.transfer : null);
+  const canRetryClipboard = $derived(linux && clipboardEnabled && clipboardAccessNeedsApproval(clipboard.access));
+  const clipboardTransfer = $derived(clipboardEnabled &&
+    !(clipboard.transfer?.state === 'APPLIED' && clipboard.access && clipboard.access !== 'READY') ? clipboard.transfer : null);
 	const clipboardTransferLabel = $derived(clipboardTransfer ? t(clipboardTransferLabelKey(clipboardTransfer)) : '');
   const canDisconnect = $derived(['CONNECTING','CONNECTED','RECONNECTING'].includes(snapshot.state));
   const shownEdge = $derived(layoutPeer && layoutPeer === selected ? layout.edge : null);
@@ -206,6 +208,21 @@
       if (disposed) return;
       const value=await clipboardBridge.set(peer,enable);
       if(!disposed) {clipboard=value;clipNotice=value.code==='ok'?'':value.code==='rejected'?'clipboard_rejected':value.code; if(clipNotice) { await tick(); clipError?.focus(); }}
+    });
+  }
+  async function retryClipboardPermission() {
+    if (!clipboardBridge || !canRetryClipboard || clipBusy || disposed) return;
+    await clipboardOperation(async () => {
+      const value = await clipboardBridge.retry(clipboard.peer);
+      if (disposed) return;
+      if (value.code === 'ok') {
+        clipboard = value;
+        clipNotice = '';
+      } else {
+        clipNotice = 'clipboard_retry_failed';
+        await tick();
+        clipError?.focus();
+      }
     });
   }
   function toggleClipboard() {
@@ -323,6 +340,7 @@
         clipboardBridge=createClipboardBridge({
           ClipboardStatus:()=>Call.ByName(name+'ClipboardStatus'),
           ClipboardSet:(peer,enable)=>Call.ByName(name+'ClipboardSet',peer,enable),
+          ClipboardRetryPermission:peer=>Call.ByName(name+'ClipboardRetryPermission',peer),
         });
         const pairingBridge=createPairingBridge({
           PairStatus:()=>Call.ByName(name+'PairStatus'),
@@ -476,6 +494,18 @@
       <button aria-haspopup="dialog" onclick={() => openDialog(settingsDlg)}><Icon name="gear-six" size={18} />{t('settings')}</button>
     </div>
   </section>
+  {#if clipboardEnabled}
+    <div class="clipboard-access">
+      <div role="status">
+        <span>{t('clipboard_access_local')} · {t('clipboard_access_' + (clipboard.access ?? 'UNKNOWN'))}</span>
+        <span>{t('clipboard_access_peer')} · {t('clipboard_access_' + (clipboard.peerAccess ?? 'UNKNOWN'))}</span>
+        {#if clipboardAccessNeedsApproval(clipboard.peerAccess)}<p>{t('clipboard_retry_on_peer')}</p>{/if}
+      </div>
+      {#if canRetryClipboard}
+        <button type="button" disabled={clipBusy} onclick={retryClipboardPermission}>{t('clipboard_retry_permission')}</button>
+      {/if}
+    </div>
+  {/if}
   {#if clipboardTransfer && (clipboardTransfer.format!=='files' || ['PREPARING','QUEUED','SENDING','RECEIVING','READY','FAILED'].includes(clipboardTransfer.state))}<p class="transfer-notice" role="status">{clipboardTransferLabel}{#if ['SENDING', 'RECEIVING'].includes(clipboardTransfer.state) && clipboardTransfer.total > 0} · {Math.floor(clipboardTransfer.bytes * 100 / clipboardTransfer.total)}%{/if}</p>{/if}
   {#if clipNotice}<p class="transfer-notice" role="alert" tabindex="-1" bind:this={clipError}>{t(clipNotice)}</p>{/if}
   {#if selectedPeer && layoutPeer === selected && layout.code !== 'ok' && layout.code !== 'unconfigured'}
@@ -628,6 +658,10 @@
   .utility-actions button { border-color:transparent; background:transparent; color:#c5c8d4; }
   .utility-actions button:hover { background:#292d36; }
   .transfer-notice, .release-notice { font-size:13px; margin-top:8px; }
+  .clipboard-access { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:8px; font-size:13px; color:var(--muted); }
+  .clipboard-access [role="status"] { display:flex; flex-wrap:wrap; gap:4px 14px; }
+  .clipboard-access p { flex-basis:100%; margin:0; }
+  .clipboard-access button { min-height:30px; padding:3px 8px; font-size:inherit; }
   .empty-workspace { display:flex; align-items:center; justify-content:center; flex-direction:column; gap:12px; min-height:200px; text-align:center; }
   .empty-workspace h2 { font-size:20px; margin:0; }
   .empty-workspace ol { margin:0; padding-left:20px; font-size:14px; line-height:1.8; text-align:left; max-width:440px; }

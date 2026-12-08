@@ -60,17 +60,21 @@ func BenchmarkPrepareIncomingDIB(b *testing.B) {
 			binary.LittleEndian.PutUint32(data[8:], uint32(size.height))
 			binary.LittleEndian.PutUint16(data[12:], 1)
 			binary.LittleEndian.PutUint16(data[14:], 32)
-			for y := 0; y < size.height; y++ {
-				for x := 0; x < size.width; x++ {
-					pixel := data[header+(y*size.width+x)*4:][:4]
-					pixel[0], pixel[1], pixel[2] = byte(x>>2), byte(y>>2), byte((x+y)>>3)
-				}
-			}
 			v := peerupdate.ClipboardValue{ID: testReceipt, Format: "dib", Data: data}
 			ctx := b.Context()
 			b.ReportAllocs()
 			b.SetBytes(int64(len(data)))
+			// Each clipboard response owns fresh bytes. Restore the consumed
+			// pixel data outside the measurement used for conversion.
 			for b.Loop() {
+				b.StopTimer()
+				for y := 0; y < size.height; y++ {
+					for x := 0; x < size.width; x++ {
+						pixel := data[header+(y*size.width+x)*4:][:4]
+						pixel[0], pixel[1], pixel[2], pixel[3] = byte(x>>2), byte(y>>2), byte((x+y)>>3), 0
+					}
+				}
+				b.StartTimer()
 				result, err := prepareIncomingValue(ctx, v)
 				if err != nil || result.Format != "png" || result.ID != v.ID || len(result.Data) == 0 {
 					b.Fatal("conversion failed", err)

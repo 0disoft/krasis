@@ -10,13 +10,14 @@ import (
 // PeerCapabilities are additive hints in the authenticated management exchange.
 // Unknown fields and invalid optional values cannot break older negotiation.
 type PeerCapabilities struct {
-	OverlapAvailable bool   `json:"overlapAvailable,omitempty"`
-	EdgeProfile      string `json:"edgeProfile,omitempty"`
-	Layout           string `json:"layout,omitempty"`
-	Placement        string `json:"placement,omitempty"`
-	VerticalLayout   bool   `json:"verticalLayout,omitempty"`
-	ImageClipboard   bool   `json:"imageClipboard,omitempty"`
-	ReleaseUpdates   string `json:"releaseUpdates,omitempty"`
+	ClipboardAccess  ClipboardAccess `json:"clipboardAccess,omitempty"`
+	OverlapAvailable bool            `json:"overlapAvailable,omitempty"`
+	EdgeProfile      string          `json:"edgeProfile,omitempty"`
+	Layout           string          `json:"layout,omitempty"`
+	Placement        string          `json:"placement,omitempty"`
+	VerticalLayout   bool            `json:"verticalLayout,omitempty"`
+	ImageClipboard   bool            `json:"imageClipboard,omitempty"`
+	ReleaseUpdates   string          `json:"releaseUpdates,omitempty"`
 }
 
 func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
@@ -30,6 +31,10 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 	_ = json.Unmarshal(f["releaseUpdates"], &update)
 	_ = json.Unmarshal(f["imageClipboard"], &v.ImageClipboard)
 	_ = json.Unmarshal(f["verticalLayout"], &v.VerticalLayout)
+	var access ClipboardAccess
+	if json.Unmarshal(f["clipboardAccess"], &access) == nil && access.valid() {
+		v.ClipboardAccess = access
+	}
 	_ = json.Unmarshal(f["placement"], &placement)
 	if v.VerticalLayout && (placement == "HORIZONTAL" || placement == "TOP" || placement == "BOTTOM") {
 		v.Placement = placement

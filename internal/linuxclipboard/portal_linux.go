@@ -31,34 +31,36 @@ const clip = "org.freedesktop.portal.Clipboard."
 
 type options = map[string]dbus.Variant
 
-var errPortalSessionLost = errors.New("clipboard portal session lost")
+var (
+	errPortalSessionLost         = errors.New("clipboard portal session lost")
+	errClipboardApprovalExpired  = errors.New("clipboard permission timed out; desktop may not support clipboard-only approval")
+	errClipboardApprovalRequired = errors.New("clipboard permission was cancelled, denied, or not available")
+)
+
+type portalAccess interface {
+	ClipboardAccessTarget() peerupdate.ClipboardAccessTarget
+	SetClipboardAccess(peerupdate.ClipboardAccessTarget, peerupdate.ClipboardAccess)
+}
 
 // A selected peer owns at most one clipboard session. Recover terminal
 // transport failures while that peer remains selected. A denied, cancelled or
-// expired permission request requires an explicit off/on before retrying.
-func RunWayland(ctx context.Context, dir, root string, report func(error)) {
+// expired permission request requires another explicit user action.
+func RunWayland(ctx context.Context, dir, root string, access portalAccess, report func(error)) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
-	var peer string
+	var current peerupdate.ClipboardAccessTarget
 	retire := func() {}
 	defer func() { retire() }()
 	for {
-		selected := peer
-		client, err := localapi.OpenClient(dir)
-		if err == nil {
-			query, cancel := context.WithTimeout(ctx, time.Second)
-			status, e := client.Update(query, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "STATUS"})
-			cancel()
-			if e == nil && status.Code == "ok" {
-				selected = status.Status.ClipboardPeer
-			}
-		}
-		if selected != peer {
+		target := access.ClipboardAccessTarget()
+		if target != current {
 			retire()
-			peer = selected
+			current = target
 			retire = func() {}
-			if peer != "" {
-				retire = startPortalWorker(ctx, dir, root, peer, report)
+			if target.Peer != "" {
+				retire = startPortalWorker(ctx, dir, root, target.Peer, report, func(state peerupdate.ClipboardAccess) {
+					access.SetClipboardAccess(target, state)
+				})
 			}
 		}
 		select {
@@ -69,22 +71,23 @@ func RunWayland(ctx context.Context, dir, root string, report func(error)) {
 	}
 }
 
-func startPortalWorker(parent context.Context, dir, root, peer string, report func(error)) func() {
+func startPortalWorker(parent context.Context, dir, root, peer string, report func(error), publish func(peerupdate.ClipboardAccess)) func() {
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		supervisePortal(ctx, func(ctx context.Context) error {
-			return servePortal(ctx, dir, root, peer, report)
-		}, report)
+			return servePortal(ctx, dir, root, peer, report, publish)
+		}, report, publish)
 	}()
 	return func() { cancel(); <-done }
 }
 
-func supervisePortal(ctx context.Context, run func(context.Context) error, report func(error)) {
+func supervisePortal(ctx context.Context, run func(context.Context) error, report func(error), publish func(peerupdate.ClipboardAccess)) {
 	const maxDelay = 16 * time.Second
 	delay := time.Second
 	for ctx.Err() == nil {
+		publish(peerupdate.ClipboardRecovering)
 		started := time.Now()
 		err := run(ctx)
 		if ctx.Err() != nil || err == nil {
@@ -94,8 +97,16 @@ func supervisePortal(ctx context.Context, run func(context.Context) error, repor
 			report(err)
 		}
 		if !errors.Is(err, errPortalSessionLost) {
+			state := peerupdate.ClipboardUnavailable
+			if errors.Is(err, errClipboardApprovalExpired) {
+				state = peerupdate.ClipboardPermissionExpired
+			} else if errors.Is(err, errClipboardApprovalRequired) {
+				state = peerupdate.ClipboardPermissionRequired
+			}
+			publish(state)
 			return
 		}
+		publish(peerupdate.ClipboardRecovering)
 		if time.Since(started) >= maxDelay {
 			delay = time.Second
 		}
@@ -128,12 +139,13 @@ type portalClipboard struct {
 	wg    sync.WaitGroup
 }
 
-func servePortal(ctx context.Context, dir, root, peer string, report func(error)) error {
-	p, err := openPortal(ctx, root, report)
+func servePortal(ctx context.Context, dir, root, peer string, report func(error), publish func(peerupdate.ClipboardAccess)) error {
+	p, err := openPortal(ctx, root, report, func() { publish(peerupdate.ClipboardWaitingPermission) })
 	if err != nil {
 		return err
 	}
 	defer p.close()
+	publish(peerupdate.ClipboardReady)
 	timer := time.NewTicker(250 * time.Millisecond)
 	defer timer.Stop()
 	worker := pump{}
@@ -155,7 +167,7 @@ func servePortal(ctx context.Context, dir, root, peer string, report func(error)
 	}
 }
 
-func openPortal(ctx context.Context, root string, report func(error)) (*portalClipboard, error) {
+func openPortal(ctx context.Context, root string, report func(error), waiting func()) (*portalClipboard, error) {
 	bus, err := dbus.ConnectSessionBus(dbus.WithContext(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("%w: could not connect to the desktop bus", errPortalSessionLost)
@@ -229,7 +241,7 @@ func openPortal(ctx context.Context, root string, report func(error)) (*portalCl
 			}
 		}
 	}
-	values, err = p.startClipboardSession(setup, ctx, selectOptions)
+	values, err = p.startClipboardSession(setup, ctx, selectOptions, waiting)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +310,7 @@ func (p *portalClipboard) remoteDesktopVersion(ctx context.Context) (uint32, err
 	return version, nil
 }
 
-func (p *portalClipboard) startClipboardSession(setup, ctx context.Context, selectOptions options) (options, error) {
+func (p *portalClipboard) startClipboardSession(setup, ctx context.Context, selectOptions options, waiting func()) (options, error) {
 	if _, err := p.request(setup, rd+"SelectDevices", selectOptions, p.session); err != nil {
 		// Do not propagate a portal error that might quote the restore token.
 		if errors.Is(err, errPortalSessionLost) || errors.Is(err, context.DeadlineExceeded) {
@@ -308,18 +320,21 @@ func (p *portalClipboard) startClipboardSession(setup, ctx context.Context, sele
 	}
 	approval, stop := context.WithTimeout(ctx, 2*time.Minute)
 	defer stop()
+	if waiting != nil {
+		waiting()
+	}
 	values, err := p.request(approval, rd+"Start", nil, p.session, "")
 	if err != nil {
+		if errors.Is(approval.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, errClipboardApprovalExpired
+		}
 		if errors.Is(err, errPortalSessionLost) {
 			return nil, err
 		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, errors.New("clipboard permission timed out; desktop may not support clipboard-only approval")
-		}
-		return nil, errors.New("clipboard permission was cancelled, denied, or not available")
+		return nil, errClipboardApprovalRequired
 	}
 	if enabled, _ := values["clipboard_enabled"].Value().(bool); !enabled {
-		return nil, errors.New("clipboard permission was not granted")
+		return nil, errClipboardApprovalRequired
 	}
 	if devices, ok := values["devices"].Value().(uint32); !ok || devices != 0 {
 		return nil, errors.New("portal did not grant clipboard-only access")

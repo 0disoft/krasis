@@ -15,6 +15,10 @@ type ClipboardTransfer struct {
 func (m *Manager) ClipboardTransferStatus() ClipboardTransfer {
 	m.clipboard.mu.Lock()
 	defer m.clipboard.mu.Unlock()
+	return m.clipboardTransferLocked()
+}
+
+func (m *Manager) clipboardTransferLocked() ClipboardTransfer {
 	if out := m.clipboard.out; out != nil && time.Now().After(out.expires) {
 		m.clipboard.out = nil
 		if m.clipboard.transferID == out.ID {

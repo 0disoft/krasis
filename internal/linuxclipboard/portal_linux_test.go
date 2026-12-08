@@ -178,7 +178,7 @@ func TestPortalClipboardSelection(t *testing.T) {
 		w.Close()
 		f.files[mime] = dbus.UnixFD(r.Fd())
 	}
-	p, err := openPortal(ctx, privateTokenRoot(t), nil)
+	p, err := openPortal(ctx, privateTokenRoot(t), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestPortalClipboardRestoresAndRotatesAcrossConnections(t *testing.T) {
 				result = reply{code: 1, values: options{}}
 			}
 			starts <- result
-			p, err := openPortal(ctx, root, nil)
+			p, err := openPortal(ctx, root, nil, nil)
 			if tc.deny == (err == nil) {
 				t.Fatalf("unexpected portal outcome: %v", err)
 			}
@@ -303,7 +303,7 @@ func TestPortalClipboardRejectsBroaderGrant(t *testing.T) {
 			}
 			ctx := newPortalFixture(t, 2, &portalFixture{startResult: func() (uint32, options) { return 0, values }})
 			root := privateTokenRoot(t)
-			p, err := openPortal(ctx, root, nil)
+			p, err := openPortal(ctx, root, nil, nil)
 			if p != nil || err == nil {
 				t.Fatal("unexpected grant accepted")
 			}
@@ -325,7 +325,7 @@ func TestPortalClipboardOldVersionDoesNotUsePersistence(t *testing.T) {
 	if err := os.WriteFile(file, []byte(testRestoreOne), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, err := openPortal(ctx, root, nil)
+	p, err := openPortal(ctx, root, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestClipboardPortalRedactsTokenWhenSelectionFails(t *testing.T) {
 	if err := os.WriteFile(file, []byte(testRestoreOne), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := openPortal(ctx, root, nil); p != nil || err == nil || strings.Contains(err.Error(), testRestoreOne) {
+	if p, err := openPortal(ctx, root, nil, nil); p != nil || err == nil || strings.Contains(err.Error(), testRestoreOne) {
 		t.Fatal("session misreported or leaked a token")
 	}
 }
@@ -372,7 +372,7 @@ func TestPortalClipboardCanWorkWithoutPrivatePersistenceStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	var warnings []error
-	p, err := openPortal(ctx, root, func(err error) { warnings = append(warnings, err) })
+	p, err := openPortal(ctx, root, func(err error) { warnings = append(warnings, err) }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +395,7 @@ func TestPortalClipboardRequestsUseDistinctHandles(t *testing.T) {
 		tokens <- token
 	}}
 	ctx := newPortalFixture(t, 2, f)
-	p, err := openPortal(ctx, privateTokenRoot(t), nil)
+	p, err := openPortal(ctx, privateTokenRoot(t), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

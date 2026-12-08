@@ -1,0 +1,62 @@
+package localapi
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/0disoft/krasis/internal/peerupdate"
+)
+
+const clipboardAccessPath = "/v1/clipboard/access"
+
+// ClipboardAccessStatus is opt-in because older local clients strictly decode
+// the established clipboard and update responses.
+type ClipboardAccessStatus struct {
+	Code       string                     `json:"code"`
+	Peer       string                     `json:"peer"`
+	Access     peerupdate.ClipboardAccess `json:"access,omitempty"`
+	PeerAccess peerupdate.ClipboardAccess `json:"peerAccess,omitempty"`
+	Transfer   ClipboardTransferStatus    `json:"transfer"`
+}
+
+type clipboardRetryRequest struct {
+	Peer string `json:"peer"`
+}
+
+func (c *Client) DesktopClipboardStatus(ctx context.Context) (ClipboardAccessStatus, error) {
+	var status ClipboardAccessStatus
+	err := c.request(ctx, http.MethodGet, clipboardAccessPath, nil, &status)
+	return status, err
+}
+
+func (c *Client) RetryClipboardPermission(ctx context.Context, peer string) (ClipboardAccessStatus, error) {
+	var status ClipboardAccessStatus
+	if !validFingerprint(peer) {
+		return status, ErrProtocol
+	}
+	err := c.request(ctx, http.MethodPost, clipboardAccessPath, clipboardRetryRequest{Peer: peer}, &status)
+	return status, err
+}
+
+func (h *handler) clipboardAccess(w http.ResponseWriter, r *http.Request) {
+	var retry clipboardRetryRequest
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		if decodeStrict(r.Body, &retry) != nil || !validFingerprint(retry.Peer) {
+			writeJSON(w, http.StatusBadRequest, ClipboardAccessStatus{Code: "invalid_request"})
+			return
+		}
+	default:
+		writeMethodNotAllowed(w)
+		return
+	}
+	op, ok := h.operations.(interface {
+		DesktopClipboard(context.Context, string) ClipboardAccessStatus
+	})
+	if !ok {
+		writeJSON(w, http.StatusNotFound, ClipboardAccessStatus{Code: "unsupported"})
+		return
+	}
+	writeJSON(w, http.StatusOK, op.DesktopClipboard(r.Context(), retry.Peer))
+}

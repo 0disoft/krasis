@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createClipboardBridge,projectClipboardTransfer,clipboardTransferLabelKey} from './clipboard-bridge.js';
+import {createClipboardBridge,projectClipboardTransfer,clipboardTransferLabelKey,clipboardAccessNeedsApproval} from './clipboard-bridge.js';
 import {nativeCatalogs} from './native-i18n.js';
 
 test('clipboard adapter keeps only acknowledged settings, never content',async()=>{
@@ -44,6 +44,30 @@ test('text and image failures reach the UI with format-specific limits and no co
 test('clipboard failures do not expose native exceptions or guess success',async()=>{
  const b=createClipboardBridge({ClipboardStatus:async()=>{throw new Error('private path')}});
  assert.deepEqual(await b.status(),{peer:'',code:'unavailable'});
+});
+
+test('clipboard readiness is optional, and only a local blocked state can suggest retry', async()=>{
+ const peer='a'.repeat(64);
+ let status={peer,code:'ok',access:'READY',peerAccess:'PERMISSION_EXPIRED'};
+ const requested=[];
+ const bridge=createClipboardBridge({
+  ClipboardStatus:async()=>status,
+  ClipboardRetryPermission:async target=>{
+   requested.push(target);
+   return {peer,code:'ok',access:'RECOVERING',peerAccess:'UNAVAILABLE'};
+  },
+ });
+ assert.deepEqual(await bridge.status(),status);
+ assert.equal(clipboardAccessNeedsApproval(status.access),false);
+ assert.equal(clipboardAccessNeedsApproval(status.peerAccess),true);
+ assert.equal(clipboardAccessNeedsApproval('PERMISSION_REQUIRED'),true);
+ assert.equal((await bridge.retry(peer)).access,'RECOVERING');
+ assert.equal((await bridge.retry('wrong peer')).code,'invalid_peer');
+ assert.deepEqual(requested,[peer]);
+ status={peer,code:'ok',access:'private error',clipboardReady:true};
+ assert.deepEqual(await bridge.status(),{peer,code:'ok'});
+ status={peer:'',code:'ok',access:'READY',peerAccess:'READY'};
+ assert.deepEqual(await bridge.status(),{peer:'',code:'ok'});
 });
 
 test('only observed image progress yields a brief, truthful terminal notice',async()=>{

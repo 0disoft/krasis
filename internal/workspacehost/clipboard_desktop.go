@@ -4,16 +4,13 @@ package workspacehost
 
 import (
 	"context"
+	"errors"
 	"github.com/0disoft/krasis/internal/localapi"
 	"time"
 )
 
 // ClipboardSettings intentionally has no clipboard value or content field.
-type ClipboardSettings struct {
-	Transfer localapi.ClipboardTransferStatus `json:"transfer"`
-	Peer     string                           `json:"peer"`
-	Code     string                           `json:"code"`
-}
+type ClipboardSettings = localapi.ClipboardAccessStatus
 
 func (s *WorkspaceService) ClipboardStatus() ClipboardSettings {
 	if !s.live() {
@@ -25,11 +22,38 @@ func (s *WorkspaceService) ClipboardStatus() ClipboardSettings {
 	if err != nil {
 		return ClipboardSettings{Code: "unavailable"}
 	}
+	status, err := client.DesktopClipboardStatus(ctx)
+	if err == nil {
+		return status
+	}
+	if !errors.Is(err, localapi.ErrNotFound) {
+		return ClipboardSettings{Code: "unavailable"}
+	}
+	// A previous agent can still report consent and transfer state.
 	value, err := client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "STATUS"})
 	if err != nil || value.Code != "ok" {
 		return ClipboardSettings{Code: "unavailable"}
 	}
 	return ClipboardSettings{Peer: value.Status.ClipboardPeer, Code: "ok", Transfer: value.Status.ClipboardTransfer}
+}
+
+func (s *WorkspaceService) ClipboardRetryPermission(peer string) ClipboardSettings {
+	if !s.live() {
+		return ClipboardSettings{Code: "unavailable"}
+	}
+	s.clipGate.Lock()
+	defer s.clipGate.Unlock()
+	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
+	defer cancel()
+	client, err := localapi.OpenClient(s.control)
+	if err != nil {
+		return ClipboardSettings{Code: "unavailable"}
+	}
+	status, err := client.RetryClipboardPermission(ctx, peer)
+	if err != nil {
+		return ClipboardSettings{Code: "rejected"}
+	}
+	return status
 }
 
 func (s *WorkspaceService) ClipboardSet(peer string, enable bool) ClipboardSettings {

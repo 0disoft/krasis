@@ -1,4 +1,12 @@
 // Only consent and bounded transfer metadata cross the WebView boundary.
+const clipboardAccessStates = new Set([
+ 'READY', 'WAITING_PERMISSION', 'RECOVERING', 'PERMISSION_EXPIRED', 'PERMISSION_REQUIRED', 'UNAVAILABLE',
+]);
+
+export function clipboardAccessNeedsApproval(state) {
+ return state==='PERMISSION_EXPIRED' || state==='PERMISSION_REQUIRED';
+}
+
 export function projectClipboardTransfer(value) {
  if (!value) return null;
  const format=value.format===undefined?'':value.format;
@@ -57,7 +65,12 @@ export function createClipboardBridge(binding, now=()=>performance.now()) {
    if (!value || typeof value.code!=='string' || typeof value.peer!=='string' ||
        (value.peer!=='' && !/^[a-f0-9]{64}$/i.test(value.peer))) throw new Error();
    const transfer=notice(value.code==='ok'?value.peer:'',projectClipboardTransfer(value.transfer));
-   return {peer:value.peer,code:value.code,...(transfer?{transfer}:{})};
+   const result={peer:value.peer,code:value.code,...(transfer?{transfer}:{})};
+   if (value.code==='ok' && value.peer) {
+    if (clipboardAccessStates.has(value.access)) result.access=value.access;
+    if (clipboardAccessStates.has(value.peerAccess)) result.peerAccess=value.peerAccess;
+   }
+   return result;
   } catch {
    notice('',null);
    return {peer:'',code:'unavailable'};
@@ -65,6 +78,7 @@ export function createClipboardBridge(binding, now=()=>performance.now()) {
  }
  return Object.freeze({
   status:()=>call('ClipboardStatus'),
+  retry:peer=>/^[a-f0-9]{64}$/i.test(peer) ? call('ClipboardRetryPermission',peer) : Promise.resolve({peer:'',code:'invalid_peer'}),
   set:(peer,enable)=>{
    if (!/^[a-f0-9]{64}$/i.test(peer) || typeof enable!=='boolean') return Promise.resolve({peer:'',code:'invalid_peer'});
    return call('ClipboardSet',peer,enable);

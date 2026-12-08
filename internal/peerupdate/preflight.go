@@ -51,6 +51,7 @@ func (m *Manager) info(peer string) PeerInfo {
 		info.UpdateChannel = PackageUpdateChannel
 	}
 	info.Platform = runtime.GOOS
+	info.Features.ClipboardAccess = m.clipboardAccessForPeer(peer, time.Now())
 	switch info.Platform {
 	case "linux", "windows":
 		info.Features.Layout = "HORIZONTAL"

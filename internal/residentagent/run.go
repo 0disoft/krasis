@@ -207,6 +207,10 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 		defer cancel()
 		return errors.Join(err, operations.Close(shutdown))
 	}
+	if operations.updates != nil {
+		stopClipboard := startDesktopClipboard(operations.Context(), paths, operations.updates)
+		defer stopClipboard()
+	}
 	dependencies.log.Event("agent_ready")
 	if err := serveUntilInputRetired(operations.Context(), server, operations.Close); err != nil {
 		return fmt.Errorf("run resident agent local API: %w", err)

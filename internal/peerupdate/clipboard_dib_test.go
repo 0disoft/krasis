@@ -1,6 +1,7 @@
 package peerupdate
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -24,6 +25,7 @@ func TestDecodeClipboardDIBPixels(t *testing.T) {
 	binary.LittleEndian.PutUint32(padded[32:], 1)
 	padded = append(padded, 0, 0, 0, 0, 30, 20, 10, 99, 60, 50, 40, 88)
 	reserved := append(dibHeader(40, 1, -2, 32, 0), 60, 50, 40, 0, 30, 20, 10, 124)
+	upsideDown := append(dibHeader(40, 1, 2, 32, 0), 30, 20, 10, 124, 60, 50, 40, 0)
 	fields := dibHeader(124, 1, -1, 32, 3)
 	for i, mask := range []uint32{0x000003ff, 0x000ffc00, 0x3ff00000, 0xc0000000} {
 		binary.LittleEndian.PutUint32(fields[40+i*4:], mask)
@@ -36,9 +38,11 @@ func TestDecodeClipboardDIBPixels(t *testing.T) {
 	}{
 		{"bottomUp24WithPaddingAndPalette", padded, []color.NRGBA{{R: 40, G: 50, B: 60, A: 255}, {R: 10, G: 20, B: 30, A: 255}}},
 		{"topDown32IgnoresReservedByte", reserved, []color.NRGBA{{R: 40, G: 50, B: 60, A: 255}, {R: 10, G: 20, B: 30, A: 255}}},
+		{"bottomUp32FlipsWithoutASecondFrame", upsideDown, []color.NRGBA{{R: 40, G: 50, B: 60, A: 255}, {R: 10, G: 20, B: 30, A: 255}}},
 		{"bitfieldsScaleAndPreserveAlpha", fields, []color.NRGBA{{R: 1, G: 128, B: 255, A: 170}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			copyOfDIB := bytes.Clone(tc.data)
 			got, err := DecodeClipboardDIB(t.Context(), tc.data)
 			if err != nil || got.Bounds().Dx() != 1 || got.Bounds().Dy() != len(tc.want) {
 				t.Fatalf("valid DIB did not decode: %v", err)
@@ -47,6 +51,17 @@ func TestDecodeClipboardDIBPixels(t *testing.T) {
 				if pixel := got.NRGBAAt(0, y); pixel != want {
 					t.Errorf("pixel (0,%d) = %v, want %v", y, pixel, want)
 				}
+			}
+			if !bytes.Equal(tc.data, copyOfDIB) {
+				t.Fatal("borrowed input was modified")
+			}
+			owned, err := DecodeOwnedClipboardDIB(t.Context(), copyOfDIB)
+			if err != nil || owned.Bounds() != got.Bounds() || !bytes.Equal(owned.Pix, got.Pix) {
+				t.Fatalf("owned decode differed from borrowed decode: %v", err)
+			}
+			layout, _ := clipboardDIBLayout(tc.data)
+			if layout.bits == 32 && &owned.Pix[0] != &copyOfDIB[layout.offset] {
+				t.Fatal("owned 32-bit decoder allocated a separate pixel frame")
 			}
 		})
 	}
