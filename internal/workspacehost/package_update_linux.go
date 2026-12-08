@@ -14,6 +14,7 @@ import (
 	"github.com/0disoft/krasis/internal/buildinfo"
 	"github.com/0disoft/krasis/internal/launcher"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/productpanel"
 	"github.com/godbus/dbus/v5"
 )
 
@@ -226,6 +227,9 @@ func (s *WorkspaceService) followInstalledPackage() {
 			continue
 		}
 		disk, err := os.Stat(packagedWorkspace)
+		if err == nil {
+			s.scheduledPackagePending.Store(!os.SameFile(running, disk))
+		}
 		if err == nil && !os.SameFile(running, disk) {
 			ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
 			s.restartPackagedWorkspace(ctx, false)
@@ -269,6 +273,7 @@ func (s *WorkspaceService) preparePackagedAgent() {
 			return
 		}
 		resume = true
+		s.beginPackageObservation()
 	}
 	if resume && i.Generation == localapi.AgentGeneration && i.Build == revision {
 		s.resumePackagePeer(ctx)
@@ -298,6 +303,11 @@ func retirePackagedAgent(ctx context.Context, client interface {
 		}
 	}
 	return false
+}
+
+func (s *WorkspaceService) beginPackageObservation() {
+	saved, err := appsettings.LoadResume(s.base)
+	s.updateObservation.Begin(buildinfo.Read().Revision, productpanel.WorkspaceUpdateLaunch{}, saved, err, time.Now())
 }
 
 func (s *WorkspaceService) resumePackagePeer(ctx context.Context) {

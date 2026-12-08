@@ -90,3 +90,22 @@ test('vertical placement waits for fresh complementary choices without blocking 
   assert.equal(workspacePlacementNotice('TOP', app('BOTTOM')), '');
   assert.equal(workspacePlacementNotice('BOTTOM', app(undefined)), ''); // opt-in g593
 });
+
+test('update notices separate deferred install, new agent verification and saved connection', () => {
+  const display = {};
+  const connected = { state: 'CONNECTED' };
+  const waiting = { state: 'RECONNECTING' };
+  for (const [snapshot, expected] of [
+    [{ ...connected, updateStage: 'WAITING_SAFE_APPLY' }, 'workspace_update_waiting_apply'],
+    [{ ...connected, updateStage: 'WAITING_SAFE_RESTART' }, 'workspace_update_waiting_restart'],
+    [{ ...connected, updateOutcome: 'VERIFYING_AGENT' }, 'workspace_update_verifying_agent'],
+    [{ ...connected, updateOutcome: 'AGENT_UNVERIFIED' }, 'workspace_update_agent_unverified'],
+    [{ ...connected, updateOutcome: 'OUTCOME_UNKNOWN' }, 'workspace_update_unconfirmed'],
+    [{ ...connected, updateOutcome: 'RECONNECTED' }, 'workspace_update_reconnected'],
+    [{ ...waiting, updateOutcome: 'RECONNECTING' }, 'workspace_update_reconnecting'],
+    [{ ...waiting, updateOutcome: 'WAITING_PERMISSION_PEER' }, 'input_permission_peer'],
+    [{ state: 'LOCAL', updateOutcome: 'PERMISSION_EXPIRED' }, 'input_permission_retry_help'],
+  ]) assert.equal(workspaceConnectionNotice(snapshot, display, false, true), expected);
+  assert.equal(workspaceConnectionBadge({ ...connected, updateStage: 'WAITING_SAFE_APPLY' }, display, false), 'CONNECTED');
+  assert.equal(workspaceConnectionNotice({ ...waiting, updateOutcome: 'OUTCOME_UNKNOWN' }, { permission: 'peer-expired' }, false, true), 'input_permission_peer_retry_help');
+});

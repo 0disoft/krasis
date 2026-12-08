@@ -386,7 +386,7 @@
       {#if snapshot.peers.length}<button class="add-device" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('addDevice')}</button>{/if}
     </div>
     <div class="connection-controls">
-    <span class="connection" class:fault={snapshot.state !== 'CONNECTED' || !!snapshot.updateStage} role="status" aria-atomic="true"><span class="status-dot"></span>{t(workspaceConnectionBadge(snapshot, inputDisplay, canRetryPermission))}</span>
+    <span class="connection" class:fault={snapshot.state !== 'CONNECTED' || ['INSTALLING','RESTARTING'].includes(snapshot.updateStage)} role="status" aria-atomic="true"><span class="status-dot"></span>{t(workspaceConnectionBadge(snapshot, inputDisplay, canRetryPermission))}</span>
     <button class="icon-button" aria-label={t('refresh')} title={t('refresh')} disabled={busy || !bridge} onclick={() => run('recheck')}><Icon name="arrows-clockwise" size={18} /></button>
     {#if snapshot.state === 'LOCAL'}
       <button class="primary" disabled={busy || !selectedPeer || !!pairing.job || !!placementNotice} onclick={() => run('connect')}>{t(canRetryPermission ? 'input_permission_retry' : 'connect')}</button>
@@ -412,7 +412,7 @@
   {/if}
   {#if snapshot.boundaryBlocked}<p class="placement-hint" role="status">{t(`boundary_${snapshot.boundaryBlocked}`)}</p>{/if}
   {#if !['ok','checking'].includes(appSettingsCode)}<p class="fault-banner" role="alert">{t(['startup_failed','start_menu_failed','recovery_failed','save_failed','rollback_failed'].includes(appSettingsCode) ? `settings_${appSettingsCode}` : 'settings_failed')} <button onclick={() => openDialog(settingsDlg)}>{t('settings')}</button></p>{/if}
-  {#if ['CHECKING','AVAILABLE','DOWNLOADING','READY','FAILED','INSTALL_FAILED','CANCELLED'].includes(releaseState)}<p class="release-notice" role="status">{appReleaseNotice(releaseState, releasePreferences, locale, readyReleaseGeneration)}</p>{/if}
+  {#if ['CHECKING','AVAILABLE','DOWNLOADING','READY','FAILED','INSTALL_FAILED','CANCELLED'].includes(releaseState) && snapshot.updateStage !== 'WAITING_SAFE_APPLY'}<p class="release-notice" role="status">{appReleaseNotice(releaseState, releasePreferences, locale, readyReleaseGeneration)}</p>{/if}
   <section class="canvas workspace-canvas" aria-label={t('devices')}>
     {#if connectionNotice}
       <p class="input-permission" class:connection-progress={!inputDisplay.permission && !canRetryPermission} role="status">

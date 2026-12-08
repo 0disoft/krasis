@@ -44,3 +44,38 @@ func TestWindowsDIBFirstValueBecomesLinuxPNGAndAcknowledgesOriginalReceipt(t *te
 		t.Fatalf("wrong pixel: %v", got)
 	}
 }
+
+// Measures conversion ahead of the first native selection write. It excludes
+// transfer, the desktop portal, and the paste target.
+func BenchmarkPrepareIncomingDIB(b *testing.B) {
+	for _, size := range []struct {
+		name          string
+		width, height int
+	}{{"1080p", 1920, 1080}, {"2160p", 3840, 2160}} {
+		b.Run(size.name, func(b *testing.B) {
+			const header = 40
+			data := make([]byte, header+size.width*size.height*4)
+			binary.LittleEndian.PutUint32(data, header)
+			binary.LittleEndian.PutUint32(data[4:], uint32(size.width))
+			binary.LittleEndian.PutUint32(data[8:], uint32(size.height))
+			binary.LittleEndian.PutUint16(data[12:], 1)
+			binary.LittleEndian.PutUint16(data[14:], 32)
+			for y := 0; y < size.height; y++ {
+				for x := 0; x < size.width; x++ {
+					pixel := data[header+(y*size.width+x)*4:][:4]
+					pixel[0], pixel[1], pixel[2] = byte(x>>2), byte(y>>2), byte((x+y)>>3)
+				}
+			}
+			v := peerupdate.ClipboardValue{ID: testReceipt, Format: "dib", Data: data}
+			ctx := b.Context()
+			b.ReportAllocs()
+			b.SetBytes(int64(len(data)))
+			for b.Loop() {
+				result, err := prepareIncomingValue(ctx, v)
+				if err != nil || result.Format != "png" || result.ID != v.ID || len(result.Data) == 0 {
+					b.Fatal("conversion failed", err)
+				}
+			}
+		})
+	}
+}

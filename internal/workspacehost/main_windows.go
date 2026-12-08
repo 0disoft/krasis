@@ -217,6 +217,14 @@ func Run() {
 		if err := service.managed.SetUpdatedWorkspaceResume(updated); err != nil {
 			os.Exit(1)
 		}
+		if updated.Revision != "" {
+			var saved appsettings.Resume
+			var saveErr error
+			if updated.Alias == "" {
+				saved, saveErr = appsettings.LoadResume(os.Getenv("LOCALAPPDATA"))
+			}
+			service.managed.UpdateObservation.Begin(updated.Revision, updated, saved, saveErr, time.Now())
+		}
 		service.managed.UpdateResumeStarted = service.requestUpdatedPeerConnection
 		service.managed.StartupMaintenanceNeeded = startup.LaunchMaintenanceNeeded
 		service.managed.StartupMaintenance = startup.RefreshProtectedInputAtLaunch

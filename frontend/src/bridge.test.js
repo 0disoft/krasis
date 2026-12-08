@@ -188,3 +188,21 @@ test('capability hints and permission/readiness are projected independently', as
   reported = peer;
   assert.deepEqual((await bridge.refresh()).peers[0], peer);
 });
+
+test('update install stage and replacement outcome are independent and optional', async () => {
+  for (const [stage, outcome, expectedStage, expectedOutcome] of [
+    ['WAITING_SAFE_RESTART', undefined, 'WAITING_SAFE_RESTART', ''],
+    ['WAITING_SAFE_APPLY', undefined, 'WAITING_SAFE_APPLY', ''],
+    [undefined, 'VERIFYING_AGENT', '', 'VERIFYING_AGENT'],
+    [undefined, 'RECONNECTED', '', 'RECONNECTED'],
+    ['unsupported', 'private details', '', ''],
+  ]) {
+    const bridge = createBridge({
+      Refresh: () => ({ ...snapshot('CONNECTED'), updateStage: stage, updateOutcome: outcome }),
+      Connect() {}, Disconnect() {},
+    });
+    const result = await bridge.refresh();
+    assert.equal(result.updateStage, expectedStage);
+    assert.equal(result.updateOutcome, expectedOutcome);
+  }
+});

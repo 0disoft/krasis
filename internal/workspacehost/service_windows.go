@@ -175,8 +175,13 @@ func (s *WorkspaceService) startJob(run func()) bool {
 func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot {
 	if s.managed != nil {
 		value := s.withInputSetup(s.managed.Refresh())
-		if s.ReleaseStatus().State == "APPLYING" {
+		release := s.ReleaseStatus()
+		switch {
+		case release.State == "APPLYING":
 			value.UpdateStage = "INSTALLING"
+		case release.State == "READY" && release.ReadyGeneration > 0 &&
+			(value.State == "CONNECTED" || value.State == "CONNECTING" || value.State == "RECONNECTING"):
+			value.UpdateStage = "WAITING_SAFE_APPLY"
 		}
 		return value
 	}

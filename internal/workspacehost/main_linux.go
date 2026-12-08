@@ -25,18 +25,20 @@ import (
 )
 
 type WorkspaceService struct {
-	diagnostics         *productpanel.DiagnosticsBridge
-	updates             *productpanel.UpdateSettingsBridge
-	packages            packageUpdate
-	packageResume       productpanel.SavedResume
-	ctx                 context.Context
-	control, base, self string
-	raw                 *productpanel.DesktopBridge
-	pairs               *productpanel.PairingBridge
-	clipGate            sync.Mutex
-	clipEpoch           atomic.Uint64
-	waitingForDesktop   atomic.Bool
-	labels              func(string)
+	diagnostics             *productpanel.DiagnosticsBridge
+	updates                 *productpanel.UpdateSettingsBridge
+	packages                packageUpdate
+	packageResume           productpanel.SavedResume
+	updateObservation       productpanel.UpdateObservation
+	scheduledPackagePending atomic.Bool
+	ctx                     context.Context
+	control, base, self     string
+	raw                     *productpanel.DesktopBridge
+	pairs                   *productpanel.PairingBridge
+	clipGate                sync.Mutex
+	clipEpoch               atomic.Uint64
+	waitingForDesktop       atomic.Bool
+	labels                  func(string)
 }
 
 func (s *WorkspaceService) live() bool         { return s.raw != nil && s.pairs != nil }
@@ -52,7 +54,10 @@ func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot {
 	if v.State == "UNKNOWN" && s.waitingForDesktop.Load() {
 		v.Code = "desktop_recovery_waiting"
 	}
-	return v
+	if v.UpdateStage == "" && s.scheduledPackagePending.Load() {
+		v.UpdateStage = "WAITING_SAFE_RESTART"
+	}
+	return s.updateObservation.Project(s.ctx, s.open, v, time.Now())
 }
 func (s *WorkspaceService) RefreshNow() productpanel.BridgeSnapshot { return s.Refresh() }
 func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
@@ -62,10 +67,16 @@ func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
 	return s.Refresh()
 }
 func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot {
-	return s.packageResume.Explicit(s.raw.Disconnect)
+	return s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
+		s.updateObservation.Supersede()
+		return s.raw.Disconnect()
+	})
 }
 func (s *WorkspaceService) Connect(alias, fp string) productpanel.BridgeSnapshot {
-	v := s.packageResume.Explicit(func() productpanel.BridgeSnapshot { return s.raw.Connect(alias, fp) })
+	v := s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
+		s.updateObservation.Supersede()
+		return s.raw.Connect(alias, fp)
+	})
 	if v.Code == "ok" {
 		s.requestPeerConnection(fp)
 	}
@@ -121,6 +132,9 @@ func Run() error {
 		done()
 	}
 	s := &WorkspaceService{ctx: ctx, base: base, self: self, control: paths.Control}
+	if s.self == packagedWorkspace && len(os.Args) == 2 && os.Args[1] == "--package-resume" {
+		s.beginPackageObservation()
+	}
 	s.setupLinuxTools()
 	s.raw = productpanel.NewDesktopBridge(ctx, s.open)
 	s.pairs = productpanel.NewSourcePairingBridge(ctx, func() (productpanel.PairingClient, error) { return localapi.OpenClient(paths.Control) })

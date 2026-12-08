@@ -73,4 +73,8 @@ The extended authenticated workspace status (`/v1/status?workspaceInput=2`) proj
 
 ## Desktop permission after restart
 
+Since g595, the connection panel separates an update waiting for a safe pause, installation or restart, verification of the replacement agent, and reconnection to the saved device. A staged Windows release and a new Ubuntu executable detected on disk are not reported as running. After the handoff, the workspace checks the local agent protocol, generation and exact build. It confirms reconnection only from a fresh, complete connection and trust read from that same agent instance, matching the saved paired identity. An unreadable settings result, missing runtime proof, approval delay, or unknown connection result is not reported as success.
+
+This is a process-local result, not update history, and completion is shown briefly. An explicit connection action supersedes an unfinished observation. Read-only progress cannot create a new connection attempt or reopen a system permission prompt. Older agents and clients do not need any protocol, pairing data, or settings migration.
+
 A verified update completing does not establish that input sharing has resumed. If Ubuntu asks for input permission, approve it in the system dialog on Ubuntu. A permission timeout leaves the pairing saved and does not keep opening the system dialog. Use **Request permission again** on Ubuntu when ready.

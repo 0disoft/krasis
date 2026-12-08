@@ -34,6 +34,7 @@ type DesktopLifecycle struct {
 	stopped                  atomic.Bool
 	recovery                 AutomaticRecovery
 	updatedResume            *updatedWorkspaceResume
+	UpdateObservation        UpdateObservation
 	stateMu                  sync.RWMutex
 	state                    BridgeSnapshot
 }
@@ -55,6 +56,7 @@ func (b *DesktopLifecycle) Refresh() BridgeSnapshot {
 }
 
 func (b *DesktopLifecycle) save(value BridgeSnapshot) BridgeSnapshot {
+	value = b.UpdateObservation.Project(b.ctx, b.open, value, time.Now())
 	// The input, returned snapshot and stored state each own their peer slice.
 	// BridgePeer contains only strings, so copying its elements is sufficient.
 	value.Peers = slices.Clone(value.Peers)
@@ -147,6 +149,7 @@ func (b *DesktopLifecycle) Connect(alias, fingerprint string) BridgeSnapshot {
 	}
 	ctx, done := b.operationBudget(3 * time.Minute)
 	defer done()
+	b.UpdateObservation.Supersede()
 	b.stopped.Store(false)
 	b.pendingInput = nil
 	b.updatedResume = nil
@@ -172,6 +175,7 @@ func (b *DesktopLifecycle) Disconnect() BridgeSnapshot {
 	b.cancelMu.Unlock()
 	b.gate.Lock()
 	defer b.gate.Unlock()
+	b.UpdateObservation.Supersede()
 	b.updatedResume = nil
 	b.recovery.Stop()
 	b.pendingInput = nil

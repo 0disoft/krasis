@@ -1,3 +1,7 @@
+const updateOutcomes = new Set([
+  'VERIFYING_AGENT', 'AGENT_UNVERIFIED', 'NO_SAVED_CONNECTION', 'RECONNECTING', 'RECONNECTED',
+  'WAITING_PERMISSION_LOCAL', 'WAITING_PERMISSION_PEER', 'PERMISSION_EXPIRED', 'PERMISSION_EXPIRED_PEER', 'OUTCOME_UNKNOWN', 'NOT_RESUMED',
+]);
 const states = new Set(['LOCAL', 'CONNECTING', 'CONNECTED', 'RECONNECTING', 'DISCONNECTING', 'FAULTED', 'UNKNOWN']);
 const inputSetupStates = new Set(['NOT_INSTALLED','UPDATE_REQUIRED','READY','UPDATING','CANCELLED','FAILED','PENDING','UNKNOWN','SERVICE_STOPPED','SERVICE_RECOVERY_REQUIRED']);
 const refreshCodes = new Set(['ok','input_refresh_cancelled','input_refresh_pending','input_refresh_failed','busy']);
@@ -33,7 +37,8 @@ export function createBridge(binding) {
       if (latest && value.revision > 0 && value.revision < latest.revision) return copy(latest);
       const result = { schema: value.schema, state: value.state, peerAlias: value.peerAlias,
         code: value.code, notice: value.notice,
-        updateStage: ['INSTALLING','RESTARTING'].includes(value.updateStage) ? value.updateStage : '',
+        updateStage: ['INSTALLING','RESTARTING','WAITING_SAFE_APPLY','WAITING_SAFE_RESTART'].includes(value.updateStage) ? value.updateStage : '',
+        updateOutcome: updateOutcomes.has(value.updateOutcome) ? value.updateOutcome : '',
 		inputPermissionExpired: value.state === 'LOCAL' && value.stopReason === 'input_permission_expired',
 		resumeState: ['SAVED','FAILED'].includes(value.resumeState) ? value.resumeState : 'UNKNOWN',
 		inputRefreshCode: value.inputRefreshCode === undefined ? '' : refreshCodes.has(value.inputRefreshCode) ? value.inputRefreshCode : 'unknown',
