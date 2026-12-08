@@ -147,15 +147,38 @@ func TestUpdateOutcomeWorksWithCachedWindowsLifecycle(t *testing.T) {
 }
 
 func TestUpdateObservationShowsAuthenticatedPeerPermissionExpiry(t *testing.T) {
-	o, c, now := updateObservationTest(t)
-	pin := c.peers[0].Fingerprint
-	o.Begin(c.info.Build, WorkspaceUpdateLaunch{}, appsettings.Resume{Alias: "B", Fingerprint: pin}, nil, now)
-	c.state = "LOCAL"
-	c.input = localapi.WorkspaceInput{Peers: map[string]localapi.WorkspacePeerInput{pin: {State: "PERMISSION_EXPIRED"}}}
-	open := func() (Client, error) { return c, nil }
-	ctx := context.Background()
-	got := o.Project(ctx, open, NewDesktopBridge(ctx, open).Refresh(), now)
-	if got.UpdateOutcome != "PERMISSION_EXPIRED_PEER" || c.connects != 0 {
-		t.Fatalf("unexpected outcome or replay: %+v", got)
+	for _, tc := range []struct {
+		name, state, localPermission, want string
+		staleAgent                         bool
+	}{
+		{name: "local after peer expiry", state: "LOCAL", want: "PERMISSION_EXPIRED_PEER"},
+		{name: "connecting after peer expiry", state: "CONNECTING", want: "PERMISSION_EXPIRED_PEER"},
+		{name: "reconnecting after peer expiry", state: "RECONNECTING", want: "PERMISSION_EXPIRED_PEER"},
+		{name: "local prompt takes precedence", state: "RECONNECTING", localPermission: "WAITING_PERMISSION", want: "WAITING_PERMISSION_LOCAL"},
+		{name: "old agent cannot prove expiry", state: "RECONNECTING", staleAgent: true, want: "RECONNECTING"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o, c, now := updateObservationTest(t)
+			pin := c.peers[0].Fingerprint
+			o.Begin(c.info.Build, WorkspaceUpdateLaunch{}, appsettings.Resume{Alias: "B", Fingerprint: pin}, nil, now)
+			open := func() (Client, error) { return c, nil }
+			ctx := context.Background()
+			bridge := NewDesktopBridge(ctx, open)
+			if got := o.Project(ctx, open, bridge.Refresh(), now); got.UpdateOutcome != "RECONNECTING" {
+				t.Fatalf("new build was not observed: %+v", got)
+			}
+			if tc.staleAgent {
+				c.info.Generation--
+			}
+			c.state = tc.state
+			c.input = localapi.WorkspaceInput{
+				State: tc.localPermission,
+				Peers: map[string]localapi.WorkspacePeerInput{pin: {State: "PERMISSION_EXPIRED"}},
+			}
+			got := o.Project(ctx, open, bridge.Refresh(), now)
+			if got.UpdateOutcome != tc.want || c.connects != 0 || c.disconnects != 0 {
+				t.Fatalf("got %q, want %q, or observation issued an operation: %+v", got.UpdateOutcome, tc.want, got)
+			}
+		})
 	}
 }

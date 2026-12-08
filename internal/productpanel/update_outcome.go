@@ -121,6 +121,11 @@ func (o *UpdateObservation) classify(view BridgeSnapshot, now time.Time, proven 
 		if proven && !pinned {
 			return "NOT_RESUMED", "NOT_RESUMED"
 		}
+		if pinned && proven {
+			if expiry := updatePermissionExpiry(o.target, view); expiry != "" {
+				return expiry, expiry
+			}
+		}
 		if pinned && view.PeerAlias == o.target.alias {
 			switch view.State {
 			case "CONNECTED":
@@ -137,11 +142,6 @@ func (o *UpdateObservation) classify(view BridgeSnapshot, now time.Time, proven 
 					}
 				}
 				return "RECONNECTING", ""
-			}
-		}
-		if pinned && proven {
-			if expiry := updatePermissionExpiry(o.target, view); expiry != "" {
-				return expiry, expiry
 			}
 		}
 		if proven && view.State == "CONNECTED" && view.PeerAlias != o.target.alias {
@@ -168,6 +168,10 @@ func updatePermissionExpiry(target resumeTarget, view BridgeSnapshot) string {
 		return "PERMISSION_EXPIRED"
 	}
 	if view.State != "LOCAL" && ((view.State != "CONNECTING" && view.State != "RECONNECTING") || view.PeerAlias != target.alias) {
+		return ""
+	}
+	// A local prompt takes precedence over the peer's previous expiry.
+	if view.State != "LOCAL" && view.InputState == "WAITING_PERMISSION" {
 		return ""
 	}
 	if _, ok := target.resolve(view.Peers); ok {

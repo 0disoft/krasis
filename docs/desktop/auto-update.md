@@ -78,3 +78,5 @@ Since g595, the connection panel separates an update waiting for a safe pause, i
 This is a process-local result, not update history, and completion is shown briefly. An explicit connection action supersedes an unfinished observation. Read-only progress cannot create a new connection attempt or reopen a system permission prompt. Older agents and clients do not need any protocol, pairing data, or settings migration.
 
 A verified update completing does not establish that input sharing has resumed. If Ubuntu asks for input permission, approve it in the system dialog on Ubuntu. A permission timeout leaves the pairing saved and does not keep opening the system dialog. Use **Request permission again** on Ubuntu when ready.
+
+An authenticated approval timeout on the saved peer is shown even if the local agent is still reconnecting. An active local approval prompt takes precedence. Neither outcome sends another reconnect request.
