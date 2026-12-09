@@ -59,6 +59,12 @@ func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest,
 	if !o.updateAuthorized(ctx, "", r.Peer) {
 		return v, nil, nil
 	}
+	if r.Action == "SYNC" && o.privateShelfClipboard(r) {
+		// A local selection change must still cancel any superseded transfer.
+		r.Text, r.Format, r.Data = nil, "", nil
+		r.LocalChanged = true
+		ownsImage = false
+	}
 	if ownsImage {
 		if o.updates.QueueOwnedClipboardImage(ctx, r.Peer, r.Format, r.Data) == nil {
 			v.Code = "ok"

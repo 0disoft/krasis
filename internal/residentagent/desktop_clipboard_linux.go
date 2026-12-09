@@ -6,7 +6,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/0disoft/krasis/internal/clipboardshelf"
 	"github.com/0disoft/krasis/internal/linuxclipboard"
+	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/wininput"
@@ -41,4 +43,18 @@ func startDesktopClipboard(parent context.Context, paths productidentity.Paths, 
 		}
 	}()
 	return func() { cancel(); <-done }
+}
+
+// Native Wayland may re-offer clipboard content without the shelf marker after
+// the source window exits. Suppress matching payloads at the outbound boundary.
+func (o *Operations) privateShelfClipboard(r localapi.ClipboardRequest) bool {
+	if o.localAppData == "" || (r.Text == nil && r.Format != "png") {
+		return false
+	}
+	var text string
+	if r.Text != nil {
+		text = *r.Text
+	}
+	matches, err := clipboardshelf.MatchesLocalCopy(o.localAppData, text, r.Data)
+	return err != nil || matches
 }

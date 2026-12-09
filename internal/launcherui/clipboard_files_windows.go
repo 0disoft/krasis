@@ -65,7 +65,7 @@ func clipboardSelectedPaths(hwnd uintptr) ([]string, uintptr, bool, error) {
 	}
 	defer clipClose.Call()
 	sequence := clipboardSequence()
-	for _, name := range []string{"ExcludeClipboardContentFromMonitorProcessing", "Krasis.RemoteClipboard.v1"} {
+	for _, name := range []string{shelfClipboardMarker, remoteClipboardMarker} {
 		format := clipboardFormat(name)
 		if format == 0 || clipboardHasFormat(format) {
 			return nil, sequence, true, errClipboardUnavailable

@@ -40,6 +40,9 @@ func (x *xClipboard) readSelection(ctx context.Context, revision uint64) (peerup
 		for i := 0; i < len(targets.Value); i += 4 {
 			available[xproto.Atom(xgb.Get32(targets.Value[i:]))] = true
 		}
+		if available[x.a.private] {
+			return value, ErrUnsupported
+		}
 		for _, candidate := range []xproto.Atom{x.a.png, x.a.utf8, x.a.plain, x.a.text, xproto.AtomString} {
 			if available[candidate] {
 				target = candidate

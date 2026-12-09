@@ -115,7 +115,7 @@ func readClipboardText(hwnd uintptr) (string, uintptr, error) {
 	}
 	defer clipClose.Call()
 	sequence := clipboardSequence()
-	for _, name := range []string{"ExcludeClipboardContentFromMonitorProcessing", "Krasis.RemoteClipboard.v1"} {
+	for _, name := range []string{shelfClipboardMarker, remoteClipboardMarker} {
 		format := clipboardFormat(name)
 		if format == 0 {
 			return "", sequence, errClipboardUnavailable
@@ -165,7 +165,29 @@ func readClipboardText(hwnd uintptr) (string, uintptr, error) {
 }
 func utf16Ptr(s string) *uint16 { return utf16(s) }
 
+const shelfClipboardMarker = "ExcludeClipboardContentFromMonitorProcessing"
+const remoteClipboardMarker = "Krasis.RemoteClipboard.v1"
+
+// CopyShelfValue publishes a clipboard item using the same native formats as
+// incoming Krasis content. Both text and image readers honor the exclusion marker.
+func CopyShelfValue(hwnd uintptr, text string, png []byte) error {
+	if hwnd == 0 {
+		return errClipboardUnavailable
+	}
+	expected := clipboardSequence()
+	if len(png) > 0 {
+		_, err := writeMarkedClipboardImage(hwnd, expected, "png", png, shelfClipboardMarker, "")
+		return err
+	}
+	_, err := writeMarkedClipboardText(hwnd, expected, text, shelfClipboardMarker, "")
+	return err
+}
+
 func writeRemoteClipboardText(hwnd, expected uintptr, text, id string) (uintptr, error) {
+	return writeMarkedClipboardText(hwnd, expected, text, remoteClipboardMarker, id)
+}
+
+func writeMarkedClipboardText(hwnd, expected uintptr, text, markerName, id string) (uintptr, error) {
 	if !clipboardDesktopAvailable() {
 		return 0, errClipboardUnavailable
 	}
@@ -201,7 +223,7 @@ func writeRemoteClipboardText(hwnd, expected uintptr, text, id string) (uintptr,
 	clipCopy.Call(markerPtr, uintptr(unsafe.Pointer(&markerData[0])), uintptr(len(markerData)))
 	runtime.KeepAlive(markerData)
 	clipUnlock.Call(marker)
-	markerFormat := clipboardFormat("Krasis.RemoteClipboard.v1")
+	markerFormat := clipboardFormat(markerName)
 	if markerFormat == 0 {
 		return 0, errClipboardUnavailable
 	}
@@ -223,13 +245,15 @@ func writeRemoteClipboardText(hwnd, expected uintptr, text, id string) (uintptr,
 	if ok, _, _ := clipEmpty.Call(); ok == 0 {
 		return 0, errClipboardUnavailable
 	}
+	// Never publish a private value if its marker could not be installed.
+	if ok, _, _ := clipSet.Call(markerFormat, marker); ok == 0 {
+		return 0, errClipboardUnavailable
+	}
+	markerOwned = false
 	if ok, _, _ := clipSet.Call(13, handle); ok == 0 {
 		return 0, errClipboardUnavailable
 	}
 	owned = false
-	if ok, _, _ := clipSet.Call(markerFormat, marker); ok != 0 {
-		markerOwned = false
-	}
 	return clipboardSequence(), nil
 }
 
@@ -283,10 +307,11 @@ func (p *clipboardPump) sync(ctx context.Context, hwnd uintptr, peer string, fin
 	}
 	request := localapi.ClipboardRequest{Action: "SYNC", Peer: peer}
 	if current != p.sequence {
-		if !clipboardHasFormat(clipboardFormat("Krasis.RemoteClipboard.v1")) {
+		remote := clipboardHasFormat(clipboardFormat(remoteClipboardMarker))
+		if !remote {
 			p.localChanged = true
 		}
-		localCandidate := !clipboardHasFormat(clipboardFormat("Krasis.RemoteClipboard.v1")) && !clipboardHasFormat(clipboardFormat("ExcludeClipboardContentFromMonitorProcessing"))
+		localCandidate := !remote && !clipboardHasFormat(clipboardFormat(shelfClipboardMarker))
 		fileCandidate := localCandidate && clipboardHasFormat(cfHDROP)
 		if fileCandidate {
 			report("", "files", "preparing")

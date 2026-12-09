@@ -146,7 +146,7 @@ func Run() {
 	if err != nil {
 		os.Exit(1)
 	}
-	service := &WorkspaceService{raw: bridge, ctx: ctx, cancel: cancel, control: paths.Control, title: fmt.Sprintf("Krasis · g%d", localapi.AgentGeneration)}
+	service := &WorkspaceService{raw: bridge, ctx: ctx, cancel: cancel, control: paths.Control, base: os.Getenv("LOCALAPPDATA"), title: fmt.Sprintf("Krasis · g%d", localapi.AgentGeneration)}
 	service.clipboardWake = make(chan struct{}, 1)
 	service.resumeAfterUpdate = updated.Revision != ""
 	service.startAtLogin = startAtLogin || resumeAfterInstall || (updated.Revision != "" && updated.Alias == "")
@@ -387,6 +387,13 @@ func Run() {
 			window.Show()
 			window.Focus()
 		})
+		shelfItem := menu.Add(labels[4]).OnClick(func(*application.Context) {
+			window.Restore()
+			fitWorkspaceWindow(window, false)
+			window.Show()
+			window.Focus()
+			service.openClipboardShelf(app)
+		})
 		disconnectItem := menu.Add(labels[1]).OnClick(func(*application.Context) {
 			service.disconnectAsync()
 		})
@@ -397,11 +404,12 @@ func Run() {
 		})
 		menu.AddSeparator()
 		quitItem := menu.Add(labels[3]).OnClick(func(*application.Context) { app.Quit() })
-		service.updateTrayLabels = func(labels [4]string) {
+		service.updateTrayLabels = func(labels [5]string) {
 			openItem.SetLabel(labels[0])
 			disconnectItem.SetLabel(labels[1])
 			probeItem.SetLabel(labels[2])
 			quitItem.SetLabel(labels[3])
+			shelfItem.SetLabel(labels[4])
 		}
 		tray.SetMenu(menu)
 		window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) { window.Hide(); e.Cancel() })

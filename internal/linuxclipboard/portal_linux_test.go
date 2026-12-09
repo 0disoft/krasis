@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0disoft/krasis/internal/clipboardshelf"
 	"github.com/godbus/dbus/v5"
 	"github.com/godbus/dbus/v5/prop"
 )
@@ -183,9 +184,10 @@ func TestPortalClipboardSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.close()
-	for mime, want := range samples {
+	observeOffer := func(formats ...string) (observation, observation) {
+		t.Helper()
 		before, _ := p.observe(ctx)
-		if err = bus.Emit(portalPath, clip+"SelectionOwnerChanged", fixtureSession, options{"mime_types": dbus.MakeVariant([]string{mime}), "session_is_owner": dbus.MakeVariant(false)}); err != nil {
+		if err = bus.Emit(portalPath, clip+"SelectionOwnerChanged", fixtureSession, options{"mime_types": dbus.MakeVariant(formats), "session_is_owner": dbus.MakeVariant(false)}); err != nil {
 			t.Fatal(err)
 		}
 		current := before
@@ -197,6 +199,14 @@ func TestPortalClipboardSelection(t *testing.T) {
 			}
 			current, _ = p.observe(ctx)
 		}
+		return before, current
+	}
+	for mime, want := range samples {
+		_, private := observeOffer(mime, clipboardshelf.PrivateMIME)
+		if _, err := p.read(ctx, private.revision); err != ErrUnsupported {
+			t.Fatal("the clipboard share reader accepted a private offer", err)
+		}
+		before, current := observeOffer(mime)
 		v, err := p.read(ctx, current.revision)
 		if err != nil {
 			t.Fatal(err)

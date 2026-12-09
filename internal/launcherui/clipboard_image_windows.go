@@ -37,7 +37,7 @@ func readClipboardImage(hwnd uintptr) (string, []byte, uintptr, bool, error) {
 	}
 	defer clipClose.Call()
 	sequence := clipboardSequence()
-	for _, name := range []string{"ExcludeClipboardContentFromMonitorProcessing", "Krasis.RemoteClipboard.v1"} {
+	for _, name := range []string{shelfClipboardMarker, remoteClipboardMarker} {
 		format := clipboardFormat(name)
 		if format == 0 || clipboardHasFormat(format) {
 			return "", nil, sequence, true, errClipboardUnavailable
@@ -189,6 +189,10 @@ func clipboardGlobalBytes(data []byte) (uintptr, error) {
 }
 
 func writeRemoteClipboardImage(hwnd, expected uintptr, format string, data []byte, id string) (uintptr, error) {
+	return writeMarkedClipboardImage(hwnd, expected, format, data, remoteClipboardMarker, id)
+}
+
+func writeMarkedClipboardImage(hwnd, expected uintptr, format string, data []byte, markerName, id string) (uintptr, error) {
 	if !clipboardDesktopAvailable() || !peerupdate.ValidClipboardImage(format, data) {
 		return 0, errClipboardUnavailable
 	}
@@ -208,7 +212,7 @@ func writeRemoteClipboardImage(hwnd, expected uintptr, format string, data []byt
 			}
 		}
 	}()
-	markerFormat := clipboardFormat("Krasis.RemoteClipboard.v1")
+	markerFormat := clipboardFormat(markerName)
 	if markerFormat == 0 {
 		return 0, errClipboardUnavailable
 	}

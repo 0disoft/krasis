@@ -4,6 +4,7 @@
   import UpdateSettings from './UpdateSettings.svelte';
   import AppSettings from './AppSettings.svelte';
   import { appReleaseNotice, emptyAppSettings } from './app-settings-bridge.js';
+  import ClipboardShelf from './ClipboardShelf.svelte';
   import KeyboardPanel from './KeyboardPanel.svelte';
   import PeerAppButton from './PeerAppButton.svelte';
   import { createAppOpenBridge } from './app-open-bridge.js';
@@ -61,6 +62,16 @@
   let appOpenBridge = $state.raw();
   let updatesDlg;
   let settingsDlg;
+  let shelfDlg;
+  let shelfBridge = $state.raw();
+  let shelfOpen = $state(false);
+  async function openShelf() {
+    if (!shelfBridge || !shelfDlg || shelfDlg.open) return;
+    openDialog(shelfDlg);
+    shelfOpen = true;
+    await tick();
+    if (shelfDlg.open) focusFirstControl(shelfDlg);
+  }
   let settingsOpen = $state(false);
   let inboundControl;
   let inboundBusy = $state(false);
@@ -325,6 +336,20 @@
         for (const event of ['common:WindowMaximise','common:WindowUnMaximise','common:WindowFocus','common:WindowLostFocus']) {
           windowEvents.push(Events.On(event, refreshWindowState));
         }
+        shelfBridge = {
+          list: query => Call.ByName(name+'ClipboardShelfList', query),
+          save: draft => Call.ByName(name+'ClipboardShelfSave', draft),
+          remove: id => Call.ByName(name+'ClipboardShelfDelete', id),
+          copy: id => Call.ByName(name+'ClipboardShelfCopy', id),
+          copyPlain: text => Call.ByName(name+'ClipboardShelfCopyPlainText', text),
+        };
+        async function openShelfFromTray() {
+          try {
+            if (await Call.ByName(name+'TakeClipboardShelfRequest') && !disposed) await openShelf();
+          } catch { /* A stale renderer may outlive the host. */ }
+        }
+        windowEvents.push(Events.On('krasis:clipboard-shelf', openShelfFromTray));
+        void openShelfFromTray();
         void refreshWindowState();
         void Call.ByName(name+'WindowVersion').then(version => {
           if (!disposed && Number.isSafeInteger(version) && version > 0) windowVersion = 'g'+version;
@@ -489,6 +514,7 @@
       <span id="clipboard-state" class="utility-state" aria-live="polite">{t(!clipboardKnown ? 'clipboard_unknown' : clipboardEnabled ? 'clipboard_enabled' : 'clipboard_disabled')}{#if clipboardEnabled && clipboardAlias} · {clipboardAlias}{/if}</span>
     </div>
     <div class="utility-actions">
+      <button aria-haspopup="dialog" disabled={!shelfBridge} onclick={openShelf}><Icon name="file-text" size={18} />{t('shelf_title')}</button>
       <button aria-haspopup="dialog" onclick={openUpdates}><Icon name="arrows-clockwise" size={18} />{t('update')}</button>
       <button aria-haspopup="dialog" onclick={() => openDialog(diagnosticsDlg)}><Icon name="info" size={18} />{t('diag_title')}</button>
       <button aria-haspopup="dialog" onclick={() => openDialog(settingsDlg)}><Icon name="gear-six" size={18} />{t('settings')}</button>
@@ -580,6 +606,11 @@
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => diagnosticsDlg.close()}>{t('close')}</button></div>
 </dialog>
+<dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { shelfOpen = false; restoreDialogFocus(); }}>
+  <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
+  {#if shelfOpen}<ClipboardShelf bridge={shelfBridge} {t} />{/if}
+  <div class="dlg-foot"><button onclick={() => shelfDlg.close()}>{t('close')}</button></div>
+</dialog>
 <dialog bind:this={consent} aria-labelledby="clipboard-consent-title" onclose={restoreDialogFocus}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head"><h2 id="clipboard-consent-title">{t('clipboard')}</h2></div>
@@ -656,7 +687,8 @@
   .switch::before { width:42px; height:26px; top:5px; }
   .switch span { width:20px; height:20px; top:8px; }
   .switch[aria-checked=true] span { transform:translateX(16px); }
-  .utility-actions { display:flex; align-items:center; gap:8px; }
+  .utility-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+  .shelf-dialog { width:min(560px, calc(100vw - 32px)); }
   .utility-actions button { border-color:transparent; background:transparent; color:#c5c8d4; }
   .utility-actions button:hover { background:#292d36; }
   .transfer-notice, .release-notice { font-size:13px; margin-top:8px; }

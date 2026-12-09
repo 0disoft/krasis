@@ -26,7 +26,9 @@ type WorkspaceService struct {
 	startupOps        *startupSettingsOps
 	startAtLogin      bool
 	resumeAfterUpdate bool
-	updateTrayLabels  func([4]string)
+	updateTrayLabels  func([5]string)
+	shelfRequested    atomic.Bool
+	base              string
 
 	startMenuFailed        atomic.Bool
 	launchRecordFailed     atomic.Bool

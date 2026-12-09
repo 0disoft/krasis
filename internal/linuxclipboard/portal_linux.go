@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/0disoft/krasis/internal/clipboardshelf"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peercredentials"
 	"github.com/0disoft/krasis/internal/peerupdate"
@@ -474,6 +475,9 @@ func (p *portalClipboard) observe(ctx context.Context) (observation, error) {
 const textMime = "text/plain;charset=utf-8"
 
 func portalFormat(formats []string) string {
+	if slices.Contains(formats, clipboardshelf.PrivateMIME) {
+		return ""
+	}
 	for _, mime := range []string{"image/png", textMime, "UTF8_STRING", "text/plain"} {
 		if slices.Contains(formats, mime) {
 			return mime

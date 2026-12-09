@@ -6,6 +6,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/0disoft/krasis/internal/clipboardshelf"
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/x11registry"
 	"github.com/jezek/xgb"
@@ -13,7 +14,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 )
 
-type atoms struct{ clipboard, targets, utf8, text, plain, png, incr, property, bridge xproto.Atom }
+type atoms struct{ clipboard, targets, utf8, text, plain, png, incr, property, bridge, private xproto.Atom }
 type nativeResult struct {
 	observation
 	value peerupdate.ClipboardValue
@@ -56,7 +57,7 @@ func openClipboard(ctx context.Context, display string) (clipboard, error) {
 		name string
 		atom *xproto.Atom
 	}{
-		{"CLIPBOARD", &x.a.clipboard}, {"TARGETS", &x.a.targets}, {"UTF8_STRING", &x.a.utf8},
+		{clipboardshelf.PrivateMIME, &x.a.private}, {"CLIPBOARD", &x.a.clipboard}, {"TARGETS", &x.a.targets}, {"UTF8_STRING", &x.a.utf8},
 		{"TEXT", &x.a.text}, {"text/plain;charset=utf-8", &x.a.plain}, {"image/png", &x.a.png},
 		{"INCR", &x.a.incr}, {"_KRASIS_CLIPBOARD", &x.a.property},
 		{"_KRASIS_CLIPBOARD_BRIDGE", &x.a.bridge},

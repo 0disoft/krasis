@@ -292,6 +292,10 @@ func newSelectionSource(t testing.TB, ctx context.Context, a atoms) *selectionSo
 				}
 				data = make([]byte, 4)
 				xgb.Put32(data, uint32(available))
+				if mode == "private" {
+					data = append(data, 0, 0, 0, 0)
+					xgb.Put32(data[4:], uint32(a.private))
+				}
 			} else if mode == "incr" {
 				target, format = a.incr, 32
 				data = make([]byte, 4)
@@ -615,5 +619,23 @@ func BenchmarkX11ReceiveIncrementalPNG(b *testing.B) {
 		if err != nil || value.Format != "png" || !bytes.Equal(value.Data, data) {
 			b.Fatal("PNG transfer failed or content changed", err)
 		}
+	}
+}
+
+func TestX11ShelfSelectionCanBePastedButNotShared(t *testing.T) {
+	x, ctx := testX11(t)
+	source := newSelectionSource(t, ctx, x.a)
+	client := testClient(t, ctx)
+	source.offer(t, peerupdate.ClipboardValue{Text: "private shelf text"}, "private")
+	_, format, data := requestX(t, ctx, client, x.a, x.a.utf8)
+	if format != 8 || string(data) != "private shelf text" {
+		t.Fatal("an X11 application could not paste the local value")
+	}
+	obs, err := x.observe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = x.read(ctx, obs.revision); err != ErrUnsupported {
+		t.Fatal("the sharing bridge could read a private X11 selection", err)
 	}
 }
