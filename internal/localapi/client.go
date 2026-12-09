@@ -75,6 +75,15 @@ func (client *Client) WorkspaceStatusV4(ctx context.Context) (Status, error) {
 	return value, err
 }
 
+// WorkspaceStatusV5 opts into last-seen and input connection metadata.
+func (client *Client) WorkspaceStatusV5(ctx context.Context) (Status, error) {
+	value, err := client.readStatus(ctx, "/v1/status?workspaceInput=5")
+	if err == nil && value.WorkspaceInput == nil {
+		return client.WorkspaceStatusV4(ctx)
+	}
+	return value, err
+}
+
 func (client *Client) readStatus(ctx context.Context, path string) (Status, error) {
 	var value Status
 	err := client.get(ctx, path, &value)

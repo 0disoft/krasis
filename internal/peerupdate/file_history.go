@@ -1,0 +1,140 @@
+package peerupdate
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/0disoft/krasis/internal/peercredentials"
+	"github.com/0disoft/krasis/internal/securefs"
+)
+
+const (
+	receivedHistoryName  = "received-files.json"
+	receivedHistoryLimit = 30
+	ReceivedHistoryBytes = 1 << 20
+)
+
+type ReceivedFile struct {
+	FileTransferJob
+	FinishedMillis int64 `json:"finishedMillis"`
+}
+
+type receivedHistory struct {
+	directory *securefs.Directory
+	items     []ReceivedFile
+	blocked   bool // A failed load must never overwrite the stored history.
+	unsaved   bool
+}
+
+func (h *receivedHistory) open(path string) {
+	dir, err := securefs.OpenDirectory(path)
+	if err != nil {
+		h.blocked = true
+		return
+	}
+	h.directory = dir
+	items, err := readReceivedHistory(dir)
+	if !errors.Is(err, os.ErrNotExist) {
+		h.blocked = err != nil
+		h.items = items
+	}
+}
+
+func readReceivedHistory(dir *securefs.Directory) ([]ReceivedFile, error) {
+	f, err := dir.Open(receivedHistoryName)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if err := peercredentials.ValidateSecurityFileHandle(f); err != nil {
+		return nil, err
+	}
+	limited := &io.LimitedReader{R: f, N: ReceivedHistoryBytes + 1}
+	d := json.NewDecoder(limited)
+	d.DisallowUnknownFields()
+	items := []ReceivedFile{}
+	if d.Decode(&items) != nil || d.Decode(new(any)) != io.EOF || limited.N == 0 || items == nil || len(items) > receivedHistoryLimit {
+		return nil, ErrDenied
+	}
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		key := item.Peer + item.ID
+		if !item.valid() || seen[key] {
+			return nil, ErrDenied
+		}
+		seen[key] = true
+	}
+	return items, nil
+}
+
+func (r ReceivedFile) valid() bool {
+	if !validID(r.Peer, 64) || !validID(r.ID, 32) || !validDeviceFileName(r.Name) ||
+		r.Bytes < 0 || r.Bytes > MaxDeviceFileBytes || r.FinishedMillis <= 0 || r.FinishedMillis > 8_640_000_000_000_000 {
+		return false
+	}
+	switch r.State {
+	case fileDone:
+		return len(r.Directory) <= 4096 && filepath.IsAbs(r.Directory)
+	case fileDeclined, fileFailed, fileExpired, fileCanceled:
+		return r.Directory == ""
+	}
+	return false
+}
+
+func (h *receivedHistory) record(job FileTransferJob) {
+	if h.directory == nil && !h.blocked {
+		return // Older generations keep their original in-memory job view.
+	}
+	if job.State != fileDone {
+		job.Directory = ""
+	}
+	item := ReceivedFile{FileTransferJob: job, FinishedMillis: time.Now().UnixMilli()}
+	if !item.valid() {
+		h.unsaved = true
+		return
+	}
+	for index, previous := range h.items {
+		if previous.Peer != item.Peer || previous.ID != item.ID {
+			continue
+		}
+		// Keep a verified save if the same offer reappears after a restart.
+		if previous.State == fileDone {
+			return
+		}
+		h.items = append(h.items[:index], h.items[index+1:]...)
+		break
+	}
+	h.items = append([]ReceivedFile{item}, h.items[:min(len(h.items), receivedHistoryLimit-1)]...)
+	if !h.blocked {
+		h.unsaved = h.save() != nil
+	}
+}
+
+func (h *receivedHistory) save() error {
+	data, err := json.Marshal(h.items)
+	if err != nil {
+		return err
+	}
+	if len(data) > ReceivedHistoryBytes {
+		return ErrDenied
+	}
+	f, name, err := h.directory.CreateTemporary(".received-files-", 0600)
+	if err != nil {
+		return err
+	}
+	defer h.directory.Remove(name)
+	if err = peercredentials.ProtectSecurityFileHandle(f); err == nil {
+		_, err = f.Write(data)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return h.directory.Replace(name, receivedHistoryName)
+}

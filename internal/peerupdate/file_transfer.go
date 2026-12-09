@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	FileTransferGeneration = 600
-	MaxDeviceFileBytes     = 64 << 20
-	fileOfferLifetime      = 4 * time.Minute
-	maxIncomingFileOffers  = 16
+	FileTransferGeneration    = 600
+	receivedHistoryGeneration = 601
+	MaxDeviceFileBytes        = 64 << 20
+	fileOfferLifetime         = 4 * time.Minute
+	maxIncomingFileOffers     = 16
 
 	fileWaiting  = "WAITING"
 	fileAccepted = "ACCEPTED"
@@ -62,8 +63,10 @@ type FileTransferJob struct {
 }
 
 type FileTransfers struct {
-	Outgoing *FileTransferJob  `json:"outgoing,omitempty"`
-	Incoming []FileTransferJob `json:"incoming,omitempty"`
+	Outgoing           *FileTransferJob  `json:"outgoing,omitempty"`
+	Incoming           []FileTransferJob `json:"incoming,omitempty"`
+	History            []ReceivedFile    `json:"history,omitempty"`
+	HistoryUnavailable bool              `json:"historyUnavailable,omitempty"`
 }
 
 type fileJob struct {
@@ -82,6 +85,7 @@ type deviceFiles struct {
 	receiving bool
 	out       *fileJob
 	in        map[string]*fileJob
+	history   receivedHistory
 }
 
 func (f *deviceFiles) close() {
@@ -92,8 +96,18 @@ func (f *deviceFiles) close() {
 		f.out.finish(fileCanceled)
 	}
 	for _, job := range f.in {
-		job.finish(fileCanceled)
+		if job.active() {
+			f.finishIncoming(job, fileCanceled)
+		}
 	}
+	if f.history.directory != nil {
+		_ = f.history.directory.Close()
+	}
+}
+
+func (f *deviceFiles) finishIncoming(j *fileJob, state string) {
+	j.finish(state)
+	f.history.record(j.FileTransferJob)
 }
 
 func (j *fileJob) finish(state string) {
@@ -118,13 +132,17 @@ func (j *fileJob) active() bool {
 	return false
 }
 
-func (f *deviceFiles) newJob(peer, state string, offer FileOffer) *fileJob {
+func (f *deviceFiles) newJob(peer, state string, offer FileOffer, incoming bool) *fileJob {
 	j := &fileJob{FileTransferJob: FileTransferJob{ID: offer.ID, Peer: peer, Name: offer.Name, Bytes: offer.Bytes, State: state}, offer: offer}
 	j.timer = time.AfterFunc(fileOfferLifetime, func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if j.active() {
-			j.finish(fileExpired)
+			if incoming {
+				f.finishIncoming(j, fileExpired)
+			} else {
+				j.finish(fileExpired)
+			}
 		}
 	})
 	return j
@@ -140,11 +158,23 @@ func (f *deviceFiles) prune() {
 }
 
 func (m *Manager) FileTransfers() FileTransfers {
+	return m.fileTransfers(false)
+}
+
+func (m *Manager) FileTransfersWithHistory() FileTransfers {
+	return m.fileTransfers(true)
+}
+
+func (m *Manager) fileTransfers(includeHistory bool) FileTransfers {
 	f := &m.files
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.prune()
 	var result FileTransfers
+	if includeHistory {
+		result.History = append([]ReceivedFile(nil), f.history.items...)
+		result.HistoryUnavailable = f.history.unsaved || f.history.blocked
+	}
 	if f.out != nil {
 		value := f.out.FileTransferJob
 		result.Outgoing = &value
@@ -188,7 +218,7 @@ func (m *Manager) OfferFile(ctx context.Context, peer, source string, authorized
 	if code != "ok" {
 		return code
 	}
-	f.out = f.newJob(peer, fileWaiting, offer)
+	f.out = f.newJob(peer, fileWaiting, offer, false)
 	f.out.file, file = file, nil
 	return "ok"
 }
@@ -293,7 +323,7 @@ func (m *Manager) DecideFile(peer, id, action, folder string, authorized func() 
 	}
 	switch action {
 	case "DECLINE":
-		j.finish(fileDeclined)
+		f.finishIncoming(j, fileDeclined)
 		return "ok"
 	case "ACCEPT":
 		if f.receiving {
@@ -348,7 +378,7 @@ func (f *deviceFiles) receiveFile(ctx context.Context, j *fileJob, dir *securefs
 		defer f.mu.Unlock()
 		f.receiving = false
 		if j.State == fileReading {
-			j.finish(fileFailed)
+			f.finishIncoming(j, fileFailed)
 		}
 	}()
 	if size != j.offer.Bytes || ctx.Err() != nil || !authorized() {
@@ -376,7 +406,7 @@ func (f *deviceFiles) receiveFile(ctx context.Context, j *fileJob, dir *securefs
 	defer f.mu.Unlock()
 	if !f.closed && j.State == fileReading && ctx.Err() == nil && authorized() &&
 		dir.PromoteNoReplace(temp, j.offer.Name) == nil {
-		j.finish(fileDone)
+		f.finishIncoming(j, fileDone)
 		return true
 	}
 	return false

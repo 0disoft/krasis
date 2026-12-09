@@ -62,6 +62,9 @@ export function createBridge(binding) {
           ...(p.verticalLayout === true && ['HORIZONTAL','TOP','BOTTOM'].includes(p.placement) ? { placement: p.placement } : {}),
           ...(p.imageClipboard === true ? { imageClipboard: true } : {}),
           ...(p.deviceFiles === true ? { deviceFiles: true } : {}),
+          ...(value.state === 'CONNECTED' && p.inputConnected === true ? { inputConnected: true } : {}),
+          ...(p.online === true ? { online: true } : {}),
+          ...(Number.isSafeInteger(p.lastSeenMillis) && p.lastSeenMillis > 0 && p.lastSeenMillis <= 8.64e15 ? { lastSeenMillis: p.lastSeenMillis } : {}),
           ...(['APT','APP'].includes(p.releaseUpdates) ? { releaseUpdates: p.releaseUpdates } : {}),
           ...(p.clipboardReady === true ? { clipboardReady: true } : {}),
           ...(p.peerUpdateAllowed === true ? { peerUpdateAllowed: true } : {}) })) };

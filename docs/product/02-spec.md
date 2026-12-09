@@ -49,7 +49,15 @@ g600 adds **File transfer** to the Ubuntu and Windows workspaces. Choose a paire
 
 The existing authenticated management connection advertises a file transfer capability. A shared management listener can serve several paired peers on the same address, using each peer's pinned product key and current trust. A file offer and its acceptance belong to one peer and one transfer ID. Only the intended recipient can fetch the bytes and only an explicitly accepted upload can write a temporary file. The receiver checks the size and SHA-256 before committing the file without replacing any existing file. The sender reports a successful save after the receiver confirms it.
 
-Both devices need g600 or later for this operation. Each PC can send and receive one file at a time, with results held in memory. Pending offers expire after four minutes, and a restarted agent drops its open jobs. Failed transfers can be offered again manually. Batch transfer and resuming a partial file are outside this preview.
+Both devices need g600 or later for this operation. Each PC can send and receive one file at a time. Outgoing results and open offers are held in memory. Pending offers expire after four minutes, and a restarted agent drops its open jobs. Failed transfers can be offered again manually. Batch transfer and resuming a partial file are outside this preview.
+
+## Device groups and received-file history
+
+g601 adds **Device list** to both desktop apps. Group assignments are stored locally by paired certificate fingerprint. Clearing the group name removes the assignment. Group labels are used in device and file destination selectors and have no effect on pairing, input routing, or permissions.
+
+The device list distinguishes the active input connection from a recent authenticated management status. An older observation is shown as a last-seen time. Older peers without a status observation show unknown presence. A destination still needs fresh file support, current trust, and per-file acceptance.
+
+The receiving agent keeps the latest 30 terminal results on this PC, including completed, declined, canceled, expired, and failed transfers. Only completed entries record a save location. The history contains file names, byte counts, the peer fingerprint, and finish time, and is never sent to peers. If the local store cannot be loaded or saved, the app reports incomplete history, and the usual transfer result still applies. A g600 peer can still send and receive through the original protocol.
 
 ## Core behavior
 

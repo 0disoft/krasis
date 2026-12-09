@@ -7,9 +7,12 @@ type WorkspaceInput struct {
 }
 
 type WorkspacePeerInput struct {
-	State    string                 `json:"state,omitempty"`
-	Platform string                 `json:"platform,omitempty"`
-	Features *WorkspacePeerFeatures `json:"features,omitempty"`
+	InputConnected bool                   `json:"inputConnected,omitempty"` // v5 only
+	Online         bool                   `json:"online,omitempty"`         // v5 only
+	LastSeenMillis int64                  `json:"lastSeenMillis,omitempty"` // v5 only
+	State          string                 `json:"state,omitempty"`
+	Platform       string                 `json:"platform,omitempty"`
+	Features       *WorkspacePeerFeatures `json:"features,omitempty"`
 }
 
 // WorkspacePeerFeatures is returned by v2 and later. Placement is v3-only.

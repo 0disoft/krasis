@@ -82,26 +82,33 @@ func (o *Operations) peerInputState(peer string) string {
 }
 
 func (o *Operations) WorkspaceStatus(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, false, false, false)
+	return o.workspaceStatus(ctx, false, false, false, false)
 }
 
 func (o *Operations) WorkspaceStatusV2(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, true, false, false)
+	return o.workspaceStatus(ctx, true, false, false, false)
 }
 
 func (o *Operations) WorkspaceStatusV3(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, true, true, false)
+	return o.workspaceStatus(ctx, true, true, false, false)
 }
 
 func (o *Operations) WorkspaceStatusV4(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, true, true, true)
+	return o.workspaceStatus(ctx, true, true, true, false)
 }
 
-func (o *Operations) workspaceStatus(ctx context.Context, features, placement, overlap bool) (localapi.Status, error) {
+func (o *Operations) WorkspaceStatusV5(ctx context.Context) (localapi.Status, error) {
+	return o.workspaceStatus(ctx, true, true, true, true)
+}
+
+func (o *Operations) workspaceStatus(ctx context.Context, features, placement, overlap, devices bool) (localapi.Status, error) {
 	trust, err := o.Trust(ctx)
 	o.mu.Lock()
-	status, input := o.statusLocked(), o.workspaceInput
+	status, input, sessionPeer := o.statusLocked(), o.workspaceInput, o.sessionFingerprint
 	o.mu.Unlock()
+	if sessionPeer == "" {
+		sessionPeer = input.peer // The runner resolves alias-only legacy requests.
+	}
 	if err != nil {
 		// Optional display metadata must not make the connection or its stop action unavailable.
 		return status, nil
@@ -115,11 +122,18 @@ func (o *Operations) workspaceStatus(ctx context.Context, features, placement, o
 		if peer.Fingerprint == input.peer {
 			workspace.State = input.state(status.State, peer.AllowInboundControl)
 		}
-		if o.updates == nil {
-			continue
+		var observed peerupdate.WorkspaceInspection
+		if o.updates != nil {
+			observed = o.updates.InspectWorkspace(peer.Fingerprint, now)
 		}
-		observed := o.updates.InspectWorkspace(peer.Fingerprint, now)
 		v := localapi.WorkspacePeerInput{State: observed.State, Platform: observed.Platform}
+		if devices {
+			v.InputConnected = status.State == "CONNECTED" && sessionPeer == peer.Fingerprint
+			v.Online = observed.Online
+			if !observed.LastSeen.IsZero() {
+				v.LastSeenMillis = observed.LastSeen.UnixMilli()
+			}
+		}
 		if cap := observed.Capabilities; features && cap != (peerupdate.PeerCapabilities{}) {
 			v.Features = &localapi.WorkspacePeerFeatures{Layout: cap.Layout, VerticalLayout: cap.VerticalLayout, ImageClipboard: cap.ImageClipboard,
 				DeviceFiles: cap.DeviceFiles, ReleaseUpdates: cap.ReleaseUpdates, ClipboardReady: observed.ClipboardReady, PeerUpdateAllowed: observed.PeerUpdateAllowed}
@@ -130,7 +144,7 @@ func (o *Operations) workspaceStatus(ctx context.Context, features, placement, o
 				v.Features.OverlapAvailable, v.Features.EdgeProfile = cap.OverlapAvailable, cap.EdgeProfile
 			}
 		}
-		if v.State != "" || v.Platform != "" || v.Features != nil {
+		if v.State != "" || v.Platform != "" || v.Features != nil || v.InputConnected || v.LastSeenMillis != 0 {
 			workspace.Peers[peer.Fingerprint] = v
 		}
 	}

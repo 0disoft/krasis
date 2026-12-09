@@ -196,6 +196,9 @@ func Open(productRoot string, generation int) (*Manager, error) {
 		root.Close()
 		return nil, err
 	}
+	if generation >= receivedHistoryGeneration {
+		m.files.history.open(path)
+	}
 	return m, nil
 }
 

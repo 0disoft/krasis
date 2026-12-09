@@ -25,8 +25,12 @@ func TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Second)
 	defer cancel()
 	left, right, living := newFlowNode(t, ctx), newFlowNode(t, ctx), newFlowNode(t, ctx)
-	for _, node := range []flowNode{left, right, living} {
-		m, err := peerupdate.Open(filepath.Dir(node.control), localapi.AgentGeneration)
+	for i, node := range []flowNode{left, right, living} {
+		generation := localapi.AgentGeneration
+		if i == 0 {
+			generation = peerupdate.FileTransferGeneration
+		}
+		m, err := peerupdate.Open(filepath.Dir(node.control), generation)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -147,6 +151,16 @@ func TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen(t *testing.T) {
 		})
 		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, data) {
 			t.Fatal("saved file does not match source", err)
+		}
+		if tc.destAlias != "left" {
+			history := deviceFileRequest(t, ctx, dst, localapi.DeviceFilesRequest{Action: "STATUS_HISTORY"}).Transfers
+			if history.HistoryUnavailable || len(history.History) == 0 {
+				t.Fatal("receive history missing", history)
+			}
+			record := history.History[0]
+			if record.ID != id || record.Peer != sourceID || record.State != "COMPLETED" || filepath.Join(record.Directory, record.Name) != path {
+				t.Fatalf("unexpected receive history: %+v", record)
+			}
 		}
 		pulse()
 		t.Logf("%s → %s saved %d bytes; room transport still carries heartbeats", tc.sourceAlias, tc.destAlias, len(data))

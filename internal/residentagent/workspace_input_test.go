@@ -30,6 +30,12 @@ func TestWorkspaceInputFollowsPortalAndCurrentPeerAuthority(t *testing.T) {
 		if err != nil || status.WorkspaceInput == nil || status.WorkspaceInput.State != want || o.peerInputState("paired") != want || o.peerInputState("other") != "" {
 			t.Fatalf("workspace = %+v, peer state = %q, error = %v, want %q", status.WorkspaceInput, o.peerInputState("paired"), err, want)
 		}
+		v5, err := o.WorkspaceStatusV5(t.Context())
+		wantConnected := status.State == "CONNECTED" && want != ""
+		if err != nil || v5.WorkspaceInput.Peers["paired"].InputConnected != wantConnected ||
+			v5.WorkspaceInput.Peers["other"].InputConnected || status.WorkspaceInput.Peers["paired"].InputConnected {
+			t.Fatalf("connection indicator mismatched its peer or affected legacy status: %+v, %v", v5.WorkspaceInput, err)
+		}
 		legacy, err := o.Status(context.Background())
 		if err != nil || legacy.WorkspaceInput != nil {
 			t.Fatalf("legacy status exposed workspace input: %+v, %v", legacy, err)

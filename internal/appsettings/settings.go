@@ -20,6 +20,8 @@ import (
 // Internal GUI entrypoint for the scheduled task; it never creates a console.
 const RecoveryArgument = "--background-recovery"
 
+const settingsMaxBytes = 4096
+
 type Settings struct {
 	Schema       string `json:"schema"`
 	StartAtLogin bool   `json:"startAtLogin"`
@@ -196,11 +198,11 @@ func read(base, name string, value any) error {
 	if err = peercredentials.ValidateSecurityFileHandle(file); err != nil {
 		return err
 	}
-	data, err := io.ReadAll(io.LimitReader(file, 4097))
+	data, err := io.ReadAll(io.LimitReader(file, settingsMaxBytes+1))
 	if err != nil {
 		return err
 	}
-	if len(data) > 4096 {
+	if len(data) > settingsMaxBytes {
 		return fmt.Errorf("%w: settings too large", errInvalidDocument)
 	}
 	return decodeSettings(data, value)

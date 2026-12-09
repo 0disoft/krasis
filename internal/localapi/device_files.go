@@ -25,7 +25,7 @@ type DeviceFilesResult struct {
 func (r DeviceFilesRequest) valid() bool {
 	pathOK := len(r.Path) <= 4096 && filepath.IsAbs(r.Path)
 	switch r.Action {
-	case "STATUS":
+	case "STATUS", "STATUS_HISTORY":
 		return r.Peer == "" && r.ID == "" && r.Path == ""
 	case "SEND":
 		return validFingerprint(r.Peer) && r.ID == "" && pathOK
@@ -39,7 +39,11 @@ func (r DeviceFilesRequest) valid() bool {
 
 func (c *Client) DeviceFiles(ctx context.Context, request DeviceFilesRequest) (DeviceFilesResult, error) {
 	var result DeviceFilesResult
-	err := c.request(ctx, http.MethodPost, deviceFilesPath, request, &result)
+	limit := int64(maxResponseBytes)
+	if request.Action == "STATUS_HISTORY" {
+		limit += peerupdate.ReceivedHistoryBytes
+	}
+	err := c.requestHeadersLimit(ctx, http.MethodPost, deviceFilesPath, request, &result, nil, limit)
 	return result, err
 }
 

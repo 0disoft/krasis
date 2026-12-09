@@ -1,0 +1,93 @@
+<script>
+  import { groupDevices } from './device-groups.js';
+
+  let { peers, groups, groupsUnavailable, save, locale, t } = $props();
+  const grouped = $derived(groupDevices(peers, groups, locale));
+  const names = $derived([...new Set([t('device_home'), t('device_study_cafe'), ...grouped.map(([name]) => name).filter(Boolean)])]);
+  const dateFormat = $derived(new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }));
+  let editing = $state('');
+  let draft = $state('');
+  let saving = $state(false);
+  let status = $state('');
+
+  async function submit(event) {
+    event.preventDefault();
+    if (saving || !editing) return;
+    saving = true;
+    status = await save(editing, draft);
+    saving = false;
+    if (status === 'ok') editing = '';
+  }
+</script>
+
+<div class="dlg-head"><h2 id="device-directory-title">{t('device_directory')}</h2></div>
+<div class="dlg-body">
+  {#if !peers.length}<p>{t('device_file_pair')}</p>{/if}
+  {#if groupsUnavailable}<p role="status">{t('device_groups_unavailable')}</p>{/if}
+  {#each grouped as [name, items] (name)}
+    <section>
+      <h3><bdi>{name || t('device_ungrouped')}</bdi></h3>
+      <ul>
+        {#each items as peer (peer.fingerprint)}
+          <li>
+            <div class="device-row">
+              <div class="device-details">
+                <strong><bdi>{peer.alias}</bdi></strong>
+                <div class="device-state">
+                  {#if peer.inputConnected}<span class="input-connected">{t('device_input_connected')}</span>{/if}
+                  {#if peer.online}
+                    <span>{t('device_online')}</span>
+                  {:else if peer.lastSeenMillis}
+                    <span>{t('device_last_seen').replace('{time}', () => dateFormat.format(peer.lastSeenMillis))}</span>
+                  {:else}
+                    <span>{t('device_presence_unknown')}</span>
+                  {/if}
+                  {#if peer.online}
+                    <span>{t(peer.deviceFiles ? 'device_files_supported' : 'device_files_not_advertised')}</span>
+                  {/if}
+                </div>
+              </div>
+              {#if editing !== peer.fingerprint}
+                <button type="button" disabled={saving || groupsUnavailable} onclick={() => {
+                  editing = peer.fingerprint;
+                  draft = name;
+                  status = '';
+                }}>{t('device_group_edit')}</button>
+              {/if}
+            </div>
+            {#if editing === peer.fingerprint}
+              <form onsubmit={submit}>
+                <label>{t('device_group_name')}
+                  <input list="device-group-names" maxlength="96" bind:value={draft} disabled={saving} dir="auto" />
+                </label>
+                <button type="submit" class="primary" disabled={saving}>{t('device_group_save')}</button>
+                <button type="button" disabled={saving} onclick={() => { editing = ''; status = ''; }}>{t('cancel')}</button>
+              </form>
+              <p class="group-hint">{t('device_group_empty')}</p>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/each}
+  {#if status}<p role="status">{t('device_group_status_' + status)}</p>{/if}
+  <datalist id="device-group-names">
+    {#each names as name (name)}<option value={name}></option>{/each}
+  </datalist>
+</div>
+
+<style>
+  section + section { margin-top: 14px; }
+  h3 { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { margin-bottom: 8px; padding: 9px 10px; border: 1px solid #454a55; border-radius: 8px; }
+  .device-row, form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .device-row { justify-content: space-between; }
+  .device-details { min-width: 0; overflow-wrap: anywhere; }
+  .device-state { display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 3px; margin-top: 4px; font-size: .87em; color: var(--muted); }
+  .input-connected { color: #93edb7; }
+  form { margin-top: 10px; }
+  form label { flex: 1 1 170px; min-width: 0; margin: 0; }
+  form input { display: block; width: 100%; }
+  .group-hint { margin: 6px 0 0; font-size: .87em; color: var(--muted); }
+</style>

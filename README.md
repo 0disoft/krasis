@@ -22,6 +22,10 @@ Shelf copies stay on the local clipboard. On Ubuntu, the g599 or newer agent als
 
 On Ubuntu or Windows g600 or later, open **File transfer**, choose a paired device, and select a file of up to 64 MiB. On the receiving PC, open **File transfer** and choose **Accept and choose folder**. Krasis creates a private **Krasis Received** folder in that location. The sending PC shows when the receiver confirms the save. You can keep using another paired PC for mouse, keyboard, and clipboard sharing during the transfer.
 
+### Organize paired PCs and review received files
+
+In g601 or later, open **Device list** to group paired PCs on this computer, for example under **Home** or **Study café**. Groups appear in the device and file destination selectors. The list shows which PC has the active input connection and when each other PC was last seen. **File transfer → Received files** keeps the latest 30 incoming results across restarts and shows the save location for completed files.
+
 ## What the preview supports
 
 | Platform or feature | Scope |
@@ -29,7 +33,7 @@ On Ubuntu or Windows g600 or later, open **File transfer**, choose a paired devi
 | Windows to Windows | Keyboard and pointer sharing, with optional text, image, file, and folder clipboard sharing. |
 | Ubuntu Wayland and Windows 11 | Keyboard and pointer handoff in both directions when authorized. Optional text and image clipboard sharing. Desktop permissions and permission restoration depend on the installed portal. |
 | Linux X11 | Development backend with keyboard, pointer, text, and PNG clipboard sharing. See the Linux guide for requirements and limits. |
-| Screen layout | One active display per computer, with left/right handoff. The development-only above/below preview is [off by default](docs/desktop/product-control.md#preview-an-abovebelow-arrangement). Three or more computers are not supported. |
+| Screen layout | One active display per computer, with left/right handoff. The development-only above/below preview is [off by default](docs/desktop/product-control.md#preview-an-abovebelow-arrangement). The input connection is limited to two computers at a time. |
 | Protected Windows input | Separate Windows-only installation path. Pre-login input is experimental. |
 
 ## Development

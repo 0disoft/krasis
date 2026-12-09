@@ -74,7 +74,7 @@ func (f *deviceFiles) updateFromPeer(peer string, received fileFrame) {
 	j := f.in[peer]
 	if received.Offer == nil {
 		if j != nil && (j.State == fileWaiting || j.State == fileAccepted) {
-			j.finish(fileCanceled)
+			f.finishIncoming(j, fileCanceled)
 		}
 		return
 	}
@@ -86,14 +86,14 @@ func (f *deviceFiles) updateFromPeer(peer string, received fileFrame) {
 		return
 	}
 	if j != nil && j.active() {
-		j.finish(fileCanceled)
+		f.finishIncoming(j, fileCanceled)
 	}
 	f.prune()
 	if f.in == nil {
 		f.in = make(map[string]*fileJob)
 	}
 	if len(f.in) < maxIncomingFileOffers || f.in[peer] != nil {
-		f.in[peer] = f.newJob(peer, fileWaiting, offer)
+		f.in[peer] = f.newJob(peer, fileWaiting, offer, true)
 	}
 }
 

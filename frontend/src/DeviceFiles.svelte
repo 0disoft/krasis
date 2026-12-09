@@ -1,15 +1,25 @@
 <script>
-  let { t, locale, peers, result, busy, run } = $props();
+  import GroupedPeerOptions from './GroupedPeerOptions.svelte';
+
+  let { t, locale, peers, groups, result, busy, run } = $props();
   let target = $state('');
   const supported = $derived(peers.filter(peer => peer.deviceFiles));
-  const incoming = $derived((result.transfers?.incoming ?? []).filter(job => peers.some(peer => peer.fingerprint === job.peer)));
+  const incomingActive = new Set(['WAITING', 'ACCEPTED', 'RECEIVING']);
+  const visibleJobs = $derived((result.transfers?.incoming ?? []).filter(job => peers.some(peer => peer.fingerprint === job.peer)));
+  const incoming = $derived(visibleJobs.filter(job => incomingActive.has(job.state)));
+  const recorded = $derived(result.transfers?.history ?? []);
+  const received = $derived([
+    ...visibleJobs.filter(job => !incomingActive.has(job.state) && !recorded.some(item => item.id === job.id && item.peer === job.peer)),
+    ...recorded,
+  ]);
+  const dateFormat = $derived(new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }));
   const outgoing = $derived(result.transfers?.outgoing);
   const outgoingActive = $derived(['WAITING', 'ACCEPTED', 'SENDING'].includes(outgoing?.state));
   const labels = new Set(['WAITING', 'ACCEPTED', 'SENDING', 'RECEIVING', 'COMPLETED', 'DECLINED', 'FAILED', 'EXPIRED', 'CANCELED']);
   const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer']);
 
   function alias(fp) {
-    return peers.find(peer => peer.fingerprint === fp)?.alias ?? t('peer');
+    return peers.find(peer => peer.fingerprint === fp)?.alias ?? t('device_previous_sender');
   }
 
   function size(bytes) {
@@ -29,9 +39,7 @@
         <label>{t('device_file_destination')}
           <select bind:value={target} disabled={!!busy || outgoingActive}>
             <option value="">{t('choose')}</option>
-            {#each supported as peer (peer.fingerprint)}
-              <option value={peer.fingerprint}>{peer.alias}</option>
-            {/each}
+            <GroupedPeerOptions peers={supported} {groups} {locale} {t} />
           </select>
         </label>
         <button class="primary" disabled={!!busy || outgoingActive || !supported.some(peer => peer.fingerprint === target)} onclick={() => run('send', target)}>
@@ -67,9 +75,6 @@
             {#if job.state !== 'WAITING'}
               <span role="status">{t('device_file_' + (labels.has(job.state) ? job.state : 'FAILED'))}</span>
             {/if}
-            {#if job.state === 'COMPLETED' && job.directory}
-              <span class="file-directory"><bdi>{job.directory}</bdi></span>
-            {/if}
           </div>
           {#if job.state === 'WAITING'}
             <div class="file-controls">
@@ -77,6 +82,29 @@
               <button disabled={!!busy} onclick={() => run('decline', job.peer, job.id)}>{t('device_file_decline')}</button>
             </div>
           {/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
+  <section aria-labelledby="received-file-title">
+    <h3 id="received-file-title">{t('device_file_history')}</h3>
+    {#if result.transfers?.historyUnavailable}
+      <p class="file-error" role="status">{t('device_file_history_unavailable')}</p>
+    {/if}
+    {#if !received.length && !result.transfers?.historyUnavailable && result.code !== 'unavailable'}
+      <p>{t('device_file_history_empty')}</p>
+    {/if}
+    <ul>
+      {#each received as job (job.id + job.peer)}
+        <li class="file-job">
+          <div class="file-detail">
+            <strong><bdi>{job.name}</bdi></strong>
+            <span><bdi>{alias(job.peer)}</bdi> · {size(job.bytes)}{#if job.finishedMillis} · {dateFormat.format(job.finishedMillis)}{/if}</span>
+            <span>{t('device_file_' + (labels.has(job.state) ? job.state : 'FAILED'))}</span>
+            {#if job.state === 'COMPLETED' && job.directory}
+              <span class="file-directory"><bdi>{job.directory}</bdi></span>
+            {/if}
+          </div>
         </li>
       {/each}
     </ul>

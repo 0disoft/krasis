@@ -127,9 +127,14 @@ func TestWorkspaceCapabilitiesAreNotReadinessAndIgnoreUnknownMetadata(t *testing
 	if v.Capabilities != info.Features || !v.ClipboardReady || !v.PeerUpdateAllowed {
 		t.Fatalf("fresh state did not change independently: %+v", v)
 	}
-	for _, unseen := range []WorkspaceInspection{m.InspectWorkspace("unrelated", now), m.InspectWorkspace("paired", now.Add(8*time.Second))} {
-		if unseen != (WorkspaceInspection{}) {
-			t.Fatalf("metadata leaked from a different or stale observation: %+v", unseen)
-		}
+	if !v.Online || v.LastSeen.IsZero() {
+		t.Fatalf("fresh authenticated status did not establish presence: %+v", v)
+	}
+	if unseen := m.InspectWorkspace("unrelated", now); unseen != (WorkspaceInspection{}) {
+		t.Fatalf("unrelated peer inherited an observation: %+v", unseen)
+	}
+	stale := m.InspectWorkspace("paired", now.Add(8*time.Second))
+	if stale != (WorkspaceInspection{LastSeen: v.LastSeen}) {
+		t.Fatalf("a stale observation should retain only its time: %+v", stale)
 	}
 }

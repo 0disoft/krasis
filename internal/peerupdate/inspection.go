@@ -58,6 +58,8 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 }
 
 type WorkspaceInspection struct {
+	LastSeen                          time.Time
+	Online                            bool
 	State, Platform                   string
 	Capabilities                      PeerCapabilities
 	ClipboardReady, PeerUpdateAllowed bool
@@ -84,9 +86,14 @@ func (m *Manager) InspectWorkspace(peer string, now time.Time) (v WorkspaceInspe
 	defer m.mu.Unlock()
 	observation, ok := m.peers[peer]
 	age := now.Sub(observation.at)
-	if !ok || age < 0 || age > 6*time.Second {
+	if !ok || observation.at.IsZero() || age < 0 {
 		return v
 	}
+	v.LastSeen = observation.at
+	if age > 6*time.Second {
+		return v
+	}
+	v.Online = true
 	switch observation.info.InputState {
 	case InputWaitingPermission, InputSendOnly, InputSendReceive:
 		v.State = observation.info.InputState

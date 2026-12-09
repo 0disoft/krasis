@@ -14,6 +14,15 @@ func (s *WorkspaceService) DeviceFilesStatus() localapi.DeviceFilesResult {
 	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS"})
 }
 
+func (s *WorkspaceService) DeviceFilesHistory() localapi.DeviceFilesResult {
+	result := s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_HISTORY"})
+	if result.Code == "unavailable" {
+		result = s.DeviceFilesStatus() // Running a g600 agent until its upgrade.
+		result.Transfers.HistoryUnavailable = result.Code == "ok"
+	}
+	return result
+}
+
 func (s *WorkspaceService) DeviceFileSend(peer, locale string) localapi.DeviceFilesResult {
 	title := "Choose a file to send"
 	if locale == "ko" {
@@ -63,7 +72,7 @@ func (s *WorkspaceService) deviceFiles(request localapi.DeviceFilesRequest) loca
 		return localapi.DeviceFilesResult{Code: "unavailable"}
 	}
 	timeout := 9 * time.Second
-	if request.Action == "STATUS" {
+	if request.Action == "STATUS" || request.Action == "STATUS_HISTORY" {
 		timeout = 2 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, timeout)

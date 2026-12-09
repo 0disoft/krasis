@@ -11,6 +11,9 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 	if o.updates == nil {
 		return result
 	}
+	if request.Action == "STATUS_HISTORY" {
+		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithHistory()}
+	}
 	if request.Action == "STATUS" {
 		result.Code = "ok"
 	} else {

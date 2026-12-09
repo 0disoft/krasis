@@ -5,6 +5,8 @@
   import AppSettings from './AppSettings.svelte';
   import { appReleaseNotice, emptyAppSettings } from './app-settings-bridge.js';
   import DeviceFiles from './DeviceFiles.svelte';
+  import DeviceDirectory from './DeviceDirectory.svelte';
+  import GroupedPeerOptions from './GroupedPeerOptions.svelte';
   import ClipboardShelf from './ClipboardShelf.svelte';
   import KeyboardPanel from './KeyboardPanel.svelte';
   import PeerAppButton from './PeerAppButton.svelte';
@@ -63,6 +65,41 @@
   let appOpenBridge = $state.raw();
   let updatesDlg;
   let settingsDlg;
+  let deviceDirectoryDlg;
+  let deviceDirectoryOpen = $state(false);
+  let deviceGroups = $state.raw({});
+  let deviceGroupsUnavailable = $state(false);
+  let deviceGroupsLoading = $state(true);
+  let deviceGroupsBridge = $state.raw();
+  async function loadDeviceGroups() {
+    try {
+      const result = await deviceGroupsBridge.list();
+      if (!disposed && result?.code === 'ok') {
+        deviceGroups = result.groups ?? {};
+        deviceGroupsUnavailable = false;
+      } else if (!disposed) deviceGroupsUnavailable = true;
+    } catch {
+      if (!disposed) deviceGroupsUnavailable = true;
+    } finally {
+      if (!disposed) deviceGroupsLoading = false;
+    }
+  }
+  async function saveDeviceGroup(peer, group) {
+    try {
+      const result = await deviceGroupsBridge.save(peer, group);
+      if (!disposed && result?.code === 'ok') deviceGroups = result.groups ?? {};
+      return ['ok', 'invalid', 'stale_peer'].includes(result?.code) ? result.code : 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
+  }
+  async function openDeviceDirectory() {
+    if (!deviceGroupsBridge || !deviceDirectoryDlg || deviceDirectoryDlg.open) return;
+    openDialog(deviceDirectoryDlg);
+    deviceDirectoryOpen = true;
+    await tick();
+    if (deviceDirectoryDlg.open) focusFirstControl(deviceDirectoryDlg);
+  }
   let deviceFilesDlg;
   let deviceFilesOpen = $state(false);
   let fileBridge = $state.raw();
@@ -81,11 +118,17 @@
     filePollAt = now + (deviceFilesOpen ? 1400 : 4000);
     fileReading = true;
     const epoch = fileEpoch;
+    const withHistory = deviceFilesOpen;
     try {
-      const result = await fileBridge.status();
+      const result = await fileBridge.status(withHistory);
       if (disposed || fileBusy || epoch !== fileEpoch) return;
       fileStatusUnavailable = result?.code !== 'ok';
-      if (!fileStatusUnavailable) fileResult = { code: fileResult.code, transfers: result.transfers ?? {} };
+      if (!fileStatusUnavailable) {
+        const transfers = result.transfers ?? {};
+        fileResult = { code: fileResult.code, transfers: withHistory ? transfers : {
+          ...transfers, history: fileResult.transfers?.history, historyUnavailable: fileResult.transfers?.historyUnavailable,
+        } };
+      }
     } catch {
       if (!disposed && !fileBusy && epoch === fileEpoch) fileStatusUnavailable = true;
     } finally {
@@ -99,7 +142,9 @@
     try {
       const result = await fileBridge[action](peer, id);
       if (disposed) return;
-      fileResult = { code: result?.code ?? 'unavailable', transfers: result?.transfers ?? fileResult.transfers };
+      fileResult = { code: result?.code ?? 'unavailable', transfers: result?.transfers ? {
+        ...result.transfers, history: fileResult.transfers?.history, historyUnavailable: fileResult.transfers?.historyUnavailable,
+      } : fileResult.transfers };
     } catch {
       if (!disposed) fileResult = { code:'unavailable', transfers:fileResult.transfers };
     } finally {
@@ -113,6 +158,7 @@
     if (!fileBridge || !deviceFilesDlg || deviceFilesDlg.open) return;
     openDialog(deviceFilesDlg);
     deviceFilesOpen = true;
+    filePollAt = 0;
     void pollDeviceFiles(true);
     await tick();
     if (deviceFilesDlg.open) focusFirstControl(deviceFilesDlg);
@@ -392,8 +438,13 @@
         for (const event of ['common:WindowMaximise','common:WindowUnMaximise','common:WindowFocus','common:WindowLostFocus']) {
           windowEvents.push(Events.On(event, refreshWindowState));
         }
+        deviceGroupsBridge = {
+          list: () => Call.ByName(name+'DeviceGroups'),
+          save: (peer, group) => Call.ByName(name+'SetDeviceGroup', peer, group),
+        };
+        void loadDeviceGroups();
         fileBridge = {
-          status: () => Call.ByName(name+'DeviceFilesStatus'),
+          status: history => Call.ByName(name + (history ? 'DeviceFilesHistory' : 'DeviceFilesStatus')),
           send: peer => Call.ByName(name+'DeviceFileSend', peer, locale),
           accept: (peer, id) => Call.ByName(name+'DeviceFileAccept', peer, id, locale),
           decline: (peer, id) => Call.ByName(name+'DeviceFileDecline', peer, id),
@@ -502,7 +553,7 @@
   <h1 class="sr-only">{t('workspace')}</h1>
   <section class="workspace-toolbar" aria-label={t('devices')}>
     <div class="device-controls">
-      <label class="device-select">{t('peer')}<select bind:value={selected} disabled={busy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option>{#each snapshot.peers as peer (peer.fingerprint)}<option value={peer.fingerprint}>{peer.alias}</option>{/each}</select></label>
+      <label class="device-select">{t('peer')}<select bind:value={selected} disabled={busy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option><GroupedPeerOptions peers={snapshot.peers} groups={deviceGroups} {locale} {t} /></select></label>
 {#if !linux}      {#key selectedPeer?.fingerprint}<PeerAppButton bridge={appOpenBridge} peer={selectedPeer} {locale} compact />{/key}{/if}
       {#if snapshot.peers.length}<button class="add-device" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('addDevice')}</button>{/if}
     </div>
@@ -577,6 +628,7 @@
       <span id="clipboard-state" class="utility-state" aria-live="polite">{t(!clipboardKnown ? 'clipboard_unknown' : clipboardEnabled ? 'clipboard_enabled' : 'clipboard_disabled')}{#if clipboardEnabled && clipboardAlias} · {clipboardAlias}{/if}</span>
     </div>
     <div class="utility-actions">
+      <button aria-haspopup="dialog" disabled={!deviceGroupsBridge || deviceGroupsLoading} onclick={openDeviceDirectory}><Icon name="monitor" size={18} />{t('device_directory')}</button>
       <button aria-haspopup="dialog" disabled={!fileBridge} onclick={openDeviceFiles}><Icon name="paper-plane-tilt" size={18} />{t('device_files')}{#if incomingFileCount}<span class="file-request-count">{incomingFileCount}</span>{/if}</button>
       <button aria-haspopup="dialog" disabled={!shelfBridge} onclick={openShelf}><Icon name="file-text" size={18} />{t('shelf_title')}</button>
       <button aria-haspopup="dialog" onclick={openUpdates}><Icon name="arrows-clockwise" size={18} />{t('update')}</button>
@@ -670,9 +722,14 @@
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => diagnosticsDlg.close()}>{t('close')}</button></div>
 </dialog>
+<dialog class="device-files-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { deviceDirectoryOpen = false; restoreDialogFocus(); }}>
+  <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
+  {#if deviceDirectoryOpen}<DeviceDirectory peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} save={saveDeviceGroup} {t} {locale} />{/if}
+  <div class="dlg-foot"><button onclick={() => deviceDirectoryDlg.close()}>{t('close')}</button></div>
+</dialog>
 <dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { deviceFilesOpen = false; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceFilesOpen}<DeviceFiles {locale} {t} peers={snapshot.peers} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} />{/if}
+  {#if deviceFilesOpen}<DeviceFiles {locale} {t} peers={snapshot.peers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { shelfOpen = false; restoreDialogFocus(); }}>
