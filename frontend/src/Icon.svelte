@@ -15,7 +15,8 @@
   import file from '@phosphor-icons/core/assets/regular/file-text.svg?url';
   import shield from '@phosphor-icons/core/assets/regular/shield-check.svg?url';
   import globe from '@phosphor-icons/core/assets/regular/globe.svg?url';
-  const assets = { monitor, laptop, 'gear-six': gear, 'warning-circle': warning, info, 'arrows-left-right': arrows, 'arrows-horizontal': arrowBoth, 'arrow-left': arrowLeft, 'arrow-right': arrowRight, wait, plus, clipboard, 'arrows-clockwise': update, 'file-text': file, 'shield-check': shield, globe };
+  import paperPlane from '@phosphor-icons/core/assets/regular/paper-plane-tilt.svg?url';
+  const assets = { monitor, laptop, 'gear-six': gear, 'warning-circle': warning, info, 'arrows-left-right': arrows, 'arrows-horizontal': arrowBoth, 'arrow-left': arrowLeft, 'arrow-right': arrowRight, wait, plus, clipboard, 'paper-plane-tilt': paperPlane, 'arrows-clockwise': update, 'file-text': file, 'shield-check': shield, globe };
   let { name, size = 24 } = $props();
   let src = $derived(assets[name]);
 </script>

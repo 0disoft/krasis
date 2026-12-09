@@ -18,6 +18,10 @@ Open **Clipboard shelf** in the app or its tray menu on Ubuntu or Windows. Paste
 
 Shelf copies stay on the local clipboard. On Ubuntu, the g599 or newer agent also skips desktop clipboard replays matching either of the last two shelf copies. These matches are checked by content, so a regular copy of the same text or PNG can also be skipped.
 
+### Send a file to a paired PC
+
+On Ubuntu or Windows g600 or later, open **File transfer**, choose a paired device, and select a file of up to 64 MiB. On the receiving PC, open **File transfer** and choose **Accept and choose folder**. Krasis creates a private **Krasis Received** folder in that location. The sending PC shows when the receiver confirms the save. You can keep using another paired PC for mouse, keyboard, and clipboard sharing during the transfer.
+
 ## What the preview supports
 
 | Platform or feature | Scope |

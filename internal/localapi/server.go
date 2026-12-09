@@ -219,6 +219,8 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		return
 	}
 	switch request.URL.Path {
+	case deviceFilesPath:
+		handler.deviceFiles(response, request)
 	case "/v1/app-open":
 		handler.appOpen(response, request)
 	case "/v1/ui-ready":

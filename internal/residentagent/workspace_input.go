@@ -122,7 +122,7 @@ func (o *Operations) workspaceStatus(ctx context.Context, features, placement, o
 		v := localapi.WorkspacePeerInput{State: observed.State, Platform: observed.Platform}
 		if cap := observed.Capabilities; features && cap != (peerupdate.PeerCapabilities{}) {
 			v.Features = &localapi.WorkspacePeerFeatures{Layout: cap.Layout, VerticalLayout: cap.VerticalLayout, ImageClipboard: cap.ImageClipboard,
-				ReleaseUpdates: cap.ReleaseUpdates, ClipboardReady: observed.ClipboardReady, PeerUpdateAllowed: observed.PeerUpdateAllowed}
+				DeviceFiles: cap.DeviceFiles, ReleaseUpdates: cap.ReleaseUpdates, ClipboardReady: observed.ClipboardReady, PeerUpdateAllowed: observed.PeerUpdateAllowed}
 			if placement {
 				v.Features.Placement = cap.Placement
 			}

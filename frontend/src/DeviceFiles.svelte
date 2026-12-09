@@ -1,0 +1,100 @@
+<script>
+  let { t, locale, peers, result, busy, run } = $props();
+  let target = $state('');
+  const supported = $derived(peers.filter(peer => peer.deviceFiles));
+  const incoming = $derived((result.transfers?.incoming ?? []).filter(job => peers.some(peer => peer.fingerprint === job.peer)));
+  const outgoing = $derived(result.transfers?.outgoing);
+  const outgoingActive = $derived(['WAITING', 'ACCEPTED', 'SENDING'].includes(outgoing?.state));
+  const labels = new Set(['WAITING', 'ACCEPTED', 'SENDING', 'RECEIVING', 'COMPLETED', 'DECLINED', 'FAILED', 'EXPIRED', 'CANCELED']);
+  const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer']);
+
+  function alias(fp) {
+    return peers.find(peer => peer.fingerprint === fp)?.alias ?? t('peer');
+  }
+
+  function size(bytes) {
+    const n = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+    if (bytes < 1024) return n.format(bytes) + ' B';
+    if (bytes < 1024 ** 2) return n.format(bytes / 1024) + ' KiB';
+    return n.format(bytes / (1024 ** 2)) + ' MiB';
+  }
+</script>
+
+<div class="dlg-head"><h2 id="device-files-title">{t('device_files')}</h2></div>
+<div class="dlg-body device-file-body">
+  <section aria-labelledby="device-file-send-title">
+    <h3 id="device-file-send-title">{t('device_file_send_title')}</h3>
+    {#if supported.length}
+      <div class="file-controls">
+        <label>{t('device_file_destination')}
+          <select bind:value={target} disabled={!!busy || outgoingActive}>
+            <option value="">{t('choose')}</option>
+            {#each supported as peer (peer.fingerprint)}
+              <option value={peer.fingerprint}>{peer.alias}</option>
+            {/each}
+          </select>
+        </label>
+        <button class="primary" disabled={!!busy || outgoingActive || !supported.some(peer => peer.fingerprint === target)} onclick={() => run('send', target)}>
+          {t('device_file_choose')}
+        </button>
+      </div>
+      <p class="hint">{t('device_file_limit')}</p>
+    {:else}
+      <p>{t(peers.length ? 'device_file_no_peer' : 'device_file_pair')}</p>
+    {/if}
+    {#if outgoing}
+      <div class="file-job">
+        <div class="file-detail">
+          <strong><bdi>{outgoing.name}</bdi></strong>
+          <span><bdi>{alias(outgoing.peer)}</bdi> · {size(outgoing.bytes)}</span>
+          <span role="status">{t('device_file_' + (labels.has(outgoing.state) ? outgoing.state : 'FAILED'))}</span>
+        </div>
+        {#if outgoing.state === 'WAITING'}
+          <button disabled={!!busy} onclick={() => run('cancel', outgoing.peer, outgoing.id)}>{t('cancel')}</button>
+        {/if}
+      </div>
+    {/if}
+  </section>
+  <section aria-labelledby="device-file-incoming-title">
+    <h3 id="device-file-incoming-title">{t('device_file_incoming')}</h3>
+    {#if !incoming.length}<p>{t('device_file_empty')}</p>{/if}
+    <ul>
+      {#each incoming as job (job.id + job.peer)}
+        <li class="file-job">
+          <div class="file-detail">
+            <strong><bdi>{job.name}</bdi></strong>
+            <span><bdi>{alias(job.peer)}</bdi> · {size(job.bytes)}</span>
+            {#if job.state !== 'WAITING'}
+              <span role="status">{t('device_file_' + (labels.has(job.state) ? job.state : 'FAILED'))}</span>
+            {/if}
+            {#if job.state === 'COMPLETED' && job.directory}
+              <span class="file-directory"><bdi>{job.directory}</bdi></span>
+            {/if}
+          </div>
+          {#if job.state === 'WAITING'}
+            <div class="file-controls">
+              <button class="primary" disabled={!!busy} onclick={() => run('accept', job.peer, job.id)}>{t('device_file_accept')}</button>
+              <button disabled={!!busy} onclick={() => run('decline', job.peer, job.id)}>{t('device_file_decline')}</button>
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
+  {#if knownErrors.has(result.code)}<p class="file-error" role="status">{t('device_file_error_' + result.code)}</p>{/if}
+</div>
+
+<style>
+  section + section { margin-top: 16px; padding-top: 12px; border-top: 1px solid #454a55; }
+  h3 { font-size: 15px; margin: 0 0 8px; }
+  p { margin: 6px 0; }
+  .file-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .file-controls label { margin: 0; max-width: 100%; }
+  select { max-width: min(235px, 45vw); }
+  .hint, .file-detail span { color: #b4b8c7; font-size: .88em; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  .file-job { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 8px 10px; gap: 8px; margin-top: 8px; border: 1px solid #454a55; border-radius: 8px; }
+  .file-detail { flex: 1 1 170px; min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+  .file-directory { user-select: text; }
+  .file-error { color: #ffc2cb; margin-top: 12px; }
+</style>

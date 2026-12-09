@@ -36,12 +36,20 @@ The input session must negotiate the exact complementary profile using the exist
 
 ## Outside the MVP
 
-- Three or more devices or multi-monitor topologies.
-- Screen sharing, audio sharing, and general file synchronization outside the clipboard.
+- Three-device input control or multi-monitor input topologies.
+- Screen sharing, audio sharing, and continuous file synchronization.
 - Internet relays, cloud accounts, and telemetry.
 - Login screens and the Windows secure desktop.
 - Guaranteed input to elevated apps or Windows PIN dialogs through the portable input path.
 - Wayland file and folder clipboard sharing and non-Windows operating systems other than Linux. See [Linux support](../linux.md) for development backends.
+
+## File transfer between paired PCs
+
+g600 adds **File transfer** to the Ubuntu and Windows workspaces. Choose a paired destination and one regular file up to 64 MiB. The other PC shows the sending device, file name and size. The receiver can decline or accept and choose where to create the private **Krasis Received** folder. An active input session or clipboard selection can continue independently of the chosen destination.
+
+The existing authenticated management connection advertises a file transfer capability. A shared management listener can serve several paired peers on the same address, using each peer's pinned product key and current trust. A file offer and its acceptance belong to one peer and one transfer ID. Only the intended recipient can fetch the bytes and only an explicitly accepted upload can write a temporary file. The receiver checks the size and SHA-256 before committing the file without replacing any existing file. The sender reports a successful save after the receiver confirms it.
+
+Both devices need g600 or later for this operation. Each PC can send and receive one file at a time, with results held in memory. Pending offers expire after four minutes, and a restarted agent drops its open jobs. Failed transfers can be offered again manually. Batch transfer and resuming a partial file are outside this preview.
 
 ## Core behavior
 

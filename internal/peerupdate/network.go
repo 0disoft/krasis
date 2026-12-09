@@ -17,18 +17,11 @@ import (
 // can send: a listener offers a download, a connector uploads. No new messages
 // enter the latency-sensitive input connection, including when peers are old.
 func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, config *tls.Config, authorized func() bool) {
-	host, port, err := net.SplitHostPort(address)
+	address, err := auxiliaryAddress(address)
 	if err != nil {
 		return
 	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n >= 65535 {
-		return
-	}
-	address = net.JoinHostPort(host, strconv.Itoa(n+1))
-	cfg := config.Clone()
-	cfg.NextProtos = []string{"http/1.1"}
-	cfg.SessionTicketsDisabled = true
+	cfg := managementTLSConfig(config)
 	if listener {
 		ln, err := listenAuxiliary(address, cfg)
 		if err != nil {
@@ -76,6 +69,18 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 		m.runDiagnosticControl(diagnosticCtx, diagnosticClient, address, peer, authorized)
 	}()
 	defer func() { stopDiagnostic(); <-diagnosticDone }()
+	if m.generation >= FileTransferGeneration {
+		fileTransport := newControlTransport(t)
+		defer fileTransport.CloseIdleConnections()
+		fileClient := &http.Client{Transport: fileTransport, Timeout: 80 * time.Second, CheckRedirect: client.CheckRedirect}
+		fileCtx, stopFiles := context.WithCancel(ctx)
+		fileDone := make(chan struct{})
+		go func() {
+			defer close(fileDone)
+			m.runDeviceFileControl(fileCtx, fileClient, address, peer, authorized)
+		}()
+		defer func() { stopFiles(); <-fileDone }()
+	}
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -168,6 +173,25 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 	}
 }
 
+func auxiliaryAddress(address string) (string, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return "", err
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n >= 65535 {
+		return "", errors.New("invalid management port")
+	}
+	return net.JoinHostPort(host, strconv.Itoa(n+1)), nil
+}
+
+func managementTLSConfig(config *tls.Config) *tls.Config {
+	cfg := config.Clone()
+	cfg.NextProtos = []string{"http/1.1"}
+	cfg.SessionTicketsDisabled = true
+	return cfg
+}
+
 func serveAuxiliary(ctx context.Context, server *http.Server, listener net.Listener) {
 	defer listener.Close()
 	// Serve closes its listener on an accept error, but leaves accepted sockets
@@ -186,6 +210,7 @@ const (
 	auxiliaryClipboardLane
 	auxiliaryClipboardStatusLane
 	auxiliaryDiagnosticLane
+	auxiliaryDeviceFileLane
 	auxiliaryLaneCount
 )
 
@@ -194,6 +219,8 @@ const auxiliaryLaneConcurrency = 1
 
 func auxiliaryLaneForPath(path string) auxiliaryRequestLane {
 	switch path {
+	case deviceFileControlPath, deviceFileDataPath:
+		return auxiliaryDeviceFileLane
 	case "/v1/app-open", peerConnectPath, "/v2/status":
 		return auxiliaryControlLane
 	case "/v1/clipboard":
@@ -256,6 +283,8 @@ func (m *Manager) handler(peer string, authorized func() bool) http.Handler {
 // Admission, live trust, lane availability and query validation precede dispatch.
 func (m *Manager) serveAuxiliaryRequest(w http.ResponseWriter, r *http.Request, peer string, authorized func() bool) {
 	switch {
+	case r.URL.Path == deviceFileControlPath || r.URL.Path == deviceFileDataPath:
+		m.deviceFileHTTP(w, r, peer, authorized)
 	case r.URL.Path == peerConnectPath:
 		m.peerConnectHTTP(w, r, peer, authorized)
 	case r.URL.Path == clipboardStatusPath:

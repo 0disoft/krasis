@@ -6,6 +6,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
+	"github.com/0disoft/krasis/internal/transport"
 	"github.com/0disoft/krasis/internal/truststore"
 )
 
@@ -189,7 +190,11 @@ func (o *Operations) runUpdates(ctx context.Context, alias string, prepared prod
 	if o.updates == nil {
 		return
 	}
-	o.updates.Start(ctx, prepared.profile.Address, prepared.peer.CertificateSHA256, string(prepared.peer.Role) == "CONNECTOR", prepared.tls, func() bool {
+	anchorKey, err := transport.ProductKeyFingerprint(prepared.anchor)
+	if err != nil {
+		return
+	}
+	o.updates.Start(ctx, prepared.profile.Address, prepared.peer.CertificateSHA256, anchorKey, string(prepared.peer.Role) == "CONNECTOR", prepared.tls, func() bool {
 		_, err := trust.PeerKeyAnchor(prepared.peer, time.Now())
 		profile, profileErr := trust.Connection(alias)
 		return err == nil && profileErr == nil && profile.Address == prepared.profile.Address && profile.Fingerprint == prepared.profile.Fingerprint && o.updateAuthorized(ctx, alias, prepared.peer.CertificateSHA256)

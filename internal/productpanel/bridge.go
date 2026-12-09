@@ -50,6 +50,7 @@ type BridgePeer struct {
 	Layout              string `json:"layout,omitempty"`
 	Placement           string `json:"placement,omitempty"`
 	ImageClipboard      bool   `json:"imageClipboard,omitempty"`
+	DeviceFiles         bool   `json:"deviceFiles,omitempty"`
 	ReleaseUpdates      string `json:"releaseUpdates,omitempty"`
 	ClipboardReady      bool   `json:"clipboardReady,omitempty"`
 	PeerUpdateAllowed   bool   `json:"peerUpdateAllowed,omitempty"`
@@ -174,6 +175,7 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 				p.InputState, p.Platform = input.State, input.Platform
 				if f := input.Features; f != nil {
 					p.Layout, p.ImageClipboard, p.ReleaseUpdates = f.Layout, f.ImageClipboard, f.ReleaseUpdates
+					p.DeviceFiles = f.DeviceFiles
 					p.VerticalLayout, p.Placement = f.VerticalLayout, f.Placement
 					p.OverlapAvailable, p.EdgeProfile = f.OverlapAvailable, f.EdgeProfile
 					p.ClipboardReady, p.PeerUpdateAllowed = f.ClipboardReady, f.PeerUpdateAllowed

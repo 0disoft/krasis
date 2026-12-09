@@ -61,6 +61,7 @@ func (m *Manager) info(peer string) PeerInfo {
 			info.Features.Placement, info.Features.EdgeProfile = m.WorkspaceLayoutHints(peer)
 		}
 		info.Features.ImageClipboard = true
+		info.Features.DeviceFiles = m.generation >= FileTransferGeneration
 	}
 	if info.UpdateChannel == "APT" {
 		info.Features.ReleaseUpdates = "APT"

@@ -22,6 +22,7 @@ type WorkspacePeerFeatures struct {
 	Layout            string `json:"layout,omitempty"`
 	Placement         string `json:"placement,omitempty"`
 	ImageClipboard    bool   `json:"imageClipboard,omitempty"`
+	DeviceFiles       bool   `json:"deviceFiles,omitempty"`
 	ReleaseUpdates    string `json:"releaseUpdates,omitempty"`
 	ClipboardReady    bool   `json:"clipboardReady"`
 	PeerUpdateAllowed bool   `json:"peerUpdateAllowed"`

@@ -7,10 +7,14 @@ import (
 	"sync"
 )
 
-// Five independent HTTP lanes plus room for overlapping/idle connections.
+// Independent HTTP lanes plus room for overlapping or idle connections.
 const maxAuxiliaryConnections = 8
 
 func listenAuxiliary(address string, config *tls.Config) (net.Listener, error) {
+	return listenAuxiliaryLimit(address, config, maxAuxiliaryConnections)
+}
+
+func listenAuxiliaryLimit(address string, config *tls.Config, limit int) (net.Listener, error) {
 	// Preserve tls.Listen's fail-closed configuration check before binding.
 	if config == nil || len(config.Certificates) == 0 && config.GetCertificate == nil && config.GetConfigForClient == nil {
 		return nil, errors.New("TLS server certificate is required")
@@ -19,7 +23,7 @@ func listenAuxiliary(address string, config *tls.Config) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	bounded := &auxiliaryListener{Listener: raw, slots: make(chan struct{}, maxAuxiliaryConnections)}
+	bounded := &auxiliaryListener{Listener: raw, slots: make(chan struct{}, limit)}
 	// Limit raw sockets before net/http starts a TLS handshake goroutine. TLS
 	// remains the outer listener, so Serve still receives a real *tls.Conn.
 	return tls.NewListener(bounded, config), nil

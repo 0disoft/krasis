@@ -4,6 +4,7 @@
   import UpdateSettings from './UpdateSettings.svelte';
   import AppSettings from './AppSettings.svelte';
   import { appReleaseNotice, emptyAppSettings } from './app-settings-bridge.js';
+  import DeviceFiles from './DeviceFiles.svelte';
   import ClipboardShelf from './ClipboardShelf.svelte';
   import KeyboardPanel from './KeyboardPanel.svelte';
   import PeerAppButton from './PeerAppButton.svelte';
@@ -62,6 +63,60 @@
   let appOpenBridge = $state.raw();
   let updatesDlg;
   let settingsDlg;
+  let deviceFilesDlg;
+  let deviceFilesOpen = $state(false);
+  let fileBridge = $state.raw();
+  let fileStatusUnavailable = $state(false);
+  let fileResult = $state({ code:'', transfers:{} });
+  let fileBusy = $state('');
+  let fileEpoch = 0;
+  let filePollAt = 0;
+  let fileReading = false;
+  const incomingFileCount = $derived((fileResult.transfers?.incoming ?? []).filter(job =>
+    job.state === 'WAITING' && snapshot.peers.some(peer => peer.fingerprint === job.peer)).length);
+  async function pollDeviceFiles(force = false) {
+    if (disposed || !fileBridge || fileBusy || fileReading || (!deviceFilesOpen && !snapshot.peers.length)) return;
+    const now = performance.now();
+    if (!force && now < filePollAt) return;
+    filePollAt = now + (deviceFilesOpen ? 1400 : 4000);
+    fileReading = true;
+    const epoch = fileEpoch;
+    try {
+      const result = await fileBridge.status();
+      if (disposed || fileBusy || epoch !== fileEpoch) return;
+      fileStatusUnavailable = result?.code !== 'ok';
+      if (!fileStatusUnavailable) fileResult = { code: fileResult.code, transfers: result.transfers ?? {} };
+    } catch {
+      if (!disposed && !fileBusy && epoch === fileEpoch) fileStatusUnavailable = true;
+    } finally {
+      fileReading = false;
+    }
+  }
+  async function runDeviceFile(action, peer, id) {
+    if (!fileBridge || fileBusy || disposed) return;
+    fileBusy = action;
+    ++fileEpoch;
+    try {
+      const result = await fileBridge[action](peer, id);
+      if (disposed) return;
+      fileResult = { code: result?.code ?? 'unavailable', transfers: result?.transfers ?? fileResult.transfers };
+    } catch {
+      if (!disposed) fileResult = { code:'unavailable', transfers:fileResult.transfers };
+    } finally {
+      if (!disposed) {
+        fileBusy = '';
+        void pollDeviceFiles(true);
+      }
+    }
+  }
+  async function openDeviceFiles() {
+    if (!fileBridge || !deviceFilesDlg || deviceFilesDlg.open) return;
+    openDialog(deviceFilesDlg);
+    deviceFilesOpen = true;
+    void pollDeviceFiles(true);
+    await tick();
+    if (deviceFilesDlg.open) focusFirstControl(deviceFilesDlg);
+  }
   let shelfDlg;
   let shelfBridge = $state.raw();
   let shelfOpen = $state(false);
@@ -322,6 +377,7 @@
         async () => { if (!pairBusy && !disposed && pairingController) await runPair('status', true); },
         async () => { if (!disposed && !diagBusy && diagnosticsBridge) await runDiagnostics('status', true); },
         async () => { if (!disposed) await pollUIReplacement(); },
+        async () => { await pollDeviceFiles(); },
       ]);
       if (!disposed) timer = setTimeout(poll, 1500);
     }
@@ -336,6 +392,13 @@
         for (const event of ['common:WindowMaximise','common:WindowUnMaximise','common:WindowFocus','common:WindowLostFocus']) {
           windowEvents.push(Events.On(event, refreshWindowState));
         }
+        fileBridge = {
+          status: () => Call.ByName(name+'DeviceFilesStatus'),
+          send: peer => Call.ByName(name+'DeviceFileSend', peer, locale),
+          accept: (peer, id) => Call.ByName(name+'DeviceFileAccept', peer, id, locale),
+          decline: (peer, id) => Call.ByName(name+'DeviceFileDecline', peer, id),
+          cancel: (peer, id) => Call.ByName(name+'DeviceFileCancel', peer, id),
+        };
         shelfBridge = {
           list: query => Call.ByName(name+'ClipboardShelfList', query),
           save: draft => Call.ByName(name+'ClipboardShelfSave', draft),
@@ -514,6 +577,7 @@
       <span id="clipboard-state" class="utility-state" aria-live="polite">{t(!clipboardKnown ? 'clipboard_unknown' : clipboardEnabled ? 'clipboard_enabled' : 'clipboard_disabled')}{#if clipboardEnabled && clipboardAlias} · {clipboardAlias}{/if}</span>
     </div>
     <div class="utility-actions">
+      <button aria-haspopup="dialog" disabled={!fileBridge} onclick={openDeviceFiles}><Icon name="paper-plane-tilt" size={18} />{t('device_files')}{#if incomingFileCount}<span class="file-request-count">{incomingFileCount}</span>{/if}</button>
       <button aria-haspopup="dialog" disabled={!shelfBridge} onclick={openShelf}><Icon name="file-text" size={18} />{t('shelf_title')}</button>
       <button aria-haspopup="dialog" onclick={openUpdates}><Icon name="arrows-clockwise" size={18} />{t('update')}</button>
       <button aria-haspopup="dialog" onclick={() => openDialog(diagnosticsDlg)}><Icon name="info" size={18} />{t('diag_title')}</button>
@@ -606,6 +670,11 @@
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => diagnosticsDlg.close()}>{t('close')}</button></div>
 </dialog>
+<dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { deviceFilesOpen = false; restoreDialogFocus(); }}>
+  <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
+  {#if deviceFilesOpen}<DeviceFiles {locale} {t} peers={snapshot.peers} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} />{/if}
+  <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
+</dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { shelfOpen = false; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   {#if shelfOpen}<ClipboardShelf bridge={shelfBridge} {t} />{/if}
@@ -688,7 +757,8 @@
   .switch span { width:20px; height:20px; top:8px; }
   .switch[aria-checked=true] span { transform:translateX(16px); }
   .utility-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-  .shelf-dialog { width:min(560px, calc(100vw - 32px)); }
+  .file-request-count { min-width: 18px; padding: 1px 3px; color: #24113c; background: #d1b6ff; border-radius: 10px; font-size: 11px; }
+  .device-files-dialog, .shelf-dialog { width:min(560px, calc(100vw - 32px)); }
   .utility-actions button { border-color:transparent; background:transparent; color:#c5c8d4; }
   .utility-actions button:hover { background:#292d36; }
   .transfer-notice, .release-notice { font-size:13px; margin-top:8px; }

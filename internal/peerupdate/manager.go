@@ -71,6 +71,9 @@ type Manager struct {
 	OpenUI               func(string) string
 	UIReady              func(time.Time) bool
 	clipboard            clipboardState
+	files                deviceFiles
+	managementMu         sync.Mutex
+	managementListeners  map[string]*managementListener
 	diagnostic           diagnosticTransfer
 	ReceiveDiagnostic    func(string, []byte) (string, error)
 	ReceiveCollection    func(string, string, []byte) (string, error)
@@ -215,6 +218,7 @@ func (m *Manager) closeContext(ctx context.Context) error {
 		go func() {
 			defer close(m.closeDone)
 			m.workers.Wait()
+			m.files.close()
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			cleanupErr := m.retireOfferLocked("CANCELLED")
@@ -231,7 +235,7 @@ func (m *Manager) closeContext(ctx context.Context) error {
 	}
 }
 
-func (m *Manager) Start(ctx context.Context, address, peer string, listener bool, config *tls.Config, authorized func() bool) {
+func (m *Manager) Start(ctx context.Context, address, peer, anchorKey string, listener bool, config *tls.Config, authorized func() bool) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -251,7 +255,11 @@ func (m *Manager) Start(ctx context.Context, address, peer string, listener bool
 		defer cancel()
 		defer func() { m.mu.Lock(); delete(m.cancels, id); m.mu.Unlock() }()
 		for run.Err() == nil {
-			m.Run(run, address, peer, listener, config, authorized)
+			if listener {
+				m.runSharedManagement(run, address, peer, anchorKey, config, authorized)
+			} else {
+				m.Run(run, address, peer, false, config, authorized)
+			}
 			timer := time.NewTimer(5 * time.Second)
 			select {
 			case <-run.Done():
