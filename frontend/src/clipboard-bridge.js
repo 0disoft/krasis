@@ -30,15 +30,27 @@ const imageProgressSize = 1024 * 1024;
 const imageProgressDelay = 1000;
 const imageReceiptDuration = 5000;
 
+function observedImageNotice(transfer, observation) {
+ const {elapsedMillis, stateAgeMillis} = observation;
+ const terminal = transfer.state==='SENT' || transfer.state==='APPLIED';
+ if (terminal && stateAgeMillis>=imageReceiptDuration) return null;
+ const elapsed = terminal ? elapsedMillis : elapsedMillis+stateAgeMillis;
+ return Math.max(transfer.bytes,transfer.total)>=imageProgressSize || elapsed>=imageProgressDelay ? transfer : null;
+}
+
 // Sample the existing state rather than adding a new payload ID or a remote
 // native-clipboard acknowledgement. Fast copies that finish between polls
 // stay quiet. Only the receiver's APPLIED status means ready to paste here.
 function createClipboardNotice(now) {
  let previous;
- return (peer, transfer) => {
+ return (peer, transfer, observation) => {
   if (!peer || !transfer || transfer.format==='' || transfer.format==='files' || transfer.state==='FAILED') {
    previous=undefined;
    return peer ? transfer : null;
+  }
+  if (observation && [observation.elapsedMillis,observation.stateAgeMillis].every(n=>Number.isSafeInteger(n)&&n>=0)) {
+   previous=undefined;
+   return observedImageNotice(transfer,observation);
   }
   const time=now();
   const key=peer+':'+transfer.format+':'+(imageSendStates.includes(transfer.state)?'send':'receive');
@@ -64,7 +76,7 @@ export function createClipboardBridge(binding, now=()=>performance.now()) {
    const value=await binding[method](...args);
    if (!value || typeof value.code!=='string' || typeof value.peer!=='string' ||
        (value.peer!=='' && !/^[a-f0-9]{64}$/i.test(value.peer))) throw new Error();
-   const transfer=notice(value.code==='ok'?value.peer:'',projectClipboardTransfer(value.transfer));
+   const transfer=notice(value.code==='ok'?value.peer:'',projectClipboardTransfer(value.transfer),value.observation);
    const result={peer:value.peer,code:value.code,...(transfer?{transfer}:{})};
    if (value.code==='ok' && value.peer) {
     if (clipboardAccessStates.has(value.access)) result.access=value.access;

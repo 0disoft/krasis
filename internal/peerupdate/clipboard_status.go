@@ -12,6 +12,44 @@ type ClipboardTransfer struct {
 	Total     int64  `json:"total,omitempty"`
 }
 
+// ClipboardTransferObservation contains relative times for the local desktop.
+// Neither the peer nor the wire transfer ID is part of this observation.
+type ClipboardTransferObservation struct {
+	ElapsedMillis  int64 `json:"elapsedMillis"`
+	StateAgeMillis int64 `json:"stateAgeMillis"`
+}
+
+func (c *clipboardState) clearTransferLocked() {
+	c.transfer, c.transferID = ClipboardTransfer{}, ""
+	c.transferAt, c.transferStep = time.Time{}, time.Time{}
+}
+
+func (c *clipboardState) setTransferLocked(id string, next ClipboardTransfer) {
+	if c.transferAt.IsZero() || id == "" || c.transferID != id || c.transfer.Direction != next.Direction {
+		c.transferAt = time.Now()
+		c.transferStep = c.transferAt
+	} else if c.transfer.State != next.State {
+		c.transferStep = time.Now()
+	}
+	c.transferID, c.transfer = id, next
+}
+
+func (c *clipboardState) finishTransferLocked(state, code string) {
+	next := c.transfer
+	next.State, next.Code = state, code
+	c.setTransferLocked(c.transferID, next)
+}
+
+func (c *clipboardState) transferObservationLocked(now time.Time) *ClipboardTransferObservation {
+	if c.transferAt.IsZero() {
+		return nil
+	}
+	return &ClipboardTransferObservation{
+		ElapsedMillis:  c.transferStep.Sub(c.transferAt).Milliseconds(),
+		StateAgeMillis: max(0, now.Sub(c.transferStep).Milliseconds()),
+	}
+}
+
 func (m *Manager) ClipboardTransferStatus() ClipboardTransfer {
 	m.clipboard.mu.Lock()
 	defer m.clipboard.mu.Unlock()
@@ -22,7 +60,7 @@ func (m *Manager) clipboardTransferLocked() ClipboardTransfer {
 	if out := m.clipboard.out; out != nil && time.Now().After(out.expires) {
 		m.clipboard.out = nil
 		if m.clipboard.transferID == out.ID {
-			m.clipboard.transfer.State, m.clipboard.transfer.Code = "FAILED", "expired"
+			m.clipboard.finishTransferLocked("FAILED", "expired")
 		}
 	}
 	m.expireClipboardIncomingLocked()
@@ -37,7 +75,7 @@ func (m *Manager) expireClipboardIncomingLocked() {
 	}
 	m.clipboard.in = nil
 	if m.clipboard.transferID == in.ID && m.clipboard.transfer.Code != "apply_failed" {
-		m.clipboard.transfer.State, m.clipboard.transfer.Code = "FAILED", "apply_expired"
+		m.clipboard.finishTransferLocked("FAILED", "apply_expired")
 	}
 }
 
@@ -67,19 +105,18 @@ func (m *Manager) clipboardProgress(peer, id, direction, format string, n, total
 			}
 		}
 	}
-	m.clipboard.transferID = id
 	state := "SENDING"
 	if direction == "RECEIVE" {
 		state = "RECEIVING"
 	}
-	m.clipboard.transfer = ClipboardTransfer{State: state, Format: format, Direction: direction, Bytes: n, Total: total}
+	m.clipboard.setTransferLocked(id, ClipboardTransfer{State: state, Format: format, Direction: direction, Bytes: n, Total: total})
 }
 
 func (m *Manager) clipboardReceiveFailed(peer, id string) {
 	m.clipboard.mu.Lock()
 	defer m.clipboard.mu.Unlock()
 	if m.clipboard.peer == peer && m.clipboard.transferID == id && m.clipboard.transfer.State == "RECEIVING" {
-		m.clipboard.transfer.State, m.clipboard.transfer.Code = "FAILED", "receive_failed"
+		m.clipboard.finishTransferLocked("FAILED", "receive_failed")
 	}
 }
 
@@ -94,8 +131,7 @@ func (m *Manager) ReportClipboard(peer, id, format, code string) error {
 		if m.clipboard.in == nil || m.clipboard.in.ID != id || m.clipboard.in.Format != format {
 			return ErrDenied
 		}
-		m.clipboard.transferID = id
-		m.clipboard.transfer = ClipboardTransfer{State: "FAILED", Format: format, Direction: "RECEIVE", Code: code}
+		m.clipboard.setTransferLocked(id, ClipboardTransfer{State: "FAILED", Format: format, Direction: "RECEIVE", Code: code})
 		return nil
 	}
 	if id != "" {
@@ -107,11 +143,10 @@ func (m *Manager) ReportClipboard(peer, id, format, code string) error {
 	} else if code != "prepare_failed" && code != "size_limit" && code != "item_limit" && code != "clipboard_changed" {
 		return ErrDenied
 	}
-	m.clipboard.transferID = ""
 	// A new local copy supersedes previously queued content even if preparation fails.
 	m.clipboard.out, m.clipboard.in = nil, nil
 	m.clipboard.localEpoch++
-	m.clipboard.transfer = ClipboardTransfer{State: state, Format: format, Direction: "SEND", Code: code}
+	m.clipboard.setTransferLocked("", ClipboardTransfer{State: state, Format: format, Direction: "SEND", Code: code})
 	m.clipboardChanged()
 	return nil
 }

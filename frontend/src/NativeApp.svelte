@@ -495,7 +495,7 @@
     </div>
   </section>
   {#if clipboardEnabled}
-    <div class="clipboard-access">
+    <div class="clipboard-access" aria-label={t('clipboard_access_label')} role="group">
       <div role="status">
         <span>{t('clipboard_access_local')} · {t('clipboard_access_' + (clipboard.access ?? 'UNKNOWN'))}</span>
         <span>{t('clipboard_access_peer')} · {t('clipboard_access_' + (clipboard.peerAccess ?? 'UNKNOWN'))}</span>
@@ -506,7 +506,9 @@
       {/if}
     </div>
   {/if}
-  {#if clipboardTransfer && (clipboardTransfer.format!=='files' || ['PREPARING','QUEUED','SENDING','RECEIVING','READY','FAILED'].includes(clipboardTransfer.state))}<p class="transfer-notice" role="status">{clipboardTransferLabel}{#if ['SENDING', 'RECEIVING'].includes(clipboardTransfer.state) && clipboardTransfer.total > 0} · {Math.floor(clipboardTransfer.bytes * 100 / clipboardTransfer.total)}%{/if}</p>{/if}
+  {#if clipboardTransfer && (clipboardTransfer.format!=='files' || ['PREPARING','QUEUED','SENDING','RECEIVING','READY','FAILED'].includes(clipboardTransfer.state))}
+    <p class="transfer-notice" role="status"><strong>{t('clipboard_transfer_label')}</strong> · {clipboardTransferLabel}{#if ['SENDING', 'RECEIVING'].includes(clipboardTransfer.state) && clipboardTransfer.total > 0} · {Math.floor(clipboardTransfer.bytes * 100 / clipboardTransfer.total)}%{/if}</p>
+  {/if}
   {#if clipNotice}<p class="transfer-notice" role="alert" tabindex="-1" bind:this={clipError}>{t(clipNotice)}</p>{/if}
   {#if selectedPeer && layoutPeer === selected && layout.code !== 'ok' && layout.code !== 'unconfigured'}
     <p role="status">{t(layout.code)}</p>

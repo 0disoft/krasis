@@ -159,7 +159,7 @@ func TestWaylandRecoversClipboardForSamePeerAfterSessionCloses(t *testing.T) {
 	if got := receiveRecoveryEvent(t, ctx, peer.synced); got != 1 {
 		t.Fatalf("initial clipboard session = %d", got)
 	}
-	if _, state, _ := access.DesktopClipboardStatus(time.Now()); state != peerupdate.ClipboardReady {
+	if _, state, _, _ := access.DesktopClipboardStatus(time.Now()); state != peerupdate.ClipboardReady {
 		t.Fatalf("approved portal status = %q", state)
 	}
 	if got := receiveRecoveryEvent(t, ctx, selected); got != "" {
@@ -173,7 +173,7 @@ func TestWaylandRecoversClipboardForSamePeerAfterSessionCloses(t *testing.T) {
 	}
 	for receiveRecoveryEvent(t, ctx, peer.synced) < 2 {
 	}
-	if selected, state, _ := access.DesktopClipboardStatus(time.Now()); selected != peer.fingerprint || state != peerupdate.ClipboardReady {
+	if selected, state, _, _ := access.DesktopClipboardStatus(time.Now()); selected != peer.fingerprint || state != peerupdate.ClipboardReady {
 		t.Fatalf("replacement portal status = %q", state)
 	}
 	if got := receiveRecoveryEvent(t, ctx, selected); got != testRestoreOne {
@@ -316,7 +316,7 @@ func TestWaylandPermissionRetryKeepsTheSelectedPeer(t *testing.T) {
 		tick := time.NewTicker(10 * time.Millisecond)
 		defer tick.Stop()
 		for {
-			selected, state, _ := manager.DesktopClipboardStatus(time.Now())
+			selected, state, _, _ := manager.DesktopClipboardStatus(time.Now())
 			if selected != peer {
 				t.Fatal("clipboard selection changed")
 			}

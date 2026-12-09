@@ -16,6 +16,9 @@ func (m *Manager) noteClipboardLocalChangeLocked(peer string) {
 	}
 	m.clipboard.localEpoch++
 	m.clipboard.out, m.clipboard.in = nil, nil
+	if m.clipboard.transfer.State == "APPLIED" || m.clipboard.transfer.State == "READY" {
+		m.clipboard.clearTransferLocked()
+	}
 	m.clipboardChanged()
 }
 
@@ -85,8 +88,7 @@ func (m *Manager) queueClipboardLocal(ctx context.Context, peer string, local *C
 	value.expires = time.Now().Add(lifetime)
 	m.clipboard.activeUntil = time.Now().Add(5 * time.Second)
 	m.clipboard.out, m.clipboard.in = value, nil
-	m.clipboard.transferID = value.ID
-	m.clipboard.transfer = ClipboardTransfer{State: "QUEUED", Format: value.Format, Direction: "SEND", Total: int64(len(value.Data) + len(value.Text))}
+	m.clipboard.setTransferLocked(value.ID, ClipboardTransfer{State: "QUEUED", Format: value.Format, Direction: "SEND", Total: int64(len(value.Data) + len(value.Text))})
 	m.clipboardChanged()
 	return nil
 }

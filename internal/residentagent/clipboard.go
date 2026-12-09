@@ -17,11 +17,12 @@ func (o *Operations) DesktopClipboard(ctx context.Context, retryPeer string) loc
 		return localapi.ClipboardAccessStatus{Code: "rejected"}
 	}
 	now := time.Now()
-	peer, access, transfer := o.updates.DesktopClipboardStatus(now)
+	peer, access, transfer, observation := o.updates.DesktopClipboardStatus(now)
 	return localapi.ClipboardAccessStatus{
 		Code: "ok", Peer: peer, Access: access,
-		PeerAccess: o.updates.InspectWorkspace(peer, now).Capabilities.ClipboardAccess,
-		Transfer:   localapi.ClipboardTransferStatus(transfer),
+		PeerAccess:  o.updates.InspectWorkspace(peer, now).Capabilities.ClipboardAccess,
+		Transfer:    localapi.ClipboardTransferStatus(transfer),
+		Observation: observation,
 	}
 }
 

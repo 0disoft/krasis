@@ -39,6 +39,8 @@ type clipboardState struct {
 	localEpoch   uint64
 	transfer     ClipboardTransfer
 	transferID   string
+	transferAt   time.Time
+	transferStep time.Time
 	mu           sync.Mutex
 	prepareMu    syncgate.Mutex // Bound media preparation; departed requests need not wait for its owner.
 	receiving    bool
@@ -105,7 +107,7 @@ func (m *Manager) setClipboardPeerLocked(peer string) error {
 	m.clipboard.out = nil
 	m.clipboard.seen = nil
 	m.clipboard.activeUntil = time.Time{}
-	m.clipboard.transfer, m.clipboard.transferID = ClipboardTransfer{}, ""
+	m.clipboard.clearTransferLocked()
 	m.clipboardChanged()
 	return nil
 }
@@ -151,7 +153,7 @@ func (m *Manager) ClipboardPayloadInfo(peer string) (bool, string, int, string, 
 	}
 	if m.clipboard.out != nil && time.Now().After(m.clipboard.out.expires) {
 		if m.clipboard.transferID == m.clipboard.out.ID {
-			m.clipboard.transfer.State, m.clipboard.transfer.Code = "FAILED", "expired"
+			m.clipboard.finishTransferLocked("FAILED", "expired")
 		}
 		m.clipboard.out = nil
 	}
@@ -227,7 +229,7 @@ func (m *Manager) clipboardIncomingSnapshot(peer, ack string, changed bool) (Cli
 	}
 	if in := m.clipboard.in; in != nil && in.ID == ack {
 		if m.clipboard.transferID == in.ID {
-			m.clipboard.transfer.State, m.clipboard.transfer.Code = "APPLIED", ""
+			m.clipboard.finishTransferLocked("APPLIED", "")
 		}
 		m.clipboard.in = nil
 	} else {
@@ -270,7 +272,7 @@ func (m *Manager) clipboardSent(peer, id string) {
 	defer m.clipboard.mu.Unlock()
 	if m.clipboard.peer == peer && m.clipboard.out != nil && m.clipboard.out.ID == id {
 		if m.clipboard.transferID == id {
-			m.clipboard.transfer.State, m.clipboard.transfer.Code = "SENT", ""
+			m.clipboard.finishTransferLocked("SENT", "")
 			m.clipboard.transfer.Bytes = m.clipboard.transfer.Total
 		}
 		m.clipboard.out = nil
@@ -440,8 +442,7 @@ func (m *Manager) receiveClipboardPayload(peer, id, format string, r io.Reader, 
 	}
 	m.clipboard.in = value
 	m.clipboardChanged()
-	m.clipboard.transferID = id
-	m.clipboard.transfer = ClipboardTransfer{State: "READY", Format: format, Direction: "RECEIVE", Bytes: int64(len(data)), Total: int64(len(data))}
+	m.clipboard.setTransferLocked(id, ClipboardTransfer{State: "READY", Format: format, Direction: "RECEIVE", Bytes: int64(len(data)), Total: int64(len(data))})
 	m.clipboard.seen = append(m.clipboard.seen, id)
 	if len(m.clipboard.seen) > 64 {
 		m.clipboard.seen = m.clipboard.seen[1:]

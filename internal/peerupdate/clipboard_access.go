@@ -51,7 +51,7 @@ func (m *Manager) SetClipboardAccess(target ClipboardAccessTarget, state Clipboa
 		// A replacement portal session cannot serve a selection owned by
 		// the lost session. Withdraw the old paste-ready receipt.
 		if m.clipboard.access == ClipboardReady && state != ClipboardReady && m.clipboard.transfer.State == "APPLIED" {
-			m.clipboard.transfer, m.clipboard.transferID = ClipboardTransfer{}, ""
+			m.clipboard.clearTransferLocked()
 		}
 		m.clipboard.access = state
 	}
@@ -93,8 +93,9 @@ func (m *Manager) clipboardAccessForPeer(peer string, now time.Time) ClipboardAc
 	return m.clipboard.observedAccessLocked(now)
 }
 
-func (m *Manager) DesktopClipboardStatus(now time.Time) (string, ClipboardAccess, ClipboardTransfer) {
+func (m *Manager) DesktopClipboardStatus(now time.Time) (string, ClipboardAccess, ClipboardTransfer, *ClipboardTransferObservation) {
 	m.clipboard.mu.Lock()
 	defer m.clipboard.mu.Unlock()
-	return m.clipboard.peer, m.clipboard.observedAccessLocked(now), m.clipboardTransferLocked()
+	transfer := m.clipboardTransferLocked()
+	return m.clipboard.peer, m.clipboard.observedAccessLocked(now), transfer, m.clipboard.transferObservationLocked(now)
 }

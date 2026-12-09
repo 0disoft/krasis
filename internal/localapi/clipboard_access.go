@@ -2,21 +2,24 @@ package localapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 const clipboardAccessPath = "/v1/clipboard/access"
+const clipboardObservationPath = "/v2/clipboard/access"
 
 // ClipboardAccessStatus is opt-in because older local clients strictly decode
 // the established clipboard and update responses.
 type ClipboardAccessStatus struct {
-	Code       string                     `json:"code"`
-	Peer       string                     `json:"peer"`
-	Access     peerupdate.ClipboardAccess `json:"access,omitempty"`
-	PeerAccess peerupdate.ClipboardAccess `json:"peerAccess,omitempty"`
-	Transfer   ClipboardTransferStatus    `json:"transfer"`
+	Code        string                                   `json:"code"`
+	Peer        string                                   `json:"peer"`
+	Access      peerupdate.ClipboardAccess               `json:"access,omitempty"`
+	PeerAccess  peerupdate.ClipboardAccess               `json:"peerAccess,omitempty"`
+	Transfer    ClipboardTransferStatus                  `json:"transfer"`
+	Observation *peerupdate.ClipboardTransferObservation `json:"observation,omitempty"`
 }
 
 type clipboardRetryRequest struct {
@@ -25,7 +28,11 @@ type clipboardRetryRequest struct {
 
 func (c *Client) DesktopClipboardStatus(ctx context.Context) (ClipboardAccessStatus, error) {
 	var status ClipboardAccessStatus
-	err := c.request(ctx, http.MethodGet, clipboardAccessPath, nil, &status)
+	err := c.request(ctx, http.MethodGet, clipboardObservationPath, nil, &status)
+	if errors.Is(err, ErrNotFound) {
+		status = ClipboardAccessStatus{}
+		err = c.request(ctx, http.MethodGet, clipboardAccessPath, nil, &status)
+	}
 	return status, err
 }
 
@@ -43,6 +50,10 @@ func (h *handler) clipboardAccess(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost:
+		if r.URL.Path == clipboardObservationPath {
+			writeMethodNotAllowed(w)
+			return
+		}
 		if decodeStrict(r.Body, &retry) != nil || !validFingerprint(retry.Peer) {
 			writeJSON(w, http.StatusBadRequest, ClipboardAccessStatus{Code: "invalid_request"})
 			return
@@ -58,5 +69,9 @@ func (h *handler) clipboardAccess(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, ClipboardAccessStatus{Code: "unsupported"})
 		return
 	}
-	writeJSON(w, http.StatusOK, op.DesktopClipboard(r.Context(), retry.Peer))
+	status := op.DesktopClipboard(r.Context(), retry.Peer)
+	if r.URL.Path == clipboardAccessPath {
+		status.Observation = nil
+	}
+	writeJSON(w, http.StatusOK, status)
 }

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krasis image clipboard check</title>
+<style>
+  body { max-width: 50rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui; color-scheme: light dark; }
+  button, select { font: inherit; }
+  img { display: block; width: min(100%, 26rem); height: auto; margin: .75rem 0; }
+  [hidden] { display: none; }
+  #receiver { padding: .75rem; border: 1px dashed; }
+  #receiver:focus { outline: 3px solid #8275e3; }
+  pre { overflow: auto; }
+</style>
+<h1>Krasis image clipboard check</h1>
+<label>This PC <select id="platform"><option>Ubuntu</option><option>Windows</option></select></label>
+<h2>Send</h2>
+<p>Right-click this test image and choose <strong>Copy Image</strong>.</p>
+<img id="source" alt="4K clipboard test fixture">
+<h2>Receive</h2>
+<p>Before copying on the other PC, press <button id="baseline">Measure baseline</button> and hold the Right Arrow key for two seconds. Then copy the other PC’s test image. Click the box, press Ctrl+V once, and immediately hold Right Arrow for two seconds.</p>
+<div id="receiver" contenteditable="true" role="textbox" aria-label="Paste test image">Click here, then press Ctrl+V once</div>
+<p id="status" role="status">Waiting for the first paste.</p>
+<img id="preview" alt="Image from the first paste" hidden>
+<pre id="evidence" aria-label="Measurement results"></pre>
+<script type="module">
+const width = 3840, height = 2160, sampleMillis = 3500, pasteTimeout = 10000;
+const points = [[90,90], [3750,90], [90,2070], [3750,2070]];
+const markers = {
+  Ubuntu: [[224,55,25], [40,180,108], [238,177,30], [52,88,221]],
+  Windows: [[62,34,207], [215,64,164], [34,137,183], [199,209,49]],
+};
+const platform = document.querySelector('#platform');
+const source = document.querySelector('#source'), preview = document.querySelector('#preview');
+const receiver = document.querySelector('#receiver'), status = document.querySelector('#status');
+const baseline = document.querySelector('#baseline'), evidence = document.querySelector('#evidence');
+const canvas = document.createElement('canvas');
+canvas.width = width; canvas.height = height;
+const picture = canvas.getContext('2d');
+const band = picture.createImageData(width, 700);
+let seed = 598;
+for (let offset = 0; offset < band.data.length; offset += 4) {
+  seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+  band.data[offset] = seed & 255;
+  band.data[offset + 1] = (seed >>> 8) & 255;
+  band.data[offset + 2] = (seed >>> 16) & 255;
+  band.data[offset + 3] = 255;
+}
+function renderSource() {
+  picture.fillStyle = '#20253b';
+  picture.fillRect(0, 0, width, height);
+  picture.putImageData(band, 0, 730);
+  points.forEach(([x,y], index) => {
+    picture.fillStyle = `rgb(${markers[platform.value][index].join(',')})`;
+    picture.fillRect(x - 40, y - 40, 80, 80);
+  });
+  picture.fillStyle = 'white';
+  picture.font = '160px sans-serif';
+  picture.fillText(platform.value, 180, 530);
+  source.src = canvas.toDataURL('image/png');
+}
+platform.addEventListener('change', renderSource);
+renderSource();
+const result = {};
+const show = () => { evidence.textContent = JSON.stringify({receiver:platform.value, ...result}, null, 2); };
+const millis = time => Math.round(time * 10) / 10;
+const p95 = samples => samples.length ? millis([...samples].sort((a,b)=>a-b)[Math.ceil(samples.length * .95)-1]) : null;
+let active, pasteStart, attempt, pasteTimer;
+function measure(name) {
+  if (active) return;
+  const sample = active = {frames:[], keys:[]};
+  baseline.disabled = true;
+  setTimeout(() => {
+    active = undefined;
+    result[name] = {keyEvents:sample.keys.length, keyDispatchP95Ms:p95(sample.keys), frameSamples:sample.frames.length, frameGapP95Ms:p95(sample.frames)};
+    baseline.disabled = pasteStart !== undefined;
+    show();
+  }, sampleMillis);
+}
+let previousSample, previousFrame;
+requestAnimationFrame(function frame(now) {
+  if (active && active === previousSample && !document.hidden) active.frames.push(now - previousFrame);
+  previousSample = document.hidden ? undefined : active;
+  previousFrame = now;
+  requestAnimationFrame(frame);
+});
+baseline.addEventListener('click', () => { receiver.focus(); measure('baseline'); });
+function finish(outcome, fields = {}) {
+  if (result.firstPaste) return;
+  clearTimeout(pasteTimer);
+  result.firstPaste = {outcome, ...fields};
+  status.textContent = {
+    no_paste_event:'No paste event arrived for the first shortcut.',
+    no_image:'The first paste did not contain an image.',
+    wrong_image:'The image displayed, but it did not match the other PC’s fixture.',
+    not_rendered:'The first image could not be rendered in time.',
+    matched:'The other PC’s image was displayed on the first paste.',
+  }[outcome];
+  show();
+}
+receiver.addEventListener('keydown', event => {
+  if (!event.isTrusted) return;
+  if (event.ctrlKey && event.key.toLowerCase() === 'v' && pasteStart === undefined && !active) {
+    pasteStart = performance.now();
+    platform.disabled = true;
+    measure('duringPaste');
+    pasteTimer = setTimeout(() => finish('no_paste_event'), pasteTimeout);
+  }
+  if (event.key === 'ArrowRight' && active) {
+    active.keys.push(Math.max(0, performance.now() - event.timeStamp));
+    event.preventDefault();
+  }
+});
+receiver.addEventListener('paste', async event => {
+  event.preventDefault();
+  if (!event.isTrusted || attempt || pasteStart === undefined || result.firstPaste) return;
+  attempt = true;
+  clearTimeout(pasteTimer);
+  const arrived = performance.now();
+  const metrics = {shortcutToPasteMs:millis(arrived - pasteStart)};
+  const image = [...event.clipboardData.items].find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile();
+  if (!image) { finish('no_image', metrics); return; }
+  const url = URL.createObjectURL(image);
+  pasteTimer = setTimeout(() => finish('not_rendered', metrics), pasteTimeout);
+  try {
+    preview.src = url;
+    await preview.decode();
+    if (result.firstPaste) return;
+    const peer = platform.value === 'Ubuntu' ? 'Windows' : 'Ubuntu';
+    const sample = document.createElement('canvas');
+    sample.width = sample.height = 1;
+    const pixels = sample.getContext('2d', {willReadFrequently:true});
+    const match = preview.naturalWidth === width && preview.naturalHeight === height && points.every(([x,y], index) => {
+      pixels.drawImage(preview, x,y,1,1,0,0,1,1);
+      const rgba = pixels.getImageData(0,0,1,1).data;
+      return markers[peer][index].every((target, channel) => Math.abs(target - rgba[channel]) <= 3);
+    });
+    preview.hidden = false;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    finish(match ? 'matched' : 'wrong_image', {...metrics, pasteToVisibleMs:millis(performance.now()-arrived), width:preview.naturalWidth, height:preview.naturalHeight});
+  } catch {
+    finish('not_rendered', metrics);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+});
+</script>
+</html>

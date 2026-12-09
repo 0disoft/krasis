@@ -100,3 +100,22 @@ test('only observed image progress yields a brief, truthful terminal notice',asy
  assert.equal(await label('SENT'),undefined,'a different peer does not inherit the notice');
  assert.equal(await label('READY',512,512,'files'),'clipboard_files_ready');
 });
+
+test('desktop timing preserves a fresh receipt even if polling missed progress',async()=>{
+ const peer='a'.repeat(64), total=8*1024*1024;
+ let status={peer,code:'ok',transfer:{state:'APPLIED',format:'png',bytes:total,total},
+  observation:{elapsedMillis:210,stateAgeMillis:130}};
+ const bridge=createClipboardBridge({ClipboardStatus:async()=>status});
+ const received=await bridge.status();
+ assert.equal(clipboardTransferLabelKey(received.transfer),'clipboard_image_applied');
+ assert.equal(received.observation,undefined,'only the transfer projection reaches UI state');
+ status.observation.stateAgeMillis=5000;
+ assert.equal((await bridge.status()).transfer,undefined);
+ status.transfer={state:'SENT',format:'png',bytes:512,total:512};
+ status.observation={elapsedMillis:1050,stateAgeMillis:100};
+ assert.equal(clipboardTransferLabelKey((await bridge.status()).transfer),'clipboard_image_sent');
+ status.observation.elapsedMillis=0;
+ assert.equal((await bridge.status()).transfer,undefined);
+ status.observation.stateAgeMillis=-1;
+ assert.equal((await bridge.status()).transfer,undefined);
+});
