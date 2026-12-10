@@ -353,6 +353,75 @@ func TestFileBatchPullReplaysSavedReceiptAfterReceiverRestart(t *testing.T) {
 	}
 }
 
+func TestFileBatchContinuesAfterCancelingAcceptedFile(t *testing.T) {
+	sender := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+	receiver := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+	senderID, receiverID := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	authorized := func() bool { return true }
+	allowed := func(_ context.Context, peer string) bool { return peer == receiverID }
+	observeBatchPeer(sender, receiverID, FileBatchGeneration)
+	observeBatchPeer(receiver, senderID, FileBatchGeneration)
+	if code := sender.QueueFiles(t.Context(), receiverID, queueSources(t, "canceled.txt", "next.txt"), authorized); code != "ok" {
+		t.Fatal(code)
+	}
+	next := func() { sender.runNextQueuedFile(t.Context(), allowed) }
+	next()
+	server := httptest.NewTLSServer(sender.handler(receiverID, authorized))
+	defer server.Close()
+	var pacing filePacing
+	poll := func() {
+		t.Helper()
+		waitForChunkPacing(sender, receiver)
+		receiver.pollDeviceFiles(t.Context(), server.Client(), server.Client(), server.URL, senderID,
+			receiver.files.fileFrameWire(senderID, true, true, "", ""), true, &pacing, authorized)
+		receiver.workers.Wait()
+	}
+
+	poll()
+	batch := receiver.FileTransfersWithBatch(true).Batch
+	if batch == nil || len(batch.Files) != 2 {
+		t.Fatalf("receiver did not see both batch files: %+v", batch)
+	}
+	first, second := batch.Files[0], batch.Files[1]
+	folder := t.TempDir()
+	if code := receiver.DecideFileBatch(senderID, batch.ID, "BATCH_ACCEPT", folder, authorized); code != "ok" {
+		t.Fatal(code)
+	}
+	poll()
+	next()
+	poll() // Accept the first item before any of its bytes are pulled.
+	incoming := receiver.FileTransfers().Incoming
+	if len(incoming) != 1 || incoming[0].ID != first.ID || incoming[0].State != fileAccepted {
+		t.Fatalf("first file was not accepted: %+v", incoming)
+	}
+
+	if code := sender.DecideFile(receiverID, first.ID, "CANCEL", "", authorized); code != "ok" {
+		t.Fatal(code)
+	}
+	next() // Prepare the next offer before the receiver can observe an empty frame.
+	if out := sender.FileTransfers().Outgoing; out == nil || out.ID != second.ID {
+		t.Fatalf("sender did not advance after cancellation: %+v", out)
+	}
+	poll()
+	incoming = receiver.FileTransfers().Incoming
+	if len(incoming) != 1 || incoming[0].ID != second.ID || incoming[0].State != fileAccepted {
+		t.Fatalf("receiver did not accept the next offered file: %+v", incoming)
+	}
+	poll() // Pull and save the second file.
+	poll() // Return its completion receipt.
+	items := sender.FileTransfersWithBatch(true).Queue.Items
+	if items[0].State != fileCanceled || items[1].State != fileDone {
+		t.Fatalf("unexpected final queue state: %+v", items)
+	}
+	savedFolder := filepath.Join(folder, receivedDirectory)
+	if got, err := os.ReadFile(filepath.Join(savedFolder, second.Name)); err != nil || string(got) != second.Name {
+		t.Fatalf("next file was not saved: %q, %v", got, err)
+	}
+	if files, err := os.ReadDir(savedFolder); err != nil || len(files) != 1 {
+		t.Fatalf("canceled file left a file behind: %v, %v", files, err)
+	}
+}
+
 func TestFileBatchDeclineStopsQueue(t *testing.T) {
 	m := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
 	peer := strings.Repeat("a", 64)

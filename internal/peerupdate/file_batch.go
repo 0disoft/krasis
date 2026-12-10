@@ -204,12 +204,20 @@ func (f *deviceFiles) acceptBatchFileLocked(peer, batchID string, offer FileOffe
 	if f.rememberFileReceiptLocked(peer, offer) || b.state(time.Now()) != fileAccepted {
 		return
 	}
-	if index < b.Started ||
-		f.hasAcceptedReceive() || f.receiving || f.receivingChunk ||
-		(f.in[peer] != nil && f.in[peer].active()) || (len(f.in) >= maxIncomingFileOffers && f.in[peer] == nil) {
+	if index < b.Started || f.receiving || f.receivingChunk || !authorized() {
 		return
 	}
-	if !f.readyForResumableFile() || !authorized() {
+	j = f.in[peer]
+	if j != nil && j.resumable && j.acceptedReceive() {
+		// The sender may advance without an empty control frame after canceling.
+		if previous := slices.Index(b.Manifest.Files, j.offer); previous >= 0 && previous < index {
+			f.finishIncoming(j, fileCanceled)
+		}
+	}
+	if f.hasAcceptedReceive() || (j != nil && j.active()) || (j == nil && len(f.in) >= maxIncomingFileOffers) {
+		return
+	}
+	if !f.readyForResumableFile() {
 		return
 	}
 	dir, err := openPrivateReceived(b.Directory)
