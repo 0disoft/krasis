@@ -268,6 +268,73 @@ func TestResumableFileRecoversWhenHistoryBecomesWritable(t *testing.T) {
 	}
 }
 
+func TestResumableFileRejectsInvalidFinalPublication(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		collision bool
+	}{
+		{name: "full digest differs despite valid chunk digests"},
+		{name: "destination appears after first chunk", collision: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := openFileAgent(t, t.TempDir())
+				folder := t.TempDir()
+				peer := strings.Repeat("d", 64)
+				authorized := func() bool { return true }
+				first := bytes.Repeat([]byte("A"), fileChunkSize)
+				last := []byte("final chunk")
+				offer := deviceFileTestOffer(append(bytes.Clone(first), last...))
+				if !tc.collision {
+					offer.SHA256 = chunkSHA([]byte("different original file"))
+				}
+				m.files.updateFromPeerMode(peer, fileFrame{Offer: &offer}, true)
+				if code := m.DecideFile(peer, offer.ID, "ACCEPT", folder, authorized); code != "ok" {
+					t.Fatal(code)
+				}
+				handler := m.handler(peer, authorized)
+				if status := postTestChunk(handler, offer.ID, 0, first, int64(len(first)), chunkSHA(first)); status != http.StatusNoContent {
+					t.Fatalf("first chunk status = %d", status)
+				}
+				path := filepath.Join(folder, receivedDirectory, offer.Name)
+				original := []byte("existing local file")
+				if tc.collision {
+					if err := os.WriteFile(path, original, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				time.Sleep(250 * time.Millisecond)
+				if status := postTestChunk(handler, offer.ID, fileChunkSize, last, int64(len(last)), chunkSHA(last)); status != http.StatusUnprocessableEntity {
+					t.Fatalf("final chunk status = %d", status)
+				}
+				receipt := m.files.frameMode(peer, true, offer.ID).Receipt
+				if receipt == nil || receipt.ID != offer.ID || receipt.State != fileFailed || receipt.Offset != nil {
+					t.Fatalf("publication failure returned the wrong receipt: %+v", receipt)
+				}
+				saved, err := os.ReadFile(path)
+				if tc.collision {
+					if err != nil || !bytes.Equal(saved, original) {
+						t.Fatal("existing file changed after failed publication", err)
+					}
+				} else if !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("file with incorrect digest was published", err)
+				}
+				for _, temp := range []string{
+					filepath.Join(folder, receivedDirectory, receivePartName(offer.ID)),
+					filepath.Join(m.path, receiveCheckpointName),
+				} {
+					if _, err := os.Stat(temp); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("failed transfer left staging at %q: %v", temp, err)
+					}
+				}
+				if !m.FilesReadyForMaintenance() {
+					t.Fatal("failed transfer still blocks maintenance")
+				}
+			})
+		})
+	}
+}
+
 func TestResumableFileRecoversPromotionWithoutAReceipt(t *testing.T) {
 	receiverRoot, folder := t.TempDir(), t.TempDir()
 	m := openFileAgent(t, receiverRoot)
