@@ -113,3 +113,35 @@ func TestWorkspaceFeaturesNegotiateWithoutChangingLegacyCalls(t *testing.T) {
 		})
 	}
 }
+
+func TestLatestWorkspaceStatusKeepsLegacyFallbackOrder(t *testing.T) {
+	for _, terminalStatus := range []int{http.StatusOK, http.StatusUnauthorized} {
+		t.Run(http.StatusText(terminalStatus), func(t *testing.T) {
+			var queries []string
+			client := &Client{
+				credentials: ClientCredentials{Endpoint: Endpoint{Address: "127.0.0.1:1234"}, Token: strings.Repeat("a", 64)},
+				http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					queries = append(queries, req.URL.RawQuery)
+					extra, status := "", http.StatusOK
+					if req.URL.RawQuery == "workspaceInput=2" {
+						status = terminalStatus
+						extra = `,"workspaceInput":{"peers":{}}`
+					}
+					body := `{"schemaVersion":"` + StatusSchemaVersion + `","state":"LOCAL","actions":[]` + extra + `}`
+					return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+				})},
+			}
+			v, err := ReadWorkspaceStatus(t.Context(), client)
+			if got := strings.Join(queries, " "); got != "workspaceInput=5 workspaceInput=4 workspaceInput=3 workspaceInput=2" {
+				t.Fatalf("workspace queries: %s", got)
+			}
+			if terminalStatus == http.StatusUnauthorized {
+				if !errors.Is(err, ErrAuthentication) {
+					t.Fatal(err)
+				}
+			} else if err != nil || v.WorkspaceInput == nil {
+				t.Fatal(v, err)
+			}
+		})
+	}
+}

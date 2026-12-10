@@ -43,45 +43,27 @@ func (client *Client) Status(ctx context.Context) (Status, error) {
 }
 
 func (client *Client) WorkspaceStatus(ctx context.Context) (Status, error) {
-	return client.readStatus(ctx, "/v1/status?workspaceInput=1")
+	return client.readWorkspaceStatus(ctx, 1)
 }
 
-// Older agents answer the new query with standard status. Ask for the v1
-// projection in that case, without making a failed read look like success.
 func (client *Client) WorkspaceStatusV2(ctx context.Context) (Status, error) {
-	value, err := client.readStatus(ctx, "/v1/status?workspaceInput=2")
-	if err == nil && value.WorkspaceInput == nil {
-		return client.WorkspaceStatus(ctx)
-	}
-	return value, err
+	return client.readWorkspaceStatus(ctx, 2)
 }
 
 // WorkspaceStatusV3 opts into live placement hints. Older agents keep their
 // strict v2 response shape; an actual request failure is never downgraded.
 func (client *Client) WorkspaceStatusV3(ctx context.Context) (Status, error) {
-	value, err := client.readStatus(ctx, "/v1/status?workspaceInput=3")
-	if err == nil && value.WorkspaceInput == nil {
-		return client.WorkspaceStatusV2(ctx)
-	}
-	return value, err
+	return client.readWorkspaceStatus(ctx, 3)
 }
 
 // WorkspaceStatusV4 independently opts into partial-edge hints.
 func (client *Client) WorkspaceStatusV4(ctx context.Context) (Status, error) {
-	value, err := client.readStatus(ctx, "/v1/status?workspaceInput=4")
-	if err == nil && value.WorkspaceInput == nil {
-		return client.WorkspaceStatusV3(ctx)
-	}
-	return value, err
+	return client.readWorkspaceStatus(ctx, 4)
 }
 
 // WorkspaceStatusV5 opts into last-seen and input connection metadata.
 func (client *Client) WorkspaceStatusV5(ctx context.Context) (Status, error) {
-	value, err := client.readStatus(ctx, "/v1/status?workspaceInput=5")
-	if err == nil && value.WorkspaceInput == nil {
-		return client.WorkspaceStatusV4(ctx)
-	}
-	return value, err
+	return client.readWorkspaceStatus(ctx, 5)
 }
 
 func (client *Client) readStatus(ctx context.Context, path string) (Status, error) {

@@ -229,29 +229,7 @@ func (c *bridgeClient) Trust(ctx context.Context) (localapi.Trust, error) {
 }
 
 func (c *bridgeClient) Status(ctx context.Context) (localapi.Status, error) {
-	status := c.Client.Status
-	if workspace, ok := c.Client.(interface {
-		WorkspaceStatusV5(context.Context) (localapi.Status, error)
-	}); ok {
-		status = workspace.WorkspaceStatusV5
-	} else if workspace, ok := c.Client.(interface {
-		WorkspaceStatusV4(context.Context) (localapi.Status, error)
-	}); ok {
-		status = workspace.WorkspaceStatusV4
-	} else if workspace, ok := c.Client.(interface {
-		WorkspaceStatusV3(context.Context) (localapi.Status, error)
-	}); ok {
-		status = workspace.WorkspaceStatusV3
-	} else if workspace, ok := c.Client.(interface {
-		WorkspaceStatusV2(context.Context) (localapi.Status, error)
-	}); ok {
-		status = workspace.WorkspaceStatusV2
-	} else if workspace, ok := c.Client.(interface {
-		WorkspaceStatus(context.Context) (localapi.Status, error)
-	}); ok {
-		status = workspace.WorkspaceStatus
-	}
-	v, err := status(ctx)
+	v, err := localapi.ReadWorkspaceStatus(ctx, c.Client)
 	c.workspaceInput = nil
 	if err == nil {
 		c.workspaceInput = v.WorkspaceInput

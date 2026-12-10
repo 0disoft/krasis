@@ -259,37 +259,8 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			return
 		}
 		status := handler.operations.Status
-		switch request.URL.RawQuery {
-		case "workspaceInput=5":
-			if workspace, ok := handler.operations.(interface {
-				WorkspaceStatusV5(context.Context) (Status, error)
-			}); ok {
-				status = workspace.WorkspaceStatusV5
-			}
-		case "workspaceInput=4":
-			if workspace, ok := handler.operations.(interface {
-				WorkspaceStatusV4(context.Context) (Status, error)
-			}); ok {
-				status = workspace.WorkspaceStatusV4
-			}
-		case "workspaceInput=3":
-			if workspace, ok := handler.operations.(interface {
-				WorkspaceStatusV3(context.Context) (Status, error)
-			}); ok {
-				status = workspace.WorkspaceStatusV3
-			}
-		case "workspaceInput=2":
-			if workspace, ok := handler.operations.(interface {
-				WorkspaceStatusV2(context.Context) (Status, error)
-			}); ok {
-				status = workspace.WorkspaceStatusV2
-			}
-		case "workspaceInput=1":
-			if workspace, ok := handler.operations.(interface {
-				WorkspaceStatus(context.Context) (Status, error)
-			}); ok {
-				status = workspace.WorkspaceStatus
-			}
+		if read := workspaceStatusReader(handler.operations, workspaceStatusVersion(request.URL.RawQuery)); read != nil {
+			status = read
 		}
 		value, err := status(request.Context())
 		if err != nil {
