@@ -200,11 +200,11 @@ func (f *deviceFiles) acceptBatchFileLocked(peer, batchID string, offer FileOffe
 		j.observeFileControl(time.Now())
 		return
 	}
-	if b.state(time.Now()) != fileAccepted {
+	f.prune()
+	if f.rememberFileReceiptLocked(peer, offer) || b.state(time.Now()) != fileAccepted {
 		return
 	}
-	f.prune()
-	if index < b.Started || f.historyReceipt(peer, offer.ID) != nil ||
+	if index < b.Started ||
 		f.hasAcceptedReceive() || f.receiving || f.receivingChunk ||
 		(f.in[peer] != nil && f.in[peer].active()) || (len(f.in) >= maxIncomingFileOffers && f.in[peer] == nil) {
 		return

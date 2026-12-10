@@ -164,17 +164,8 @@ func (f *deviceFiles) updateFromPeerWire(peer string, received fileFrame, resuma
 		}
 	}
 	f.prune()
-	if resumable {
-		if result := f.historyReceipt(peer, offer.ID); result != nil {
-			// Keep the receipt for the next poll even when this PC is the connector.
-			if j == nil && len(f.in) < maxIncomingFileOffers || j != nil && !j.active() {
-				f.setIncoming(peer, &fileJob{
-					FileTransferJob: FileTransferJob{ID: offer.ID, Peer: peer, Name: offer.Name, Bytes: offer.Bytes, State: result.State},
-					resumable:       true, until: time.Now().Add(fileOfferLifetime),
-				})
-			}
-			return
-		}
+	if resumable && f.rememberFileReceiptLocked(peer, offer) {
+		return
 	}
 	if j != nil && j.active() {
 		f.finishIncoming(j, fileCanceled)
@@ -189,6 +180,22 @@ func (f *deviceFiles) setIncoming(peer string, job *fileJob) {
 		f.in = make(map[string]*fileJob)
 	}
 	f.in[peer] = job
+}
+
+func (f *deviceFiles) rememberFileReceiptLocked(peer string, offer FileOffer) bool {
+	result := f.historyReceipt(peer, offer.ID)
+	if result == nil {
+		return false
+	}
+	// Keep the receipt for the next poll even when this PC is the connector.
+	j := f.in[peer]
+	if j == nil && len(f.in) < maxIncomingFileOffers || j != nil && j.ID != offer.ID && !j.active() {
+		f.setIncoming(peer, &fileJob{
+			FileTransferJob: FileTransferJob{ID: offer.ID, Peer: peer, Name: offer.Name, Bytes: offer.Bytes, State: result.State},
+			resumable:       true, until: time.Now().Add(fileOfferLifetime),
+		})
+	}
+	return true
 }
 
 func (f *deviceFiles) historyReceipt(peer, id string) *fileReceipt {
