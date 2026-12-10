@@ -58,6 +58,7 @@ func (c *sourceClient) call(ctx context.Context, op byte, reference ...uint64) (
 	// Stop owns pending-reply draining and retirement, including an already
 	// retired owner whose live authority is no longer queryable.
 	if op == sourceStop {
+		c.stopRequested.Store(true)
 		c.commandWaiting.Add(1)
 		defer c.commandWaiting.Add(-1)
 		started := time.Now()
@@ -70,6 +71,11 @@ func (c *sourceClient) call(ctx context.Context, op byte, reference ...uint64) (
 	}
 	var waited, authorization time.Duration
 	for {
+		// Complete stream retirement owns the final native deactivation. A
+		// concurrent local return must never close the pipe it is waiting on.
+		if op == sourceDeactivate && c.stopRequested.Load() {
+			return sourcePacket{}, nil
+		}
 		if ctx == nil {
 			return sourcePacket{}, ErrAuthority
 		}

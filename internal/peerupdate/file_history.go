@@ -31,7 +31,9 @@ type receivedHistory struct {
 }
 
 func (h *receivedHistory) open(path string) {
-	dir, err := securefs.OpenDirectory(path)
+	// History modifies files relative to this handle. It never renames or
+	// deletes the updates directory itself, which the launcher must pin.
+	dir, err := securefs.OpenReadDirectory(path)
 	if err != nil {
 		h.blocked = true
 		return

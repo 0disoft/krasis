@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/0disoft/krasis/internal/peercredentials"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/updatebundle"
 )
 
@@ -60,13 +61,23 @@ func TestPackagedReceivedUpdateLaunchPreparation(t *testing.T) {
 	bundle := packagedLaunchBundle(t)
 	appdata := t.TempDir()
 	t.Setenv("LOCALAPPDATA", appdata)
-	parent := filepath.Join(appdata, "Krasis", "updates")
-	if err := os.MkdirAll(parent, 0700); err != nil {
+	product := filepath.Join(appdata, "Krasis")
+	if err := os.Mkdir(product, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := peercredentials.ProtectSecurityDirectory(parent); err != nil {
+	if _, err := peercredentials.ProtectSecurityDirectory(product); err != nil {
 		t.Fatal(err)
 	}
+	manager, err := peerupdate.Open(product, bundle.Metadata().Generation-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := manager.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	parent := filepath.Join(product, "updates")
 	root, err := os.OpenRoot(parent)
 	if err != nil {
 		t.Fatal(err)

@@ -47,6 +47,7 @@ type sourceClient struct {
 	epoch                   atomic.Uint64
 	retired                 atomic.Bool
 	retiring                atomic.Bool
+	stopRequested           atomic.Bool  // A sourceStop caller owns final deactivation and retirement.
 	pending                 sourcePacket // Under mu; one fully written request being drained or retired.
 	admissionUntil          time.Time    // Under mu; bounded drain of one idle read-only query.
 	failed                  chan struct{}
@@ -92,7 +93,7 @@ func (c *CaptureSource) DeactivateProfile(profile context.Context) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if _, err := live.call(ctx, sourceDeactivate, uint64(control.EdgeHeightFromContext(profile))); err != nil {
-		if !live.retiring.Load() {
+		if !live.retiring.Load() && !live.stopRequested.Load() {
 			_ = live.channel.Close()
 		}
 	}
@@ -123,6 +124,9 @@ func (c *sourceClient) callLockedChecked(ctx context.Context, op byte, heartbeat
 }
 
 func (c *sourceClient) callLockedAuthorized(ctx context.Context, op byte, heartbeat *sourceHeartbeatCheck, command *sourceCommandCheck, reference ...uint64) (response sourcePacket, result error) {
+	if op == sourceDeactivate && c.stopRequested.Load() {
+		return sourcePacket{}, nil
+	}
 	sample := [7]byte{timingBucket(c.lockWait)}
 	if op == sourceActivate {
 		handoff.RecordCapture(ctx, handoff.CaptureIPCLock, c.lockWait)
