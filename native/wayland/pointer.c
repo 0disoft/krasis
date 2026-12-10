@@ -2,6 +2,7 @@
 // stdin/stdout are private pipes to the resident, never a network listener.
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <gio/gio.h>
 #include <glib-unix.h>
 #include <libei.h>
 #include <libportal/inputcapture.h>
@@ -45,6 +46,8 @@ static guint pointer_sequence, keyboard_sequence, keyboard_modifiers, dirty_sequ
 static int alternate_along;
 static guint held_buttons, held_keys;
 static gboolean key_down[KEY_CNT];
+static GSettings *keyboard_settings;
+static guint repeat_timer, repeat_key, repeat_interval;
 static double frame_dx, frame_dy;
 static int frame_steps_x, frame_steps_y;
 static double fraction_x, fraction_y, scroll_x, scroll_y;
@@ -66,7 +69,54 @@ static void stop_timer(void) {
         g_source_remove(lease_timer);
     lease_timer = 0;
 }
+static void stop_key_repeat(void) {
+    if (repeat_timer)
+        g_source_remove(repeat_timer);
+    repeat_timer = repeat_key = 0;
+}
+static gboolean repeat_key_down(gpointer unused) {
+    if (!granted || !activation || keyboard_sequence != activation || !key_down[repeat_key] ||
+        !g_settings_get_boolean(keyboard_settings, "repeat")) {
+        repeat_timer = repeat_key = 0;
+        return G_SOURCE_REMOVE;
+    }
+    printf("key %u 1\n", repeat_key);
+    return G_SOURCE_CONTINUE;
+}
+static gboolean begin_key_repeat(gpointer unused) {
+    if (repeat_key_down(NULL))
+        repeat_timer = g_timeout_add_full(G_PRIORITY_DEFAULT_IDLE, repeat_interval, repeat_key_down, NULL, NULL);
+    return G_SOURCE_REMOVE;
+}
+static void capture_key(guint key, gboolean pressed) {
+    if (key >= KEY_CNT || pressed == key_down[key])
+        return;
+    key_down[key] = pressed;
+    if (pressed)
+        held_keys++;
+    else
+        held_keys--;
+    if (!granted)
+        return;
+
+    if (pressed || key == repeat_key)
+        stop_key_repeat();
+    printf("key %u %d\n", key, pressed);
+
+    // EIS delivers physical transitions. Windows uses further downs for key repeat.
+    if (!pressed || (key != KEY_LEFT && key != KEY_RIGHT && key != KEY_UP && key != KEY_DOWN) ||
+        !keyboard_settings || !g_settings_get_boolean(keyboard_settings, "repeat"))
+        return;
+    repeat_interval = g_settings_get_uint(keyboard_settings, "repeat-interval");
+    if (!repeat_interval)
+        return;
+    repeat_key = key;
+    const guint delay = g_settings_get_uint(keyboard_settings, "delay");
+    // Service pending physical releases and resident commands first.
+    repeat_timer = g_timeout_add_full(G_PRIORITY_DEFAULT_IDLE, delay, begin_key_repeat, NULL, NULL);
+}
 static void release_at(guint id, const struct edge_config *edge, int y) {
+    stop_key_repeat();
     activation = 0;
     active_barrier = 0;
     const int extent = edge->vertical ? (int)height : (int)width;
@@ -196,17 +246,7 @@ static void input_event(struct ei_event *event) {
         return;
     }
     if (type == EI_EVENT_KEYBOARD_KEY) {
-        guint key = ei_event_keyboard_get_key(event);
-        gboolean pressed = ei_event_keyboard_get_key_is_press(event);
-        if (key >= KEY_CNT || pressed == key_down[key])
-            return;
-        key_down[key] = pressed;
-        if (pressed)
-            held_keys++;
-        else
-            held_keys--;
-        if (granted)
-            printf("key %u %d\n", key, pressed);
+        capture_key(ei_event_keyboard_get_key(event), ei_event_keyboard_get_key_is_press(event));
         return;
     }
     if (type == EI_EVENT_BUTTON_BUTTON) {
@@ -285,6 +325,7 @@ static gboolean command(GIOChannel *channel, GIOCondition flags, gpointer unused
         if (enabled) {
             enabled = FALSE;
             stop_timer();
+            stop_key_repeat();
             activation = active_barrier = 0;
             granted = FALSE;
             xdp_input_capture_session_disable(session);
@@ -502,6 +543,14 @@ int main(int argc, char **argv) {
         edge_count = 2;
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
+    GSettingsSchemaSource *source = g_settings_schema_source_get_default();
+    if (source) {
+        GSettingsSchema *schema = g_settings_schema_source_lookup(source, "org.gnome.desktop.peripherals.keyboard", TRUE);
+        if (schema) {
+            keyboard_settings = g_settings_new_full(schema, NULL, NULL);
+            g_settings_schema_unref(schema);
+        }
+    }
     GIOChannel *in = g_io_channel_unix_new(0);
     g_io_add_watch(in, G_IO_IN | G_IO_HUP | G_IO_ERR, command, NULL);
     XdpPortal *portal = xdp_portal_new();
