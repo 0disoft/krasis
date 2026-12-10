@@ -63,10 +63,11 @@ type BoundaryConfig struct {
 }
 
 type BoundaryIntent struct {
-	Edge      ScreenEdge
-	X         int32 // Coordinate normal to Edge (Y for TOP/BOTTOM).
-	Height    EdgeHeight
-	DecidedAt time.Time `json:"-"`
+	Edge          ScreenEdge
+	X             int32 // Coordinate normal to Edge (Y for TOP/BOTTOM).
+	Height        EdgeHeight
+	DecidedAt     time.Time `json:"-"`
+	ContinuedFrom time.Time `json:"-"` // Local timing only, for the original push.
 }
 
 type BoundaryDetector struct {

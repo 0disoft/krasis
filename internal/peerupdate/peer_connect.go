@@ -46,6 +46,7 @@ type peerConnectState struct {
 	mu       sync.Mutex
 	out      *peerConnectRequest
 	received map[string]peerConnectReceipt
+	wake     map[string]chan struct{}
 	active   bool
 }
 
@@ -64,6 +65,19 @@ func (m *Manager) QueuePeerConnect(peer string) (string, error) {
 // The optional session fence retires an automatic request if the selected
 // local input session releases before its paired counterpart can join it.
 func (m *Manager) QueuePeerConnectForSession(peer string, done <-chan struct{}) (string, error) {
+	return m.queuePeerConnect(peer, done, false)
+}
+
+// QueuePreparedPeerConnect schedules the same fenced request as before and
+// wakes the target's current management loop instead of waiting for its tick.
+func (m *Manager) QueuePreparedPeerConnect(peer string, done <-chan struct{}) (string, error) {
+	if done == nil {
+		return "", ErrDenied
+	}
+	return m.queuePeerConnect(peer, done, true)
+}
+
+func (m *Manager) queuePeerConnect(peer string, done <-chan struct{}, prepared bool) (string, error) {
 	select {
 	case <-done:
 		return "", ErrDenied
@@ -86,6 +100,12 @@ func (m *Manager) QueuePeerConnectForSession(peer string, done <-chan struct{}) 
 	}
 	id := randomID()
 	m.peerConnect.out = &peerConnectRequest{peer: peer, id: id, code: "pending", expires: now.Add(peerConnectLifetime), sessionDone: done}
+	if wake := m.peerConnect.wake[peer]; prepared && wake != nil {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
 	return id, nil
 }
 
@@ -238,13 +258,17 @@ func (m *Manager) peerConnectHTTP(w http.ResponseWriter, r *http.Request, peer s
 	w.WriteHeader(200)
 }
 
-func (m *Manager) pollPeerConnect(ctx context.Context, client *http.Client, address, peer string, authorized func() bool) {
+// sendPeerConnect posts only the currently fenced outgoing request.
+func (m *Manager) sendPeerConnect(ctx context.Context, client *http.Client, address, peer string, authorized func() bool) {
 	if !authorized() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	url := "https://" + address + peerConnectPath
+	m.postPeerConnect(ctx, client, "https://"+address+peerConnectPath, peer, authorized)
+}
+
+func (m *Manager) postPeerConnect(ctx context.Context, client *http.Client, url, peer string, authorized func() bool) {
 	if id := m.peerConnectOffer(peer); id != "" {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
 		req.Header.Set("X-Krasis-Request-ID", id)
@@ -259,6 +283,16 @@ func (m *Manager) pollPeerConnect(ctx context.Context, client *http.Client, addr
 			}
 		}
 	}
+}
+
+func (m *Manager) pollPeerConnect(ctx context.Context, client *http.Client, address, peer string, authorized func() bool) {
+	if !authorized() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	url := "https://" + address + peerConnectPath
+	m.postPeerConnect(ctx, client, url, peer, authorized)
 	if m.ConnectPeer == nil || !authorized() {
 		return
 	}

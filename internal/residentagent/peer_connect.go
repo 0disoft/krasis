@@ -78,3 +78,17 @@ func (o *Operations) peerConnectAllowed(ctx context.Context, fingerprint string)
 	p, ok := o.updatePeer(fingerprint)
 	return ok && p.AllowInboundControl && o.updateAuthorized(ctx, p.Alias, fingerprint)
 }
+
+// peerBoundarySwitchReady advertises current availability only. The receiver
+// independently rechecks trust, the active session and desktop admission.
+func (o *Operations) peerBoundarySwitchReady(fingerprint string) bool {
+	record, trusted := o.updatePeer(fingerprint)
+	if !trusted || !record.AllowInboundControl {
+		return false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.root.Err() == nil && !o.sessionFaulted && !o.updateApplying && !o.desktopChanging &&
+		o.sessionDone == nil && o.inputSwitch == nil && o.stateLocked() == "LOCAL" &&
+		!o.peerPermissionExpiredLocked(fingerprint)
+}

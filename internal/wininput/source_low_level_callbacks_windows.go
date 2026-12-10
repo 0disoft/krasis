@@ -47,7 +47,7 @@ func newSourceLowLevelCallbacks(session *SourceSession, boundary BoundaryObserve
 	}
 	mouseCallback := func(code int, wParam uintptr, lParam uintptr) uintptr {
 		if code == hcAction && lParam != 0 {
-			data := *(*mouseHookData)(unsafe.Pointer(lParam))
+			data := sourceMouseHookData(lParam)
 			if pointerState != nil && pointerState.progress != nil && !isInjectedMouse(data) {
 				pointerState.progress.observeMouse()
 			}
@@ -137,4 +137,9 @@ func observeInactiveHookMove(session *SourceSession, pointer *sourcePointerState
 	}
 	pointer.observe(position)
 	return true, nil
+}
+
+// Windows keeps the native hook packet valid only until the callback returns.
+func sourceMouseHookData(lParam uintptr) mouseHookData {
+	return *(*mouseHookData)(unsafe.Pointer(lParam))
 }

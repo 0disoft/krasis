@@ -138,3 +138,19 @@ func TestWorkspaceCapabilitiesAreNotReadinessAndIgnoreUnknownMetadata(t *testing
 		t.Fatalf("a stale observation should retain only its time: %+v", stale)
 	}
 }
+
+func TestInputSwitchReadinessIsAnOptionalPeerHint(t *testing.T) {
+	for _, tc := range []struct {
+		features string
+		ready    bool
+	}{
+		{`{"verticalLayout":true,"placement":"HORIZONTAL"}`, false},
+		{`{"verticalLayout":true,"placement":"HORIZONTAL","inputEdge":"LEFT","inputSwitchReady":true}`, true},
+		{`{"verticalLayout":true,"placement":"HORIZONTAL","inputEdge":"UNKNOWN","inputSwitchReady":true}`, false},
+	} {
+		info, err := readPeerInfo(strings.NewReader(`{"protocol":2,"generation":609,"platform":"windows","features":` + tc.features + `}`))
+		if err != nil || info.Features.Placement != "HORIZONTAL" || info.Features.InputSwitchReady != tc.ready {
+			t.Fatalf("info = %+v, error = %v, want ready = %v", info, err, tc.ready)
+		}
+	}
+}

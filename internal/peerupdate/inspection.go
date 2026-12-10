@@ -21,6 +21,9 @@ type PeerCapabilities struct {
 	DeviceFiles      bool            `json:"deviceFiles,omitempty"`
 	ImageClipboard   bool            `json:"imageClipboard,omitempty"`
 	ReleaseUpdates   string          `json:"releaseUpdates,omitempty"`
+
+	InputEdge        control.ScreenEdge `json:"inputEdge,omitempty"`
+	InputSwitchReady bool               `json:"inputSwitchReady,omitempty"`
 }
 
 func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
@@ -48,6 +51,11 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 	_ = json.Unmarshal(f["placement"], &placement)
 	if v.VerticalLayout && (placement == "HORIZONTAL" || placement == "TOP" || placement == "BOTTOM") {
 		v.Placement = placement
+	}
+	var inputEdge control.ScreenEdge
+	if v.VerticalLayout && json.Unmarshal(f["inputEdge"], &inputEdge) == nil && inputEdge.Valid() {
+		v.InputEdge = inputEdge
+		_ = json.Unmarshal(f["inputSwitchReady"], &v.InputSwitchReady)
 	}
 	_ = json.Unmarshal(f["overlapAvailable"], &v.OverlapAvailable)
 	var edgeProfile string

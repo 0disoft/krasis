@@ -121,3 +121,34 @@ func TestPeerConnectPreviewRequestExpiresWithItsInputSession(t *testing.T) {
 		t.Fatal("retired session blocked the next paired device", err)
 	}
 }
+
+func TestPreparedPeerConnectWakesOnlyTargetAndPreservesSessionFence(t *testing.T) {
+	peer, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	m := testManager(t)
+	wake, unregister := m.watchPeerConnect(peer)
+	defer unregister()
+	otherWake, unregisterOther := m.watchPeerConnect(other)
+	defer unregisterOther()
+	done := make(chan struct{})
+	id, err := m.QueuePreparedPeerConnect(peer, done)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-wake:
+	default:
+		t.Fatal("target management loop would wait for its next tick")
+	}
+	select {
+	case <-otherWake:
+		t.Fatal("woke unrelated connection")
+	default:
+	}
+	if got := m.peerConnectOffer(peer); got != id {
+		t.Fatalf("fenced offer = %q, want %q", got, id)
+	}
+	close(done)
+	if m.peerConnectOffer(peer) != "" {
+		t.Fatal("released input session still had a pending request")
+	}
+}

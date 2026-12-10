@@ -59,6 +59,9 @@ func (o *Operations) switchInput(ctx context.Context, request localapi.Operation
 		if saveErr != nil {
 			return
 		}
+		if boundary != nil && boundary.gesture != nil && (boundary.interrupted() || !boundary.gesture.Current()) {
+			boundary.gesture = nil
+		}
 		o.manualStop, o.switchHold = true, true
 		o.switchProgress = progress
 		if done != nil {
@@ -81,7 +84,7 @@ func (o *Operations) switchInput(ctx context.Context, request localapi.Operation
 		return failed("resume_save_failed"), nil
 	}
 	if done == nil {
-		result := o.startConnectionLocked(request, progress)
+		result := o.startConnectionLocked(request, progress, boundary)
 		o.mu.Unlock()
 		return result, nil
 	}
@@ -113,10 +116,21 @@ func (o *Operations) switchInput(ctx context.Context, request localapi.Operation
 		progress.rejected(code)
 		return rejected(code), nil
 	}
-	result = o.startConnectionLocked(request, progress)
+	if boundary != nil && boundary.gesture != nil &&
+		(!boundary.gesture.Current() || !preparedBoundaryTarget(o.updates.InspectWorkspace(request.Fingerprint, time.Now()), boundary.target)) {
+		boundary.gesture = nil
+	}
+	result = o.startConnectionLocked(request, progress, boundary)
 	session := o.sessionDone
 	if boundary != nil && o.updates != nil {
-		go func() { _, _ = o.updates.QueuePeerConnectForSession(request.Fingerprint, session) }()
+		prepared := boundary.gesture != nil
+		go func() {
+			if prepared {
+				_, _ = o.updates.QueuePreparedPeerConnect(request.Fingerprint, session)
+			} else {
+				_, _ = o.updates.QueuePeerConnectForSession(request.Fingerprint, session)
+			}
+		}()
 	}
 	return result, nil
 }

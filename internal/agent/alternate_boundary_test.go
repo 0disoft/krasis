@@ -21,7 +21,7 @@ func TestAlternateBoundaryUsesBothPhysicalAxesWithoutChangingPrimary(t *testing.
 			next := main
 			next.Edge = edge
 			next.EdgeSpan = control.EdgeSpan{Start: 25, End: 75}
-			observer, err := newAlternateBoundaryObserver(emitter, main, AlternateBoundary{Config: next, Route: func(func(func()) bool) {}})
+			observer, err := newAlternateBoundaryObserver(emitter, main, AlternateBoundary{Config: next, Route: func(control.BoundaryIntent, func(func()) bool, func() bool) {}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -101,7 +101,9 @@ func TestAlternateBoundaryRequiresLocalLeaseAndNativeAdmission(t *testing.T) {
 				}
 				called := make(chan struct{}, 1)
 				observer, err := newAlternateBoundaryObserver(emitter, main, AlternateBoundary{Config: target, Portal: scenario.portal,
-					Route: func(pause func(func()) bool) { pause(func() { called <- struct{}{} }) }})
+					Route: func(_ control.BoundaryIntent, pause func(func()) bool, _ func() bool) {
+						pause(func() { called <- struct{}{} })
+					}})
 				if err != nil {
 					t.Fatal(err)
 				}

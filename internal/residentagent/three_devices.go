@@ -2,18 +2,21 @@ package residentagent
 
 import (
 	"context"
+	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/truststore"
+	"github.com/0disoft/krasis/internal/wininput"
 )
 
 type layoutPeer struct {
 	alias, fingerprint string
 	edge               control.ScreenEdge
 	rearm              int32
-	band               control.EdgeSpan
+	overlap            control.EdgeOverlap
 }
 
 type layoutPair struct{ first, second layoutPeer }
@@ -63,7 +66,7 @@ func (o *Operations) layoutPair(layout appsettings.ThreeDeviceLayout) (layoutPai
 			if !edge.Valid() {
 				return layoutPair{}, "preview_missing_layout"
 			}
-			*target.out = layoutPeer{record.Alias, target.fingerprint, edge, profile.Rearm(), overlap.Local}
+			*target.out = layoutPeer{record.Alias, target.fingerprint, edge, profile.Rearm(), overlap}
 		}
 		if target.out.fingerprint == "" {
 			return layoutPair{}, "preview_missing_layout"
@@ -109,10 +112,12 @@ func (o *Operations) ThreeDevices(ctx context.Context, request localapi.ThreeDev
 }
 
 type boundarySwitch struct {
-	done   chan struct{}
-	source layoutPeer
-	target layoutPeer
-	pause  func(func()) bool
+	done        chan struct{}
+	source      layoutPeer
+	target      layoutPeer
+	pause       func(func()) bool
+	gesture     *wininput.BoundaryContinuation
+	interrupted func() bool
 }
 
 func (observer *sessionObserver) alternatePeer(current productConnection) (layoutPeer, bool) {
@@ -131,7 +136,7 @@ func (observer *sessionObserver) alternatePeer(current productConnection) (layou
 	return pair.alternate(current.peer.CertificateSHA256, current.edge)
 }
 
-func (observer *sessionObserver) routeBoundary(current productConnection, target layoutPeer, pause func(func()) bool) {
+func (observer *sessionObserver) routeBoundary(current productConnection, target layoutPeer, pause func(func()) bool, config control.BoundaryConfig, intent control.BoundaryIntent, interrupted func() bool) {
 	if !observer.routing.CompareAndSwap(false, true) {
 		return
 	}
@@ -141,7 +146,11 @@ func (observer *sessionObserver) routeBoundary(current productConnection, target
 		trigger := boundarySwitch{
 			done:   observer.done,
 			source: layoutPeer{fingerprint: current.peer.CertificateSHA256, edge: current.edge},
-			target: target, pause: pause,
+			target: target, pause: pause, interrupted: interrupted,
+		}
+		if config.Edge.Valid() && o.updates != nil &&
+			preparedBoundaryTarget(o.updates.InspectWorkspace(target.fingerprint, time.Now()), target) {
+			trigger.gesture = wininput.WatchBoundaryContinuation(o.root, config, intent)
 		}
 		_, _ = o.switchInput(o.root, localapi.OperationRequest{PeerAlias: target.alias, Fingerprint: target.fingerprint}, &trigger)
 	}()
@@ -158,4 +167,14 @@ func (o *Operations) boundarySwitchTargetCurrent(trigger *boundarySwitch) bool {
 	}
 	next, ok := pair.alternate(trigger.source.fingerprint, trigger.source.edge)
 	return ok && next == trigger.target
+}
+
+// The management cache is advisory. Trust, exact layout, the old session's
+// release, and native admission are still checked on the actual switch path.
+func preparedBoundaryTarget(observation peerupdate.WorkspaceInspection, target layoutPeer) bool {
+	hints := observation.Capabilities
+	remote := target.edge.Opposite()
+	return observation.Online && observation.Platform == "windows" && observation.State == "" && hints.InputSwitchReady &&
+		remote.Valid() && hints.InputEdge == remote &&
+		hints.EdgeProfile == target.overlap.Reversed().Profile(remote)
 }

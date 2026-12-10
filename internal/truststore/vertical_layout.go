@@ -44,12 +44,18 @@ func readVertical(directory *securefs.Directory, fingerprint string) (string, er
 // WorkspaceLayoutHints reports preferences for this authenticated peer only.
 // A single read guard keeps the arrangement and segment snapshot consistent.
 func (store *Store) WorkspaceLayoutHints(fingerprint string) (placement, profile string) {
+	placement, profile, _ = store.WorkspaceBoundaryHints(fingerprint)
+	return placement, profile
+}
+
+// WorkspaceBoundaryHints includes the exact edge for full-width layouts.
+func (store *Store) WorkspaceBoundaryHints(fingerprint string) (placement, profile string, inputEdge control.ScreenEdge) {
 	if store == nil || validateFingerprint(fingerprint) != nil {
-		return "", ""
+		return "", "", ""
 	}
 	document, directory, release, err := store.openReadLocked()
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
 	defer release()
 	for _, peer := range document.Peers {
@@ -58,26 +64,26 @@ func (store *Store) WorkspaceLayoutHints(fingerprint string) (placement, profile
 		}
 		edge, err := readVertical(directory, fingerprint)
 		if err != nil {
-			return "", ""
+			return "", "", ""
 		}
 		placement = edge
 		if edge == "" {
 			placement = "HORIZONTAL"
 		}
 		overlap, err := readOverlap(directory, fingerprint)
-		if err != nil || !overlap.Enabled() {
-			return placement, ""
+		if err != nil {
+			return placement, "", ""
 		}
 		if edge == "" {
 			connection, err := readConnection(directory, fingerprint)
 			if err != nil {
-				return placement, ""
+				return placement, "", ""
 			}
 			edge = connection.Edge
 		}
-		return placement, overlap.Profile(control.ScreenEdge(edge))
+		return placement, overlap.Profile(control.ScreenEdge(edge)), control.ScreenEdge(edge)
 	}
-	return "", ""
+	return "", "", ""
 }
 
 func (store *Store) WorkspacePlacement(fingerprint string) string {

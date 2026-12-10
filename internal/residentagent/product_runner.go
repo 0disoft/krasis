@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"os"
+	"runtime"
 	"sync"
 	"time"
 
@@ -145,7 +146,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		var pointer *wininput.WaylandPointer
 		if alternate.edge.Valid() {
 			pointer, err = wininput.OpenWaylandPointerWithAlternate(parent, prepared.edge, prepared.profile.Rearm(), prepared.overlap.Local, permission,
-				wininput.WaylandAlternate{Edge: alternate.edge, Rearm: alternate.rearm, Band: alternate.band})
+				wininput.WaylandAlternate{Edge: alternate.edge, Rearm: alternate.rearm, Band: alternate.overlap.Local})
 		} else {
 			pointer, err = wininput.OpenWaylandPointer(parent, prepared.edge, prepared.profile.Rearm(), permission, prepared.overlap.Local)
 		}
@@ -368,14 +369,23 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		defer func() { cancel(); <-protectedDone }()
 		config := agent.DefaultConfig(control.BoundaryConfig{Edge: prepared.edge, ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, ScreenTop: diagnostics.Display.Top, ScreenHeight: diagnostics.Display.Height, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true, EdgeSpan: prepared.overlap.Local})
 		config.EdgeOverlap = prepared.overlap
+		windowsPortable := runtime.GOOS == "windows" && worker == nil
+		if route, ok := observer.(*sessionObserver); ok && windowsPortable && route.edgeSwitch {
+			config.RearmOnStart = true
+			config.BoundaryContinuation = route.gesture
+		}
 		if alternate.edge.Valid() {
 			boundary := config.Boundary
-			boundary.Edge, boundary.RearmDistance, boundary.EdgeSpan = alternate.edge, alternate.rearm, alternate.band
+			boundary.Edge, boundary.RearmDistance, boundary.EdgeSpan = alternate.edge, alternate.rearm, alternate.overlap.Local
+			var continuationConfig control.BoundaryConfig
+			if windowsPortable {
+				continuationConfig = boundary
+			}
 			if _, err := control.NewBoundaryDetector(boundary); err == nil {
 				config.AlternateBoundary = &agent.AlternateBoundary{
-					Config: boundary, Portal: pointer != nil,
-					Route: func(pause func(func()) bool) {
-						observer.(*sessionObserver).routeBoundary(prepared, alternate, pause)
+					Config: boundary, Portal: pointer != nil, Continuous: windowsPortable,
+					Route: func(intent control.BoundaryIntent, pause func(func()) bool, interrupted func() bool) {
+						observer.(*sessionObserver).routeBoundary(prepared, alternate, pause, continuationConfig, intent, interrupted)
 					},
 				}
 			} else {

@@ -287,7 +287,7 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 	if code := operations.checkConnectionLocked(requestContext, request, false); code != "" {
 		return rejected(code), nil
 	}
-	return operations.startConnectionLocked(request, nil), nil
+	return operations.startConnectionLocked(request, nil, nil), nil
 }
 
 func (operations *Operations) connectionAdmissionLocked(requestContext context.Context, request localapi.OperationRequest) string {
@@ -384,7 +384,7 @@ func (operations *Operations) checkConnectionLocked(requestContext context.Conte
 	return ""
 }
 
-func (operations *Operations) startConnectionLocked(request localapi.OperationRequest, progress *inputSwitchProgress) localapi.OperationResult {
+func (operations *Operations) startConnectionLocked(request localapi.OperationRequest, progress *inputSwitchProgress, boundary *boundarySwitch) localapi.OperationResult {
 	ctx, cancel := context.WithCancelCause(operations.root)
 	ctx = localapi.WithPeerFingerprint(ctx, request.Fingerprint)
 	done := make(chan struct{})
@@ -408,10 +408,14 @@ func (operations *Operations) startConnectionLocked(request localapi.OperationRe
 	operations.switchHold = progress != nil
 	operations.recordLocked("connect_started")
 	resumeSaved := progress != nil || operations.rememberConnectionLocked(request.PeerAlias, request.Fingerprint)
+	observer := &sessionObserver{operations: operations, done: done, edgeSwitch: boundary != nil}
+	if boundary != nil {
+		observer.gesture = boundary.gesture
+	}
 	go func(alias string) {
 		defer cancel(nil)
 		inspect := boundedProtectedInputInspection(wininput.ProtectedInputActive)
-		err := operations.runWithProtectedRecovery(ctx, alias, &sessionObserver{operations: operations, done: done}, func() bool {
+		err := operations.runWithProtectedRecovery(ctx, alias, observer, func() bool {
 			active, err := inspect(ctx)
 			return active || err != nil // An unknown/late observation cannot rearm.
 		}, agent.Wait)

@@ -13,9 +13,10 @@ var ErrBoundaryIntentQueueFull = errors.New("boundary intent queue is full")
 // non-blocking handoff to the session orchestrator. Observe must not be called
 // concurrently; Intents may be consumed concurrently.
 type BoundaryIntentEmitter struct {
-	detector *BoundaryDetector
-	intents  chan BoundaryIntent
-	observer func(BoundaryIntent)
+	detector      *BoundaryDetector
+	intents       chan BoundaryIntent
+	observer      func(BoundaryIntent)
+	continuedFrom time.Time
 }
 
 func NewBoundaryIntentEmitter(detector *BoundaryDetector) (*BoundaryIntentEmitter, error) {
@@ -33,6 +34,16 @@ func NewBoundaryIntentEmitterObserved(detector *BoundaryDetector, observer func(
 	}, nil
 }
 
+// HoldUntilRearm makes a replacement source require a retreat from its edge.
+func (emitter *BoundaryIntentEmitter) HoldUntilRearm() { emitter.detector.armed = false }
+
+// ResumeContinuousGesture admits the next physical sample through the normal
+// detector. The caller owns the same serialization as ObserveHeight.
+func (emitter *BoundaryIntentEmitter) ResumeContinuousGesture(start time.Time) {
+	emitter.detector.armed = true
+	emitter.continuedFrom = start
+}
+
 func (emitter *BoundaryIntentEmitter) VerticalBoundary() bool {
 	return emitter.detector.config.Edge.Vertical()
 }
@@ -45,12 +56,20 @@ func (emitter *BoundaryIntentEmitter) ObserveHeight(action InputAction, pointerX
 	if emitter == nil || emitter.detector == nil || emitter.intents == nil {
 		return errors.New("boundary intent emitter is not initialized")
 	}
+	continuedFrom := emitter.continuedFrom
 	intent, fired, err := emitter.detector.observe(action, pointerX, height)
+	if !continuedFrom.IsZero() {
+		emitter.continuedFrom = time.Time{}
+		if !fired {
+			emitter.HoldUntilRearm()
+		}
+	}
 	if err != nil || !fired {
 		return err
 	}
 	// Preserve the local monotonic decision time before the consumer can run.
 	intent.DecidedAt = time.Now()
+	intent.ContinuedFrom = continuedFrom
 	select {
 	case emitter.intents <- intent:
 		if emitter.observer != nil {

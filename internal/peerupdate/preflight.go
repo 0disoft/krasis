@@ -59,7 +59,10 @@ func (m *Manager) info(peer string) PeerInfo {
 		info.Features.VerticalLayout = m.VerticalLayout
 		if info.Features.VerticalLayout && m.WorkspaceLayoutHints != nil {
 			info.Features.OverlapAvailable = true
-			info.Features.Placement, info.Features.EdgeProfile = m.WorkspaceLayoutHints(peer)
+			info.Features.Placement, info.Features.EdgeProfile, info.Features.InputEdge = m.WorkspaceLayoutHints(peer)
+			if info.Platform == "windows" && info.Features.InputEdge.Valid() && m.InputSwitchReady != nil {
+				info.Features.InputSwitchReady = m.InputSwitchReady(peer)
+			}
 		}
 		info.Features.ImageClipboard = true
 		info.Features.DeviceFiles = m.generation >= FileTransferGeneration

@@ -10,7 +10,9 @@ import (
 
 	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
@@ -83,7 +85,7 @@ func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
 			t.Fatal("denied switch changed recovery intent", resume, err)
 		}
 		old := current.done
-		current.routeBoundary(prepared, target, func(stop func()) bool { stop(); return true })
+		current.routeBoundary(prepared, target, func(stop func()) bool { stop(); return true }, control.BoundaryConfig{}, control.BoundaryIntent{}, nil)
 		current = receiveStart()
 		select {
 		case <-old:
@@ -114,5 +116,42 @@ func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
 	o.mu.Unlock()
 	if _, ok := disabled.alternatePeer(prepared); ok {
 		t.Fatal("disabled preview armed the alternate edge")
+	}
+}
+
+func TestPreparedBoundaryTargetRequiresMatchingRecentWindowsHints(t *testing.T) {
+	target := layoutPeer{
+		edge:    control.ScreenEdgeTop,
+		overlap: control.EdgeOverlap{Local: control.EdgeSpan{Start: 15, End: 70}, Remote: control.EdgeSpan{Start: 20, End: 90}},
+	}
+	good := peerupdate.WorkspaceInspection{Online: true, Platform: "windows", Capabilities: peerupdate.PeerCapabilities{
+		InputSwitchReady: true, InputEdge: control.ScreenEdgeBottom,
+		EdgeProfile: target.overlap.Reversed().Profile(control.ScreenEdgeBottom),
+	}}
+	if !preparedBoundaryTarget(good, target) {
+		t.Fatal("rejected complementary edge and segment")
+	}
+	for name, change := range map[string]func(*peerupdate.WorkspaceInspection){
+		"stale status": func(v *peerupdate.WorkspaceInspection) { v.Online = false },
+		"old peer": func(v *peerupdate.WorkspaceInspection) {
+			v.Capabilities.InputEdge = ""
+			v.Capabilities.InputSwitchReady = false
+		},
+		"portal approval": func(v *peerupdate.WorkspaceInspection) {
+			v.Platform = "ubuntu"
+			v.State = peerupdate.InputWaitingPermission
+		},
+		"approval expired":   func(v *peerupdate.WorkspaceInspection) { v.State = peerupdate.InputPermissionExpired },
+		"remote busy":        func(v *peerupdate.WorkspaceInspection) { v.Capabilities.InputSwitchReady = false },
+		"same edge":          func(v *peerupdate.WorkspaceInspection) { v.Capabilities.InputEdge = control.ScreenEdgeTop },
+		"different segments": func(v *peerupdate.WorkspaceInspection) { v.Capabilities.EdgeProfile = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			observed := good
+			change(&observed)
+			if preparedBoundaryTarget(observed, target) {
+				t.Fatal("non-matching peer was prepared")
+			}
+		})
 	}
 }

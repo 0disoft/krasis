@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/peercredentials"
 	"github.com/0disoft/krasis/internal/updatebundle"
 )
@@ -66,7 +67,7 @@ type Manager struct {
 	ConnectPeer          func(context.Context, string) string
 	PeerInputState       func(string) string
 	VerticalLayout       bool // Native availability, set before workers start.
-	WorkspaceLayoutHints func(string) (placement, overlapProfile string)
+	WorkspaceLayoutHints func(string) (placement, overlapProfile string, edge control.ScreenEdge)
 	MaintenanceIdle      func(string) bool
 	FileInputIdle        func() bool // Set before management workers start.
 	OpenUI               func(string) string
@@ -102,6 +103,8 @@ type Manager struct {
 	validate             func(io.ReaderAt, int64) (stagedBundle, error)
 
 	ExportDiagnosticContext func(context.Context, string, string) error
+
+	InputSwitchReady func(string) bool
 }
 
 func Open(productRoot string, generation int) (*Manager, error) {

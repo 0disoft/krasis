@@ -90,10 +90,14 @@ func (controller *OutboundController) BeginBoundary(
 	if !intent.Height.Valid() || !intent.Edge.Valid() {
 		return errors.New("outbound boundary intent requires a valid edge")
 	}
-	ctx = handoff.Begin(ctx, "source", identity.SessionID, identity.Epoch, intent.DecidedAt)
+	started := intent.DecidedAt
+	if !intent.ContinuedFrom.IsZero() && intent.ContinuedFrom.Before(started) {
+		started = intent.ContinuedFrom
+	}
+	ctx = handoff.Begin(ctx, "source", identity.SessionID, identity.Epoch, started)
 	ctx = control.WithEdgeHeight(ctx, intent.Height)
-	if !intent.DecidedAt.IsZero() {
-		handoff.Record(ctx, handoff.BoundaryToBegin, time.Since(intent.DecidedAt))
+	if !started.IsZero() {
+		handoff.Record(ctx, handoff.BoundaryToBegin, time.Since(started))
 	}
 	err := controller.Begin(ctx, identity.SessionID, identity.Epoch, intent.Edge)
 	if err != nil {

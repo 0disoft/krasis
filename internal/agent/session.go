@@ -57,6 +57,8 @@ type Config struct {
 	HandoffProfiles           *handoff.Collector
 	MaintenanceLease          func(func() bool, func(func()) bool)
 	AlternateBoundary         *AlternateBoundary
+	RearmOnStart              bool
+	BoundaryContinuation      *wininput.BoundaryContinuation
 }
 
 type SourceActivityObserver interface {
@@ -136,6 +138,14 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 		return Result{}, err
 	}
 	var boundaryObserver wininput.BoundaryObserver = emitter
+	var continuation *continuationBoundary
+	if config.RearmOnStart {
+		emitter.HoldUntilRearm()
+		if gesture := config.BoundaryContinuation; gesture != nil && gesture.Matches(config.Boundary) {
+			continuation = &continuationBoundary{emitter: emitter, gesture: gesture, config: config.Boundary, runtime: runtime}
+			boundaryObserver = continuation
+		}
+	}
 	var preparationHints chan time.Time
 	preparationSupported := false
 	if capability, ok := dependencies.Connection.(interface{ SupportsInputPreparation() bool }); ok {
@@ -143,7 +153,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	}
 	if preparationSupported {
 		preparationHints = make(chan time.Time, 1)
-		boundaryObserver = &preparationBoundary{next: emitter, config: config.Boundary, hints: preparationHints, movementAt: time.Now()}
+		boundaryObserver = &preparationBoundary{next: boundaryObserver, config: config.Boundary, hints: preparationHints, movementAt: time.Now()}
 	}
 	emergency, err := wininput.NewEmergencyBoundaryObserver(source, boundaryObserver)
 	if err != nil {
@@ -248,7 +258,12 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 			return source.RunWithReady(runContext, func() { close(sourceReady) })
 		}},
 		{role: componentSourceHook, name: "source-hook", wait: sourceReady, run: func() error {
-			return dependencies.Hook.RunWithBoundary(runContext, source, hookBoundary, func() { close(hookReady) })
+			return dependencies.Hook.RunWithBoundary(runContext, source, hookBoundary, func() {
+				if continuation != nil {
+					continuation.ready.Store(true)
+				}
+				close(hookReady)
+			})
 		}},
 		{name: "boundary-orchestrator", wait: hookReady, run: func() error {
 			if config.SourceObserver != nil {

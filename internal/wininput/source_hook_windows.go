@@ -378,12 +378,17 @@ func runSourceLowLevelHookThread(
 		shield.open()
 		defer func() { resultErr = errors.Join(resultErr, shield.close()) }()
 	}
-	threadID, _, _ := procGetCurrentThreadID.Call()
-	var bootstrapMessage message
-	procPeekMessageW.Call(uintptr(unsafe.Pointer(&bootstrapMessage)), 0, 0, 0, pmNoRemove)
 	callbacks := newSourceLowLevelCallbacks(session, boundary, observer, wheelCapture, pointerState, contextMenu, shield,
 		func() error { return sourceLoginDesktopCheck(ctx) }, callNextHook)
 	owner := &sourceHookCallbacks{keyboard: timedSourceCallback(callbacks.keyboard, timing), mouse: timedSourceCallback(callbacks.mouse, timing)}
+	return runSourceHookPair(ctx, owner, ready)
+}
+
+// The caller owns the native thread and its desktop for this loop.
+func runSourceHookPair(ctx context.Context, owner *sourceHookCallbacks, ready func()) error {
+	threadID, _, _ := procGetCurrentThreadID.Call()
+	var bootstrapMessage message
+	procPeekMessageW.Call(uintptr(unsafe.Pointer(&bootstrapMessage)), 0, 0, 0, pmNoRemove)
 	if _, loaded := sourceHookOwners.LoadOrStore(threadID, owner); loaded {
 		return errors.New("source hook thread already has an owner")
 	}
