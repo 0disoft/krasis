@@ -192,41 +192,15 @@ func (m *Manager) appOpenReadyLocked(peer string, old appOpenReceipt, authorized
 	return current.code
 }
 
+const appOpenPath = "/v1/app-open"
+
+var appOpenExchange = peerRequestExchange{
+	offer: (*Manager).appOpenOffer, accept: (*Manager).acceptAppOpen,
+	validResult: validAppOpenCode, finish: (*Manager).finishAppOpen,
+}
+
 func (m *Manager) appOpenHTTP(w http.ResponseWriter, r *http.Request, peer string, authorized func() bool) {
-	if r.Method != http.MethodGet && r.Method != http.MethodPost && r.Method != http.MethodPut {
-		w.WriteHeader(405)
-		return
-	}
-	if r.ContentLength != 0 {
-		w.WriteHeader(400)
-		return
-	}
-	if r.Method == http.MethodGet {
-		id := m.appOpenOffer(peer)
-		if id == "" {
-			w.WriteHeader(204)
-			return
-		}
-		w.Header().Set("X-Krasis-Request-ID", id)
-		w.WriteHeader(200)
-		return
-	}
-	id := r.Header.Get("X-Krasis-Request-ID")
-	if !validID(id, 32) {
-		w.WriteHeader(400)
-		return
-	}
-	if r.Method == http.MethodPost {
-		w.Header().Set("X-Krasis-Result", m.acceptAppOpen(peer, id, authorized))
-	} else {
-		code := r.Header.Get("X-Krasis-Result")
-		if !validAppOpenCode(code) {
-			w.WriteHeader(400)
-			return
-		}
-		m.finishAppOpen(peer, id, code)
-	}
-	w.WriteHeader(200)
+	appOpenExchange.serve(m, w, r, peer, authorized)
 }
 
 func (m *Manager) pollAppOpen(ctx context.Context, client *http.Client, address, peer string, authorized func() bool) {
@@ -235,45 +209,10 @@ func (m *Manager) pollAppOpen(ctx context.Context, client *http.Client, address,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	url := "https://" + address + "/v1/app-open"
-	if id := m.appOpenOffer(peer); id != "" {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
-		req.Header.Set("X-Krasis-Request-ID", id)
-		if resp, err := client.Do(req); err == nil {
-			resp.Body.Close()
-			if authorized() {
-				if resp.StatusCode == 404 {
-					m.finishAppOpen(peer, id, "unsupported")
-				} else if resp.StatusCode == 200 {
-					m.finishAppOpen(peer, id, resp.Header.Get("X-Krasis-Result"))
-				}
-			}
-		}
-	}
+	url := "https://" + address + appOpenPath
+	appOpenExchange.post(m, ctx, client, url, peer, authorized)
 	if m.OpenUI == nil || !authorized() {
 		return
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	resp, err := client.Do(req)
-	if err != nil {
-		return
-	}
-	resp.Body.Close()
-	if resp.StatusCode != 200 || !authorized() {
-		return
-	}
-	id := resp.Header.Get("X-Krasis-Request-ID")
-	if !validID(id, 32) {
-		return
-	}
-	code := m.acceptAppOpen(peer, id, authorized)
-	if !authorized() {
-		return
-	}
-	ack, _ := http.NewRequestWithContext(ctx, http.MethodPut, url, nil)
-	ack.Header.Set("X-Krasis-Request-ID", id)
-	ack.Header.Set("X-Krasis-Result", code)
-	if result, err := client.Do(ack); err == nil {
-		result.Body.Close()
-	}
+	appOpenExchange.fetch(m, ctx, client, url, peer, authorized)
 }

@@ -253,7 +253,7 @@ func auxiliaryLaneForPath(path string) auxiliaryRequestLane {
 		return auxiliaryFileChunkLane
 	case deviceFileControlPath, deviceFileDataPath, fileResumeControlPath, fileBatchControlPath:
 		return auxiliaryDeviceFileLane
-	case "/v1/app-open", peerConnectPath, "/v2/status":
+	case appOpenPath, peerConnectPath, "/v2/status":
 		return auxiliaryControlLane
 	case "/v1/clipboard":
 		return auxiliaryClipboardLane
@@ -322,7 +322,7 @@ func (m *Manager) serveAuxiliaryRequest(w http.ResponseWriter, r *http.Request, 
 		m.peerConnectHTTP(w, r, peer, authorized)
 	case r.URL.Path == clipboardStatusPath:
 		m.clipboardStatusHTTP(w, r, peer, authorized)
-	case r.URL.Path == "/v1/app-open":
+	case r.URL.Path == appOpenPath:
 		m.appOpenHTTP(w, r, peer, authorized)
 	case r.URL.Path == "/v1/clipboard":
 		m.clipboardHTTP(w, r, peer, authorized)
