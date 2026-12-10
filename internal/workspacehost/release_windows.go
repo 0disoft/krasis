@@ -100,6 +100,39 @@ func (s *WorkspaceService) takeExplicitInstall() bool {
 	return pending
 }
 
+// Keep the install request queued while an active transfer owns the agent.
+func (s *WorkspaceService) beginExplicitInstall(generation int, filesBusy func() bool) (explicit, deferred bool) {
+	s.release.gate.Lock()
+	pending := s.release.installPending
+	s.release.gate.Unlock()
+	if !pending {
+		return false, false
+	}
+	if filesBusy() {
+		s.deferExplicitInstall(generation)
+		return false, true
+	}
+	return s.takeExplicitInstall(), false
+}
+
+func (s *WorkspaceService) deferExplicitInstall(generation int) {
+	s.release.gate.Lock()
+	defer s.release.gate.Unlock()
+	s.release.installPending = true
+	s.release.value = ReleaseSnapshot{State: "READY", Generation: generation}
+}
+
+func (s *WorkspaceService) releaseFilesBusy() bool {
+	client, err := localapi.OpenClient(s.control)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
+	defer cancel()
+	result, err := client.DeviceFiles(ctx, localapi.DeviceFilesRequest{Action: "MAINTENANCE"})
+	return err == nil && result.Code == "busy"
+}
+
 func (s *WorkspaceService) setRelease(state string, generation int) {
 	s.release.gate.Lock()
 	s.release.value = ReleaseSnapshot{State: state, Generation: generation}
@@ -309,7 +342,11 @@ func (s *WorkspaceService) runReleaseUpdater() {
 				s.settingsGate.Unlock()
 				continue
 			}
-			explicit := s.takeExplicitInstall()
+			explicit, deferred := s.beginExplicitInstall(generation, s.releaseFilesBusy)
+			if deferred {
+				s.settingsGate.Unlock()
+				continue
+			}
 			launch := func(peer productpanel.BridgePeer) error {
 				ready, m, bundle, err := releaseupdate.ReadReadyForLaunch(base, releaseupdate.PublicKey, localapi.AgentGeneration)
 				if err != nil || ready != directory || m.Revision != revision || m.Generation != generation {
@@ -325,6 +362,12 @@ func (s *WorkspaceService) runReleaseUpdater() {
 				applied = s.managed.ApplyReleaseUpdateNow(generation, revision, launch)
 			} else {
 				applied = s.managed.ApplyReleaseUpdateWhenIdle(generation, revision, launch)
+			}
+			if explicit && !applied && !launchFailed && s.releaseFilesBusy() {
+				// A transfer can start between the initial check and the claim.
+				s.deferExplicitInstall(generation)
+				s.settingsGate.Unlock()
+				continue
 			}
 			s.settingsGate.Unlock()
 			if launchFailed {

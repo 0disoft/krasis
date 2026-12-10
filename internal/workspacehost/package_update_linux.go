@@ -120,28 +120,31 @@ func (s *WorkspaceService) updatePackage() {
 		return
 	}
 	s.scheduledPackagePending.Store(true)
-	if client, err := localapi.OpenClient(s.control); err == nil && !client.DeviceFilesReadyForMaintenance(ctx) {
+	s.setPackageUpdate("RESTARTING", generation)
+	if waitingForFiles := s.restartPackagedWorkspace(ctx, true); waitingForFiles {
 		s.setPackageUpdate("WAITING_SAFE", generation)
 		return
 	}
-	s.setPackageUpdate("RESTARTING", generation)
-	if !s.restartPackagedWorkspace(ctx, true) {
-		fail()
-	}
+	fail()
 }
 
 func activePackageSession(state string) bool {
 	return state == "CONNECTED" || state == "CONNECTING" || state == "RECONNECTING"
 }
 
-func (s *WorkspaceService) restartPackagedWorkspace(ctx context.Context, explicit bool) bool {
+// A successful exec does not return. A true result requests another attempt
+// once file maintenance is available.
+func (s *WorkspaceService) restartPackagedWorkspace(ctx context.Context, explicit bool) (waitingForFiles bool) {
 	c, err := localapi.OpenClient(s.control)
 	if err != nil {
 		return false
 	}
 	pairing := s.pairs.Status()
-	if pairing.Job != "" || !explicit && pairing.Code != "ok" || !c.DeviceFilesReadyForMaintenance(ctx) {
+	if pairing.Job != "" || !explicit && pairing.Code != "ok" {
 		return false
+	}
+	if !c.DeviceFilesReadyForMaintenance(ctx) {
+		return true
 	}
 	replace, paused := preparePackageHandoff(ctx, c, explicit)
 	if !explicit && !replace && ctx.Err() == nil {
@@ -237,7 +240,9 @@ func (s *WorkspaceService) followInstalledPackage() {
 		}
 		if err == nil && !os.SameFile(running, disk) {
 			ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
-			s.restartPackagedWorkspace(ctx, false)
+			// WAITING_SAFE is set by Update now while file work is active.
+			// Preserve its explicit handoff when the file maintenance gate clears.
+			s.restartPackagedWorkspace(ctx, s.packages.status.State == "WAITING_SAFE")
 			cancel()
 		}
 		s.packages.mu.Unlock()

@@ -38,3 +38,29 @@ func TestManualReleaseCheckWithoutWorkerDoesNotClaimAccepted(t *testing.T) {
 		t.Fatal("missing worker advertised pending work", got)
 	}
 }
+
+func TestExplicitReleaseInstallIsRetriedWhenFileTransferFinishes(t *testing.T) {
+	const generation = 603
+	s := &WorkspaceService{release: releaseState{
+		value: ReleaseSnapshot{State: "APPLYING", Generation: generation}, readyGeneration: generation, installPending: true,
+	}}
+	for range 2 {
+		explicit, deferred := s.beginExplicitInstall(generation, func() bool { return true })
+		state := s.ReleaseStatus()
+		if explicit || !deferred || !s.release.installPending || state.State != "READY" || state.ReadyGeneration != generation {
+			t.Fatalf("file transfer consumed the explicit request: %+v", state)
+		}
+	}
+
+	explicit, deferred := s.beginExplicitInstall(generation, func() bool { return false })
+	if !explicit || deferred || s.release.installPending {
+		t.Fatal("pending install was not claimed once the transfer finished")
+	}
+	explicit, deferred = s.beginExplicitInstall(generation, func() bool {
+		t.Fatal("background attempt should not query this explicit-install check")
+		return false
+	})
+	if explicit || deferred {
+		t.Fatal("consumed explicit request ran again")
+	}
+}
