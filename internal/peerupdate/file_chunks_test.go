@@ -20,7 +20,7 @@ import (
 	"github.com/0disoft/krasis/internal/peercredentials"
 )
 
-func openFileAgent(t *testing.T, base string) *Manager {
+func openFileAgent(t testing.TB, base string) *Manager {
 	t.Helper()
 	if _, err := peercredentials.ProtectSecurityDirectory(base); err != nil {
 		t.Fatal(err)

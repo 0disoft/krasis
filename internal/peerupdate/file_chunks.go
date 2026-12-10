@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/0disoft/krasis/internal/peercredentials"
@@ -23,6 +24,8 @@ const (
 	fileChunkHashHeader   = "X-Krasis-Chunk-SHA256"
 	fileChunkTimeout      = 5 * time.Second
 )
+
+var fullReceiveChunks = sync.Pool{New: func() any { return new([fileChunkSize]byte) }}
 
 type fileChunk struct {
 	job    *fileJob
@@ -90,7 +93,17 @@ func (f *deviceFiles) commitChunk(ctx context.Context, c fileChunk, source io.Re
 		return false
 	}
 	reader := &fileContextReader{Context: ctx, Reader: source, authorized: authorized}
-	data := make([]byte, size)
+	var data []byte
+	if size == fileChunkSize {
+		buffer := fullReceiveChunks.Get().(*[fileChunkSize]byte)
+		data = buffer[:]
+		defer func() {
+			clear(buffer[:])
+			fullReceiveChunks.Put(buffer)
+		}()
+	} else {
+		data = make([]byte, size)
+	}
 	if _, err := io.ReadFull(reader, data); err != nil {
 		return false
 	}
