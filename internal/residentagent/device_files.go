@@ -9,9 +9,21 @@ import (
 func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFilesRequest) localapi.DeviceFilesResult {
 	result := localapi.DeviceFilesResult{Code: "unavailable"}
 	if o.updates == nil {
+		if request.Action == "MAINTENANCE" {
+			result.Code = "ok"
+		}
 		return result
 	}
-	if request.Action == "STATUS_HISTORY" {
+	switch request.Action {
+	case "MAINTENANCE":
+		result.Code = "busy"
+		if o.updates.FilesReadyForMaintenance() {
+			result.Code = "ok"
+		}
+		return result
+	case "STATUS_PROGRESS":
+		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithProgress()}
+	case "STATUS_HISTORY":
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithHistory()}
 	}
 	if request.Action == "STATUS" {

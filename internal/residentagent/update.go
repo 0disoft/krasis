@@ -102,8 +102,14 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 			result.Code, result.Status = "apply_session_changed", projectUpdateStatus(o.updates.Status())
 			return result, nil
 		}
+		if !o.updates.HoldFilesForMaintenance() {
+			o.mu.Unlock()
+			result.Code, result.Status = "apply_busy", projectUpdateStatus(o.updates.Status())
+			return result, nil
+		}
 		directory, revision, err := o.updates.Claim(r.ID, r.Peer)
 		if err != nil {
+			o.updates.ReleaseFilesForMaintenance()
 			o.recordLocked("peer_update_apply_claim_failed")
 			o.updates.RejectReady(r.ID, r.Peer)
 			o.mu.Unlock()

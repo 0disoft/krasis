@@ -3,6 +3,7 @@ package residentagent
 import (
 	"context"
 	"errors"
+
 	"github.com/0disoft/krasis/internal/localapi"
 )
 
@@ -24,6 +25,9 @@ func (operations *Operations) StopForUpgrade(ctx context.Context, generation int
 	}
 	if pairing, ok := operations.pairing.(interface{ Active() bool }); ok && pairing.Active() {
 		return rejected("pairing_already_active"), nil
+	}
+	if !operations.updateApplying && operations.updates != nil && !operations.updates.HoldFilesForMaintenance() {
+		return rejected("file_transfer_busy"), nil
 	}
 	operations.log.Event("upgrade_stop_requested")
 	operations.stopAgent(errors.New("idle agent upgrade requested"))

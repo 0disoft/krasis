@@ -18,8 +18,9 @@ const (
 )
 
 type fileReceipt struct {
-	ID    string `json:"id"`
-	State string `json:"state"`
+	ID     string `json:"id"`
+	State  string `json:"state"`
+	Offset *int64 `json:"offset,omitempty"`
 }
 
 type fileFrame struct {
@@ -28,6 +29,10 @@ type fileFrame struct {
 }
 
 func readFileFrame(body io.Reader) (fileFrame, error) {
+	return readFileFrameMode(body, false)
+}
+
+func readFileFrameMode(body io.Reader, resumable bool) (fileFrame, error) {
 	var frame *fileFrame
 	lr := &io.LimitedReader{R: body, N: deviceFileFrameLimit + 1}
 	d := json.NewDecoder(lr)
@@ -39,11 +44,16 @@ func readFileFrame(body io.Reader) (fileFrame, error) {
 		return fileFrame{}, ErrDenied
 	}
 	if receipt := frame.Receipt; receipt != nil {
-		if !validID(receipt.ID, 32) {
+		if !validID(receipt.ID, 32) || ((receipt.Offset != nil) != (resumable && receipt.State == fileAccepted)) ||
+			(receipt.Offset != nil && (*receipt.Offset < 0 || *receipt.Offset > MaxDeviceFileBytes)) {
 			return fileFrame{}, ErrDenied
 		}
 		switch receipt.State {
 		case fileAccepted, fileDone, fileDeclined, fileFailed, fileExpired:
+		case fileCanceled:
+			if !resumable {
+				return fileFrame{}, ErrDenied
+			}
 		default:
 			return fileFrame{}, ErrDenied
 		}
@@ -52,28 +62,39 @@ func readFileFrame(body io.Reader) (fileFrame, error) {
 }
 
 func (f *deviceFiles) updateFromPeer(peer string, received fileFrame) {
+	f.updateFromPeerMode(peer, received, false)
+}
+
+func (f *deviceFiles) updateFromPeerMode(peer string, received fileFrame, resumable bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.closed {
+	if f.closed || f.maintenance.Load() {
 		return
 	}
-	if j, r := f.out, received.Receipt; j != nil && r != nil && j.Peer == peer && j.ID == r.ID && j.active() {
+	if j, r := f.out, received.Receipt; j != nil && r != nil && j.Peer == peer && j.ID == r.ID && j.active() && j.resumable == resumable {
 		switch r.State {
 		case fileAccepted:
-			if j.State == fileWaiting {
+			if resumable {
+				if r.Offset != nil && *r.Offset <= j.Bytes && (*r.Offset == j.Bytes || *r.Offset%fileChunkSize == 0) {
+					j.offset = *r.Offset
+					j.State = fileSending
+				}
+			} else if j.State == fileWaiting {
 				j.State = fileAccepted
 			}
 		case fileDone:
-			if j.State == fileSending {
-				j.finish(fileDone)
+			if resumable || j.State == fileSending {
+				j.offset = j.Bytes
+				f.finishOutgoing(j, fileDone)
 			}
-		case fileDeclined, fileFailed, fileExpired:
-			j.finish(r.State)
+		case fileDeclined, fileFailed, fileExpired, fileCanceled:
+			f.finishOutgoing(j, r.State)
 		}
 	}
 	j := f.in[peer]
 	if received.Offer == nil {
-		if j != nil && (j.State == fileWaiting || j.State == fileAccepted) {
+		if j != nil && j.resumable == resumable &&
+			(j.State == fileWaiting || j.State == fileAccepted || resumable && j.State == fileReading) {
 			f.finishIncoming(j, fileCanceled)
 		}
 		return
@@ -82,34 +103,78 @@ func (f *deviceFiles) updateFromPeer(peer string, received fileFrame) {
 	if j != nil && j.ID == offer.ID {
 		return // Consent and terminal results belong to the original metadata.
 	}
-	if j != nil && j.State == fileReading {
+	if j != nil && (j.State == fileReading || (j.active() && j.resumable != resumable)) {
 		return
+	}
+	f.prune()
+	if resumable {
+		if result := f.historyReceipt(peer, offer.ID); result != nil {
+			// Keep the receipt for the next poll even when this PC is the connector.
+			if j == nil && len(f.in) < maxIncomingFileOffers || j != nil && !j.active() {
+				f.setIncoming(peer, &fileJob{
+					FileTransferJob: FileTransferJob{ID: offer.ID, Peer: peer, Name: offer.Name, Bytes: offer.Bytes, State: result.State},
+					resumable:       true, until: time.Now().Add(fileOfferLifetime),
+				})
+			}
+			return
+		}
 	}
 	if j != nil && j.active() {
 		f.finishIncoming(j, fileCanceled)
 	}
-	f.prune()
-	if f.in == nil {
-		f.in = make(map[string]*fileJob)
-	}
 	if len(f.in) < maxIncomingFileOffers || f.in[peer] != nil {
-		f.in[peer] = f.newJob(peer, fileWaiting, offer, true)
+		f.setIncoming(peer, f.newJob(peer, fileWaiting, offer, true, resumable, time.Time{}))
 	}
 }
 
+func (f *deviceFiles) setIncoming(peer string, job *fileJob) {
+	if f.in == nil {
+		f.in = make(map[string]*fileJob)
+	}
+	f.in[peer] = job
+}
+
+func (f *deviceFiles) historyReceipt(peer, id string) *fileReceipt {
+	for _, item := range f.history.items {
+		if item.Peer == peer && item.ID == id {
+			return &fileReceipt{ID: id, State: item.State}
+		}
+	}
+	return nil
+}
+
 func (f *deviceFiles) frame(peer string) fileFrame {
+	return f.frameMode(peer, false, "")
+}
+
+func (f *deviceFiles) frameMode(peer string, resumable bool, offeredID string) fileFrame {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.prune()
 	var result fileFrame
-	if j := f.out; j != nil && j.Peer == peer && j.active() {
+	if j := f.out; j != nil && j.Peer == peer && j.active() && j.resumable == resumable {
 		offer := j.offer
 		result.Offer = &offer
 	}
-	if j := f.in[peer]; j != nil {
+	if resumable && offeredID != "" {
+		result.Receipt = f.historyReceipt(peer, offeredID)
+		if result.Receipt != nil {
+			return result
+		}
+	}
+	if j := f.in[peer]; j != nil && j.resumable == resumable {
 		switch j.State {
-		case fileAccepted, fileDone, fileDeclined, fileFailed, fileExpired:
-			result.Receipt = &fileReceipt{ID: j.ID, State: j.State}
+		case fileAccepted, fileReading:
+			if resumable {
+				offset := j.offset
+				result.Receipt = &fileReceipt{ID: j.ID, State: fileAccepted, Offset: &offset}
+			} else if j.State == fileAccepted {
+				result.Receipt = &fileReceipt{ID: j.ID, State: j.State}
+			}
+		case fileDone, fileDeclined, fileFailed, fileExpired, fileCanceled:
+			if resumable || j.State != fileCanceled {
+				result.Receipt = &fileReceipt{ID: j.ID, State: j.State}
+			}
 		}
 	}
 	return result
@@ -121,24 +186,37 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 		http.NotFound(w, r)
 		return
 	}
-	if r.URL.Path == deviceFileControlPath {
+	resumable := r.URL.Path == fileResumeControlPath || r.URL.Path == fileResumeDataPath
+	if resumable && m.generation < FileResumeGeneration {
+		http.NotFound(w, r)
+		return
+	}
+	if r.URL.Path == deviceFileControlPath || r.URL.Path == fileResumeControlPath {
 		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		frame, err := readFileFrame(r.Body)
+		frame, err := readFileFrameMode(r.Body, resumable)
 		if err != nil || !authorized() {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		f.updateFromPeer(peer, frame)
+		f.updateFromPeerMode(peer, frame, resumable)
+		var offeredID string
+		if frame.Offer != nil {
+			offeredID = frame.Offer.ID
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(f.frame(peer))
+		_ = json.NewEncoder(w).Encode(f.frameMode(peer, resumable, offeredID))
 		return
 	}
 	id := r.Header.Get(deviceFileIDHeader)
 	if !validID(id, 32) {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if resumable {
+		m.resumeFileHTTP(w, r, peer, id, authorized)
 		return
 	}
 	switch r.Method {
@@ -177,27 +255,38 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 	}
 }
 
-func (m *Manager) runDeviceFileControl(ctx context.Context, client *http.Client, address, peer string, authorized func() bool) {
-	timer := time.NewTicker(time.Second)
+func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient *http.Client, address, peer string, authorized func() bool) {
+	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			if authorized() && m.InspectWorkspace(peer, time.Now()).Capabilities.DeviceFiles {
-				m.pollDeviceFiles(ctx, client, "https://"+address, peer, authorized)
+			delay := time.Second
+			caps := m.InspectWorkspace(peer, time.Now()).Capabilities
+			if caps.DeviceFiles && authorized() {
+				resumable := caps.DeviceFileResume && m.generation >= FileResumeGeneration
+				frame := m.files.frameMode(peer, resumable, "")
+				if resumable && (frame.Offer != nil || frame.Receipt != nil && frame.Receipt.Offset != nil) {
+					delay = 250 * time.Millisecond
+				}
+				m.pollDeviceFiles(ctx, client, chunkClient, "https://"+address, peer, frame, resumable, authorized)
 			}
+			timer.Reset(delay)
 		}
 	}
 }
 
-func (m *Manager) pollDeviceFiles(ctx context.Context, client *http.Client, origin, peer string, authorized func() bool) {
+func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http.Client, origin, peer string, frame fileFrame, resumable bool, authorized func() bool) {
 	f := &m.files
-	frame := f.frame(peer)
+	path := deviceFileControlPath
+	if resumable {
+		path = fileResumeControlPath
+	}
 	control, stop := context.WithTimeout(ctx, 4*time.Second)
 	data, _ := json.Marshal(frame)
-	req, err := http.NewRequestWithContext(control, http.MethodPost, origin+deviceFileControlPath, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(control, http.MethodPost, origin+path, bytes.NewReader(data))
 	if err != nil {
 		stop()
 		return
@@ -208,13 +297,17 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client *http.Client, orig
 		stop()
 		return
 	}
-	remote, err := readFileFrame(response.Body)
+	remote, err := readFileFrameMode(response.Body, resumable)
 	response.Body.Close()
 	stop()
 	if response.StatusCode != http.StatusOK || err != nil || !authorized() {
 		return
 	}
-	f.updateFromPeer(peer, remote)
+	f.updateFromPeerMode(peer, remote, resumable)
+	if resumable {
+		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, authorized)
+		return
+	}
 	if r := frame.Receipt; r != nil && r.State == fileAccepted {
 		m.pullDeviceFile(ctx, client, origin, peer, r.ID, authorized)
 	}

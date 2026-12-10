@@ -25,7 +25,7 @@ type DeviceFilesResult struct {
 func (r DeviceFilesRequest) valid() bool {
 	pathOK := len(r.Path) <= 4096 && filepath.IsAbs(r.Path)
 	switch r.Action {
-	case "STATUS", "STATUS_HISTORY":
+	case "STATUS", "STATUS_HISTORY", "STATUS_PROGRESS", "MAINTENANCE":
 		return r.Peer == "" && r.ID == "" && r.Path == ""
 	case "SEND":
 		return validFingerprint(r.Peer) && r.ID == "" && pathOK
@@ -40,7 +40,7 @@ func (r DeviceFilesRequest) valid() bool {
 func (c *Client) DeviceFiles(ctx context.Context, request DeviceFilesRequest) (DeviceFilesResult, error) {
 	var result DeviceFilesResult
 	limit := int64(maxResponseBytes)
-	if request.Action == "STATUS_HISTORY" {
+	if request.Action == "STATUS_HISTORY" || request.Action == "STATUS_PROGRESS" {
 		limit += peerupdate.ReceivedHistoryBytes
 	}
 	err := c.requestHeadersLimit(ctx, http.MethodPost, deviceFilesPath, request, &result, nil, limit)
@@ -65,4 +65,18 @@ func (h *handler) deviceFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, op.DeviceFiles(r.Context(), request))
+}
+
+// Older resident agents do not provide the transfer fence. A verified runtime
+// generation is used to distinguish this from a failed check on a new agent.
+func (c *Client) DeviceFilesReadyForMaintenance(ctx context.Context) bool {
+	runtime, err := c.Runtime(ctx)
+	if err != nil {
+		return false
+	}
+	if runtime.Generation < peerupdate.FileResumeGeneration {
+		return true
+	}
+	result, err := c.DeviceFiles(ctx, DeviceFilesRequest{Action: "MAINTENANCE"})
+	return err == nil && result.Code == "ok"
 }

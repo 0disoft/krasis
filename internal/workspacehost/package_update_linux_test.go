@@ -60,7 +60,7 @@ func (stub *packageSessionStub) PauseForMaintenance(context.Context) (localapi.O
 	return stub.pause, nil
 }
 
-func TestPackageRetirementRetriesOnlyGuardDrain(t *testing.T) {
+func TestPackageRetirementRetriesGuardDrainAndActiveFileTransfer(t *testing.T) {
 	const instance = "running-agent-instance"
 	const revision = "next-package-revision"
 	guard := &packageRetirementStub{test: t, results: []localapi.OperationResult{
@@ -69,6 +69,13 @@ func TestPackageRetirementRetriesOnlyGuardDrain(t *testing.T) {
 	}}
 	if !retirePackagedAgent(t.Context(), guard, instance, revision) || len(guard.results) != 0 {
 		t.Fatal("guard retirement was not observed")
+	}
+	files := &packageRetirementStub{test: t, results: []localapi.OperationResult{
+		{Status: "REJECTED", Code: "file_transfer_busy"},
+		{Status: "COMPLETED", Code: "upgrade_stop_requested"},
+	}}
+	if !retirePackagedAgent(t.Context(), files, instance, revision) || len(files.results) != 0 {
+		t.Fatal("retirement was not retried after the file checkpoint")
 	}
 	active := &packageRetirementStub{test: t, results: []localapi.OperationResult{
 		{Status: "REJECTED", Code: "active_session_requires_disconnect"},

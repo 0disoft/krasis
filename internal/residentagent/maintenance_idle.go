@@ -54,7 +54,8 @@ func (o *Operations) maintenanceSessionLocked(peer string) bool {
 	if p, ok := o.pairing.(interface{ Active() bool }); ok && p.Active() {
 		return false
 	}
-	return peer != "" && o.sessionFingerprint == peer && o.sessionDone != nil &&
+	return (o.updates == nil || o.updates.FilesReadyForMaintenance()) &&
+		peer != "" && o.sessionFingerprint == peer && o.sessionDone != nil &&
 		o.sessionStop != nil && o.sessionState == "CONNECTED" && o.resumeState == "SAVED" && o.root.Err() == nil &&
 		!o.manualStop && !o.desktopChanging && !o.updateApplying && !o.sessionFaulted &&
 		o.desktopIdle.fresh(time.Now())
@@ -80,7 +81,8 @@ func (o *Operations) idleMaintenancePause(ctx context.Context, peer string) (loc
 	paused := false
 	o.maintenanceLeasePause(func() {
 		// Recheck after acquiring the input lease gate, just before cancelling.
-		if ctx.Err() != nil || !o.desktopIdle.fresh(time.Now()) || !o.peerMaintenanceIdle(peer, time.Now()) {
+		if ctx.Err() != nil || !o.desktopIdle.fresh(time.Now()) || !o.peerMaintenanceIdle(peer, time.Now()) ||
+			(o.updates != nil && !o.updates.FilesReadyForMaintenance()) {
 			return
 		}
 		o.lastStopReason = ""

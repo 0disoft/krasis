@@ -1,0 +1,279 @@
+//go:build linux || windows
+
+package peerupdate
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/0disoft/krasis/internal/peercredentials"
+)
+
+func openFileAgent(t *testing.T, base string) *Manager {
+	t.Helper()
+	if _, err := peercredentials.ProtectSecurityDirectory(base); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Open(base, FileResumeGeneration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Close() })
+	return m
+}
+
+func postTestChunk(handler http.Handler, id string, offset int64, body []byte, size int64, digest string) int {
+	request := httptest.NewRequest(http.MethodPost, fileResumeDataPath, bytes.NewReader(body))
+	request.ContentLength = size
+	request.Header.Set(deviceFileIDHeader, id)
+	request.Header.Set(fileOffsetHeader, strconv.FormatInt(offset, 10))
+	request.Header.Set(fileChunkHashHeader, digest)
+	request.Header.Set("Content-Type", "application/octet-stream")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	return response.Code
+}
+
+func TestResumableFilesResumeAfterBothAgentsRestartAndDeduplicateReceipt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		senderID, receiverID := strings.Repeat("a", 64), strings.Repeat("b", 64)
+		senderRoot, receiverRoot, folder := t.TempDir(), t.TempDir(), t.TempDir()
+		sender, receiver := openFileAgent(t, senderRoot), openFileAgent(t, receiverRoot)
+		sender.observePeer(receiverID, PeerInfo{Protocol: 2, Generation: FileResumeGeneration, Features: PeerCapabilities{DeviceFiles: true, DeviceFileResume: true}})
+		payload := bytes.Repeat([]byte("consistent data across a restart"), 100000)
+		source := filepath.Join(t.TempDir(), "source.txt")
+		authorized := func() bool { return true }
+		if err := os.WriteFile(source, payload, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := sender.OfferFile(t.Context(), receiverID, source, authorized); got != "ok" {
+			t.Fatal(got)
+		}
+		offer := sender.files.frameMode(receiverID, true, "").Offer
+		receiver.files.updateFromPeerMode(senderID, fileFrame{Offer: offer}, true)
+		handler := receiver.handler(senderID, authorized)
+		first := payload[:fileChunkSize]
+		if got := postTestChunk(handler, offer.ID, 0, first, fileChunkSize, chunkSHA(first)); got != http.StatusConflict {
+			t.Fatalf("inbound pre-consent status = %d", got)
+		}
+		if code := receiver.DecideFile(senderID, offer.ID, "ACCEPT", folder, authorized); code != "ok" {
+			t.Fatal(code)
+		}
+		if receiver.HoldFilesForMaintenance() || sender.HoldFilesForMaintenance() {
+			t.Fatal("update fence ignored active transfer")
+		}
+		if got := postTestChunk(receiver.handler(receiverID, authorized), offer.ID, 0, first, fileChunkSize, chunkSHA(first)); got != http.StatusConflict {
+			t.Fatalf("other peer status = %d", got)
+		}
+		if got := postTestChunk(handler, offer.ID, 0, first, fileChunkSize, chunkSHA(first)); got != http.StatusNoContent {
+			t.Fatalf("first chunk status = %d", got)
+		}
+		time.Sleep(250 * time.Millisecond)
+		second := payload[fileChunkSize : 2*fileChunkSize]
+		if got := postTestChunk(handler, offer.ID, fileChunkSize, second[:10], fileChunkSize, chunkSHA(second)); got != http.StatusUnprocessableEntity {
+			t.Fatalf("truncated chunk status = %d", got)
+		}
+		if offset := receiver.files.frameMode(senderID, true, "").Receipt.Offset; offset == nil || *offset != fileChunkSize {
+			t.Fatal("invalid chunk advanced checkpoint")
+		}
+		part := filepath.Join(folder, receivedDirectory, receivePartName(offer.ID))
+		f, err := os.OpenFile(part, os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Simulate a crash after writing part of the next chunk but before its
+		// checkpoint was committed.
+		if _, err := f.Write(second[:19]); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(sender.Close(), receiver.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(source); err != nil {
+			t.Fatal(err)
+		}
+		sender, receiver = openFileAgent(t, senderRoot), openFileAgent(t, receiverRoot)
+		handler = receiver.handler(senderID, authorized)
+		if st, err := os.Stat(part); err != nil || st.Size() != fileChunkSize {
+			t.Fatal("uncommitted tail was not discarded", err)
+		}
+		var lastOffset int64
+		for offset := int64(fileChunkSize); offset < offer.Bytes; offset += fileChunkSize {
+			receipt := receiver.files.frameMode(senderID, true, "").Receipt
+			if receipt == nil || receipt.Offset == nil || *receipt.Offset != offset {
+				t.Fatalf("receipt did not resume at verified offset %d: %+v", offset, receipt)
+			}
+			sender.files.updateFromPeerMode(receiverID, fileFrame{Receipt: receipt}, true)
+			c, ok := sender.files.reserveChunk(receiverID, offer.ID, offset, false)
+			if !ok {
+				t.Fatal("sender spool did not resume", offset)
+			}
+			chunk, err := c.read(t.Context(), authorized)
+			sender.files.releaseChunk(false)
+			if err != nil || !bytes.Equal(chunk, payload[offset:offset+c.size]) {
+				t.Fatal("source data changed on restart", err)
+			}
+			if got := postTestChunk(handler, offer.ID, offset, chunk, c.size, chunkSHA(chunk)); got != http.StatusNoContent {
+				t.Fatalf("chunk at %d: status %d", offset, got)
+			}
+			lastOffset = offset
+			time.Sleep(250 * time.Millisecond)
+		}
+		if err := receiver.Close(); err != nil {
+			t.Fatal(err)
+		}
+		receiver = openFileAgent(t, receiverRoot)
+		// The sender missed the completion response and repeats its offer.
+		requestBody, err := json.Marshal(fileFrame{Offer: offer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPost, fileResumeControlPath, bytes.NewReader(requestBody))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		receiver.handler(senderID, authorized).ServeHTTP(response, request)
+		result, err := readFileFrameMode(response.Body, true)
+		if err != nil || result.Receipt == nil || result.Receipt.State != fileDone || result.Receipt.ID != offer.ID {
+			t.Fatalf("did not replay completion: %+v %v", result, err)
+		}
+		sender.files.updateFromPeerMode(receiverID, result, true)
+		if got := postTestChunk(receiver.handler(senderID, authorized), offer.ID, lastOffset, nil, 0, chunkSHA(nil)); got != http.StatusConflict {
+			t.Fatalf("replayed data status = %d", got)
+		}
+		saved := filepath.Join(folder, receivedDirectory, offer.Name)
+		contents, err := os.ReadFile(saved)
+		if err != nil || chunkSHA(contents) != offer.SHA256 {
+			t.Fatal("final hash mismatch", err)
+		}
+		entries, err := os.ReadDir(filepath.Dir(saved))
+		if err != nil || len(entries) != 1 {
+			t.Fatal("duplicate or partial file remained", entries, err)
+		}
+		if !sender.HoldFilesForMaintenance() || !receiver.HoldFilesForMaintenance() {
+			t.Fatal("finished transfers still block updates")
+		}
+	})
+}
+
+func TestResumableFileRecoversPromotionWithoutAReceipt(t *testing.T) {
+	receiverRoot, folder := t.TempDir(), t.TempDir()
+	m := openFileAgent(t, receiverRoot)
+	peer, content := strings.Repeat("d", 64), []byte("published before process exit")
+	offer := deviceFileTestOffer(content)
+	m.files.updateFromPeerMode(peer, fileFrame{Offer: &offer}, true)
+	if code := m.DecideFile(peer, offer.ID, "ACCEPT", folder, func() bool { return true }); code != "ok" {
+		t.Fatal(code)
+	}
+	m.files.mu.Lock()
+	j := m.files.in[peer]
+	part, err := j.dir.OpenReadWrite(receivePartName(offer.ID))
+	if err == nil {
+		_, err = part.Write(content)
+		err = errors.Join(err, part.Sync(), part.Close())
+	}
+	if err == nil {
+		err = m.files.saveCheckpoint(receiveCheckpointName, j, offer.Bytes)
+	}
+	if err == nil {
+		err = j.dir.PromoteNoReplace(receivePartName(offer.ID), offer.Name)
+	}
+	m.files.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m = openFileAgent(t, receiverRoot)
+	receipt := m.files.frameMode(peer, true, offer.ID).Receipt
+	if receipt == nil || receipt.State != fileDone || m.files.frameMode(strings.Repeat("e", 64), true, offer.ID).Receipt != nil {
+		t.Fatalf("promotion recovery was not peer-scoped: %+v", receipt)
+	}
+}
+
+func TestFileMaintenanceFenceAllowsUnacceptedOffersAndRejectsNewStarts(t *testing.T) {
+	m := openFileAgent(t, t.TempDir())
+	peer := strings.Repeat("e", 64)
+	offer := deviceFileTestOffer(nil)
+	allowed := func() bool { return true }
+	m.files.updateFromPeerMode(peer, fileFrame{Offer: &offer}, true)
+	if !m.HoldFilesForMaintenance() {
+		t.Fatal("unaccepted incoming offer can block updates")
+	}
+	if code := m.DecideFile(peer, offer.ID, "ACCEPT", t.TempDir(), allowed); code != "unavailable" {
+		t.Fatal("accept passed through update fence", code)
+	}
+	m.ReleaseFilesForMaintenance()
+	if code := m.DecideFile(peer, offer.ID, "ACCEPT", t.TempDir(), allowed); code != "ok" {
+		t.Fatal("release did not restore consent path", code)
+	}
+	if m.FilesReadyForMaintenance() {
+		t.Fatal("accepted transfer reports ready for update")
+	}
+}
+
+func TestResumableChunkDoesNotOccupyFileControlLane(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := openFileAgent(t, t.TempDir())
+		peer, content := strings.Repeat("e", 64), []byte("framed")
+		offer := deviceFileTestOffer(content)
+		m.files.updateFromPeerMode(peer, fileFrame{Offer: &offer}, true)
+		authorized := func() bool { return true }
+		if code := m.DecideFile(peer, offer.ID, "ACCEPT", t.TempDir(), authorized); code != "ok" {
+			t.Fatal(code)
+		}
+		h := m.handler(peer, authorized)
+		reader, writer := io.Pipe()
+		defer writer.Close()
+		response := make(chan int, 1)
+		go func() {
+			defer reader.Close()
+			r := httptest.NewRequest(http.MethodPost, fileResumeDataPath, reader)
+			r.ContentLength = offer.Bytes
+			r.Header.Set(deviceFileIDHeader, offer.ID)
+			r.Header.Set(fileOffsetHeader, "0")
+			r.Header.Set(fileChunkHashHeader, chunkSHA(content))
+			r.Header.Set("Content-Type", "application/octet-stream")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			response <- w.Code
+		}()
+		synctest.Wait()
+		data, err := json.Marshal(fileFrame{Offer: &offer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, fileResumeControlPath, bytes.NewReader(data))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		result, err := readFileFrameMode(w.Body, true)
+		if err != nil || w.Code != http.StatusOK || result.Receipt == nil ||
+			result.Receipt.Offset == nil || *result.Receipt.Offset != 0 {
+			t.Fatalf("file control waited for the open chunk: %d, %+v, %v", w.Code, result, err)
+		}
+		if _, err := writer.Write(content); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if code := <-response; code != http.StatusNoContent {
+			t.Fatalf("chunk did not complete: %d", code)
+		}
+	})
+}

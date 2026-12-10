@@ -22,6 +22,10 @@ Shelf copies stay on the local clipboard. On Ubuntu, the g599 or newer agent als
 
 On Ubuntu or Windows g600 or later, open **File transfer**, choose a paired device, and select a file of up to 64 MiB. On the receiving PC, open **File transfer** and choose **Accept and choose folder**. Krasis creates a private **Krasis Received** folder in that location. The sending PC shows when the receiver confirms the save. You can keep using another paired PC for mouse, keyboard, and clipboard sharing during the transfer.
 
+### Resume an interrupted file transfer
+
+When both PCs run g602 or later, an accepted transfer can resume from its last verified chunk after a temporary network interruption or agent restart, within a 15-minute window. **File transfer** shows how much the receiver has verified. The file is visible in the selected folder once its full hash matches. Krasis delays automatic app replacement while it has a file transfer in progress.
+
 ### Organize paired PCs and review received files
 
 In g601 or later, open **Device list** to group paired PCs on this computer, for example under **Home** or **Study café**. Groups appear in the device and file destination selectors. The list shows which PC has the active input connection and when each other PC was last seen. **File transfer → Received files** keeps the latest 30 incoming results across restarts and shows the save location for completed files.

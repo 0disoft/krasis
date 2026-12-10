@@ -1,0 +1,264 @@
+package peerupdate
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/0disoft/krasis/internal/peercredentials"
+	"github.com/0disoft/krasis/internal/securefs"
+)
+
+const (
+	fileResumeControlPath = "/v2/device-file"
+	fileResumeDataPath    = "/v2/device-file/data"
+	fileOffsetHeader      = "X-Krasis-File-Offset"
+	fileChunkHashHeader   = "X-Krasis-Chunk-SHA256"
+	fileChunkTimeout      = 5 * time.Second
+)
+
+type fileChunk struct {
+	job    *fileJob
+	file   *os.File
+	dir    *securefs.Directory
+	offset int64
+	size   int64
+}
+
+func (f *deviceFiles) reserveChunk(peer, id string, offset int64, receive bool) (fileChunk, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	j := f.out
+	busy, next := &f.sendingChunk, &f.nextSendChunk
+	if receive {
+		j = f.in[peer]
+		busy, next = &f.receivingChunk, &f.nextReceiveChunk
+	}
+	now := time.Now()
+	if f.closed || f.maintenance.Load() || *busy || now.Before(*next) || j == nil ||
+		j.Peer != peer || j.ID != id || !j.resumable || !now.Before(j.deadline) ||
+		offset != j.offset || offset < 0 || offset > j.Bytes {
+		return fileChunk{}, false
+	}
+	if receive {
+		if (j.State != fileAccepted && j.State != fileReading) || !j.checkpoint || j.dir == nil {
+			return fileChunk{}, false
+		}
+		j.State = fileReading
+	} else if j.State != fileSending || j.file == nil {
+		return fileChunk{}, false
+	}
+	size := min(j.Bytes-offset, fileChunkSize)
+	*busy = true
+	*next = now.Add(time.Duration(size) * time.Second / fileBytesPerSecond)
+	return fileChunk{job: j, file: j.file, dir: j.dir, offset: offset, size: size}, true
+}
+
+func (f *deviceFiles) releaseChunk(receive bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if receive {
+		f.receivingChunk = false
+	} else {
+		f.sendingChunk = false
+	}
+}
+
+func (c fileChunk) read(ctx context.Context, authorized func() bool) ([]byte, error) {
+	source := &fileContextReader{Context: ctx, Reader: io.NewSectionReader(c.file, c.offset, c.size), authorized: authorized}
+	data := make([]byte, c.size)
+	_, err := io.ReadFull(source, data)
+	return data, err
+}
+
+func chunkSHA(data []byte) string {
+	hash := sha256.Sum256(data)
+	return hex.EncodeToString(hash[:])
+}
+
+// Receiving a short or invalid body does not change the checkpoint. The next
+// authenticated exchange requests the same chunk from the peer.
+func (f *deviceFiles) commitChunk(ctx context.Context, c fileChunk, source io.Reader, size int64, digest string, authorized func() bool) bool {
+	if size != c.size || !validID(digest, 64) || !authorized() {
+		return false
+	}
+	reader := &fileContextReader{Context: ctx, Reader: source, authorized: authorized}
+	data := make([]byte, size)
+	if _, err := io.ReadFull(reader, data); err != nil {
+		return false
+	}
+	var extra [1]byte
+	if _, err := io.ReadFull(reader, extra[:]); err != io.EOF || chunkSHA(data) != digest || !authorized() {
+		return false
+	}
+	j := c.job
+	part, err := c.dir.OpenReadWrite(receivePartName(j.ID))
+	if err != nil {
+		f.failChunk(c)
+		return false
+	}
+	if err = peercredentials.ValidateSecurityFileHandle(part); err == nil && size > 0 {
+		_, err = part.WriteAt(data, c.offset)
+	}
+	next := c.offset + size
+	if err == nil {
+		err = part.Sync()
+	}
+	if err = errors.Join(err, part.Close()); err != nil {
+		f.failChunk(c)
+		return false
+	}
+
+	f.mu.Lock()
+	if f.closed || f.in[j.Peer] != j || j.State != fileReading || ctx.Err() != nil || !authorized() {
+		f.mu.Unlock()
+		return false
+	}
+	if next != c.offset && f.saveCheckpoint(receiveCheckpointName, j, next) != nil {
+		f.finishIncoming(j, fileFailed)
+		f.mu.Unlock()
+		return false
+	}
+	j.offset = next
+	f.mu.Unlock()
+	if next != j.Bytes {
+		return true
+	}
+	return f.promoteChunkedFile(ctx, c, authorized)
+}
+
+func (f *deviceFiles) failChunk(c fileChunk) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if j := c.job; f.in[j.Peer] == j && j.State == fileReading {
+		f.finishIncoming(j, fileFailed)
+	}
+}
+
+func (f *deviceFiles) promoteChunkedFile(ctx context.Context, c fileChunk, authorized func() bool) bool {
+	j := c.job
+	partName := receivePartName(j.ID)
+	file, err := c.dir.Open(partName)
+	if err == nil {
+		err = errors.Join(checkFileHash(ctx, file, j.offer), file.Close())
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed || f.in[j.Peer] != j || j.State != fileReading || ctx.Err() != nil || !authorized() {
+		return false
+	}
+	if err == nil {
+		err = c.dir.PromoteNoReplace(partName, j.Name)
+	}
+	if err != nil {
+		f.finishIncoming(j, fileFailed)
+		return false
+	}
+	f.finishIncoming(j, fileDone)
+	return true
+}
+
+func (m *Manager) resumeFileHTTP(w http.ResponseWriter, r *http.Request, peer, id string, authorized func() bool) {
+	receive := r.Method == http.MethodPost
+	if r.Method != http.MethodGet && !receive {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	offset, err := strconv.ParseInt(r.Header.Get(fileOffsetHeader), 10, 64)
+	if err != nil || offset < 0 || !authorized() ||
+		receive && (r.Header.Get("Content-Type") != "application/octet-stream" || r.ContentLength < 0 || r.ContentLength > fileChunkSize) {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	c, ok := m.files.reserveChunk(peer, id, offset, receive)
+	if !ok {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	defer m.files.releaseChunk(receive)
+	ctx, cancel := context.WithTimeout(r.Context(), fileChunkTimeout)
+	defer cancel()
+	if receive {
+		// The server read deadline also bounds a reader blocked in a body Read.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(fileChunkTimeout))
+		if !m.files.commitChunk(ctx, c, r.Body, r.ContentLength, r.Header.Get(fileChunkHashHeader), authorized) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	data, err := c.read(ctx, authorized)
+	if err != nil || !authorized() {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	w.Header().Set(fileChunkHashHeader, chunkSHA(data))
+	w.Header().Set("Content-Length", strconv.FormatInt(c.size, 10))
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fileChunkTimeout))
+	_, _ = w.Write(data)
+}
+
+func (m *Manager) scheduleResumeChunks(ctx context.Context, client *http.Client, origin, peer string, local, remote *fileReceipt, authorized func() bool) {
+	for _, request := range []struct {
+		receipt *fileReceipt
+		receive bool
+	}{{local, true}, {remote, false}} {
+		r := request.receipt
+		if r == nil || r.Offset == nil || !authorized() || !m.admitAuxiliaryRequest() {
+			continue
+		}
+		c, ok := m.files.reserveChunk(peer, r.ID, *r.Offset, request.receive)
+		if !ok {
+			m.workers.Done()
+			continue
+		}
+		go func() {
+			defer m.workers.Done()
+			defer m.files.releaseChunk(request.receive)
+			m.exchangeChunk(ctx, client, origin, c, request.receive, authorized)
+		}()
+	}
+}
+
+func (m *Manager) exchangeChunk(ctx context.Context, client *http.Client, origin string, c fileChunk, receive bool, authorized func() bool) {
+	ctx, cancel := context.WithTimeout(ctx, fileChunkTimeout)
+	defer cancel()
+	method := http.MethodGet
+	var body io.Reader
+	var digest string
+	if !receive {
+		method = http.MethodPost
+		data, err := c.read(ctx, authorized)
+		if err != nil {
+			return
+		}
+		body, digest = bytes.NewReader(data), chunkSHA(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, origin+fileResumeDataPath, body)
+	if err != nil || !authorized() {
+		return
+	}
+	req.Header.Set(deviceFileIDHeader, c.job.ID)
+	req.Header.Set(fileOffsetHeader, strconv.FormatInt(c.offset, 10))
+	if !receive {
+		req.Header.Set(fileChunkHashHeader, digest)
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
+	response, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	defer response.Body.Close()
+	if receive && response.StatusCode == http.StatusOK {
+		m.files.commitChunk(ctx, c, response.Body, response.ContentLength, response.Header.Get(fileChunkHashHeader), authorized)
+	}
+}

@@ -13,7 +13,7 @@
   async function read(method) {
     try {
       const result = await call(method);
-      const states = ['IDLE', 'CHECKING', 'INSTALLING', 'RESTARTING', 'CURRENT', 'FAILED', 'UNAVAILABLE'];
+      const states = ['IDLE', 'CHECKING', 'INSTALLING', 'RESTARTING', 'WAITING_SAFE', 'CURRENT', 'FAILED', 'UNAVAILABLE'];
       if (states.includes(result?.state) && Number.isInteger(result.generation) && result.generation >= 0 && result.generation <= 1000000) return result;
     } catch { /* The bridge can be unavailable while the application restarts. */ }
     return { state: 'UNAVAILABLE', generation: 0 };
@@ -47,7 +47,7 @@
   });
 </script>
 <div class="package-update">
-  <button type="button" disabled={!call || requesting || ['CHECKING','INSTALLING','RESTARTING','UNAVAILABLE'].includes(snapshot.state)} onclick={update}>{t('upd_install_now')}</button>
+  <button type="button" disabled={!call || requesting || ['CHECKING','INSTALLING','RESTARTING','WAITING_SAFE','UNAVAILABLE'].includes(snapshot.state)} onclick={update}>{t('upd_install_now')}</button>
   {#if snapshot.state !== 'IDLE'}<span role="status">{t('upd_apt_' + snapshot.state)}{#if snapshot.generation > 0} · g{snapshot.generation}{/if}</span>{/if}
 </div>
 <style>.package-update{display:flex;align-items:center;flex-wrap:wrap;gap:10px}</style>

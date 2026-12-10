@@ -15,7 +15,10 @@ func (s *WorkspaceService) DeviceFilesStatus() localapi.DeviceFilesResult {
 }
 
 func (s *WorkspaceService) DeviceFilesHistory() localapi.DeviceFilesResult {
-	result := s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_HISTORY"})
+	result := s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_PROGRESS"})
+	if result.Code == "unavailable" {
+		result = s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_HISTORY"})
+	}
 	if result.Code == "unavailable" {
 		result = s.DeviceFilesStatus() // Running a g600 agent until its upgrade.
 		result.Transfers.HistoryUnavailable = result.Code == "ok"
@@ -72,7 +75,7 @@ func (s *WorkspaceService) deviceFiles(request localapi.DeviceFilesRequest) loca
 		return localapi.DeviceFilesResult{Code: "unavailable"}
 	}
 	timeout := 9 * time.Second
-	if request.Action == "STATUS" || request.Action == "STATUS_HISTORY" {
+	if request.Action == "STATUS" || request.Action == "STATUS_HISTORY" || request.Action == "STATUS_PROGRESS" {
 		timeout = 2 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, timeout)

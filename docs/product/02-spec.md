@@ -49,7 +49,7 @@ g600 adds **File transfer** to the Ubuntu and Windows workspaces. Choose a paire
 
 The existing authenticated management connection advertises a file transfer capability. A shared management listener can serve several paired peers on the same address, using each peer's pinned product key and current trust. A file offer and its acceptance belong to one peer and one transfer ID. Only the intended recipient can fetch the bytes and only an explicitly accepted upload can write a temporary file. The receiver checks the size and SHA-256 before committing the file without replacing any existing file. The sender reports a successful save after the receiver confirms it.
 
-Both devices need g600 or later for this operation. Each PC can send and receive one file at a time. Outgoing results and open offers are held in memory. Pending offers expire after four minutes, and a restarted agent drops its open jobs. Failed transfers can be offered again manually. Batch transfer and resuming a partial file are outside this preview.
+Both devices need g600 or later for this operation. Each PC can send and receive one file at a time. The g600–g601 protocol keeps jobs in memory and expires offers after four minutes. Failed transfers can be offered again manually. Batch transfer is outside this preview.
 
 ## Device groups and received-file history
 
@@ -58,6 +58,12 @@ g601 adds **Device list** to both desktop apps. Group assignments are stored loc
 The device list distinguishes the active input connection from a recent authenticated management status. An older observation is shown as a last-seen time. Older peers without a status observation show unknown presence. A destination still needs fresh file support, current trust, and per-file acceptance.
 
 The receiving agent keeps the latest 30 terminal results on this PC, including completed, declined, canceled, expired, and failed transfers. Only completed entries record a save location. The history contains file names, byte counts, the peer fingerprint, and finish time, and is never sent to peers. If the local store cannot be loaded or saved, the app reports incomplete history, and the usual transfer result still applies. A g600 peer can still send and receive through the original protocol.
+
+## Restartable file transfers
+
+When both paired agents support the g602 file capability, they use an independent chunk request lane. The receiving agent verifies each 1 MiB chunk, saves its contiguous offset after syncing the partial file, and checks the full original SHA-256 before promoting it without overwriting a destination file. The sender spools the selected file locally so a restarted agent can resume the same data. A transfer may resume for up to 15 minutes from the time it was offered, provided the devices remain paired and the original save folder is accessible. A final receipt can be replayed for the same peer and transfer ID without saving another copy. g600 and g601 peers continue to use the original protocol.
+
+Only one chunk is in flight per direction per agent, paced to at most 4 MiB/s per direction. File data and file control use separate HTTP lanes so status, clipboard, and the input transport stay independent. Windows release replacement, Ubuntu agent replacement following APT installation, and peer-update claims defer during local file preparation, a user-initiated send, or an accepted receive. Unaccepted incoming offers do not block maintenance. On Ubuntu, installing package files to disk remains managed by APT.
 
 ## Core behavior
 

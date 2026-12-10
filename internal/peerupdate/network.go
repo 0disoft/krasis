@@ -72,12 +72,16 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 	if m.generation >= FileTransferGeneration {
 		fileTransport := newControlTransport(t)
 		defer fileTransport.CloseIdleConnections()
+		chunkTransport := newControlTransport(t)
+		chunkTransport.MaxConnsPerHost = 2
+		defer chunkTransport.CloseIdleConnections()
+		chunkClient := &http.Client{Transport: chunkTransport, Timeout: fileChunkTimeout, CheckRedirect: client.CheckRedirect}
 		fileClient := &http.Client{Transport: fileTransport, Timeout: 80 * time.Second, CheckRedirect: client.CheckRedirect}
 		fileCtx, stopFiles := context.WithCancel(ctx)
 		fileDone := make(chan struct{})
 		go func() {
 			defer close(fileDone)
-			m.runDeviceFileControl(fileCtx, fileClient, address, peer, authorized)
+			m.runDeviceFileControl(fileCtx, fileClient, chunkClient, address, peer, authorized)
 		}()
 		defer func() { stopFiles(); <-fileDone }()
 	}
@@ -211,6 +215,7 @@ const (
 	auxiliaryClipboardStatusLane
 	auxiliaryDiagnosticLane
 	auxiliaryDeviceFileLane
+	auxiliaryFileChunkLane
 	auxiliaryLaneCount
 )
 
@@ -219,7 +224,9 @@ const auxiliaryLaneConcurrency = 1
 
 func auxiliaryLaneForPath(path string) auxiliaryRequestLane {
 	switch path {
-	case deviceFileControlPath, deviceFileDataPath:
+	case fileResumeDataPath:
+		return auxiliaryFileChunkLane
+	case deviceFileControlPath, deviceFileDataPath, fileResumeControlPath:
 		return auxiliaryDeviceFileLane
 	case "/v1/app-open", peerConnectPath, "/v2/status":
 		return auxiliaryControlLane
@@ -283,7 +290,8 @@ func (m *Manager) handler(peer string, authorized func() bool) http.Handler {
 // Admission, live trust, lane availability and query validation precede dispatch.
 func (m *Manager) serveAuxiliaryRequest(w http.ResponseWriter, r *http.Request, peer string, authorized func() bool) {
 	switch {
-	case r.URL.Path == deviceFileControlPath || r.URL.Path == deviceFileDataPath:
+	case r.URL.Path == deviceFileControlPath || r.URL.Path == deviceFileDataPath ||
+		r.URL.Path == fileResumeControlPath || r.URL.Path == fileResumeDataPath:
 		m.deviceFileHTTP(w, r, peer, authorized)
 	case r.URL.Path == peerConnectPath:
 		m.peerConnectHTTP(w, r, peer, authorized)

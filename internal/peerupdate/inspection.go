@@ -16,6 +16,7 @@ type PeerCapabilities struct {
 	Layout           string          `json:"layout,omitempty"`
 	Placement        string          `json:"placement,omitempty"`
 	VerticalLayout   bool            `json:"verticalLayout,omitempty"`
+	DeviceFileResume bool            `json:"deviceFileResume,omitempty"`
 	DeviceFiles      bool            `json:"deviceFiles,omitempty"`
 	ImageClipboard   bool            `json:"imageClipboard,omitempty"`
 	ReleaseUpdates   string          `json:"releaseUpdates,omitempty"`
@@ -32,6 +33,9 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 	_ = json.Unmarshal(f["releaseUpdates"], &update)
 	_ = json.Unmarshal(f["imageClipboard"], &v.ImageClipboard)
 	_ = json.Unmarshal(f["deviceFiles"], &v.DeviceFiles)
+	if v.DeviceFiles {
+		_ = json.Unmarshal(f["deviceFileResume"], &v.DeviceFileResume)
+	}
 	_ = json.Unmarshal(f["verticalLayout"], &v.VerticalLayout)
 	var access ClipboardAccess
 	if json.Unmarshal(f["clipboardAccess"], &access) == nil && access.valid() {

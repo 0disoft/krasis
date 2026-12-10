@@ -50,7 +50,7 @@ func (s *WorkspaceService) StartPackageUpdate() PackageUpdateSnapshot {
 		return PackageUpdateSnapshot{State: "UNAVAILABLE"}
 	}
 	switch s.packages.status.State {
-	case "CHECKING", "INSTALLING", "RESTARTING":
+	case "CHECKING", "INSTALLING", "RESTARTING", "WAITING_SAFE":
 		return s.packages.status
 	}
 	s.packages.status = PackageUpdateSnapshot{State: "CHECKING"}
@@ -119,6 +119,11 @@ func (s *WorkspaceService) updatePackage() {
 		}
 		return
 	}
+	s.scheduledPackagePending.Store(true)
+	if client, err := localapi.OpenClient(s.control); err == nil && !client.DeviceFilesReadyForMaintenance(ctx) {
+		s.setPackageUpdate("WAITING_SAFE", generation)
+		return
+	}
 	s.setPackageUpdate("RESTARTING", generation)
 	if !s.restartPackagedWorkspace(ctx, true) {
 		fail()
@@ -135,7 +140,7 @@ func (s *WorkspaceService) restartPackagedWorkspace(ctx context.Context, explici
 		return false
 	}
 	pairing := s.pairs.Status()
-	if pairing.Job != "" || !explicit && pairing.Code != "ok" {
+	if pairing.Job != "" || !explicit && pairing.Code != "ok" || !c.DeviceFilesReadyForMaintenance(ctx) {
 		return false
 	}
 	replace, paused := preparePackageHandoff(ctx, c, explicit)
@@ -245,7 +250,9 @@ func (s *WorkspaceService) preparePackagedAgent() {
 	if s.self != packagedWorkspace {
 		return
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
+	// A transfer may start between the current app's last check and exec.
+	// The retiring agent owns the final fence and is retried when it is busy.
+	ctx, cancel := context.WithTimeout(s.ctx, 16*time.Minute)
 	defer cancel()
 	c, err := localapi.OpenClient(s.control)
 	if err != nil {
@@ -283,18 +290,27 @@ func (s *WorkspaceService) preparePackagedAgent() {
 func retirePackagedAgent(ctx context.Context, client interface {
 	StopForUpgrade(context.Context, string, int, string) (localapi.OperationResult, error)
 }, instance, revision string) bool {
-	for attempt := 0; attempt < 5; attempt++ {
-		if ctx.Err() != nil {
+	for guardTries := 0; ctx.Err() == nil; {
+		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
+		result, err := client.StopForUpgrade(attempt, instance, localapi.AgentGeneration, revision)
+		cancel()
+		if err != nil {
 			return false
 		}
-		result, err := client.StopForUpgrade(ctx, instance, localapi.AgentGeneration, revision)
-		if err != nil || result.Code != "guard_exit_pending" {
-			return err == nil && result.Status == "COMPLETED" && result.Code == "upgrade_stop_requested"
+		var delay time.Duration
+		switch result.Code {
+		case "guard_exit_pending":
+			guardTries++
+			if guardTries >= 5 {
+				return false
+			}
+			delay = 250 * time.Millisecond
+		case "file_transfer_busy":
+			delay = time.Second
+		default:
+			return result.Status == "COMPLETED" && result.Code == "upgrade_stop_requested"
 		}
-		if attempt == 4 {
-			break
-		}
-		timer := time.NewTimer(250 * time.Millisecond)
+		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

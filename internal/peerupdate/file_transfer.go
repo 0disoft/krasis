@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -60,6 +61,7 @@ type FileTransferJob struct {
 	Bytes     int64  `json:"bytes"`
 	State     string `json:"state"`
 	Directory string `json:"directory,omitempty"`
+	Verified  *int64 `json:"verified,omitempty"`
 }
 
 type FileTransfers struct {
@@ -71,33 +73,49 @@ type FileTransfers struct {
 
 type fileJob struct {
 	FileTransferJob
-	offer FileOffer
-	timer *time.Timer
-	until time.Time
-	file  *os.File
-	dir   *securefs.Directory
+	offer      FileOffer
+	timer      *time.Timer
+	until      time.Time
+	file       *os.File
+	dir        *securefs.Directory
+	resumable  bool
+	checkpoint bool
+	deadline   time.Time
+	offset     int64
 }
 
 type deviceFiles struct {
-	mu        sync.Mutex
-	closed    bool
-	preparing bool
-	receiving bool
-	out       *fileJob
-	in        map[string]*fileJob
-	history   receivedHistory
+	mu                              sync.Mutex
+	closed                          bool
+	preparing                       bool
+	receiving                       bool
+	out                             *fileJob
+	in                              map[string]*fileJob
+	history                         receivedHistory
+	resumeReady                     bool
+	maintenance                     atomic.Bool
+	sendingChunk, receivingChunk    bool
+	nextSendChunk, nextReceiveChunk time.Time
 }
 
 func (f *deviceFiles) close() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.closed = true
-	if f.out != nil {
-		f.out.finish(fileCanceled)
+	if f.out != nil && f.out.active() {
+		if f.out.resumable {
+			f.out.release()
+		} else {
+			f.finishOutgoing(f.out, fileCanceled)
+		}
 	}
 	for _, job := range f.in {
 		if job.active() {
-			f.finishIncoming(job, fileCanceled)
+			if job.checkpoint {
+				job.release()
+			} else {
+				f.finishIncoming(job, fileCanceled)
+			}
 		}
 	}
 	if f.history.directory != nil {
@@ -106,14 +124,44 @@ func (f *deviceFiles) close() {
 }
 
 func (f *deviceFiles) finishIncoming(j *fileJob, state string) {
+	result := j.FileTransferJob
+	result.State = state
+	f.history.record(result)
+	if j.checkpoint && (state != fileDone || !f.history.unsaved && !f.history.blocked) {
+		if err := f.history.directory.Remove(receiveCheckpointName); err == nil || errors.Is(err, os.ErrNotExist) {
+			if j.dir != nil && state != fileDone {
+				_ = j.dir.Remove(receivePartName(j.ID))
+			}
+		} else {
+			f.resumeReady = false
+		}
+	} else if j.checkpoint {
+		f.resumeReady = false // Keep the durable completion until history is writable again.
+	}
 	j.finish(state)
-	f.history.record(j.FileTransferJob)
+}
+
+func (f *deviceFiles) finishOutgoing(j *fileJob, state string) {
+	j.finish(state)
+	if j.resumable {
+		if err := f.history.directory.Remove(sendCheckpointName); err == nil || errors.Is(err, os.ErrNotExist) {
+			_ = f.history.directory.Remove(sendSpoolName(j.ID))
+		} else {
+			f.resumeReady = false
+		}
+	}
 }
 
 func (j *fileJob) finish(state string) {
 	j.State = state
 	j.until = time.Now().Add(fileOfferLifetime)
-	j.timer.Stop()
+	j.release()
+}
+
+func (j *fileJob) release() {
+	if j.timer != nil {
+		j.timer.Stop()
+	}
 	if j.file != nil {
 		_ = j.file.Close()
 		j.file = nil
@@ -132,20 +180,39 @@ func (j *fileJob) active() bool {
 	return false
 }
 
-func (f *deviceFiles) newJob(peer, state string, offer FileOffer, incoming bool) *fileJob {
-	j := &fileJob{FileTransferJob: FileTransferJob{ID: offer.ID, Peer: peer, Name: offer.Name, Bytes: offer.Bytes, State: state}, offer: offer}
-	j.timer = time.AfterFunc(fileOfferLifetime, func() {
+func (f *deviceFiles) newJob(peer, state string, offer FileOffer, incoming, resumable bool, deadline time.Time) *fileJob {
+	if deadline.IsZero() {
+		deadline = time.Now().Add(fileOfferLifetime)
+		if resumable {
+			deadline = time.Now().Add(fileResumeLifetime)
+		}
+	}
+	j := &fileJob{
+		FileTransferJob: FileTransferJob{ID: offer.ID, Peer: peer, Name: offer.Name, Bytes: offer.Bytes, State: state},
+		offer:           offer, resumable: resumable, deadline: deadline,
+	}
+	j.timer = time.AfterFunc(time.Until(deadline), func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if j.active() {
-			if incoming {
-				f.finishIncoming(j, fileExpired)
-			} else {
-				j.finish(fileExpired)
-			}
+		if f.closed || !j.active() {
+			return
+		}
+		if incoming {
+			f.finishIncoming(j, fileExpired)
+		} else {
+			f.finishOutgoing(j, fileExpired)
 		}
 	})
 	return j
+}
+
+func (j *fileJob) view(progress bool) FileTransferJob {
+	result := j.FileTransferJob
+	if progress && j.resumable {
+		offset := j.offset
+		result.Verified = &offset
+	}
+	return result
 }
 
 func (f *deviceFiles) prune() {
@@ -158,14 +225,18 @@ func (f *deviceFiles) prune() {
 }
 
 func (m *Manager) FileTransfers() FileTransfers {
-	return m.fileTransfers(false)
+	return m.fileTransfers(false, false)
 }
 
 func (m *Manager) FileTransfersWithHistory() FileTransfers {
-	return m.fileTransfers(true)
+	return m.fileTransfers(true, false)
 }
 
-func (m *Manager) fileTransfers(includeHistory bool) FileTransfers {
+func (m *Manager) FileTransfersWithProgress() FileTransfers {
+	return m.fileTransfers(true, true)
+}
+
+func (m *Manager) fileTransfers(includeHistory, includeProgress bool) FileTransfers {
 	f := &m.files
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -176,18 +247,19 @@ func (m *Manager) fileTransfers(includeHistory bool) FileTransfers {
 		result.HistoryUnavailable = f.history.unsaved || f.history.blocked
 	}
 	if f.out != nil {
-		value := f.out.FileTransferJob
+		value := f.out.view(includeProgress)
 		result.Outgoing = &value
 	}
 	for _, j := range f.in {
-		result.Incoming = append(result.Incoming, j.FileTransferJob)
+		result.Incoming = append(result.Incoming, j.view(includeProgress))
 	}
 	sort.Slice(result.Incoming, func(i, j int) bool { return result.Incoming[i].Peer < result.Incoming[j].Peer })
 	return result
 }
 
 func (m *Manager) OfferFile(ctx context.Context, peer, source string, authorized func() bool) string {
-	if !m.InspectWorkspace(peer, time.Now()).Capabilities.DeviceFiles {
+	caps := m.InspectWorkspace(peer, time.Now()).Capabilities
+	if !caps.DeviceFiles {
 		return "peer_unavailable"
 	}
 	if !validID(peer, 64) || !filepath.IsAbs(source) || !validDeviceFileName(filepath.Base(source)) {
@@ -195,14 +267,47 @@ func (m *Manager) OfferFile(ctx context.Context, peer, source string, authorized
 	}
 	f := &m.files
 	f.mu.Lock()
-	if f.closed || f.preparing || (f.out != nil && f.out.active()) {
+	if f.closed || f.maintenance.Load() || f.preparing || (f.out != nil && f.out.active()) {
 		f.mu.Unlock()
 		return "busy"
+	}
+	resumable := m.generation >= FileResumeGeneration && caps.DeviceFileResume
+	if resumable && !f.resumeReady {
+		f.mu.Unlock()
+		return "resume_unavailable"
 	}
 	f.preparing = true
 	f.mu.Unlock()
 
-	file, offer, code := prepareDeviceFile(ctx, source)
+	id := randomID()
+	var spool *os.File
+	if resumable {
+		var err error
+		spool, err = createPrivateFile(f.history.directory, sendSpoolName(id))
+		if err != nil {
+			f.mu.Lock()
+			f.preparing = false
+			f.mu.Unlock()
+			return "resume_unavailable"
+		}
+	}
+	file, offer, code := prepareDeviceFile(ctx, source, id, spool)
+	if spool != nil {
+		if err := errors.Join(spool.Sync(), spool.Close()); err != nil && code == "ok" {
+			code = "resume_unavailable"
+		}
+		if file != nil {
+			_ = file.Close()
+			file = nil
+		}
+		if code == "ok" {
+			var err error
+			file, err = f.history.directory.Open(sendSpoolName(id))
+			if err != nil {
+				code = "resume_unavailable"
+			}
+		}
+	}
 	defer func() {
 		if file != nil {
 			_ = file.Close()
@@ -213,17 +318,29 @@ func (m *Manager) OfferFile(ctx context.Context, peer, source string, authorized
 	defer f.mu.Unlock()
 	f.preparing = false
 	if !permitted || f.closed {
-		return "unavailable"
+		code = "unavailable"
 	}
-	if code != "ok" {
-		return code
+	if code == "ok" {
+		job := f.newJob(peer, fileWaiting, offer, false, resumable, time.Time{})
+		if resumable && f.saveCheckpoint(sendCheckpointName, job, 0) != nil {
+			job.timer.Stop()
+			code = "resume_unavailable"
+		} else {
+			f.out = job
+			job.file, file = file, nil
+		}
 	}
-	f.out = f.newJob(peer, fileWaiting, offer, false)
-	f.out.file, file = file, nil
-	return "ok"
+	if code != "ok" && resumable {
+		if file != nil {
+			_ = file.Close()
+			file = nil
+		}
+		_ = f.history.directory.Remove(sendSpoolName(id))
+	}
+	return code
 }
 
-func prepareDeviceFile(ctx context.Context, path string) (*os.File, FileOffer, string) {
+func prepareDeviceFile(ctx context.Context, path, id string, spool *os.File) (*os.File, FileOffer, string) {
 	var offer FileOffer
 	dir, err := securefs.OpenReadDirectory(filepath.Dir(path))
 	if err != nil {
@@ -246,12 +363,19 @@ func prepareDeviceFile(ctx context.Context, path string) (*os.File, FileOffer, s
 		return fail("file_too_large")
 	}
 	hash := sha256.New()
-	n, err := io.Copy(hash, &fileContextReader{Context: ctx, Reader: io.NewSectionReader(file, 0, before.Size())})
+	var output io.Writer = hash
+	if spool != nil {
+		output = io.MultiWriter(spool, hash)
+	}
+	n, err := io.Copy(output, &fileContextReader{Context: ctx, Reader: io.NewSectionReader(file, 0, before.Size())})
 	after, statErr := file.Stat()
+	if spool != nil && err != nil {
+		return fail("resume_unavailable")
+	}
 	if err != nil || statErr != nil || n != before.Size() || after.Size() != before.Size() || after.ModTime() != before.ModTime() {
 		return fail("invalid_file")
 	}
-	offer = FileOffer{ID: randomID(), Name: filepath.Base(path), Bytes: before.Size(), SHA256: hex.EncodeToString(hash.Sum(nil))}
+	offer = FileOffer{ID: id, Name: filepath.Base(path), Bytes: before.Size(), SHA256: hex.EncodeToString(hash.Sum(nil))}
 	return file, offer, "ok"
 }
 
@@ -307,14 +431,15 @@ func (m *Manager) DecideFile(peer, id, action, folder string, authorized func() 
 	f := &m.files
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.closed || !authorized() {
+	if f.closed || f.maintenance.Load() || !authorized() {
 		return "unavailable"
 	}
 	if action == "CANCEL" {
-		if f.out == nil || f.out.Peer != peer || f.out.ID != id || f.out.State != fileWaiting {
+		if f.out == nil || f.out.Peer != peer || f.out.ID != id ||
+			(f.out.State != fileWaiting && !(f.out.resumable && f.out.active())) {
 			return "stale_offer"
 		}
-		f.out.finish(fileCanceled)
+		f.finishOutgoing(f.out, fileCanceled)
 		return "ok"
 	}
 	j := f.in[peer]
@@ -326,11 +451,14 @@ func (m *Manager) DecideFile(peer, id, action, folder string, authorized func() 
 		f.finishIncoming(j, fileDeclined)
 		return "ok"
 	case "ACCEPT":
-		if f.receiving {
+		if f.receiving || f.receivingChunk {
 			return "busy"
 		}
+		if j.resumable && !f.resumeReady {
+			return "resume_unavailable"
+		}
 		for _, next := range f.in {
-			if next.State == fileAccepted {
+			if next.State == fileAccepted || next.State == fileReading {
 				return "busy"
 			}
 		}
@@ -342,6 +470,25 @@ func (m *Manager) DecideFile(peer, id, action, folder string, authorized func() 
 			_ = dir.Close()
 			return "unavailable"
 		}
+		if j.resumable {
+			part, err := createPrivateFile(dir, receivePartName(j.ID))
+			if err == nil {
+				err = errors.Join(part.Sync(), part.Close())
+			}
+			if err == nil {
+				j.Directory = path
+				err = f.saveCheckpoint(receiveCheckpointName, j, 0)
+			}
+			if err != nil {
+				if part != nil {
+					_ = dir.Remove(receivePartName(j.ID))
+				}
+				j.Directory = ""
+				_ = dir.Close()
+				return "resume_unavailable"
+			}
+			j.checkpoint = true
+		}
 		j.dir, j.Directory, j.State = dir, path, fileAccepted
 		return "ok"
 	}
@@ -352,7 +499,7 @@ func (f *deviceFiles) beginFileSend(peer, id string) (io.Reader, int64, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	j := f.out
-	if f.closed || j == nil || j.Peer != peer || j.ID != id || j.State != fileAccepted {
+	if f.closed || j == nil || j.Peer != peer || j.ID != id || j.resumable || j.State != fileAccepted {
 		return nil, 0, false
 	}
 	j.State = fileSending
@@ -363,7 +510,7 @@ func (f *deviceFiles) beginFileReceive(peer, id string) (*fileJob, *securefs.Dir
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	j := f.in[peer]
-	if f.closed || f.receiving || j == nil || j.ID != id || j.State != fileAccepted {
+	if f.closed || f.receiving || j == nil || j.ID != id || j.resumable || j.State != fileAccepted {
 		return nil, nil
 	}
 	dir := j.dir

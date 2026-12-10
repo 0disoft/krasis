@@ -33,6 +33,9 @@ func (o *Operations) ReleaseClaim(ctx context.Context, id string, generation int
 	if p, ok := o.pairing.(interface{ Active() bool }); ok && p.Active() {
 		return rejected("agent_busy"), nil
 	}
+	if o.updates != nil && !o.updates.HoldFilesForMaintenance() {
+		return rejected("file_transfer_busy"), nil
+	}
 	o.updateApplying, o.updateTargetGeneration, o.updateTargetRevision, o.releaseClaimID = true, generation, revision, id
 	claimLifetime := &releaseClaimLifetime{}
 	o.releaseClaim = claimLifetime
@@ -60,6 +63,9 @@ func (o *Operations) clearReleaseClaimLocked() {
 	if o.releaseClaim != nil {
 		o.releaseClaim.timer.Stop()
 		o.releaseClaim = nil
+	}
+	if o.updateApplying && o.updates != nil {
+		o.updates.ReleaseFilesForMaintenance()
 	}
 	o.updateApplying = false
 	o.updateTargetGeneration = 0

@@ -16,7 +16,7 @@
   const outgoing = $derived(result.transfers?.outgoing);
   const outgoingActive = $derived(['WAITING', 'ACCEPTED', 'SENDING'].includes(outgoing?.state));
   const labels = new Set(['WAITING', 'ACCEPTED', 'SENDING', 'RECEIVING', 'COMPLETED', 'DECLINED', 'FAILED', 'EXPIRED', 'CANCELED']);
-  const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer']);
+  const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer', 'resume_unavailable']);
 
   function alias(fp) {
     return peers.find(peer => peer.fingerprint === fp)?.alias ?? t('device_previous_sender');
@@ -29,6 +29,13 @@
     return n.format(bytes / (1024 ** 2)) + ' MiB';
   }
 </script>
+
+{#snippet verified(job)}
+  {#if Number.isSafeInteger(job.verified) && job.verified >= 0 && job.bytes > 0}
+    <progress max={job.bytes} value={job.verified} aria-label={t('device_file_verified_label')}></progress>
+    <span>{t('device_file_verified_amount').replace('{received}', () => size(job.verified)).replace('{total}', () => size(job.bytes))}</span>
+  {/if}
+{/snippet}
 
 <div class="dlg-head"><h2 id="device-files-title">{t('device_files')}</h2></div>
 <div class="dlg-body device-file-body">
@@ -56,8 +63,9 @@
           <strong><bdi>{outgoing.name}</bdi></strong>
           <span><bdi>{alias(outgoing.peer)}</bdi> · {size(outgoing.bytes)}</span>
           <span role="status">{t('device_file_' + (labels.has(outgoing.state) ? outgoing.state : 'FAILED'))}</span>
+          {#if outgoingActive}{@render verified(outgoing)}{/if}
         </div>
-        {#if outgoing.state === 'WAITING'}
+        {#if outgoing.state === 'WAITING' || (outgoingActive && outgoing.verified !== undefined)}
           <button disabled={!!busy} onclick={() => run('cancel', outgoing.peer, outgoing.id)}>{t('cancel')}</button>
         {/if}
       </div>
@@ -74,6 +82,7 @@
             <span><bdi>{alias(job.peer)}</bdi> · {size(job.bytes)}</span>
             {#if job.state !== 'WAITING'}
               <span role="status">{t('device_file_' + (labels.has(job.state) ? job.state : 'FAILED'))}</span>
+              {@render verified(job)}
             {/if}
           </div>
           {#if job.state === 'WAITING'}
@@ -123,6 +132,7 @@
   ul { list-style: none; padding: 0; margin: 0; }
   .file-job { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 8px 10px; gap: 8px; margin-top: 8px; border: 1px solid #454a55; border-radius: 8px; }
   .file-detail { flex: 1 1 170px; min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+  progress { width: 100%; height: 8px; accent-color: #a675f2; }
   .file-directory { user-select: text; }
   .file-error { color: #ffc2cb; margin-top: 12px; }
 </style>

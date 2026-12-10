@@ -281,6 +281,13 @@ func (b *DesktopLifecycle) applyReleaseWithPause(generation int, revision string
 	}
 	ctx, cancel := b.operationBudget(30 * time.Second)
 	defer cancel()
+	client, err := b.open()
+	if err != nil {
+		return false
+	}
+	if files, ok := client.(interface{ DeviceFilesReadyForMaintenance(context.Context) bool }); ok && !files.DeviceFilesReadyForMaintenance(ctx) {
+		return false
+	}
 	bridge := NewDesktopBridge(ctx, b.open)
 	view := bridge.Refresh()
 	if view.Code != "ok" {

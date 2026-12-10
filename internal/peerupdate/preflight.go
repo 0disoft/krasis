@@ -62,6 +62,7 @@ func (m *Manager) info(peer string) PeerInfo {
 		}
 		info.Features.ImageClipboard = true
 		info.Features.DeviceFiles = m.generation >= FileTransferGeneration
+		info.Features.DeviceFileResume = m.generation >= FileResumeGeneration
 	}
 	if info.UpdateChannel == "APT" {
 		info.Features.ReleaseUpdates = "APT"

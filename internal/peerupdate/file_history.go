@@ -78,7 +78,7 @@ func (r ReceivedFile) valid() bool {
 	}
 	switch r.State {
 	case fileDone:
-		return len(r.Directory) <= 4096 && filepath.IsAbs(r.Directory)
+		return len(r.Directory) <= 4096+len(receivedDirectory)+1 && filepath.IsAbs(r.Directory)
 	case fileDeclined, fileFailed, fileExpired, fileCanceled:
 		return r.Directory == ""
 	}
@@ -122,11 +122,15 @@ func (h *receivedHistory) save() error {
 	if len(data) > ReceivedHistoryBytes {
 		return ErrDenied
 	}
-	f, name, err := h.directory.CreateTemporary(".received-files-", 0600)
+	return replaceFileState(h.directory, receivedHistoryName, data)
+}
+
+func replaceFileState(dir *securefs.Directory, destination string, data []byte) error {
+	f, name, err := dir.CreateTemporary(".file-state-", 0600)
 	if err != nil {
 		return err
 	}
-	defer h.directory.Remove(name)
+	defer dir.Remove(name)
 	if err = peercredentials.ProtectSecurityFileHandle(f); err == nil {
 		_, err = f.Write(data)
 	}
@@ -136,5 +140,5 @@ func (h *receivedHistory) save() error {
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	return h.directory.Replace(name, receivedHistoryName)
+	return dir.Replace(name, destination)
 }

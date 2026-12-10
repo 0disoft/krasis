@@ -106,6 +106,9 @@ func TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen(t *testing.T) {
 	} {
 		name := fmt.Sprintf("room file %d.txt", i)
 		data := bytes.Repeat([]byte(name+" · 자료\n"), 8192)
+		if i == 1 {
+			data = bytes.Repeat([]byte{0xf0, 0x57, 0xaa, 0x18}, (3<<20)/4+2)
+		}
 		if i == 3 {
 			data = nil // A zero-byte file still requires acceptance and a receipt.
 		}
@@ -125,6 +128,12 @@ func TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen(t *testing.T) {
 			t.Fatal("could not offer", tc.sourceAlias, tc.destAlias, offer.Code)
 		}
 		id := offer.Transfers.Outgoing.ID
+		if i == 1 {
+			result, err := tc.source.operations.ReleaseClaim(ctx, "test-claim", 603, "", true)
+			if err != nil || result.Code != "file_transfer_busy" {
+				t.Fatal("release claim passed through during an active file offer", result.Code, err)
+			}
+		}
 		waitDeviceFile(t, ctx, "consent pending", func() bool {
 			status := deviceFileRequest(t, ctx, dst, localapi.DeviceFilesRequest{Action: "STATUS"})
 			for _, job := range status.Transfers.Incoming {
@@ -145,6 +154,18 @@ func TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen(t *testing.T) {
 			t.Fatal("could not accept", result.Code)
 		}
 		pulse()
+		if i == 1 {
+			waitDeviceFile(t, ctx, "verified intermediary offset", func() bool {
+				status := deviceFileRequest(t, ctx, dst, localapi.DeviceFilesRequest{Action: "STATUS_PROGRESS"})
+				for _, job := range status.Transfers.Incoming {
+					if job.ID == id && job.State == "RECEIVING" && job.Verified != nil && *job.Verified >= 1<<20 && *job.Verified < job.Bytes {
+						return true
+					}
+				}
+				return false
+			})
+			pulse()
+		}
 		waitDeviceFile(t, ctx, "sender receipt", func() bool {
 			status := deviceFileRequest(t, ctx, src, localapi.DeviceFilesRequest{Action: "STATUS"})
 			return status.Transfers.Outgoing != nil && status.Transfers.Outgoing.ID == id && status.Transfers.Outgoing.State == "COMPLETED"
@@ -163,6 +184,16 @@ func TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen(t *testing.T) {
 			}
 		}
 		pulse()
+		if i == 1 {
+			claim, err := tc.source.operations.ReleaseClaim(ctx, "test-claim", 603, "", true)
+			if err != nil || claim.Code != "release_claimed" {
+				t.Fatal("release was not eligible after transfer completion", claim.Code, err)
+			}
+			release, err := tc.source.operations.ReleaseClaim(ctx, "test-claim", 603, "", false)
+			if err != nil || release.Code != "release_released" {
+				t.Fatal("could not roll back the release claim", release.Code, err)
+			}
+		}
 		t.Logf("%s → %s saved %d bytes; room transport still carries heartbeats", tc.sourceAlias, tc.destAlias, len(data))
 	}
 }

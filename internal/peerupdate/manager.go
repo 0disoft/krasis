@@ -199,6 +199,9 @@ func Open(productRoot string, generation int) (*Manager, error) {
 	if generation >= receivedHistoryGeneration {
 		m.files.history.open(path)
 	}
+	if generation >= FileResumeGeneration {
+		m.files.restoreResumable()
+	}
 	return m, nil
 }
 
