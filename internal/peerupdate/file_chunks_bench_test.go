@@ -4,9 +4,46 @@ package peerupdate
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
+
+func BenchmarkServeFileChunk(b *testing.B) {
+	file, err := os.CreateTemp(b.TempDir(), "chunk-")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer file.Close()
+	payload := bytes.Repeat([]byte("x"), fileChunkSize)
+	if _, err := file.Write(payload); err != nil {
+		b.Fatal(err)
+	}
+	peer, id := strings.Repeat("a", 64), strings.Repeat("b", 32)
+	m := &Manager{files: deviceFiles{out: &fileJob{
+		FileTransferJob: FileTransferJob{ID: id, Peer: peer, Bytes: fileChunkSize, State: fileSending},
+		resumable:       true, file: file, deadline: time.Now().Add(time.Minute),
+	}}}
+	authorized := func() bool { return true }
+	request := httptest.NewRequestWithContext(b.Context(), http.MethodGet, fileResumeDataPath, nil)
+	request.Header.Set(fileOffsetHeader, "0")
+	digest := chunkSHA(payload)
+
+	b.ReportAllocs()
+	b.SetBytes(fileChunkSize)
+	for b.Loop() {
+		// Isolate serving costs from pacing and recording the response in memory.
+		m.files.nextSendChunk = time.Time{}
+		response := &httptest.ResponseRecorder{}
+		m.resumeFileHTTP(response, request, peer, id, authorized)
+		if response.Code != http.StatusOK || response.Header().Get(fileChunkHashHeader) != digest {
+			b.Fatalf("chunk response: status %d, digest %q", response.Code, response.Header().Get(fileChunkHashHeader))
+		}
+	}
+}
 
 func BenchmarkReceiveFileChunk(b *testing.B) {
 	m := openFileAgent(b, b.TempDir())

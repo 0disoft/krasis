@@ -25,7 +25,12 @@ const (
 	fileChunkTimeout      = 5 * time.Second
 )
 
-var fullReceiveChunks = sync.Pool{New: func() any { return new([fileChunkSize]byte) }}
+var fullFileChunks = sync.Pool{New: func() any { return new([fileChunkSize]byte) }}
+
+func releaseFullFileChunk(buffer *[fileChunkSize]byte) {
+	clear(buffer[:])
+	fullFileChunks.Put(buffer)
+}
 
 type fileChunk struct {
 	job    *fileJob
@@ -80,10 +85,14 @@ func (f *deviceFiles) releaseChunk(receive bool) {
 }
 
 func (c fileChunk) read(ctx context.Context, authorized func() bool) ([]byte, error) {
-	source := &fileContextReader{Context: ctx, Reader: io.NewSectionReader(c.file, c.offset, c.size), authorized: authorized}
 	data := make([]byte, c.size)
+	return data, c.readInto(ctx, data, authorized)
+}
+
+func (c fileChunk) readInto(ctx context.Context, data []byte, authorized func() bool) error {
+	source := &fileContextReader{Context: ctx, Reader: io.NewSectionReader(c.file, c.offset, c.size), authorized: authorized}
 	_, err := io.ReadFull(source, data)
-	return data, err
+	return err
 }
 
 func chunkSHA(data []byte) string {
@@ -100,12 +109,9 @@ func (f *deviceFiles) commitChunk(ctx context.Context, c fileChunk, source io.Re
 	reader := &fileContextReader{Context: ctx, Reader: source, authorized: authorized}
 	var data []byte
 	if size == fileChunkSize {
-		buffer := fullReceiveChunks.Get().(*[fileChunkSize]byte)
+		buffer := fullFileChunks.Get().(*[fileChunkSize]byte)
 		data = buffer[:]
-		defer func() {
-			clear(buffer[:])
-			fullReceiveChunks.Put(buffer)
-		}()
+		defer releaseFullFileChunk(buffer)
 	} else {
 		data = make([]byte, size)
 	}
@@ -217,8 +223,15 @@ func (m *Manager) resumeFileHTTP(w http.ResponseWriter, r *http.Request, peer, i
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	data, err := c.read(ctx, authorized)
-	if err != nil || !authorized() {
+	var data []byte
+	if c.size == fileChunkSize {
+		buffer := fullFileChunks.Get().(*[fileChunkSize]byte)
+		data = buffer[:]
+		defer releaseFullFileChunk(buffer)
+	} else {
+		data = make([]byte, c.size)
+	}
+	if err := c.readInto(ctx, data, authorized); err != nil || !authorized() {
 		w.WriteHeader(http.StatusConflict)
 		return
 	}
@@ -262,6 +275,7 @@ func (m *Manager) exchangeChunk(ctx context.Context, client *http.Client, origin
 	var digest string
 	if !receive {
 		method = http.MethodPost
+		// The transport may still read the request body after Do returns.
 		data, err := c.read(ctx, authorized)
 		if err != nil {
 			return
