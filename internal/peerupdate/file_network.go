@@ -19,6 +19,28 @@ const (
 	deviceFileIDHeader    = "X-Krasis-File-ID"
 )
 
+type deviceFileRoute struct {
+	minimumGeneration         int
+	control, resumable, batch bool
+}
+
+func deviceFileRouteForPath(path string) deviceFileRoute {
+	switch path {
+	case deviceFileControlPath:
+		return deviceFileRoute{minimumGeneration: FileTransferGeneration, control: true}
+	case deviceFileDataPath:
+		return deviceFileRoute{minimumGeneration: FileTransferGeneration}
+	case fileResumeControlPath:
+		return deviceFileRoute{minimumGeneration: FileResumeGeneration, control: true, resumable: true}
+	case fileResumeDataPath:
+		return deviceFileRoute{minimumGeneration: FileResumeGeneration, resumable: true}
+	case fileBatchControlPath:
+		return deviceFileRoute{minimumGeneration: FileBatchGeneration, control: true, resumable: true, batch: true}
+	default:
+		return deviceFileRoute{}
+	}
+}
+
 type fileReceipt struct {
 	ID     string `json:"id"`
 	State  string `json:"state"`
@@ -253,32 +275,27 @@ func (f *deviceFiles) fileFrameWire(peer string, resumable, batch bool, offeredI
 
 func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer string, authorized func() bool) {
 	f := &m.files
-	if m.generation < FileTransferGeneration {
+	route := deviceFileRouteForPath(r.URL.Path)
+	if route.minimumGeneration == 0 || m.generation < route.minimumGeneration {
 		http.NotFound(w, r)
 		return
 	}
-	batch := r.URL.Path == fileBatchControlPath
-	if batch && (m.generation < FileBatchGeneration || !m.InspectWorkspace(peer, time.Now()).Capabilities.DeviceFileBatch) {
+	if route.batch && !m.InspectWorkspace(peer, time.Now()).Capabilities.DeviceFileBatch {
 		http.NotFound(w, r)
 		return
 	}
-	resumable := batch || r.URL.Path == fileResumeControlPath || r.URL.Path == fileResumeDataPath
-	if resumable && m.generation < FileResumeGeneration {
-		http.NotFound(w, r)
-		return
-	}
-	if batch || r.URL.Path == deviceFileControlPath || r.URL.Path == fileResumeControlPath {
+	if route.control {
 		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		frame, err := readFileFrameWire(r.Body, resumable, batch)
+		frame, err := readFileFrameWire(r.Body, route.resumable, route.batch)
 		if err != nil || !authorized() {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		f.updateFromPeerWire(peer, frame, resumable, batch, authorized)
-		if resumable && r.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer) {
+		f.updateFromPeerWire(peer, frame, route.resumable, route.batch, authorized)
+		if route.resumable && r.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer) {
 			w.Header().Set(filePacingHeader, filePacingFast)
 		}
 		var offeredID string
@@ -290,7 +307,7 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 		if frame.Batch != nil {
 			batchID = frame.Batch.ID
 		}
-		_ = json.NewEncoder(w).Encode(f.fileFrameWire(peer, resumable, batch, offeredID, batchID))
+		_ = json.NewEncoder(w).Encode(f.fileFrameWire(peer, route.resumable, route.batch, offeredID, batchID))
 		return
 	}
 	id := r.Header.Get(deviceFileIDHeader)
@@ -298,7 +315,7 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if resumable {
+	if route.resumable {
 		m.resumeFileHTTP(w, r, peer, id, authorized)
 		return
 	}

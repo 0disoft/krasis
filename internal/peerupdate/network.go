@@ -248,11 +248,13 @@ const (
 const auxiliaryLaneConcurrency = 1
 
 func auxiliaryLaneForPath(path string) auxiliaryRequestLane {
-	switch path {
-	case fileResumeDataPath:
-		return auxiliaryFileChunkLane
-	case deviceFileControlPath, deviceFileDataPath, fileResumeControlPath, fileBatchControlPath:
+	if route := deviceFileRouteForPath(path); route.minimumGeneration != 0 {
+		if route.resumable && !route.control {
+			return auxiliaryFileChunkLane
+		}
 		return auxiliaryDeviceFileLane
+	}
+	switch path {
 	case appOpenPath, peerConnectPath, "/v2/status":
 		return auxiliaryControlLane
 	case "/v1/clipboard":
@@ -315,8 +317,7 @@ func (m *Manager) handler(peer string, authorized func() bool) http.Handler {
 // Admission, live trust, lane availability and query validation precede dispatch.
 func (m *Manager) serveAuxiliaryRequest(w http.ResponseWriter, r *http.Request, peer string, authorized func() bool) {
 	switch {
-	case r.URL.Path == deviceFileControlPath || r.URL.Path == deviceFileDataPath ||
-		r.URL.Path == fileResumeControlPath || r.URL.Path == fileResumeDataPath || r.URL.Path == fileBatchControlPath:
+	case deviceFileRouteForPath(r.URL.Path).minimumGeneration != 0:
 		m.deviceFileHTTP(w, r, peer, authorized)
 	case r.URL.Path == peerConnectPath:
 		m.peerConnectHTTP(w, r, peer, authorized)
