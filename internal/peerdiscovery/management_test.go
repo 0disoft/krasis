@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestManagementDiscoveryRepliesOnlyForRequestedLivePort(t *testing.T) {
+func TestManagementDiscoveryAdmitsOnlyRequestedPortAndSubnet(t *testing.T) {
 	ad, err := advertiseManagementAt(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}, func() []string {
 		return []string{"127.0.0.1:24811", "127.0.0.1:25911", "0.0.0.0:24811"}
 	})
@@ -15,9 +15,22 @@ func TestManagementDiscoveryRepliesOnlyForRequestedLivePort(t *testing.T) {
 	}
 	defer ad.Close()
 	targets := []*net.UDPAddr{ad.conn.LocalAddr().(*net.UDPAddr)}
-	got, err := discoverWithPrefix(t.Context(), targets, managementPrefix+"24811:")
-	if err != nil || !reflect.DeepEqual(got, []string{"127.0.0.1:24811"}) {
-		t.Fatal(got, err)
+	loopback := &net.IPNet{IP: net.IPv4(127, 0, 0, 0).To4(), Mask: net.CIDRMask(8, 32)}
+	other := &net.IPNet{IP: net.IPv4(192, 168, 1, 0).To4(), Mask: net.CIDRMask(24, 32)}
+	for _, test := range []struct {
+		name     string
+		networks []*net.IPNet
+		want     []string
+	}{
+		{"on subnet", []*net.IPNet{other, loopback}, []string{"127.0.0.1:24811"}},
+		{"outside subnet", []*net.IPNet{other}, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := discoverWithPrefix(t.Context(), targets, managementPrefix+"24811:", test.networks)
+			if err != nil || !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("candidates = %v, error = %v, want %v", got, err, test.want)
+			}
+		})
 	}
 }
 

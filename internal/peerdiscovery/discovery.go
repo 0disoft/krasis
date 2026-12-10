@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -95,12 +96,13 @@ func advertiseAt(ctx context.Context, inputPort int, address *net.UDPAddr) (*adv
 	return a, nil
 }
 
-func broadcastTargets(port int) ([]*net.UDPAddr, error) {
+func broadcastTargets(port int) ([]*net.UDPAddr, []*net.IPNet, error) {
 	addresses, err := net.InterfaceAddrs()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var targets []*net.UDPAddr
+	var networks []*net.IPNet
 	for _, address := range addresses {
 		network, ok := address.(*net.IPNet)
 		if !ok || network.IP.To4() == nil || !network.IP.IsPrivate() || len(network.Mask) != 4 {
@@ -108,17 +110,18 @@ func broadcastTargets(port int) ([]*net.UDPAddr, error) {
 		}
 		ip, mask := network.IP.To4(), network.Mask
 		targets = append(targets, &net.UDPAddr{IP: net.IPv4(ip[0]|^mask[0], ip[1]|^mask[1], ip[2]|^mask[2], ip[3]|^mask[3]), Port: port})
+		networks = append(networks, network)
 		if len(targets) == 16 {
 			break
 		}
 	}
-	return targets, nil
+	return targets, networks, nil
 }
 
 // Discover is bounded to 1.5s and eight candidates. Every returned address must
 // still pass the caller's pinned mTLS/role/current-trust verification.
 func Discover(ctx context.Context) ([]string, error) {
-	targets, err := broadcastTargets(Port)
+	targets, _, err := broadcastTargets(Port)
 	if err != nil {
 		return nil, err
 	}
@@ -126,10 +129,11 @@ func Discover(ctx context.Context) ([]string, error) {
 }
 
 func discoverAt(ctx context.Context, targets []*net.UDPAddr) ([]string, error) {
-	return discoverWithPrefix(ctx, targets, prefix)
+	return discoverWithPrefix(ctx, targets, prefix, nil)
 }
 
-func discoverWithPrefix(ctx context.Context, targets []*net.UDPAddr, prefix string) ([]string, error) {
+// A non-nil reply scope admits only senders on a probed subnet.
+func discoverWithPrefix(ctx context.Context, targets []*net.UDPAddr, prefix string, replyNetworks []*net.IPNet) ([]string, error) {
 	if len(targets) == 0 {
 		return nil, ctx.Err()
 	}
@@ -194,6 +198,11 @@ func discoverWithPrefix(ctx context.Context, targets []*net.UDPAddr, prefix stri
 				continue // The loop distinguishes a probe interval from final expiry.
 			}
 			return nil, err
+		}
+		if replyNetworks != nil && !slices.ContainsFunc(replyNetworks, func(network *net.IPNet) bool {
+			return network.Contains(sender.IP)
+		}) {
+			continue
 		}
 		candidate, ok := decode(buffer[:n], nonce, sender.IP)
 		if !ok || seen[candidate] {

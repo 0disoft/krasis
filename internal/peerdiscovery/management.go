@@ -14,11 +14,11 @@ const ManagementPort = 45875
 const managementPrefix = "krasis-management-discover-v1:"
 
 func DiscoverManagement(ctx context.Context, port string) ([]string, error) {
-	targets, err := broadcastTargets(ManagementPort)
+	targets, networks, err := broadcastTargets(ManagementPort)
 	if err != nil {
 		return nil, err
 	}
-	return discoverWithPrefix(ctx, targets, managementPrefix+port+":")
+	return discoverWithPrefix(ctx, targets, managementPrefix+port+":", networks)
 }
 
 // Directed broadcasts reach the wildcard socket. Replies are sent from the
