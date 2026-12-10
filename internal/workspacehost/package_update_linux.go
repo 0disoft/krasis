@@ -26,8 +26,9 @@ type PackageUpdateSnapshot struct {
 }
 
 type packageUpdate struct {
-	mu     sync.Mutex
-	status PackageUpdateSnapshot
+	mu            sync.Mutex
+	status        PackageUpdateSnapshot
+	failedRestart os.FileInfo
 }
 
 func (s *WorkspaceService) PackageUpdateStatus() PackageUpdateSnapshot {
@@ -53,6 +54,7 @@ func (s *WorkspaceService) StartPackageUpdate() PackageUpdateSnapshot {
 	case "CHECKING", "INSTALLING", "RESTARTING", "WAITING_SAFE":
 		return s.packages.status
 	}
+	s.packages.failedRestart = nil
 	s.packages.status = PackageUpdateSnapshot{State: "CHECKING"}
 	go s.updatePackage()
 	return s.packages.status
@@ -121,7 +123,15 @@ func (s *WorkspaceService) updatePackage() {
 	}
 	s.scheduledPackagePending.Store(true)
 	s.setPackageUpdate("RESTARTING", generation)
-	if waitingForFiles := s.restartPackagedWorkspace(ctx, true); waitingForFiles {
+	waitingForFiles, err := s.restartPackagedWorkspace(ctx, true)
+	if err != nil {
+		s.packages.mu.Lock()
+		s.packages.recordRestartFailure(installed)
+		s.scheduledPackagePending.Store(false)
+		s.packages.mu.Unlock()
+		return
+	}
+	if waitingForFiles {
 		s.setPackageUpdate("WAITING_SAFE", generation)
 		return
 	}
@@ -133,18 +143,18 @@ func activePackageSession(state string) bool {
 }
 
 // A successful exec does not return. A true result requests another attempt
-// once file maintenance is available.
-func (s *WorkspaceService) restartPackagedWorkspace(ctx context.Context, explicit bool) (waitingForFiles bool) {
+// once file maintenance is available. An error means replacement was tried.
+func (s *WorkspaceService) restartPackagedWorkspace(ctx context.Context, explicit bool) (bool, error) {
 	c, err := localapi.OpenClient(s.control)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	pairing := s.pairs.Status()
 	if pairing.Job != "" || !explicit && pairing.Code != "ok" {
-		return false
+		return false, nil
 	}
 	if !c.DeviceFilesReadyForMaintenance(ctx) {
-		return true
+		return true, nil
 	}
 	replace, paused := preparePackageHandoff(ctx, c, explicit)
 	if !explicit && !replace && ctx.Err() == nil {
@@ -152,17 +162,18 @@ func (s *WorkspaceService) restartPackagedWorkspace(ctx context.Context, explici
 			replace, paused = prepareIdlePackageHandoff(ctx, c, resume)
 		}
 	}
+	var restartErr error
 	if replace && s.pairs.Status().Job == "" {
 		// The replacement verifies the running agent and the saved peer before
 		// reconnecting. This is also needed if the retiring agent has faulted.
-		_ = syscall.Exec(packagedWorkspace, []string{packagedWorkspace, "--package-resume"}, os.Environ())
+		restartErr = syscall.Exec(packagedWorkspace, []string{packagedWorkspace, "--package-resume"}, os.Environ())
 	}
 	if paused {
 		resumeCtx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
 		defer cancel()
 		s.resumePackagePeer(resumeCtx)
 	}
-	return false
+	return false, restartErr
 }
 
 type packageSession interface {
@@ -236,17 +247,32 @@ func (s *WorkspaceService) followInstalledPackage() {
 		}
 		disk, err := os.Stat(packagedWorkspace)
 		if err == nil {
-			s.scheduledPackagePending.Store(!os.SameFile(running, disk))
-		}
-		if err == nil && !os.SameFile(running, disk) {
 			ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
-			// WAITING_SAFE is set by Update now while file work is active.
-			// Preserve its explicit handoff when the file maintenance gate clears.
-			s.restartPackagedWorkspace(ctx, s.packages.status.State == "WAITING_SAFE")
+			pending := s.packages.followReplacement(ctx, running, disk, s.restartPackagedWorkspace)
 			cancel()
+			s.scheduledPackagePending.Store(pending)
 		}
 		s.packages.mu.Unlock()
 	}
+}
+
+// The caller holds mu. A broken installed image can be retried by Update now
+// or superseded by a new package, without pausing input on every poll.
+func (p *packageUpdate) followReplacement(ctx context.Context, running, installed os.FileInfo, restart func(context.Context, bool) (bool, error)) bool {
+	if os.SameFile(running, installed) || p.failedRestart != nil && os.SameFile(p.failedRestart, installed) {
+		return false
+	}
+	// Preserve an explicit handoff deferred by the file maintenance gate.
+	if _, err := restart(ctx, p.status.State == "WAITING_SAFE"); err != nil {
+		p.recordRestartFailure(installed)
+		return false
+	}
+	return true
+}
+
+func (p *packageUpdate) recordRestartFailure(installed os.FileInfo) {
+	p.failedRestart = installed
+	p.status.State = "FAILED"
 }
 
 // This runs in the replacement app. Replacing a faulted agent is subject to the

@@ -4,12 +4,63 @@ package workspacehost
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 )
+
+func TestDeferredPackageRestartReportsFailureAndDoesNotPauseAgain(t *testing.T) {
+	dir := t.TempDir()
+	image := func(name string) os.FileInfo {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	running, installed := image("running"), image("installed")
+	p := packageUpdate{status: PackageUpdateSnapshot{State: "WAITING_SAFE", Generation: 603}}
+	if !p.followReplacement(t.Context(), running, installed, func(_ context.Context, explicit bool) (bool, error) {
+		if !explicit {
+			t.Fatal("file deferral lost the explicit request")
+		}
+		return true, nil
+	}) || p.status.State != "WAITING_SAFE" {
+		t.Fatal("file deferral was reported as a failure")
+	}
+	if p.followReplacement(t.Context(), running, installed, func(_ context.Context, explicit bool) (bool, error) {
+		if !explicit {
+			t.Fatal("restart was not the deferred explicit request")
+		}
+		return false, syscall.ENOEXEC
+	}) || p.status != (PackageUpdateSnapshot{State: "FAILED", Generation: 603}) {
+		t.Fatalf("failed restart left update queued: %+v", p.status)
+	}
+	if p.followReplacement(t.Context(), running, installed, func(context.Context, bool) (bool, error) {
+		t.Fatal("restarted the same failed package")
+		return false, nil
+	}) {
+		t.Fatal("the failed image is still waiting for restart")
+	}
+	if !p.followReplacement(t.Context(), running, image("replacement"), func(_ context.Context, explicit bool) (bool, error) {
+		if explicit {
+			t.Fatal("an old explicit request carried over to a new package")
+		}
+		return false, nil
+	}) {
+		t.Fatal("a different package could not attempt an automatic restart")
+	}
+}
 
 func TestPackageHandoffWaitsForASettledAgent(t *testing.T) {
 	for _, tc := range []struct {
