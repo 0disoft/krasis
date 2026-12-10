@@ -11,8 +11,9 @@ import (
 )
 
 type ClipboardShelfResult struct {
-	Code  string                   `json:"code"`
-	Items []clipboardshelf.Summary `json:"items,omitempty"`
+	Code                 string                   `json:"code"`
+	Items                []clipboardshelf.Summary `json:"items,omitempty"`
+	FavoritesUnavailable bool                     `json:"favoritesUnavailable,omitempty"`
 }
 
 func (s *WorkspaceService) openClipboardShelf(app *application.App) {
@@ -25,12 +26,16 @@ func (s *WorkspaceService) TakeClipboardShelfRequest() bool {
 }
 
 func (s *WorkspaceService) ClipboardShelfList(query string) ClipboardShelfResult {
-	items, err := clipboardshelf.List(s.base, query)
-	return ClipboardShelfResult{Code: shelfCode(err), Items: items}
+	result, err := clipboardshelf.List(s.base, query)
+	return ClipboardShelfResult{Code: shelfCode(err), Items: result.Items, FavoritesUnavailable: result.FavoritesUnavailable}
 }
 
 func (s *WorkspaceService) ClipboardShelfSave(draft clipboardshelf.Draft) string {
 	return shelfCode(clipboardshelf.Add(s.base, draft))
+}
+
+func (s *WorkspaceService) ClipboardShelfSetFavorite(id string, favorite bool) string {
+	return shelfCode(clipboardshelf.SetFavorite(s.base, id, favorite))
 }
 
 func (s *WorkspaceService) ClipboardShelfDelete(id string) string {

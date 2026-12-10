@@ -101,6 +101,12 @@ The agent owns this status for both manual and screen-edge switching. Local perm
 
 The authenticated workspace status v6 read adds an optional `inputSwitch` object. Earlier status versions, the existing switch command and peer wire format retain their shapes. The ordinary apply gate still rejects an update while a switch owns input or reserves the slot. File transfers keep their original recipients.
 
+## Local clipboard shelf
+
+Starting with g610, the tray opens the shelf with search focused. Favorites appear first in saved order and can be filtered independently. Press Down to browse matching items and Enter to copy the selected item, or the first match from the search field. The shelf works on one computer without pairing. Saving still requires an explicit action, and copying still uses the local desktop clipboard protection.
+
+A validated in-memory search index retains names, searchable text, and previews. It discards PNG data and is rebuilt when the shelf file changes. The existing version 1 shelf remains the source for copying. Favorite IDs are stored separately in the same private local directory. An unreadable favorites file leaves search and copy available, and older apps can keep reading and editing the original shelf.
+
 ## Core behavior
 
 ### Experimental Windows pre-sign-in connection

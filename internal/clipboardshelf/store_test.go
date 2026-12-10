@@ -32,7 +32,8 @@ func TestShelfStoresSearchesCopiesAndDeletesTextAndPNG(t *testing.T) {
 		query, title, kind string
 		value              Draft
 	}{{"NEEDLE", "Notes", "text", text}, {"diAGR", "Diagram", "png", picture}} {
-		got, err := List(base, tc.query)
+		result, err := List(base, tc.query)
+		got := result.Items
 		if err != nil || len(got) != 1 || got[0].Title != tc.title || got[0].Kind != tc.kind {
 			t.Fatal(got, err)
 		}
@@ -50,7 +51,8 @@ func TestShelfStoresSearchesCopiesAndDeletesTextAndPNG(t *testing.T) {
 			t.Fatal("deleted item read unexpectedly", err)
 		}
 	}
-	got, err := List(base, "")
+	result, err := List(base, "")
+	got := result.Items
 	if err != nil || len(got) != 0 {
 		t.Fatal(got, err)
 	}

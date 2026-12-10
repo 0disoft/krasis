@@ -207,11 +207,13 @@
   let shelfBridge = $state.raw();
   let shelfOpen = $state(false);
   async function openShelf() {
-    if (!shelfBridge || !shelfDlg || shelfDlg.open) return;
-    openDialog(shelfDlg);
-    shelfOpen = true;
-    await tick();
-    if (shelfDlg.open) focusFirstControl(shelfDlg);
+    if (!shelfBridge || !shelfDlg) return;
+    if (!shelfDlg.open) {
+      openDialog(shelfDlg);
+      shelfOpen = true;
+      await tick();
+    }
+    if (shelfDlg.open) shelfDlg.querySelector('[data-shelf-search]')?.focus();
   }
   let settingsOpen = $state(false);
   let inboundControl;
@@ -514,6 +516,7 @@
           save: draft => Call.ByName(name+'ClipboardShelfSave', draft),
           remove: id => Call.ByName(name+'ClipboardShelfDelete', id),
           copy: id => Call.ByName(name+'ClipboardShelfCopy', id),
+          setFavorite: (id, favorite) => Call.ByName(name+'ClipboardShelfSetFavorite', id, favorite),
           copyPlain: text => Call.ByName(name+'ClipboardShelfCopyPlainText', text),
         };
         async function openShelfFromTray() {

@@ -49,10 +49,11 @@ type item struct {
 }
 
 type Summary struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Kind    string `json:"kind"`
-	Preview string `json:"preview"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Kind     string `json:"kind"`
+	Preview  string `json:"preview"`
+	Favorite bool   `json:"favorite,omitempty"`
 }
 
 type document struct {
@@ -62,38 +63,6 @@ type document struct {
 
 // Only the single-instance desktop workspace owns this store.
 var gate sync.Mutex
-
-func List(base, query string) ([]Summary, error) {
-	if !utf8.ValidString(query) || utf8.RuneCountInString(query) > 128 {
-		return nil, ErrInvalid
-	}
-	query = strings.ToLower(strings.TrimSpace(query))
-	result := []Summary{}
-	err := withDocument(base, func(_ *securefs.Directory, doc *document) error {
-		for _, item := range doc.Items {
-			if query != "" && !strings.Contains(strings.ToLower(item.Title), query) &&
-				!strings.Contains(strings.ToLower(item.Text), query) {
-				continue
-			}
-			summary := Summary{ID: item.ID, Title: item.Title, Kind: "png"}
-			if item.Text != "" {
-				summary.Kind = "text"
-				summary.Preview = item.Text
-				for offset, count := 0, 0; offset < len(item.Text); count++ {
-					if count == 160 {
-						summary.Preview = item.Text[:offset] + "…"
-						break
-					}
-					_, size := utf8.DecodeRuneInString(item.Text[offset:])
-					offset += size
-				}
-			}
-			result = append(result, summary)
-		}
-		return nil
-	})
-	return result, err
-}
 
 func Add(base string, draft Draft) error {
 	draft.Title = strings.TrimSpace(draft.Title)
@@ -140,10 +109,23 @@ func Delete(base, id string) error {
 		}
 		doc.Items = slices.Delete(doc.Items, index, index+1)
 		if len(doc.Items) == 0 {
-			return dir.Remove(fileName)
+			if err := dir.Remove(fileName); err != nil {
+				return err
+			}
+			searchCache = shelfSearchCache{}
+			return nil
 		}
 		return write(dir, doc)
 	})
+}
+
+func validID(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
+	var raw [16]byte
+	_, err := hex.Decode(raw[:], []byte(id))
+	return err == nil
 }
 
 func ValidateText(text string) error {
@@ -195,22 +177,36 @@ func withDocument(base string, use func(*securefs.Directory, *document) error) e
 }
 
 func read(dir *securefs.Directory) (document, error) {
-	doc := document{Version: 1, Items: []item{}}
-	file, err := dir.Open(fileName)
-	if errors.Is(err, os.ErrNotExist) {
-		return doc, nil
-	}
-	if err != nil {
-		return doc, err
+	file, _, err := openDocument(dir)
+	if err != nil || file == nil {
+		return document{Version: 1, Items: []item{}}, err
 	}
 	defer file.Close()
+	return decodeDocument(file)
+}
+
+func openDocument(dir *securefs.Directory) (*os.File, os.FileInfo, error) {
+	file, err := dir.Open(fileName)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := peercredentials.ValidateSecurityFileHandle(file); err != nil {
-		return doc, err
+		file.Close()
+		return nil, nil, err
 	}
 	info, err := file.Stat()
 	if err != nil || info.Size() > maxFile {
-		return doc, ErrInvalid
+		file.Close()
+		return nil, nil, ErrInvalid
 	}
+	return file, info, nil
+}
+
+func decodeDocument(file *os.File) (document, error) {
+	doc := document{Version: 1, Items: []item{}}
 	// Keep corrupt files intact. Older clients must also reject newer versions.
 	dec := json.NewDecoder(io.LimitReader(file, maxFile+1))
 	dec.DisallowUnknownFields()
@@ -220,7 +216,7 @@ func read(dir *securefs.Directory) (document, error) {
 	}
 	seen := make(map[string]bool, len(doc.Items))
 	for _, item := range doc.Items {
-		if id, err := hex.DecodeString(item.ID); err != nil || len(id) != 16 || seen[item.ID] || validate(item.Draft) != nil {
+		if !validID(item.ID) || seen[item.ID] || validate(item.Draft) != nil {
 			return doc, ErrInvalid
 		}
 		seen[item.ID] = true
@@ -236,7 +232,11 @@ func write(dir *securefs.Directory, doc *document) error {
 	if len(data) > maxFile {
 		return ErrFull
 	}
-	return writePrivate(dir, fileName, data)
+	if err := writePrivate(dir, fileName, data); err != nil {
+		return err
+	}
+	searchCache = shelfSearchCache{}
+	return nil
 }
 
 func writePrivate(dir *securefs.Directory, dest string, data []byte) error {

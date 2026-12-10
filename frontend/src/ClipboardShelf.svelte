@@ -3,6 +3,8 @@
 
   let { bridge, t } = $props();
   let query = $state('');
+  let favoritesOnly = $state(false);
+  let favoritesUnavailable = $state(false);
   let title = $state('');
   let text = $state('');
   let png = $state('');
@@ -12,6 +14,9 @@
   let listError = $state('');
   let loading = $state(true);
   let busy = $state(false);
+  let searchInput = $state.raw();
+  let resultList = $state.raw();
+  const visibleItems = $derived(favoritesOnly ? items.filter(item => item.favorite) : items);
   let timer;
   let revision = 0;
   let active = true;
@@ -30,6 +35,8 @@
         return;
       }
       items = result.items ?? [];
+      favoritesUnavailable = result.favoritesUnavailable === true;
+      if (favoritesUnavailable) favoritesOnly = false;
     } catch {
       if (active && read === revision) listError = 'shelf_error_unavailable';
     } finally {
@@ -119,6 +126,39 @@
     await refresh();
   }
 
+  function copyResult(id) {
+    return act(() => bridge.copy(id), 'shelf_copied');
+  }
+
+  function resultKeys(event) {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        loading || listError || busy) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (event.repeat) return;
+      const id = event.currentTarget === searchInput ? visibleItems[0]?.id : event.currentTarget.dataset.shelfCopy;
+      if (id) void copyResult(id);
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const buttons = Array.from(resultList?.querySelectorAll('[data-shelf-copy]') ?? []);
+    const current = buttons.indexOf(event.currentTarget);
+    if (current === -1 && event.key === 'ArrowUp') return;
+    const next = buttons[current + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (next || current === 0 && event.key === 'ArrowUp') {
+      event.preventDefault();
+      (next ?? searchInput).focus();
+    }
+  }
+
+  async function favorite(item) {
+    const next = !item.favorite;
+    const message = next ? 'shelf_favorite_added' : 'shelf_favorite_removed';
+    if (!(await act(() => bridge.setFavorite(item.id, next), message))) return;
+    await refresh();
+    if (active) searchInput?.focus();
+  }
+
   async function remove(id) {
     if (await act(() => bridge.remove(id), 'shelf_deleted')) await refresh();
   }
@@ -126,56 +166,65 @@
 
 <div class="dlg-head"><h2 id="clipboard-shelf-title">{t('shelf_title')}</h2><p>{t('shelf_help')}</p></div>
 <div class="dlg-body shelf-body">
-  <form onsubmit={save}>
-    <div class="shelf-fields">
-      <label>{t('shelf_name')}<input bind:value={title} maxlength="80" disabled={busy} /></label>
-      {#if png}
-        <div class="shelf-attachment">
-          <span>{filename || t('shelf_image')}</span>
-          <button type="button" disabled={busy} onclick={() => { png = ''; filename = ''; }}>{t('shelf_remove_image')}</button>
-        </div>
-      {:else}
-        <label>{t('shelf_content')}<textarea bind:value={text} onpaste={paste} rows="3" maxlength="65536" disabled={busy} placeholder={t('shelf_paste')}></textarea></label>
-        <label class="shelf-file">{t('shelf_choose_png')}
-          <input type="file" accept="image/png" disabled={busy} onchange={event => {
-            const input = event.currentTarget;
-            if (input.files?.length) void loadPNG(input.files[0]);
-            input.value = '';
-          }} />
-        </label>
-      {/if}
-    </div>
-    <div class="shelf-actions">
-      <button class="primary" disabled={busy || (!png && !text.trim())}>{t('shelf_save')}</button>
-      {#if !png}<button type="button" disabled={busy || !text.trim()} onclick={() => act(() => bridge.copyPlain(text), 'shelf_copied')}>{t('shelf_copy_plain')}</button>{/if}
-    </div>
-  </form>
-  <p class="shelf-notice" role="status">{notice ? t(notice) : ''}</p>
   <section aria-label={t('shelf_saved_items')}>
-    <label class="shelf-search">{t('shelf_search')}
-      <input type="search" bind:value={query} oninput={searchChanged} maxlength="128" />
-    </label>
+    <div class="shelf-search-row">
+      <label class="shelf-search">{t('shelf_search')}
+        <input data-shelf-search type="search" bind:this={searchInput} bind:value={query} oninput={searchChanged} onkeydown={resultKeys} maxlength="128" />
+      </label>
+      <button type="button" class="shelf-favorites" aria-pressed={favoritesOnly} disabled={favoritesUnavailable} onclick={() => { favoritesOnly = !favoritesOnly; }}>{t('shelf_favorites')}</button>
+    </div>
+    <p class="shelf-hint">{t('shelf_copy_shortcut')}</p>
+    {#if favoritesUnavailable}<p role="status">{t('shelf_favorites_unavailable')}</p>{/if}
     {#if listError}
       <p role="status">{t(listError)}</p>
       <button onclick={refresh}>{t('shelf_retry')}</button>
     {:else if loading}<p role="status">{t('shelf_loading')}</p>
-    {:else if items.length === 0}<p>{t(query.trim() ? 'shelf_no_matches' : 'shelf_empty')}</p>
+    {:else if visibleItems.length === 0}<p>{t(query.trim() ? 'shelf_no_matches' : favoritesOnly ? 'shelf_no_favorites' : 'shelf_empty')}</p>
     {:else}
-      <ul class="shelf-items">
-        {#each items as item (item.id)}
+      <ul class="shelf-items" bind:this={resultList}>
+        {#each visibleItems as item (item.id)}
           {@const name = item.title || (item.kind === 'png' ? t('shelf_image') : item.preview)}
           <li>
             <div class="shelf-item-summary">
               <strong>{name}</strong>
               {#if item.title}<span>{item.kind === 'png' ? t('shelf_image') : item.preview}</span>{/if}
             </div>
-            <button disabled={busy} aria-label={t('shelf_copy') + ' · ' + name} onclick={() => act(() => bridge.copy(item.id), 'shelf_copied')}>{t('shelf_copy')}</button>
-            <button disabled={busy} aria-label={t('shelf_delete') + ' · ' + name} onclick={() => remove(item.id)}>{t('shelf_delete')}</button>
+            <button type="button" class="shelf-star" aria-pressed={!!item.favorite} title={t('shelf_favorite')} aria-label={t('shelf_favorite') + ' · ' + name} disabled={busy || favoritesUnavailable} onclick={() => favorite(item)}>{item.favorite ? '★' : '☆'}</button>
+            <button type="button" data-shelf-copy={item.id} aria-disabled={busy} aria-label={t('shelf_copy') + ' · ' + name} onkeydown={resultKeys} onclick={() => copyResult(item.id)}>{t('shelf_copy')}</button>
+            <button type="button" disabled={busy} aria-label={t('shelf_delete') + ' · ' + name} onclick={() => remove(item.id)}>{t('shelf_delete')}</button>
           </li>
         {/each}
       </ul>
     {/if}
   </section>
+  <p class="shelf-notice" role="status">{notice ? t(notice) : ''}</p>
+  <details class="shelf-add">
+    <summary>{t('shelf_add_item')}</summary>
+    <form onsubmit={save}>
+      <div class="shelf-fields">
+        <label>{t('shelf_name')}<input bind:value={title} maxlength="80" disabled={busy} /></label>
+        {#if png}
+          <div class="shelf-attachment">
+            <span>{filename || t('shelf_image')}</span>
+            <button type="button" disabled={busy} onclick={() => { png = ''; filename = ''; }}>{t('shelf_remove_image')}</button>
+          </div>
+        {:else}
+          <label>{t('shelf_content')}<textarea bind:value={text} onpaste={paste} rows="3" maxlength="65536" disabled={busy} placeholder={t('shelf_paste')}></textarea></label>
+          <label class="shelf-file">{t('shelf_choose_png')}
+            <input type="file" accept="image/png" disabled={busy} onchange={event => {
+              const input = event.currentTarget;
+              if (input.files?.length) void loadPNG(input.files[0]);
+              input.value = '';
+            }} />
+          </label>
+        {/if}
+      </div>
+      <div class="shelf-actions">
+        <button class="primary" disabled={busy || (!png && !text.trim())}>{t('shelf_save')}</button>
+        {#if !png}<button type="button" disabled={busy || !text.trim()} onclick={() => act(() => bridge.copyPlain(text), 'shelf_copied')}>{t('shelf_copy_plain')}</button>{/if}
+      </div>
+    </form>
+  </details>
 </div>
 
 <style>
@@ -186,8 +235,14 @@
   input[type="file"] { max-width: 100%; color: inherit; font: inherit; }
   .shelf-actions, .shelf-attachment { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .shelf-notice { min-height: 1.5em; margin: 7px 0; font-size: .9em; }
-  section { border-top: 1px solid var(--line, #454a55); padding-bottom: 3px; }
-  .shelf-search { display: grid; gap: 6px; }
+  .shelf-search-row { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+  .shelf-search { display: grid; flex: 1 1 15rem; min-width: 0; gap: 6px; }
+  .shelf-hint { margin: 6px 0; opacity: .75; font-size: .85em; }
+  .shelf-add { border-top: 1px solid var(--line, #454a55); padding-top: 8px; }
+  .shelf-add summary { cursor: pointer; }
+  .shelf-add form { margin-top: 12px; }
+  .shelf-star { min-width: 36px; font-size: 1.15em; }
+  [aria-pressed="true"] { border-color: var(--accent, #a997d9); color: var(--accent, #cdb7ff); }
   .shelf-items { margin: 0; padding: 0; list-style: none; }
   li { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line, #454a55); }
   .shelf-item-summary { flex: 1; min-width: 0; }

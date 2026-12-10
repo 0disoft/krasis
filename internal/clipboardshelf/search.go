@@ -1,0 +1,113 @@
+//go:build linux || windows
+
+package clipboardshelf
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/0disoft/krasis/internal/productidentity"
+	"github.com/0disoft/krasis/internal/securefs"
+)
+
+type searchEntry struct {
+	summary           Summary
+	titleKey, textKey string
+}
+
+type shelfSearchCache struct {
+	base    string
+	file    os.FileInfo
+	entries []searchEntry
+}
+
+// Protected by gate. Keep at most one validated shelf and never retain PNGs.
+var searchCache shelfSearchCache
+
+type SearchResult struct {
+	Items                []Summary
+	FavoritesUnavailable bool
+}
+
+func List(base, query string) (SearchResult, error) {
+	if !utf8.ValidString(query) || utf8.RuneCountInString(query) > 128 {
+		return SearchResult{}, ErrInvalid
+	}
+	query = strings.ToLower(strings.TrimSpace(query))
+	gate.Lock()
+	defer gate.Unlock()
+	dir, err := productidentity.PrepareLaunch(base)
+	if err != nil {
+		return SearchResult{}, err
+	}
+	defer dir.Close()
+	entries, err := searchEntries(base, dir)
+	if err != nil {
+		return SearchResult{}, err
+	}
+	favorites, err := readFavorites(dir)
+	result := SearchResult{Items: make([]Summary, 0, len(entries)), FavoritesUnavailable: err != nil}
+	for _, entry := range entries {
+		if query != "" && !strings.Contains(entry.titleKey, query) && !strings.Contains(entry.textKey, query) {
+			continue
+		}
+		summary := entry.summary
+		summary.Favorite = favorites[summary.ID]
+		result.Items = append(result.Items, summary)
+	}
+	slices.SortStableFunc(result.Items, func(a, b Summary) int {
+		switch {
+		case a.Favorite == b.Favorite:
+			return 0
+		case a.Favorite:
+			return -1
+		default:
+			return 1
+		}
+	})
+	return result, nil
+}
+
+func searchEntries(base string, dir *securefs.Directory) ([]searchEntry, error) {
+	file, info, err := openDocument(dir)
+	if err != nil || file == nil {
+		searchCache = shelfSearchCache{}
+		return nil, err
+	}
+	defer file.Close()
+	if searchCache.base == base && sameShelfFile(searchCache.file, info) {
+		return searchCache.entries, nil
+	}
+	searchCache = shelfSearchCache{}
+	doc, err := decodeDocument(file)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]searchEntry, 0, len(doc.Items))
+	for _, item := range doc.Items {
+		summary := Summary{ID: item.ID, Title: item.Title, Kind: "png"}
+		if item.Text != "" {
+			summary.Kind = "text"
+			summary.Preview = item.Text
+			for offset, count := 0, 0; offset < len(item.Text); count++ {
+				if count == 160 {
+					summary.Preview = item.Text[:offset] + "…"
+					break
+				}
+				_, size := utf8.DecodeRuneInString(item.Text[offset:])
+				offset += size
+			}
+		}
+		entries = append(entries, searchEntry{summary: summary, titleKey: strings.ToLower(item.Title), textKey: strings.ToLower(item.Text)})
+	}
+	if after, err := file.Stat(); err == nil && sameShelfFile(info, after) {
+		searchCache = shelfSearchCache{base: base, file: info, entries: entries}
+	}
+	return entries, nil
+}
+
+func sameShelfFile(a, b os.FileInfo) bool {
+	return a != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
