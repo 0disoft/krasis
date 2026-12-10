@@ -4,7 +4,7 @@
   import { emptyUpdateSettings, emptyUpdateTransfer, transferActive } from './update-settings-bridge.js';
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
-  let { ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale } = $props();
+  let { ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale, progress = '' } = $props();
   let selected = $state('');
   let value = $state(emptyUpdateSettings());
   let busy = $state(false);
@@ -110,10 +110,11 @@
       <div class="upd-card"><strong>{t('upd_local_version')}</strong>{current.localGeneration ? `g${current.localGeneration}` : t('upd_version_unknown')}{#if current.appGeneration && current.appGeneration !== current.localGeneration}<small>{t('upd_app_version')} g{current.appGeneration}</small>{/if}</div>
       <div class="upd-card"><strong>{t('upd_peer_version')}</strong>{current.peerGeneration ? `g${current.peerGeneration}` : t('upd_version_unknown')}</div>
     </div>
+    {#if progress && !ubuntu}<p role="status">{progress}</p>{/if}
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     {#if ubuntu}
       <p>{locale === 'ko' ? 'Ubuntu 앱은 APT 자동 업데이트로, Windows 앱은 Windows의 Krasis 업데이트로 받습니다.' : 'Ubuntu updates through APT. Windows updates through its Krasis app.'}</p>
-      <PackageUpdate {locale} />
+      <PackageUpdate {locale} {progress} />
     {:else if peerUsesAPT}
       <p role="status">{t('upd_peer_apt')}</p>
     {:else}

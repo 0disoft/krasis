@@ -17,6 +17,7 @@
   import WindowTitlebar from './WindowTitlebar.svelte';
   import monitor from './assets/monitor.png';
   import { createBridge } from './bridge.js';
+  import { workspaceUpdateNotice, workspaceUpdatePhase } from './update-progress.js';
   import { createClipboardBridge, clipboardAccessNeedsApproval, clipboardTransferLabelKey } from './clipboard-bridge.js';
   import { createPairingBridge } from './pairing-bridge.js';
   import { createLayoutBridge } from './layout-bridge.js';
@@ -287,6 +288,10 @@
   const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
   const canRetryPermission = $derived(linux && snapshot.inputPermissionExpired && !!selectedPeer && selectedPeer.alias === snapshot.peerAlias);
   const progressNotice = $derived(workspaceConnectionNotice(snapshot, inputDisplay, canRetryPermission, !!selectedPeer));
+  const updatePhase = $derived(workspaceUpdatePhase(snapshot));
+  const updateNotice = $derived(workspaceUpdateNotice(snapshot) ? progressNotice : '');
+  const localizedUpdateNotice = $derived(updateNotice ? t(updateNotice).replace('{device}', () => inputDisplay.platform || peerName) : '');
+  const connectionBadge = $derived(workspaceConnectionBadge(snapshot, inputDisplay, canRetryPermission));
   const savedOverlap = $derived(shownEdge && validOverlap(layout.overlap) ? layout.overlap : null);
   const placementNotice = $derived(overlapNotice(shownEdge, savedOverlap, selectedPeer) || workspacePlacementNotice(shownEdge, selectedPeer));
   const connectionNotice = $derived(snapshot.state !== 'CONNECTED' && placementNotice &&
@@ -558,7 +563,7 @@
       {#if snapshot.peers.length}<button class="add-device" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('addDevice')}</button>{/if}
     </div>
     <div class="connection-controls">
-    <span class="connection" class:fault={snapshot.state !== 'CONNECTED' || ['INSTALLING','RESTARTING'].includes(snapshot.updateStage)} role="status" aria-atomic="true"><span class="status-dot"></span>{t(workspaceConnectionBadge(snapshot, inputDisplay, canRetryPermission))}</span>
+    <span class="connection" class:fault={connectionBadge !== 'CONNECTED'} role="status" aria-atomic="true"><span class="status-dot"></span>{t(connectionBadge)}</span>
     <button class="icon-button" aria-label={t('refresh')} title={t('refresh')} disabled={busy || !bridge} onclick={() => run('recheck')}><Icon name="arrows-clockwise" size={18} /></button>
     {#if snapshot.state === 'LOCAL'}
       <button class="primary" disabled={busy || !selectedPeer || !!pairing.job || !!placementNotice} onclick={() => run('connect')}>{t(canRetryPermission ? 'input_permission_retry' : 'connect')}</button>
@@ -584,7 +589,9 @@
   {/if}
   {#if snapshot.boundaryBlocked}<p class="placement-hint" role="status">{t(`boundary_${snapshot.boundaryBlocked}`)}</p>{/if}
   {#if !['ok','checking'].includes(appSettingsCode)}<p class="fault-banner" role="alert">{t(['startup_failed','start_menu_failed','recovery_failed','save_failed','rollback_failed'].includes(appSettingsCode) ? `settings_${appSettingsCode}` : 'settings_failed')} <button onclick={() => openDialog(settingsDlg)}>{t('settings')}</button></p>{/if}
-  {#if ['CHECKING','AVAILABLE','DOWNLOADING','READY','FAILED','INSTALL_FAILED','CANCELLED'].includes(releaseState) && snapshot.updateStage !== 'WAITING_SAFE_APPLY'}<p class="release-notice" role="status">{appReleaseNotice(releaseState, releasePreferences, locale, readyReleaseGeneration)}</p>{/if}
+  {#if releaseState === 'AVAILABLE' ||
+    (releaseState === 'READY' && (updatePhase !== 'WAITING_SAFE_APPLY' || releasePreferences.autoUpdate !== true)) ||
+    ((!snapshot.updatePhase || readyReleaseGeneration > 0) && ['CHECKING','DOWNLOADING','FAILED','INSTALL_FAILED','CANCELLED'].includes(releaseState))}<p class="release-notice" role="status">{appReleaseNotice(releaseState, releasePreferences, locale, readyReleaseGeneration)}</p>{/if}
   <section class="canvas workspace-canvas" aria-label={t('devices')}>
     {#if connectionNotice}
       <p class="input-permission" class:connection-progress={!inputDisplay.permission && !canRetryPermission} role="status">
@@ -706,7 +713,7 @@
 </dialog>
 <dialog bind:this={updatesDlg} aria-labelledby="update-settings-title" onclose={() => { updatesOpen = false; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if updatesOpen}<UpdateSettings ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} />{/if}
+  {#if updatesOpen}<UpdateSettings ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
   <div class="dlg-foot"><button class="primary" onclick={() => updatesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={restoreDialogFocus}>

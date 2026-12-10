@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { workspaceUpdateNotice } from './update-progress.js';
 import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceInputDisplay, workspacePlacementNotice } from './workspace-input.js';
 
 const ready = inputState => ({ state: 'CONNECTED', inputState });
@@ -108,4 +109,25 @@ test('update notices separate deferred install, new agent verification and saved
   ]) assert.equal(workspaceConnectionNotice(snapshot, display, false, true), expected);
   assert.equal(workspaceConnectionBadge({ ...connected, updateStage: 'WAITING_SAFE_APPLY' }, display, false), 'CONNECTED');
   assert.equal(workspaceConnectionNotice({ ...waiting, updateOutcome: 'OUTCOME_UNKNOWN' }, { permission: 'peer-expired' }, false, true), 'input_permission_peer_retry_help');
+});
+
+test('shared update progress distinguishes an installation, permission and reconnect outcome', () => {
+  for (const [phase, state, notice, badge] of [
+    ['CHECKING', 'CONNECTED', 'workspace_update_checking', 'CONNECTED'],
+    ['INSTALLING', 'CONNECTED', 'workspace_update_installing', 'workspace_updating'],
+    ['VERIFYING_AGENT', 'RECONNECTING', 'workspace_update_verifying_agent', 'RECONNECTING'],
+    ['WAITING_PERMISSION_LOCAL', 'CONNECTING', 'input_permission_local', 'input_permission_waiting'],
+    ['WAITING_PERMISSION_PEER', 'RECONNECTING', 'input_permission_peer', 'input_permission_waiting'],
+    ['PERMISSION_EXPIRED_PEER', 'RECONNECTING', 'workspace_update_peer_permission_expired', 'input_permission_expired'],
+    ['RECONNECTING', 'RECONNECTING', 'workspace_update_reconnecting', 'RECONNECTING'],
+    ['PERMISSION_EXPIRED_PEER', 'CONNECTED', '', 'CONNECTED'],
+    ['RECONNECTED', 'CONNECTED', 'workspace_update_reconnected', 'CONNECTED'],
+  ]) {
+    const snapshot = { state, updatePhase: phase, updateOutcome: 'OUTCOME_UNKNOWN' };
+    assert.equal(workspaceUpdateNotice(snapshot), notice, phase);
+    assert.equal(workspaceConnectionNotice(snapshot, {}, false, true), notice, phase);
+    assert.equal(workspaceConnectionBadge(snapshot, {}, false), badge, phase);
+  }
+  const installing = { state: 'CONNECTING', updatePhase: 'INSTALLING' };
+  assert.equal(workspaceConnectionNotice(installing, { permission: 'local' }, false, true), 'input_permission_local');
 });

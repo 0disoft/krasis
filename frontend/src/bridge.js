@@ -1,4 +1,5 @@
 import { parseEdgeProfile } from './edge-overlap.js';
+import { validUpdatePhase } from './update-progress.js';
 
 const updateOutcomes = new Set([
   'VERIFYING_AGENT', 'AGENT_UNVERIFIED', 'NO_SAVED_CONNECTION', 'RECONNECTING', 'RECONNECTED',
@@ -41,6 +42,7 @@ export function createBridge(binding) {
         code: value.code, notice: value.notice,
         updateStage: ['INSTALLING','RESTARTING','WAITING_SAFE_APPLY','WAITING_SAFE_RESTART'].includes(value.updateStage) ? value.updateStage : '',
         updateOutcome: updateOutcomes.has(value.updateOutcome) ? value.updateOutcome : '',
+        ...(validUpdatePhase(value.updatePhase) ? { updatePhase: value.updatePhase } : {}),
 		inputPermissionExpired: value.state === 'LOCAL' && value.stopReason === 'input_permission_expired',
 		resumeState: ['SAVED','FAILED'].includes(value.resumeState) ? value.resumeState : 'UNKNOWN',
 		inputRefreshCode: value.inputRefreshCode === undefined ? '' : refreshCodes.has(value.inputRefreshCode) ? value.inputRefreshCode : 'unknown',

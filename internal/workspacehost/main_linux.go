@@ -46,20 +46,24 @@ func (s *WorkspaceService) live() bool         { return s.raw != nil && s.pairs 
 func (s *WorkspaceService) WindowVersion() int { return localapi.AgentGeneration }
 func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot {
 	v := s.raw.Refresh()
-	switch s.PackageUpdateStatus().State {
-	case "INSTALLING":
-		v.UpdateStage = "INSTALLING"
-	case "RESTARTING":
-		v.UpdateStage = "RESTARTING"
-	}
 	if v.State == "UNKNOWN" && s.waitingForDesktop.Load() {
 		v.Code = "desktop_recovery_waiting"
 	}
-	if v.UpdateStage == "" && s.scheduledPackagePending.Load() {
+	v = s.updateObservation.Project(s.ctx, s.open, v, time.Now())
+	return s.withPackageProgress(v)
+}
+
+func (s *WorkspaceService) withPackageProgress(v productpanel.BridgeSnapshot) productpanel.BridgeSnapshot {
+	packageState := s.PackageUpdateStatus().State
+	switch {
+	case packageState == "INSTALLING" || packageState == "RESTARTING":
+		v.UpdateStage = packageState
+	case packageState == "WAITING_SAFE" || s.scheduledPackagePending.Load():
 		v.UpdateStage = "WAITING_SAFE_RESTART"
 	}
-	return s.updateObservation.Project(s.ctx, s.open, v, time.Now())
+	return v.WithUpdatePhase(packageState)
 }
+
 func (s *WorkspaceService) RefreshNow() productpanel.BridgeSnapshot { return s.Refresh() }
 func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
 	if err := launcher.EnsureAgent(s.ctx, s.base, s.self); err != nil {
@@ -68,10 +72,11 @@ func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
 	return s.Refresh()
 }
 func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot {
-	return s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
+	v := s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
 		s.updateObservation.Supersede()
 		return s.raw.Disconnect()
 	})
+	return s.withPackageProgress(v)
 }
 func (s *WorkspaceService) Connect(alias, fp string) productpanel.BridgeSnapshot {
 	v := s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
@@ -81,7 +86,7 @@ func (s *WorkspaceService) Connect(alias, fp string) productpanel.BridgeSnapshot
 	if v.Code == "ok" {
 		s.requestPeerConnection(fp)
 	}
-	return v
+	return s.withPackageProgress(v)
 }
 func (s *WorkspaceService) SetInboundControl(fp string, allow bool) bool {
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)

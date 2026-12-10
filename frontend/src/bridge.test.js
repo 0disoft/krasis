@@ -206,3 +206,15 @@ test('update install stage and replacement outcome are independent and optional'
     assert.equal(result.updateOutcome, expectedOutcome);
   }
 });
+
+test('the native bridge accepts only known optional update phases', async () => {
+  for (const updatePhase of ['RESTARTING', 'PERMISSION_EXPIRED_PEER', undefined, 'private path', ['RESTARTING']]) {
+    const bridge = createBridge({
+      Refresh: () => ({ ...snapshot('LOCAL'), updatePhase, updateOutcome: 'RECONNECTING' }),
+      Connect() {}, Disconnect() {},
+    });
+    const value = await bridge.refresh();
+    assert.equal(value.updatePhase, ['RESTARTING', 'PERMISSION_EXPIRED_PEER'].includes(updatePhase) ? updatePhase : undefined);
+    assert.equal(value.updateOutcome, 'RECONNECTING');
+  }
+});

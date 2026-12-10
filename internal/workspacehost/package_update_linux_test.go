@@ -12,6 +12,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/productpanel"
 )
 
 func TestDeferredPackageRestartReportsFailureAndDoesNotPauseAgain(t *testing.T) {
@@ -194,5 +195,24 @@ func TestBackgroundPackageHandoffNeedsIdleProofAndSavedPair(t *testing.T) {
 				t.Fatalf("unexpected result replace=%v paused=%v peer requested=%v", replace, paused, c.peer != "")
 			}
 		})
+	}
+}
+
+func TestPackageProgressKeepsScheduledReplacementVisible(t *testing.T) {
+	s := WorkspaceService{self: packagedWorkspace}
+	if s.PackageUpdateStatus().State == "UNAVAILABLE" {
+		t.Skip("APT updates are available only for the amd64 desktop package")
+	}
+	s.packages.status = PackageUpdateSnapshot{State: "FAILED"}
+	// The explicit attempt may end without replacing the running app while
+	// the APT watcher still owns the installed package's next safe restart.
+	s.scheduledPackagePending.Store(true)
+	view := productpanel.BridgeSnapshot{State: "CONNECTED"}
+	if got := s.withPackageProgress(view); got.UpdatePhase != "WAITING_SAFE_RESTART" || got.State != "CONNECTED" {
+		t.Fatalf("scheduled replacement = %+v", got)
+	}
+	s.scheduledPackagePending.Store(false)
+	if got := s.withPackageProgress(view); got.UpdatePhase != "FAILED" || got.UpdateStage != "" {
+		t.Fatalf("failed replacement = %+v", got)
 	}
 }

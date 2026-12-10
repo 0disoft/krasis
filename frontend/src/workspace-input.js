@@ -1,3 +1,5 @@
+import { workspaceUpdateNotice, workspaceUpdatePhase } from './update-progress.js';
+
 const readyStates = new Set(['SEND_ONLY', 'SEND_RECEIVE']);
 const opposite = { LEFT: 'RIGHT', RIGHT: 'LEFT', TOP: 'BOTTOM', BOTTOM: 'TOP' };
 const indicators = { LEFT:'left', RIGHT:'right', TOP:'up', BOTTOM:'down' };
@@ -44,7 +46,10 @@ export function workspaceConnectionBadge(snapshot, input, canRetryPermission) {
   if (input.permission === 'local') return 'input_permission_waiting';
   if (canRetryPermission || input.permission === 'peer-expired') return 'input_permission_expired';
   if (input.permission === 'peer') return 'input_permission_waiting';
-  if (snapshot.updateStage === 'INSTALLING' || snapshot.updateStage === 'RESTARTING') return 'workspace_updating';
+  const phase = workspaceUpdatePhase(snapshot);
+  if (['INSTALLING', 'RESTARTING'].includes(phase)) return 'workspace_updating';
+  if (['WAITING_PERMISSION_LOCAL', 'WAITING_PERMISSION_PEER'].includes(phase)) return 'input_permission_waiting';
+  if (['PERMISSION_EXPIRED', 'PERMISSION_EXPIRED_PEER'].includes(phase)) return 'input_permission_expired';
   return snapshot.state;
 }
 
@@ -53,24 +58,8 @@ export function workspaceConnectionNotice(snapshot, input, canRetryPermission, h
   if (canRetryPermission) return 'input_permission_retry_help';
   if (input.permission === 'peer-expired') return 'input_permission_peer_retry_help';
   if (input.permission === 'peer') return 'input_permission_peer';
-  if (snapshot.updateStage === 'INSTALLING') return 'workspace_update_installing';
-  if (snapshot.updateStage === 'RESTARTING') return 'workspace_update_restarting';
-  if (snapshot.updateStage === 'WAITING_SAFE_APPLY') return 'workspace_update_waiting_apply';
-  if (snapshot.updateStage === 'WAITING_SAFE_RESTART') return 'workspace_update_waiting_restart';
-  if (snapshot.code === 'desktop_recovery_waiting') return 'desktop_recovery_waiting';
-  switch (snapshot.updateOutcome) {
-    case 'VERIFYING_AGENT': return 'workspace_update_verifying_agent';
-    case 'AGENT_UNVERIFIED': return 'workspace_update_agent_unverified';
-    case 'NO_SAVED_CONNECTION': return 'workspace_update_no_saved';
-    case 'RECONNECTING': return 'workspace_update_reconnecting';
-    case 'WAITING_PERMISSION_LOCAL': return 'input_permission_local';
-    case 'WAITING_PERMISSION_PEER': return 'input_permission_peer';
-    case 'PERMISSION_EXPIRED': return 'input_permission_retry_help';
-    case 'PERMISSION_EXPIRED_PEER': return 'workspace_update_peer_permission_expired';
-    case 'RECONNECTED': return 'workspace_update_reconnected';
-    case 'OUTCOME_UNKNOWN': return 'workspace_update_unconfirmed';
-    case 'NOT_RESUMED': return 'workspace_update_not_resumed';
-  }
+  const updateNotice = workspaceUpdateNotice(snapshot);
+  if (updateNotice) return updateNotice;
   if (hasPeer && (snapshot.state === 'CONNECTING' || snapshot.state === 'RECONNECTING')) return 'workspace_peer_waiting';
   return '';
 }

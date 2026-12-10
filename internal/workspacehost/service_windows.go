@@ -176,18 +176,22 @@ func (s *WorkspaceService) startJob(run func()) bool {
 }
 func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot {
 	if s.managed != nil {
-		value := s.withInputSetup(s.managed.Refresh())
-		release := s.ReleaseStatus()
-		switch {
-		case release.State == "APPLYING":
-			value.UpdateStage = "INSTALLING"
-		case release.State == "READY" && release.ReadyGeneration > 0 &&
-			(value.State == "CONNECTED" || value.State == "CONNECTING" || value.State == "RECONNECTING"):
-			value.UpdateStage = "WAITING_SAFE_APPLY"
-		}
-		return value
+		return s.withReleaseProgress(s.managed.Refresh())
 	}
 	return s.withInputSetup(s.raw.Refresh())
+}
+
+func (s *WorkspaceService) withReleaseProgress(value productpanel.BridgeSnapshot) productpanel.BridgeSnapshot {
+	value = s.withInputSetup(value)
+	release := s.ReleaseStatus()
+	switch {
+	case release.State == "APPLYING":
+		value.UpdateStage = "INSTALLING"
+	case release.State == "READY" && release.ReadyGeneration > 0 &&
+		(value.State == "CONNECTED" || value.State == "CONNECTING" || value.State == "RECONNECTING"):
+		value.UpdateStage = "WAITING_SAFE_APPLY"
+	}
+	return value.WithUpdatePhase(release.State)
 }
 
 // The manual button requests fresh installation health; ordinary renderer
@@ -214,19 +218,17 @@ func (s *WorkspaceService) InputRefresh() productpanel.BridgeSnapshot {
 	if s.managed == nil || s.inputRefresh == nil {
 		return s.Refresh()
 	}
-	return s.withInputSetup(s.managed.RefreshProtectedInput(s.inputRefresh))
+	return s.withReleaseProgress(s.managed.RefreshProtectedInput(s.inputRefresh))
 }
 func (s *WorkspaceService) Connect(alias, fingerprint string) productpanel.BridgeSnapshot {
 	if s.managed != nil {
-		value := s.withInputSetup(s.managed.Connect(alias, fingerprint))
-		return value
+		return s.withReleaseProgress(s.managed.Connect(alias, fingerprint))
 	}
-	value := s.withInputSetup(s.raw.Connect(alias, fingerprint))
-	return value
+	return s.withInputSetup(s.raw.Connect(alias, fingerprint))
 }
 func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot {
 	if s.managed != nil {
-		return s.withInputSetup(s.managed.Disconnect())
+		return s.withReleaseProgress(s.managed.Disconnect())
 	}
 	return s.withInputSetup(s.raw.Disconnect())
 }
@@ -238,7 +240,7 @@ func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
 		}
 	}
 	if s.managed != nil {
-		return s.withInputSetup(s.managed.Restart())
+		return s.withReleaseProgress(s.managed.Restart())
 	}
 	return s.withInputSetup(s.raw.Refresh())
 }

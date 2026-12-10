@@ -71,6 +71,10 @@ Only one chunk is in flight per direction per agent, paced to at most 4 MiB/s pe
 
 A pre-sign-in connection owned by a service and Winlogon input are wired from `internal/inputworker/login_runtime_windows.go` through `loginagent.RunConnection`. This experiment is separate from the MVP's sign-in startup. Supported behavior across reboot, lock, sign-in, post-sign-in ownership handoff, and grant revocation has not been verified. The code path alone does not establish physical device support. Extend the support boundary only after verification. See [ADR 0069](../adr/0069-pre-login-connection-owner.md).
 
+### Desktop update progress
+
+In g603, the workspace and Device updates show shared progress for APT and Windows app updates. It distinguishes safe deferral, installation, restart, new-agent verification, local or peer permission, and reconnection to the saved device. The optional desktop snapshot field `updatePhase` carries this view. Existing fields, peer protocols, and stored pairing remain compatible. A restart or permission timeout alone does not count as a completed reconnect.
+
 ### Development build updates from a paired device
 
 - The update dialog prioritizes both versions, update eligibility, and transfer progress. Build identifiers and receive permission settings belong in collapsed details. Explain blocking states in the default view. Do not repeat a healthy Protected Input installation status here.

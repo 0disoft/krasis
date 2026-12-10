@@ -25,6 +25,7 @@ type BridgeSnapshot struct {
 	BoundaryBlocked  string       `json:"boundaryBlocked,omitempty"`
 	UpdateOutcome    string       `json:"updateOutcome,omitempty"`
 	UpdateStage      string       `json:"updateStage,omitempty"`
+	UpdatePhase      string       `json:"updatePhase,omitempty"`
 	InputState       string       `json:"inputState,omitempty"`
 	InputSetup       string       `json:"inputSetup,omitempty"`
 	InputBackend     string       `json:"inputBackend"`

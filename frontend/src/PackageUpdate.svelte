@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { nativeText } from './native-i18n.js';
 
-  let { locale } = $props();
+  let { locale, progress = '' } = $props();
   let snapshot = $state({ state: 'IDLE', generation: 0 });
   let call = $state.raw();
   let requesting = $state(false);
@@ -48,6 +48,8 @@
 </script>
 <div class="package-update">
   <button type="button" disabled={!call || requesting || ['CHECKING','INSTALLING','RESTARTING','WAITING_SAFE','UNAVAILABLE'].includes(snapshot.state)} onclick={update}>{t('upd_install_now')}</button>
-  {#if snapshot.state !== 'IDLE'}<span role="status">{t('upd_apt_' + snapshot.state)}{#if snapshot.generation > 0} · g{snapshot.generation}{/if}</span>{/if}
+  {#if progress || snapshot.state !== 'IDLE'}
+    <span role="status">{progress || t('upd_apt_' + snapshot.state)}{#if snapshot.generation > 0 && (!progress || ['INSTALLING','RESTARTING','WAITING_SAFE'].includes(snapshot.state))} · g{snapshot.generation}{/if}</span>
+  {/if}
 </div>
 <style>.package-update{display:flex;align-items:center;flex-wrap:wrap;gap:10px}</style>
