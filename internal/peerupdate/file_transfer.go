@@ -93,6 +93,7 @@ type deviceFiles struct {
 	in                              map[string]*fileJob
 	history                         receivedHistory
 	resumeReady                     bool
+	pendingReceiveCompletion        *FileTransferJob
 	maintenance                     atomic.Bool
 	sendingChunk, receivingChunk    bool
 	nextSendChunk, nextReceiveChunk time.Time
@@ -127,18 +128,46 @@ func (f *deviceFiles) finishIncoming(j *fileJob, state string) {
 	result := j.FileTransferJob
 	result.State = state
 	f.history.record(result)
-	if j.checkpoint && (state != fileDone || !f.history.unsaved && !f.history.blocked) {
+	switch {
+	case j.checkpoint && state == fileDone:
+		if !f.clearCompletedReceiveCheckpoint() {
+			f.pendingReceiveCompletion = &result
+		}
+	case j.checkpoint:
 		if err := f.history.directory.Remove(receiveCheckpointName); err == nil || errors.Is(err, os.ErrNotExist) {
-			if j.dir != nil && state != fileDone {
+			if j.dir != nil {
 				_ = j.dir.Remove(receivePartName(j.ID))
 			}
 		} else {
 			f.resumeReady = false
 		}
-	} else if j.checkpoint {
-		f.resumeReady = false // Keep the durable completion until history is writable again.
 	}
 	j.finish(state)
+}
+
+func (f *deviceFiles) clearCompletedReceiveCheckpoint() bool {
+	if f.history.unsaved || f.history.blocked {
+		return false
+	}
+	err := f.history.directory.Remove(receiveCheckpointName)
+	return err == nil || errors.Is(err, os.ErrNotExist)
+}
+
+// Reconcile a promoted file before a new resumable job can replace its
+// checkpoint. The caller holds mu and has checked that the manager is open.
+func (f *deviceFiles) readyForResumableFile() bool {
+	if !f.resumeReady || f.pendingReceiveCompletion == nil {
+		return f.resumeReady
+	}
+	if f.history.blocked {
+		return false
+	}
+	f.history.record(*f.pendingReceiveCompletion)
+	if !f.clearCompletedReceiveCheckpoint() {
+		return false
+	}
+	f.pendingReceiveCompletion = nil
+	return true
 }
 
 func (f *deviceFiles) finishOutgoing(j *fileJob, state string) {
@@ -272,7 +301,7 @@ func (m *Manager) OfferFile(ctx context.Context, peer, source string, authorized
 		return "busy"
 	}
 	resumable := m.generation >= FileResumeGeneration && caps.DeviceFileResume
-	if resumable && !f.resumeReady {
+	if resumable && !f.readyForResumableFile() {
 		f.mu.Unlock()
 		return "resume_unavailable"
 	}
@@ -454,7 +483,7 @@ func (m *Manager) DecideFile(peer, id, action, folder string, authorized func() 
 		if f.receiving || f.receivingChunk {
 			return "busy"
 		}
-		if j.resumable && !f.resumeReady {
+		if j.resumable && !f.readyForResumableFile() {
 			return "resume_unavailable"
 		}
 		for _, next := range f.in {

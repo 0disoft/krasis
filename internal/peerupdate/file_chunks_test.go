@@ -221,6 +221,53 @@ func TestResumableFileRetriesChunkAfterCheckpointWriteFailure(t *testing.T) {
 	})
 }
 
+func TestResumableFileRecoversWhenHistoryBecomesWritable(t *testing.T) {
+	base, folder := t.TempDir(), t.TempDir()
+	m := openFileAgent(t, base)
+	peer := strings.Repeat("d", 64)
+	authorized := func() bool { return true }
+	payload := []byte("saved before the history write")
+	offer := deviceFileTestOffer(payload)
+	m.files.updateFromPeerMode(peer, fileFrame{Offer: &offer}, true)
+	if code := m.DecideFile(peer, offer.ID, "ACCEPT", folder, authorized); code != "ok" {
+		t.Fatal(code)
+	}
+	history := filepath.Join(m.path, receivedHistoryName)
+	if err := os.Mkdir(history, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := postTestChunk(m.handler(peer, authorized), offer.ID, 0, payload, offer.Bytes, chunkSHA(payload)); got != http.StatusNoContent {
+		t.Fatalf("file promotion status = %d", got)
+	}
+	if got := m.FileTransfersWithHistory(); !got.HistoryUnavailable || len(got.History) != 1 || got.History[0].State != fileDone {
+		t.Fatalf("missing in-memory completion: %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(m.path, receiveCheckpointName)); err != nil {
+		t.Fatal("completion checkpoint was lost", err)
+	}
+	next := deviceFileTestOffer([]byte("next file"))
+	next.ID, next.Name = strings.Repeat("f", 32), "next.txt"
+	m.files.updateFromPeerMode(peer, fileFrame{Offer: &next}, true)
+	if code := m.DecideFile(peer, next.ID, "ACCEPT", folder, authorized); code != "resume_unavailable" {
+		t.Fatal("pending completion must survive ongoing storage failure:", code)
+	}
+	if err := os.Remove(history); err != nil {
+		t.Fatal(err)
+	}
+	if code := m.DecideFile(peer, next.ID, "ACCEPT", folder, authorized); code != "ok" {
+		t.Fatal("receive did not recover after the history became writable:", code)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restarted := openFileAgent(t, base)
+	status := restarted.FileTransfersWithProgress()
+	if status.HistoryUnavailable || len(status.History) != 1 || status.History[0].ID != offer.ID ||
+		len(status.Incoming) != 1 || status.Incoming[0].ID != next.ID {
+		t.Fatalf("completion and the new checkpoint did not survive restart: %+v", status)
+	}
+}
+
 func TestResumableFileRecoversPromotionWithoutAReceipt(t *testing.T) {
 	receiverRoot, folder := t.TempDir(), t.TempDir()
 	m := openFileAgent(t, receiverRoot)

@@ -103,6 +103,9 @@ func (h *receivedHistory) record(job FileTransferJob) {
 		}
 		// Keep a verified save if the same offer reappears after a restart.
 		if previous.State == fileDone {
+			if h.unsaved && !h.blocked {
+				h.unsaved = h.save() != nil
+			}
 			return
 		}
 		h.items = append(h.items[:index], h.items[index+1:]...)
