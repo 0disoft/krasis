@@ -371,6 +371,81 @@ func TestResumableFileRecoversPromotionWithoutAReceipt(t *testing.T) {
 	}
 }
 
+func TestResumableTransferExpiresAtOriginalDeadlineAfterAgentRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		senderID, receiverID := strings.Repeat("a", 64), strings.Repeat("b", 64)
+		senderRoot, receiverRoot, folder := t.TempDir(), t.TempDir(), t.TempDir()
+		sender, receiver := openFileAgent(t, senderRoot), openFileAgent(t, receiverRoot)
+		sender.observePeer(receiverID, PeerInfo{Protocol: 2, Generation: FileResumeGeneration,
+			Features: PeerCapabilities{DeviceFiles: true, DeviceFileResume: true}})
+		authorized := func() bool { return true }
+		content := bytes.Repeat([]byte("x"), fileChunkSize+1)
+		source := filepath.Join(t.TempDir(), "source.txt")
+		if err := os.WriteFile(source, content, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := sender.OfferFile(t.Context(), receiverID, source, authorized); got != "ok" {
+			t.Fatal(got)
+		}
+		offer := sender.files.frameMode(receiverID, true, "").Offer
+		if offer == nil {
+			t.Fatal("missing outbound offer")
+		}
+		receiver.files.updateFromPeerMode(senderID, fileFrame{Offer: offer}, true)
+		if got := receiver.DecideFile(senderID, offer.ID, "ACCEPT", folder, authorized); got != "ok" {
+			t.Fatal(got)
+		}
+		sender.files.updateFromPeerMode(receiverID, receiver.files.frameMode(senderID, true, offer.ID), true)
+		first := content[:fileChunkSize]
+		if status := postTestChunk(receiver.handler(senderID, authorized), offer.ID, 0, first, fileChunkSize, chunkSHA(first)); status != http.StatusNoContent {
+			t.Fatalf("first chunk status = %d", status)
+		}
+
+		const halfLifetime = 15 * time.Minute / 2
+		time.Sleep(halfLifetime)
+		if err := errors.Join(sender.Close(), receiver.Close()); err != nil {
+			t.Fatal(err)
+		}
+		sender, receiver = openFileAgent(t, senderRoot), openFileAgent(t, receiverRoot)
+		time.Sleep(halfLifetime - time.Nanosecond)
+		synctest.Wait()
+		if out := sender.FileTransfersWithProgress().Outgoing; out == nil || out.ID != offer.ID || out.State != fileWaiting {
+			t.Fatalf("sender expired before the original deadline: %+v", out)
+		}
+		receipt := receiver.files.frameMode(senderID, true, offer.ID).Receipt
+		if receipt == nil || receipt.State != fileAccepted || receipt.Offset == nil || *receipt.Offset != fileChunkSize {
+			t.Fatalf("receiver lost the checkpoint before expiry: %+v", receipt)
+		}
+		if sender.FilesReadyForMaintenance() || receiver.FilesReadyForMaintenance() {
+			t.Fatal("restored transfer did not protect maintenance")
+		}
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		if out := sender.FileTransfersWithProgress().Outgoing; out == nil || out.ID != offer.ID || out.State != fileExpired {
+			t.Fatalf("sender did not expire at the original deadline: %+v", out)
+		}
+		receipt = receiver.files.frameMode(senderID, true, offer.ID).Receipt
+		if receipt == nil || receipt.State != fileExpired || receipt.Offset != nil {
+			t.Fatalf("receiver did not expire at the original deadline: %+v", receipt)
+		}
+		for _, path := range []string{
+			filepath.Join(sender.path, sendCheckpointName),
+			filepath.Join(sender.path, sendSpoolName(offer.ID)),
+			filepath.Join(receiver.path, receiveCheckpointName),
+			filepath.Join(folder, receivedDirectory, receivePartName(offer.ID)),
+			filepath.Join(folder, receivedDirectory, offer.Name),
+		} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected file after expiry at %q: %v", path, err)
+			}
+		}
+		if !sender.FilesReadyForMaintenance() || !receiver.FilesReadyForMaintenance() {
+			t.Fatal("expired transfer still blocks maintenance")
+		}
+	})
+}
+
 func TestFileMaintenanceFenceAllowsUnacceptedOffersAndRejectsNewStarts(t *testing.T) {
 	m := openFileAgent(t, t.TempDir())
 	peer := strings.Repeat("e", 64)
