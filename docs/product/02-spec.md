@@ -36,7 +36,7 @@ The input session must negotiate the exact complementary profile using the exist
 
 ## Outside the MVP
 
-- Three-device input control or multi-monitor input topologies.
+- General multi-device input control and multi-monitor input topologies.
 - Screen sharing, audio sharing, and continuous file synchronization.
 - Internet relays, cloud accounts, and telemetry.
 - Login screens and the Windows secure desktop.
@@ -84,6 +84,12 @@ Starting with g606, open **Devices** and choose **Switch to this device** next t
 If the target cannot be reached, network acquisition ends after 30 seconds. The existing local permission prompt has its own deadline, and a reported remote permission prompt can extend the wait up to five minutes from the start of acquisition. The app shows that input remains available on the local PC after a timeout. Login and background recovery save the new peer once a connection is established. A previous peer is never automatically restored by a failed switch. If the old input session fails to release, the app retains its existing recovery requirement.
 
 The existing pairing, per-device layout, and input protocol apply to each connection. Only the initiating PC needs the g606 switch operation. A desktop app paired with an older local agent keeps the regular connect and disconnect controls.
+
+## Three-device edge switching preview
+
+Starting with g607, a Windows or GNOME Wayland PC with one active display can assign two paired devices to different saved screen edges. In **Device list → Three-device edge switching (preview)**, select both devices and enable the preview while input sharing is disconnected. Connect to one of those devices to arm the layout. From the base PC's physical mouse, return from the first peer to the base, then push toward the second peer's edge. The base releases the old input session before connecting to the next device. If connection or consent takes time, input stays local. Push toward the same edge again once connected to cross. The preview works in either direction through the base.
+
+The Windows input owner checks foreground and pressed-input admission at the second edge. The Wayland portal has a second barrier that releases capture locally and discards captured input before asking the agent to switch. It suppresses the switch when it observes key, button, or wheel activity during that capture. If GNOME rejects only the second barrier, the original barrier remains in use. Existing session cleanup, trust checks, and permission prompts still apply to the target. When a target cannot connect within the acquisition window, use the device list to reconnect. Paired files, layouts, and the regular connect, disconnect, and manual switch operations remain available. The preview stores only the two selected fingerprints in a separate local preference, and uses the existing peer protocol.
 
 ## Core behavior
 

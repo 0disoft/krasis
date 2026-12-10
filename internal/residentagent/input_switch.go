@@ -17,6 +17,10 @@ const (
 // SwitchInput is an explicit local action. Reserve the input slot while the old
 // supervisor releases it. Auxiliary file and management services remain live.
 func (o *Operations) SwitchInput(ctx context.Context, request localapi.OperationRequest) (localapi.OperationResult, error) {
+	return o.switchInput(ctx, request, nil)
+}
+
+func (o *Operations) switchInput(ctx context.Context, request localapi.OperationRequest, boundary *boundarySwitch) (localapi.OperationResult, error) {
 	if ctx == nil || request.PeerAlias == "" || request.Fingerprint == "" || request.AutomaticResume || ctx.Value(peerConnectPermissionKey{}) != nil {
 		return rejected("invalid_request"), nil
 	}
@@ -29,6 +33,11 @@ func (o *Operations) SwitchInput(ctx context.Context, request localapi.Operation
 		o.mu.Unlock()
 		return rejected(code), nil
 	}
+	if boundary != nil && (o.sessionDone != boundary.done || o.sessionState != "CONNECTED" ||
+		boundary.pause == nil || !o.boundarySwitchTargetCurrent(boundary)) {
+		o.mu.Unlock()
+		return rejected("input_switch_busy"), nil
+	}
 	if code := o.checkConnectionLocked(ctx, request, true); code != "" {
 		o.mu.Unlock()
 		return rejected(code), nil
@@ -38,25 +47,42 @@ func (o *Operations) SwitchInput(ctx context.Context, request localapi.Operation
 		o.mu.Unlock()
 		return completed("input_switch_already_selected"), nil
 	}
-	// Crash recovery and login must not restore the old peer during a switch.
-	// Save the newly selected peer only when it actually connects.
-	if err := o.forgetConnectionLocked(); err != nil {
+	// Keep existing recovery intent if a native lease is no longer local.
+	// Within the lease gate, save the stop before cancelling the old session.
+	var saveErr error
+	var transfer context.Context
+	var cancel context.CancelFunc
+	done, outcome := o.sessionDone, o.sessionOutcome
+	begin := func() {
+		saveErr = o.forgetConnectionLocked()
+		if saveErr != nil {
+			return
+		}
+		o.manualStop, o.switchHold = true, true
+		if done != nil {
+			transfer, cancel = context.WithCancel(ctx)
+			o.inputSwitch = cancel
+			o.sessionState = "DISCONNECTING"
+			o.lastStopReason = ""
+			o.recordLocked("input_switch_releasing")
+			o.sessionStop(errLocalDisconnect)
+		}
+	}
+	if boundary == nil {
+		begin()
+	} else if !boundary.pause(begin) {
+		o.mu.Unlock()
+		return rejected("input_switch_busy"), nil
+	}
+	if saveErr != nil {
 		o.mu.Unlock()
 		return failed("resume_save_failed"), nil
 	}
-	o.manualStop, o.switchHold = true, true
-	if o.sessionDone == nil {
+	if done == nil {
 		result := o.startConnectionLocked(request, true)
 		o.mu.Unlock()
 		return result, nil
 	}
-	transfer, cancel := context.WithCancel(ctx)
-	o.inputSwitch = cancel
-	done, outcome := o.sessionDone, o.sessionOutcome
-	o.sessionState = "DISCONNECTING"
-	o.lastStopReason = ""
-	o.recordLocked("input_switch_releasing")
-	o.sessionStop(errLocalDisconnect)
 	o.mu.Unlock()
 
 	// Losing the requesting UI does not shorten the existing cleanup deadline.
@@ -74,10 +100,18 @@ func (o *Operations) SwitchInput(ctx context.Context, request localapi.Operation
 	if code := o.connectionAdmissionLocked(transfer, request); code != "" {
 		return rejected(code), nil
 	}
+	if boundary != nil && !o.boundarySwitchTargetCurrent(boundary) {
+		return rejected("selected_peer_changed"), nil
+	}
 	if code := o.checkConnectionLocked(transfer, request, true); code != "" {
 		return rejected(code), nil
 	}
-	return o.startConnectionLocked(request, true), nil
+	result = o.startConnectionLocked(request, true)
+	session := o.sessionDone
+	if boundary != nil && o.updates != nil {
+		go func() { _, _ = o.updates.QueuePeerConnectForSession(request.Fingerprint, session) }()
+	}
+	return result, nil
 }
 
 // Network acquisition is bounded separately from local permission dialogs. A

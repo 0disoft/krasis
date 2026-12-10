@@ -56,6 +56,7 @@ type Config struct {
 	TerminationObserver       func(SessionTermination)
 	HandoffProfiles           *handoff.Collector
 	MaintenanceLease          func(func() bool, func(func()) bool)
+	AlternateBoundary         *AlternateBoundary
 }
 
 type SourceActivityObserver interface {
@@ -148,6 +149,15 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	if err != nil {
 		return Result{}, err
 	}
+	var hookBoundary wininput.BoundaryObserver = emergency
+	var alternate *alternateBoundaryObserver
+	if config.AlternateBoundary != nil {
+		alternate, err = newAlternateBoundaryObserver(emergency, config.Boundary, *config.AlternateBoundary)
+		if err != nil {
+			return Result{}, err
+		}
+		hookBoundary = alternate
+	}
 	var outboundSource peer.SourceActivation = source
 	if provider, ok := dependencies.Hook.(sourceCaptureProvider); ok {
 		capture := provider.SourceCapture()
@@ -238,7 +248,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 			return source.RunWithReady(runContext, func() { close(sourceReady) })
 		}},
 		{role: componentSourceHook, name: "source-hook", wait: sourceReady, run: func() error {
-			return dependencies.Hook.RunWithBoundary(runContext, source, emergency, func() { close(hookReady) })
+			return dependencies.Hook.RunWithBoundary(runContext, source, hookBoundary, func() { close(hookReady) })
 		}},
 		{name: "boundary-orchestrator", wait: hookReady, run: func() error {
 			if config.SourceObserver != nil {
@@ -252,6 +262,11 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 		{role: componentPeerSession, name: "peer-session", run: func() error {
 			return peer.RunSessionWithLifecycleObserved(runContext, connection, coordinator, runtime, responder, outbound, config.Now, peerTimeout, config.LivenessObserver)
 		}},
+	}
+	if alternate != nil {
+		components = append(components, component{name: "alternate-boundary", wait: hookReady, run: func() error {
+			return alternate.run(runContext, runtime, source, admissionGate)
+		}})
 	}
 	if preparationSupported {
 		incoming := make(chan time.Time, 1)

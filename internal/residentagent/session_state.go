@@ -3,6 +3,7 @@ package residentagent
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
@@ -128,6 +129,7 @@ type sessionObserver struct {
 	operations *Operations
 	done       chan struct{}
 	retrying   bool
+	routing    atomic.Bool
 }
 
 const x11LocalSamplesCode = "x11_local_samples"

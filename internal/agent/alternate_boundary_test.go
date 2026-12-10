@@ -1,0 +1,130 @@
+package agent
+
+import (
+	"context"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/0disoft/krasis/internal/application"
+	"github.com/0disoft/krasis/internal/control"
+	"github.com/0disoft/krasis/internal/peer"
+	"github.com/0disoft/krasis/internal/wininput"
+)
+
+func TestAlternateBoundaryUsesBothPhysicalAxesWithoutChangingPrimary(t *testing.T) {
+	main := control.BoundaryConfig{Edge: control.ScreenEdgeRight, ScreenLeft: -1600, ScreenTop: 100, ScreenWidth: 1600, ScreenHeight: 900, RearmDistance: 32, AvoidCorners: true}
+	for _, edge := range []control.ScreenEdge{control.ScreenEdgeLeft, control.ScreenEdgeTop, control.ScreenEdgeBottom} {
+		t.Run(string(edge), func(t *testing.T) {
+			primary, _ := control.NewBoundaryDetector(main)
+			emitter, _ := control.NewBoundaryIntentEmitter(primary)
+			next := main
+			next.Edge = edge
+			next.EdgeSpan = control.EdgeSpan{Start: 25, End: 75}
+			observer, err := newAlternateBoundaryObserver(emitter, main, AlternateBoundary{Config: next, Route: func(func(func()) bool) {}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ox, extent := next.AxisBounds()
+			for _, along := range []control.EdgeHeight{control.NormalizeEdgeHeight(5, 0, 100), control.NormalizeEdgeHeight(50, 0, 100)} {
+				ax, size := next.AxisBounds()
+				normal, dx := ax, int32(-1)
+				if !edge.Low() {
+					normal, dx = ax+size-1, 1
+				}
+				alongOrigin, alongSize := next.ScreenTop, next.ScreenHeight
+				if edge.Vertical() {
+					alongOrigin, alongSize = next.ScreenLeft, next.ScreenWidth
+				}
+				coordinate, _ := along.Coordinate(alongOrigin, alongSize)
+				x, y := edge.Point(normal, coordinate)
+				moveX, moveY := edge.Point(dx, 0)
+				err := observer.ObserveHeight(control.InputAction{Kind: control.InputPointerMove, DeltaX: moveX, DeltaY: moveY}, x, control.NormalizeEdgeHeight(y, main.ScreenTop, main.ScreenHeight))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			select {
+			case got := <-observer.watch.Intents():
+				if got.Edge != edge || got.Height < 30000 || got.Height > 35000 ||
+					(edge.Low() && got.X != ox) || (!edge.Low() && got.X != ox+extent-1) {
+					t.Fatal(got)
+				}
+			default:
+				t.Fatal("missing alternate intent")
+			}
+			if len(emitter.Intents()) != 0 {
+				t.Fatal("alternate samples armed the primary")
+			}
+			observer.ObserveHeight(control.InputAction{Kind: control.InputPointerMove, DeltaX: 1}, -1, 32768)
+			if got := <-emitter.Intents(); got.Edge != main.Edge {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+type alternateGate struct {
+	decision peer.BoundaryAdmissionDecision
+}
+
+func (g alternateGate) AdmitBoundary(context.Context, control.BoundaryIntent) (peer.BoundaryAdmissionDecision, error) {
+	return g.decision, nil
+}
+
+func TestAlternateBoundaryRequiresLocalLeaseAndNativeAdmission(t *testing.T) {
+	for _, scenario := range []struct {
+		name     string
+		portal   bool
+		inbound  bool
+		admitted bool
+		want     bool
+	}{
+		{"windows local", false, false, true, true},
+		{"windows pressed", false, false, false, false},
+		{"windows inbound", false, true, true, false},
+		{"portal released", true, false, true, true},
+		{"portal inbound", true, true, true, false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				main := control.BoundaryConfig{Edge: control.ScreenEdgeLeft, ScreenWidth: 1600, ScreenHeight: 900, RearmDistance: 32}
+				target := main
+				target.Edge = control.ScreenEdgeRight
+				primary, _ := control.NewBoundaryDetector(main)
+				emitter, _ := control.NewBoundaryIntentEmitter(primary)
+				runtime, _ := application.NewSessionRuntime(noopEffects{}, newTestInput(false))
+				if scenario.inbound {
+					if _, err := runtime.GrantInbound(t.Context(), control.Event{Kind: control.EventInboundLeaseGranted, SessionID: "s", LeaseID: "l"}, "e", time.Now()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				called := make(chan struct{}, 1)
+				observer, err := newAlternateBoundaryObserver(emitter, main, AlternateBoundary{Config: target, Portal: scenario.portal,
+					Route: func(pause func(func()) bool) { pause(func() { called <- struct{}{} }) }})
+				if err != nil {
+					t.Fatal(err)
+				}
+				check := peer.BoundaryAdmissionAllowed
+				if !scenario.admitted {
+					check = peer.BoundaryAdmissionBlockedPressedInput
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- observer.run(ctx, runtime, &wininput.SourceSession{}, alternateGate{check}) }()
+				if scenario.portal {
+					observer.ObserveAlternateEdge(32768)
+				} else if err := observer.ObserveHeight(control.InputAction{Kind: control.InputPointerMove, DeltaX: 1}, 1599, 32768); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				if (len(called) == 1) != scenario.want {
+					t.Fatal("incorrect switch decision", len(called))
+				}
+				cancel()
+				<-done
+			})
+		})
+	}
+}

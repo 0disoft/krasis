@@ -1,0 +1,117 @@
+//go:build linux || windows
+
+package residentagent
+
+import (
+	"context"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/0disoft/krasis/internal/agent"
+	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/localapi"
+)
+
+func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		t.Setenv("XDG_SESSION_TYPE", "wayland")
+		t.Setenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	base, first, second := newFlowNode(t, ctx), newFlowNode(t, ctx), newFlowNode(t, ctx)
+	linkDeviceFilePeers(t, ctx, base, first, "base", "first", deviceFileTestAddress(t))
+	linkDeviceFilePeers(t, ctx, base, second, "base", "second", deviceFileTestAddress(t))
+	left := deviceFileTestPeer(t, base, "first")
+	right := deviceFileTestPeer(t, base, "second")
+	o := base.operations
+	o.localAppData = t.TempDir()
+	starts := make(chan *sessionObserver, 3)
+	o.runner = func(ctx context.Context, _ string, observer agent.SupervisorObserver) error {
+		current := observer.(*sessionObserver)
+		current.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorActive})
+		starts <- current
+		<-ctx.Done()
+		return context.Cause(ctx)
+	}
+	receiveStart := func() *sessionObserver {
+		t.Helper()
+		select {
+		case value := <-starts:
+			return value
+		case <-ctx.Done():
+			t.Fatal("new input session did not start", ctx.Err())
+			return nil
+		}
+	}
+	c := deviceFileTestClient(t, base)
+	request := localapi.ThreeDeviceRequest{Layout: &appsettings.ThreeDeviceLayout{First: left, Second: right}}
+	if got, err := c.ThreeDevices(ctx, request); err != nil || got.Code != "preview_same_edge" {
+		t.Fatal("duplicate edge allowed", got, err)
+	}
+	if _, err := base.pairing.trust.SetConnectionEdge("first", left, "LEFT"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.ThreeDevices(ctx, request); err != nil || got.Code != "ok" || got.FirstEdge != "LEFT" || got.SecondEdge != "RIGHT" {
+		t.Fatal(got, err)
+	}
+	if got, err := c.Connect(localapi.WithPeerFingerprint(ctx, left), "first"); err != nil || got.Code != "connect_started" {
+		t.Fatal(got, err)
+	}
+	current := receiveStart()
+	for _, step := range []struct{ from, to, id string }{{"first", "second", right}, {"second", "first", left}} {
+		if got, err := c.ThreeDevices(ctx, localapi.ThreeDeviceRequest{Layout: &appsettings.ThreeDeviceLayout{}}); err != nil || got.Code != "preview_disconnect_first" {
+			t.Fatal("configuration changed under an active session", got, err)
+		}
+		prepared, err := prepareProductConnectionMode(base.pairing.identities, base.pairing.trust, step.from, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, ok := current.alternatePeer(prepared)
+		if !ok || target.fingerprint != step.id {
+			t.Fatal("wrong saved peer", target)
+		}
+		// The runtime refusal must leave the same supervisor and recovery intent.
+		got, err := o.switchInput(ctx, localapi.OperationRequest{PeerAlias: target.alias, Fingerprint: target.fingerprint},
+			&boundarySwitch{done: current.done, source: layoutPeer{fingerprint: prepared.peer.CertificateSHA256, edge: prepared.edge},
+				target: target, pause: func(func()) bool { return false }})
+		if err != nil || got.Code != "input_switch_busy" {
+			t.Fatal(got, err)
+		}
+		if resume, err := appsettings.LoadResume(o.localAppData); err != nil || resume.Alias != step.from || resume.ManualStop {
+			t.Fatal("denied switch changed recovery intent", resume, err)
+		}
+		old := current.done
+		current.routeBoundary(prepared, target, func(stop func()) bool { stop(); return true })
+		current = receiveStart()
+		select {
+		case <-old:
+		default:
+			t.Fatal("old input session still owns native resources")
+		}
+		if status, err := c.Status(ctx); err != nil || status.State != "CONNECTED" || status.PeerAlias != step.to {
+			t.Fatal(status, err)
+		}
+	}
+	if _, err := c.Disconnect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.ThreeDevices(ctx, localapi.ThreeDeviceRequest{Layout: &appsettings.ThreeDeviceLayout{}}); err != nil || got.Code != "ok" || got.Layout.Enabled() {
+		t.Fatal(got, err)
+	}
+	if _, err := c.Connect(localapi.WithPeerFingerprint(ctx, right), "second"); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := prepareProductConnectionMode(base.pairing.identities, base.pairing.trust, "second", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Use the running ordinary connection without re-enabling either edge route.
+	o.mu.Lock()
+	disabled := &sessionObserver{operations: o, done: o.sessionDone}
+	o.mu.Unlock()
+	if _, ok := disabled.alternatePeer(prepared); ok {
+		t.Fatal("disabled preview armed the alternate edge")
+	}
+}

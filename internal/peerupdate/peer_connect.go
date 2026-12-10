@@ -13,11 +13,17 @@ const peerConnectLifetime = time.Minute
 type peerConnectRequest struct {
 	peer, id, code string
 	expires        time.Time
+	sessionDone    <-chan struct{}
 }
 
 func (r *peerConnectRequest) statusAt(now time.Time) (code string, active bool) {
 	switch r.code {
 	case "pending", "accepted":
+		select {
+		case <-r.sessionDone:
+			return "connection_unconfirmed", false
+		default:
+		}
 		if !now.Before(r.expires) {
 			return "connection_unconfirmed", false
 		}
@@ -52,6 +58,17 @@ func validPeerConnectCode(code string) bool {
 }
 
 func (m *Manager) QueuePeerConnect(peer string) (string, error) {
+	return m.QueuePeerConnectForSession(peer, nil)
+}
+
+// The optional session fence retires an automatic request if the selected
+// local input session releases before its paired counterpart can join it.
+func (m *Manager) QueuePeerConnectForSession(peer string, done <-chan struct{}) (string, error) {
+	select {
+	case <-done:
+		return "", ErrDenied
+	default:
+	}
 	if !validID(peer, 64) {
 		return "", ErrDenied
 	}
@@ -68,7 +85,7 @@ func (m *Manager) QueuePeerConnect(peer string) (string, error) {
 		return "", ErrBusy
 	}
 	id := randomID()
-	m.peerConnect.out = &peerConnectRequest{peer: peer, id: id, code: "pending", expires: now.Add(peerConnectLifetime)}
+	m.peerConnect.out = &peerConnectRequest{peer: peer, id: id, code: "pending", expires: now.Add(peerConnectLifetime), sessionDone: done}
 	return id, nil
 }
 

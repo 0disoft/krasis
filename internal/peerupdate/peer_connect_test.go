@@ -104,3 +104,20 @@ func TestPeerConnectUsesAuthenticatedControlChannelAndReportsOnlyObservedConnect
 		t.Fatal("accepted caller supplied arguments")
 	}
 }
+
+func TestPeerConnectPreviewRequestExpiresWithItsInputSession(t *testing.T) {
+	m := testManager(t)
+	first, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	session := make(chan struct{})
+	id, err := m.QueuePeerConnectForSession(first, session)
+	if err != nil || m.peerConnectOffer(first) != id {
+		t.Fatal("missing live session offer", err)
+	}
+	close(session)
+	if m.peerConnectOffer(first) != "" || m.PeerConnectStatus(first, id) != "connection_unconfirmed" {
+		t.Fatal("retired input session kept its offer")
+	}
+	if _, err := m.QueuePeerConnect(second); err != nil {
+		t.Fatal("retired session blocked the next paired device", err)
+	}
+}

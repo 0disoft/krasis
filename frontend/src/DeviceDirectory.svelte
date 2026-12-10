@@ -1,7 +1,8 @@
 <script>
   import { groupDevices } from './device-groups.js';
+  import ThreeDeviceLayout from './ThreeDeviceLayout.svelte';
 
-  let { peers, groups, groupsUnavailable, save, switchTo, switchAllowed, activePeer, switching, switchNotice, locale, t } = $props();
+  let { peers, groups, groupsUnavailable, save, switchTo, switchAllowed, activePeer, switching, switchNotice, previewBridge, previewCanEdit, locale, t } = $props();
   const grouped = $derived(groupDevices(peers, groups, locale));
   const names = $derived([...new Set([t('device_home'), t('device_study_cafe'), ...grouped.map(([name]) => name).filter(Boolean)])]);
   const dateFormat = $derived(new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }));
@@ -25,6 +26,7 @@
   {#if !peers.length}<p>{t('device_file_pair')}</p>{/if}
   {#if groupsUnavailable}<p role="status">{t('device_groups_unavailable')}</p>{/if}
   {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
+  {#if previewBridge}<ThreeDeviceLayout {peers} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
   {#each grouped as [name, items] (name)}
     <section>
       <h3><bdi>{name || t('device_ungrouped')}</bdi></h3>

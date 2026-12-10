@@ -12,4 +12,8 @@ func OpenWaylandPointer(context.Context, control.ScreenEdge, int32, func(bool), 
 	return nil, nil
 }
 
+func OpenWaylandPointerWithAlternate(context.Context, control.ScreenEdge, int32, control.EdgeSpan, func(bool), WaylandAlternate) (*WaylandPointer, error) {
+	return nil, nil
+}
+
 func IsWaylandSession() bool { return false }

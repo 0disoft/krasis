@@ -74,6 +74,7 @@
   let deviceGroupsUnavailable = $state(false);
   let deviceGroupsLoading = $state(true);
   let deviceGroupsBridge = $state.raw();
+  let previewBridge = $state.raw();
   async function loadDeviceGroups() {
     try {
       const result = await deviceGroupsBridge.list();
@@ -474,6 +475,10 @@
           list: () => Call.ByName(name+'DeviceGroups'),
           save: (peer, group) => Call.ByName(name+'SetDeviceGroup', peer, group),
         };
+        previewBridge = {
+          read: () => Call.ByName(name+'ThreeDeviceLayout'),
+          save: (first, second) => Call.ByName(name+'SetThreeDeviceLayout', first, second),
+        };
         void loadDeviceGroups();
         fileBridge = {
           status: history => Call.ByName(name + (history ? 'DeviceFilesHistory' : 'DeviceFilesStatus')),
@@ -764,7 +769,8 @@
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   {#if deviceDirectoryOpen}<DeviceDirectory peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} save={saveDeviceGroup}
     switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activeDirectoryPeer}
-    switching={switchingInput} switchNotice={directorySwitchNotice} {t} {locale} />{/if}
+    switching={switchingInput} switchNotice={directorySwitchNotice} {previewBridge}
+    previewCanEdit={snapshot.state === 'LOCAL' && canSwitchInput} {t} {locale} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceDirectoryDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; restoreDialogFocus(); } }}>

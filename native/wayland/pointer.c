@@ -29,15 +29,24 @@ static XdpInputCaptureSession *session;
 static struct ei *receiver;
 static guint width, height, activation;
 static gint left, top;
-static gboolean vertical_edge, high_edge, enabled, granted, report_permission, configure_for_enable, pause_after_barrier;
+struct edge_config {
+    gboolean vertical, high;
+    int rearm, band_start, band_end;
+};
+
+static struct edge_config edges[2];
+static guint edge_count = 1, active_barrier;
+static gboolean enabled, granted, report_permission, configure_for_enable, pause_after_barrier;
+static gboolean alternate_dirty;
+static guint pointer_sequence, keyboard_sequence, keyboard_modifiers, dirty_sequence;
+static int alternate_along;
 static guint held_buttons, held_keys;
 static gboolean key_down[KEY_CNT];
-static int rearm, band_start, band_end;
 static double frame_dx, frame_dy;
 static int frame_steps_x, frame_steps_y;
 static double fraction_x, fraction_y, scroll_x, scroll_y;
 static guint lease_timer;
-static XdpInputCapturePointerBarrier *configured_barrier;
+static XdpInputCapturePointerBarrier *configured_barriers[2];
 static void configure_barrier(void);
 
 static void fail(const char *reason) {
@@ -53,6 +62,27 @@ static void stop_timer(void) {
         g_source_remove(lease_timer);
     lease_timer = 0;
 }
+static void release_at(guint id, const struct edge_config *edge, int y) {
+    activation = 0;
+    active_barrier = 0;
+    const int extent = edge->vertical ? (int)height : (int)width;
+    const int span = edge->vertical ? (int)width : (int)height;
+    const int normal = edge->high ? extent - 1 - edge->rearm : edge->rearm;
+    const int along = CLAMP(y, 0, span - 1);
+    xdp_input_capture_session_release_at(session, id, (double)left + (edge->vertical ? along : normal),
+                                         (double)top + (edge->vertical ? normal : along));
+}
+
+static gboolean release_alternate(gpointer unused) {
+    lease_timer = 0;
+    const gboolean ready = !alternate_dirty && !keyboard_modifiers &&
+        pointer_sequence == activation && keyboard_sequence == activation;
+    release_at(activation, &edges[1], alternate_along);
+    if (ready)
+        printf("alternate 2 %d\n", alternate_along);
+    return G_SOURCE_REMOVE;
+}
+
 static void activated(XdpInputCaptureSession *s, guint id, GVariant *options, gpointer unused) {
     guint barrier = 0;
     double x, y;
@@ -60,19 +90,29 @@ static void activated(XdpInputCaptureSession *s, guint id, GVariant *options, gp
     if (!enabled)
         return;
     if (activation || !id || !g_variant_lookup(options, "barrier_id", "u", &barrier) ||
-        barrier != 1 || !g_variant_lookup(options, "cursor_position", "(dd)", &x, &y) ||
+        (barrier == 0 || barrier > edge_count) || !g_variant_lookup(options, "cursor_position", "(dd)", &x, &y) ||
         (!isfinite(x) || !isfinite(y)))
         fail("unexpected barrier activation");
     activation = id;
+    active_barrier = barrier;
     fraction_x = fraction_y = scroll_x = scroll_y = 0;
     frame_dx = frame_dy = frame_steps_x = frame_steps_y = 0;
     granted = FALSE;
     held_buttons = held_keys = 0;
     memset(key_down, 0, sizeof(key_down));
-    lease_timer = g_timeout_add_seconds(3, timed_out, NULL);
-    const double along = vertical_edge ? x - left : y - top;
-    const int span = vertical_edge ? (int)width : (int)height;
-    printf("edge %u %d\n", id, (int)CLAMP(along, 0, span - 1));
+    const struct edge_config *edge = &edges[barrier - 1];
+    const double along = edge->vertical ? x - left : y - top;
+    const int span = edge->vertical ? (int)width : (int)height;
+    const int position = (int)CLAMP(along, 0, span - 1);
+    if (barrier == 2) {
+        // This barrier is advisory. Never grant or publish captured input.
+        alternate_along = position;
+        alternate_dirty = keyboard_modifiers != 0 || dirty_sequence == id;
+        lease_timer = g_timeout_add(50, release_alternate, NULL);
+    } else {
+        lease_timer = g_timeout_add_seconds(3, timed_out, NULL);
+        printf("edge %u %d\n", id, position);
+    }
 }
 static void deactivated(XdpInputCaptureSession *s, guint id, GVariant *options, gpointer unused) {
     if (activation == id && id)
@@ -108,18 +148,43 @@ static void input_event(struct ei_event *event) {
     if (!device)
         return;
     if (type == EI_EVENT_DEVICE_START_EMULATING) {
-        ei_device_set_user_data(device, GUINT_TO_POINTER(ei_event_emulating_get_sequence(event)));
+        guint sequence = ei_event_emulating_get_sequence(event);
+        ei_device_set_user_data(device, GUINT_TO_POINTER(sequence));
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_POINTER))
+            pointer_sequence = sequence;
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_KEYBOARD))
+            keyboard_sequence = sequence;
         return;
     }
     if (type == EI_EVENT_DEVICE_STOP_EMULATING || type == EI_EVENT_DEVICE_PAUSED ||
         type == EI_EVENT_DEVICE_REMOVED) {
-        if (activation && GPOINTER_TO_UINT(ei_device_get_user_data(device)) == activation)
+        guint sequence = GPOINTER_TO_UINT(ei_device_get_user_data(device));
+        if (activation && sequence == activation)
             fail("active input device stopped");
+        if (sequence == pointer_sequence && ei_device_has_capability(device, EI_DEVICE_CAP_POINTER))
+            pointer_sequence = 0;
+        if (sequence == keyboard_sequence && ei_device_has_capability(device, EI_DEVICE_CAP_KEYBOARD)) {
+            keyboard_sequence = 0;
+            keyboard_modifiers = 0;
+        }
         ei_device_set_user_data(device, NULL);
         return;
     }
-    if (!activation || GPOINTER_TO_UINT(ei_device_get_user_data(device)) != activation)
+    if (type == EI_EVENT_KEYBOARD_MODIFIERS)
+        keyboard_modifiers = ei_event_keyboard_get_xkb_mods_depressed(event);
+    const guint sequence = GPOINTER_TO_UINT(ei_device_get_user_data(device));
+    const gboolean pressed = type == EI_EVENT_KEYBOARD_KEY || type == EI_EVENT_BUTTON_BUTTON ||
+        type == EI_EVENT_SCROLL_DELTA || type == EI_EVENT_SCROLL_DISCRETE ||
+        (type == EI_EVENT_KEYBOARD_MODIFIERS && keyboard_modifiers);
+    // EIS can deliver the first input before the portal's D-Bus activation.
+    if (sequence && pressed)
+        dirty_sequence = sequence;
+    if (!activation || sequence != activation)
         return;
+    if (active_barrier == 2) {
+        alternate_dirty |= pressed;
+        return;
+    }
     if (type == EI_EVENT_KEYBOARD_KEY) {
         guint key = ei_event_keyboard_get_key(event);
         gboolean pressed = ei_event_keyboard_get_key_is_press(event);
@@ -195,7 +260,7 @@ static gboolean command(GIOChannel *channel, GIOCondition flags, gpointer unused
         exit(0);
     guint id;
     int y;
-    if (session && !enabled && !configured_barrier && strcmp(line, "enable\n") == 0) {
+    if (session && !enabled && !configured_barriers[0] && strcmp(line, "enable\n") == 0) {
         configure_for_enable = TRUE;
         configure_barrier();
     } else if (session && strcmp(line, "pause\n") == 0) {
@@ -204,28 +269,22 @@ static gboolean command(GIOChannel *channel, GIOCondition flags, gpointer unused
         if (enabled) {
             enabled = FALSE;
             stop_timer();
-            activation = 0;
+            activation = active_barrier = 0;
             granted = FALSE;
             xdp_input_capture_session_disable(session);
         }
-        if (configured_barrier)
+        if (configured_barriers[0])
             pause_after_barrier = TRUE;
         else
             puts("paused 0 0");
-    } else if (sscanf(line, "grant %u", &id) == 1 && id && activation == id) {
+    } else if (sscanf(line, "grant %u", &id) == 1 && id && activation == id && active_barrier == 1) {
         if (granted || held_buttons || held_keys)
             fail("input held or duplicate capture grant");
         granted = TRUE;
         stop_timer();
-    } else if (sscanf(line, "release %u %d", &id, &y) == 2 && id && activation == id) {
+    } else if (sscanf(line, "release %u %d", &id, &y) == 2 && id && activation == id && active_barrier == 1) {
         stop_timer();
-        activation = 0;
-        const int extent = vertical_edge ? (int)height : (int)width;
-        const int span = vertical_edge ? (int)width : (int)height;
-        const int normal = high_edge ? extent - 1 - rearm : rearm;
-        const int along = CLAMP(y, 0, span - 1);
-        xdp_input_capture_session_release_at(session, id, (double)left + (vertical_edge ? along : normal),
-                                             (double)top + (vertical_edge ? normal : along));
+        release_at(id, &edges[0], y);
     } else
         fail("out-of-order resident command");
     g_free(line);
@@ -234,11 +293,19 @@ static gboolean command(GIOChannel *channel, GIOCondition flags, gpointer unused
 static void barriers_ready(GObject *source, GAsyncResult *res, gpointer unused) {
     GError *error = NULL;
     GList *failed = xdp_input_capture_session_set_pointer_barriers_finish(session, res, &error);
-    gboolean active = FALSE;
-    g_object_get(configured_barrier, "is-active", &active, NULL);
-    g_clear_object(&configured_barrier);
-    if (error || failed || !active)
+    gboolean active[2] = { FALSE, FALSE };
+    for (guint i = 0; i < edge_count; i++) {
+        g_object_get(configured_barriers[i], "is-active", &active[i], NULL);
+        g_clear_object(&configured_barriers[i]);
+    }
+    if (error || !active[0])
         fail("pointer barrier rejected");
+    if (edge_count == 2 && !active[1]) {
+        edge_count = 1;
+        puts("alternate_unavailable 0 0");
+    } else if (failed) {
+        fail("pointer barrier rejected");
+    }
     if (pause_after_barrier) {
         pause_after_barrier = FALSE;
         puts("paused 0 0");
@@ -259,21 +326,30 @@ static gint partial_endpoint(int percent, gint span) {
 }
 
 static void configure_barrier(void) {
-    const gint extent = vertical_edge ? (gint)height : (gint)width;
-    const gint span = vertical_edge ? (gint)width : (gint)height;
-    const gint normal = (vertical_edge ? top : left) + (high_edge ? extent : 0);
-    const gint start = vertical_edge ? left : top;
-    // Match the shared boundary guard and let GNOME own its hot corners.
-    const gint inset = span / 50;
-    const gint first = start + (band_end ? partial_endpoint(band_start, span) : inset);
-    const gint last = start + (band_end ? partial_endpoint(band_end, span) : span - 1 - inset);
-    if (first >= last)
-        fail("configured pointer barrier has no usable segment");
-    GObject *barrier = g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER, "id", 1u,
-                                    "x1", vertical_edge ? first : normal, "y1", vertical_edge ? normal : first,
-                                    "x2", vertical_edge ? last : normal, "y2", vertical_edge ? normal : last, NULL);
-    configured_barrier = XDP_INPUT_CAPTURE_POINTER_BARRIER(barrier);
-    GList *barriers = g_list_append(NULL, barrier);
+    GList *barriers = NULL;
+    for (guint i = 0; i < edge_count; i++) {
+        const struct edge_config *edge = &edges[i];
+        const gint extent = edge->vertical ? (gint)height : (gint)width;
+        const gint span = edge->vertical ? (gint)width : (gint)height;
+        const gint normal = (edge->vertical ? top : left) + (edge->high ? extent : 0);
+        const gint start = edge->vertical ? left : top;
+        // Match the shared boundary guard and let GNOME own its hot corners.
+        const gint inset = span / 50;
+        const gint first = start + (edge->band_end ? partial_endpoint(edge->band_start, span) : inset);
+        const gint last = start + (edge->band_end ? partial_endpoint(edge->band_end, span) : span - 1 - inset);
+        if (first >= last) {
+            if (i == 0)
+                fail("configured pointer barrier has no usable segment");
+            edge_count = 1;
+            puts("alternate_unavailable 0 0");
+            break;
+        }
+        XdpInputCapturePointerBarrier *barrier = g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER, "id", i + 1,
+            "x1", edge->vertical ? first : normal, "y1", edge->vertical ? normal : first,
+            "x2", edge->vertical ? last : normal, "y2", edge->vertical ? normal : last, NULL);
+        configured_barriers[i] = barrier;
+        barriers = g_list_append(barriers, barrier);
+    }
     xdp_input_capture_session_set_pointer_barriers(session, barriers, NULL, barriers_ready,
                                                   GINT_TO_POINTER(configure_for_enable));
 }
@@ -288,7 +364,13 @@ static void session_ready(void) {
     if (!zones || zones->next)
         fail("one active display required");
     g_object_get(zones->data, "width", &width, "height", &height, "x", &left, "y", &top, NULL);
-    if ((vertical_edge ? height : width) <= (guint)rearm || width < 3 || height < 3 || width > 32767 || height > 32767 ||
+    if ((edges[0].vertical ? height : width) <= (guint)edges[0].rearm)
+        fail("unsupported display geometry");
+    if (edge_count == 2 && (edges[1].vertical ? height : width) <= (guint)edges[1].rearm) {
+        edge_count = 1;
+        puts("alternate_unavailable 0 0");
+    }
+    if (width < 3 || height < 3 || width > 32767 || height > 32767 ||
         (gint64)left + width > G_MAXINT || (gint64)top + height > G_MAXINT)
         fail("unsupported display geometry");
     g_signal_connect(session, "activated", G_CALLBACK(activated), NULL);
@@ -346,27 +428,38 @@ static gboolean supports_capture_v2(XdpPortal *portal) {
            capture_v2.version(portal, NULL, NULL) >= 2;
 }
 
-int main(int argc, char **argv) {
-    if ((argc != 3 && argc != 5) || (strcmp(argv[1], "LEFT") && strcmp(argv[1], "RIGHT") &&
-                      strcmp(argv[1], "TOP") && strcmp(argv[1], "BOTTOM")))
-        return 2;
+static gboolean parse_edge(struct edge_config *edge, char **args, gboolean span, gboolean allow_full) {
+    if (strcmp(args[0], "LEFT") && strcmp(args[0], "RIGHT") && strcmp(args[0], "TOP") && strcmp(args[0], "BOTTOM"))
+        return FALSE;
     char *end = NULL;
-    long inset = strtol(argv[2], &end, 10);
+    long inset = strtol(args[1], &end, 10);
     if (!end || *end || inset < 1 || inset > 32766)
+        return FALSE;
+    edge->rearm = (int)inset;
+    edge->vertical = strcmp(args[0], "TOP") == 0 || strcmp(args[0], "BOTTOM") == 0;
+    edge->high = strcmp(args[0], "RIGHT") == 0 || strcmp(args[0], "BOTTOM") == 0;
+    if (!span || (allow_full && strcmp(args[2], "0") == 0 && strcmp(args[3], "0") == 0))
+        return TRUE;
+    const long first = strtol(args[2], &end, 10);
+    if (end == args[2] || *end || first < 2 || first > 93)
+        return FALSE;
+    const long last = strtol(args[3], &end, 10);
+    if (end == args[3] || *end || last < first + 5 || last > 98)
+        return FALSE;
+    edge->band_start = (int)first;
+    edge->band_end = (int)last;
+    return TRUE;
+}
+
+int main(int argc, char **argv) {
+    if ((argc != 3 && argc != 5 && argc != 9) ||
+        !parse_edge(&edges[0], &argv[1], argc >= 5, argc == 9))
         return 2;
-    rearm = (int)inset;
-    if (argc == 5) {
-        const long first = strtol(argv[3], &end, 10);
-        if (end == argv[3] || *end || first < 2 || first > 93)
+    if (argc == 9) {
+        if (!parse_edge(&edges[1], &argv[5], TRUE, TRUE) || strcmp(argv[1], argv[5]) == 0)
             return 2;
-        const long last = strtol(argv[4], &end, 10);
-        if (end == argv[4] || *end || last < first + 5 || last > 98)
-            return 2;
-        band_start = (int)first;
-        band_end = (int)last;
+        edge_count = 2;
     }
-    vertical_edge = strcmp(argv[1], "TOP") == 0 || strcmp(argv[1], "BOTTOM") == 0;
-    high_edge = strcmp(argv[1], "RIGHT") == 0 || strcmp(argv[1], "BOTTOM") == 0;
     setvbuf(stdout, NULL, _IOLBF, 0);
     GIOChannel *in = g_io_channel_unix_new(0);
     g_io_add_watch(in, G_IO_IN | G_IO_HUP | G_IO_ERR, command, NULL);

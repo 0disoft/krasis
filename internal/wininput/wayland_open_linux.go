@@ -21,6 +21,14 @@ func IsWaylandSession() bool {
 }
 
 func OpenWaylandPointer(ctx context.Context, edge control.ScreenEdge, rearm int32, permission func(bool), bands ...control.EdgeSpan) (*WaylandPointer, error) {
+	var primary control.EdgeSpan
+	if len(bands) != 0 {
+		primary = bands[0]
+	}
+	return OpenWaylandPointerWithAlternate(ctx, edge, rearm, primary, permission, WaylandAlternate{})
+}
+
+func OpenWaylandPointerWithAlternate(ctx context.Context, edge control.ScreenEdge, rearm int32, band control.EdgeSpan, permission func(bool), alternate WaylandAlternate) (*WaylandPointer, error) {
 	if !IsWaylandSession() {
 		return nil, nil
 	}
@@ -36,25 +44,35 @@ func OpenWaylandPointer(ctx context.Context, edge control.ScreenEdge, rearm int3
 		return nil, fmt.Errorf("open Wayland pointer helper: %w", err)
 	}
 	defer image.Close()
-	return openWaylandPointer(ctx, image, edge, rearm, permission, bands...)
+	return openWaylandPointerConfigured(ctx, image, edge, rearm, permission, band, alternate)
 }
 
 func openWaylandPointer(ctx context.Context, image *os.File, edge control.ScreenEdge, rearm int32, permission func(bool), bands ...control.EdgeSpan) (*WaylandPointer, error) {
+	var band control.EdgeSpan
+	if len(bands) != 0 {
+		band = bands[0]
+	}
+	return openWaylandPointerConfigured(ctx, image, edge, rearm, permission, band, WaylandAlternate{})
+}
+
+func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge control.ScreenEdge, rearm int32, permission func(bool), band control.EdgeSpan, alternate WaylandAlternate) (*WaylandPointer, error) {
 	// The session cancels first and waits for its input workers to release the
 	// lease and pause the barrier. Close retires the helper after that cleanup.
 	// Killing the helper on parent cancellation races the pause acknowledgement.
 	root, stop := context.WithCancel(context.WithoutCancel(ctx))
 	args := []string{string(edge), strconv.Itoa(int(rearm))}
-	var band control.EdgeSpan
-	if len(bands) > 0 {
-		band = bands[0]
+	if band != (control.EdgeSpan{}) && !band.Valid() ||
+		alternate != (WaylandAlternate{}) && (!alternate.Edge.Valid() || alternate.Edge == edge ||
+			alternate.Rearm < 1 || alternate.Rearm > 32766 || alternate.Band != (control.EdgeSpan{}) && !alternate.Band.Valid()) {
+		stop()
+		return nil, control.ErrInvalidBoundaryConfig
 	}
-	if band != (control.EdgeSpan{}) {
-		if !band.Valid() {
-			stop()
-			return nil, control.ErrInvalidBoundaryConfig
-		}
+	if band != (control.EdgeSpan{}) || alternate.Edge.Valid() {
 		args = append(args, strconv.Itoa(int(band.Start)), strconv.Itoa(int(band.End)))
+	}
+	if alternate.Edge.Valid() {
+		args = append(args, string(alternate.Edge), strconv.Itoa(int(alternate.Rearm)),
+			strconv.Itoa(int(alternate.Band.Start)), strconv.Itoa(int(alternate.Band.End)))
 	}
 	cmd := exec.CommandContext(root, "/proc/self/fd/3", args...)
 	cmd.Args[0] = image.Name()
@@ -80,7 +98,7 @@ func openWaylandPointer(ctx context.Context, image *os.File, edge control.Screen
 		out.Close()
 		return nil, fmt.Errorf("start Wayland pointer helper: %w", err)
 	}
-	p := &WaylandPointer{edge: edge, band: band, rearm: rearm, input: in, events: make(chan pointerMessage), done: make(chan struct{}), stop: stop}
+	p := &WaylandPointer{edge: edge, band: band, alternate: alternate, rearm: rearm, input: in, events: make(chan pointerMessage), done: make(chan struct{}), stop: stop}
 	go func() {
 		defer close(p.done)
 		defer in.Close()
@@ -127,6 +145,8 @@ func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan
 				report(true)
 			case "permission_finished":
 				report(false)
+			case "alternate_unavailable":
+				p.alternate = WaylandAlternate{}
 			case "ready":
 				if m.x < 3 || m.x > 32767 || m.y < 3 || m.y > 32767 {
 					return ErrDisplayGeometryChanged
@@ -134,6 +154,12 @@ func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan
 				axis, _ := p.edge.Axis(int32(m.x), int32(m.y))
 				if axis <= p.rearm {
 					return ErrDisplayGeometryChanged
+				}
+				if p.alternate.Edge.Valid() {
+					extent, _ := p.alternate.Edge.Axis(int32(m.x), int32(m.y))
+					if extent <= p.alternate.Rearm {
+						return ErrDisplayGeometryChanged
+					}
 				}
 				p.size = DisplayGeometry{Count: 1, Width: int32(m.x), Height: int32(m.y)}
 				return nil

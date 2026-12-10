@@ -15,12 +15,19 @@ import (
 
 var ErrWaylandPermissionExpired = errors.New("Wayland input permission request expired")
 
+type WaylandAlternate struct {
+	Edge  control.ScreenEdge
+	Rearm int32
+	Band  control.EdgeSpan
+}
+
 // WaylandPointer owns a compositor-approved input source session.
 // The helper owns the EIS fd. Closing it also removes its pointer barrier.
 type WaylandPointer struct {
 	size      DisplayGeometry
 	edge      control.ScreenEdge
 	band      control.EdgeSpan
+	alternate WaylandAlternate
 	rearm     int32
 	input     io.WriteCloser
 	events    chan pointerMessage
@@ -63,6 +70,7 @@ func (p *WaylandPointer) Geometry() DisplayGeometry {
 		return p.size
 	}
 }
+func (p *WaylandPointer) HasAlternate() bool              { return p.alternate.Edge.Valid() }
 func (p *WaylandPointer) SourceCapture() SourceActivation { return p }
 func (p *WaylandPointer) Activate() error {
 	p.mu.Lock()
@@ -117,17 +125,25 @@ func (p *WaylandPointer) RunWithBoundary(ctx context.Context, s *SourceSession, 
 	}()
 	armed := time.NewTimer(2 * time.Second)
 	defer armed.Stop()
-	select {
-	case m := <-p.events:
-		if m != (pointerMessage{kind: "enabled"}) {
-			return ErrSourceSession
+enabled:
+	for {
+		select {
+		case m := <-p.events:
+			switch m {
+			case pointerMessage{kind: "enabled"}:
+				break enabled
+			case pointerMessage{kind: "alternate_unavailable"}:
+				// The compositor retained the original barrier.
+			default:
+				return ErrSourceSession
+			}
+		case <-p.done:
+			return errors.Join(errors.New("Wayland pointer capture ended"), p.err)
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-armed.C:
+			return errors.New("Wayland capture enable timed out")
 		}
-	case <-p.done:
-		return errors.Join(errors.New("Wayland pointer capture ended"), p.err)
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-armed.C:
-		return errors.New("Wayland capture enable timed out")
 	}
 	armed.Stop()
 	if ready != nil {
@@ -175,6 +191,19 @@ func (p *WaylandPointer) pauseCapture() error {
 func (p *WaylandPointer) observe(s *SourceSession, b BoundaryObserver, m pointerMessage) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if m.kind == "alternate" {
+		edge := p.alternate.Edge
+		_, span := edge.Axis(p.size.Width, p.size.Height)
+		if p.id != 0 || !edge.Valid() || m.x != 2 || m.y < 0 || m.y >= int64(span) {
+			return ErrSourceSession
+		}
+		height := control.NormalizeEdgeHeight(int32(m.y), 0, span)
+		config := control.BoundaryConfig{Edge: edge, ScreenWidth: p.size.Width, ScreenHeight: p.size.Height, AvoidCorners: true, EdgeSpan: p.alternate.Band}
+		if observer, ok := b.(interface{ ObserveAlternateEdge(control.EdgeHeight) }); ok && config.AllowsEntryHeight(height) {
+			observer.ObserveAlternateEdge(height)
+		}
+		return nil
+	}
 	if m.kind == "edge" {
 		extent, span := p.edge.Axis(p.size.Width, p.size.Height)
 		if p.id != 0 || m.x <= 0 || m.x > 1<<32-1 || m.y < 0 || m.y >= int64(span) {

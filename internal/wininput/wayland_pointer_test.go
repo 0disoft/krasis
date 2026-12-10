@@ -158,3 +158,36 @@ func TestWaylandVerticalCornerActivationReleasesWithoutAnInputLease(t *testing.T
 		t.Fatal("corner retained the compositor capture", commands.String(), p.id)
 	}
 }
+
+type alternatePointerObserver struct {
+	height control.EdgeHeight
+}
+
+func (*alternatePointerObserver) Observe(control.InputAction, int32) error    { return nil }
+func (o *alternatePointerObserver) ObserveAlternateEdge(h control.EdgeHeight) { o.height = h }
+
+func TestWaylandAlternateEdgeDoesNotAcquireOrExportInput(t *testing.T) {
+	cmd := &pointerCommands{}
+	p := &WaylandPointer{input: cmd, edge: control.ScreenEdgeLeft, size: DisplayGeometry{Width: 1600, Height: 900},
+		alternate: WaylandAlternate{Edge: control.ScreenEdgeTop, Rearm: 32, Band: control.EdgeSpan{Start: 25, End: 75}}}
+	observer := &alternatePointerObserver{}
+	for _, line := range []pointerMessage{{kind: "alternate", x: 2, y: 150}, {kind: "move", x: 0, y: -10}} {
+		if err := p.observe(nil, observer, line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if observer.height != 0 {
+		t.Fatal("outside partial segment")
+	}
+	if err := p.observe(nil, observer, pointerMessage{kind: "alternate", x: 2, y: 800}); err != nil {
+		t.Fatal(err)
+	}
+	if observer.height != control.NormalizeEdgeHeight(800, 0, 1600) || cmd.Len() != 0 || p.Active() ||
+		!errors.Is(p.Activate(), ErrSourceSession) {
+		t.Fatal("advisory barrier acquired a lease", observer.height, cmd.String())
+	}
+	p.id = 7
+	if err := p.observe(nil, observer, pointerMessage{kind: "alternate", x: 2, y: 805}); !errors.Is(err, ErrSourceSession) {
+		t.Fatal("even a stale helper event must not change an active lease", err)
+	}
+}

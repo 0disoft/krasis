@@ -138,9 +138,23 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if reporter, ok := observer.(interface{ ObserveInputPermission(string, bool) }); ok {
 			permission = func(waiting bool) { reporter.ObserveInputPermission(fingerprint, waiting) }
 		}
-		pointer, err := wininput.OpenWaylandPointer(parent, prepared.edge, prepared.profile.Rearm(), permission, prepared.overlap.Local)
+		var alternate layoutPeer
+		if route, ok := observer.(*sessionObserver); ok {
+			alternate, _ = route.alternatePeer(prepared)
+		}
+		var pointer *wininput.WaylandPointer
+		if alternate.edge.Valid() {
+			pointer, err = wininput.OpenWaylandPointerWithAlternate(parent, prepared.edge, prepared.profile.Rearm(), prepared.overlap.Local, permission,
+				wininput.WaylandAlternate{Edge: alternate.edge, Rearm: alternate.rearm, Band: alternate.band})
+		} else {
+			pointer, err = wininput.OpenWaylandPointer(parent, prepared.edge, prepared.profile.Rearm(), permission, prepared.overlap.Local)
+		}
 		if err != nil {
 			return err
+		}
+		if pointer != nil && alternate.edge.Valid() && !pointer.HasAlternate() {
+			log.Event("alternate_boundary_unavailable")
+			alternate = layoutPeer{}
 		}
 		var receiver *wininput.WaylandReceiver
 		if pointer != nil {
@@ -354,6 +368,20 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		defer func() { cancel(); <-protectedDone }()
 		config := agent.DefaultConfig(control.BoundaryConfig{Edge: prepared.edge, ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, ScreenTop: diagnostics.Display.Top, ScreenHeight: diagnostics.Display.Height, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true, EdgeSpan: prepared.overlap.Local})
 		config.EdgeOverlap = prepared.overlap
+		if alternate.edge.Valid() {
+			boundary := config.Boundary
+			boundary.Edge, boundary.RearmDistance, boundary.EdgeSpan = alternate.edge, alternate.rearm, alternate.band
+			if _, err := control.NewBoundaryDetector(boundary); err == nil {
+				config.AlternateBoundary = &agent.AlternateBoundary{
+					Config: boundary, Portal: pointer != nil,
+					Route: func(pause func(func()) bool) {
+						observer.(*sessionObserver).routeBoundary(prepared, alternate, pause)
+					},
+				}
+			} else {
+				log.Event("alternate_boundary_unavailable")
+			}
+		}
 		physicalWidth, physicalHeight, awareness := uint32(diagnostics.Display.Width), uint32(diagnostics.Display.Height), int32(0)
 		if pointer == nil {
 			physicalWidth, physicalHeight, awareness = wininput.DisplayCoordinates()
