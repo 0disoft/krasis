@@ -42,15 +42,16 @@ type Status struct {
 	ResumeState     string `json:"resumeState,omitempty"`
 	BoundaryBlocked string `json:"boundaryBlocked,omitempty"`
 	// InputBackend reports the selected runner path, not input authority or lease readiness.
-	InputBackend       string          `json:"inputBackend,omitempty"`
-	SchemaVersion      string          `json:"schemaVersion"`
-	State              string          `json:"state"`
-	PeerAlias          string          `json:"peerAlias,omitempty"`
-	StopReason         string          `json:"stopReason,omitempty"`
-	Actions            []string        `json:"actions"`
-	DeviceFingerprint  string          `json:"deviceFingerprint"`
-	IdentityGeneration uint64          `json:"identityGeneration"`
-	WorkspaceInput     *WorkspaceInput `json:"workspaceInput,omitempty"`
+	InputBackend       string             `json:"inputBackend,omitempty"`
+	SchemaVersion      string             `json:"schemaVersion"`
+	State              string             `json:"state"`
+	PeerAlias          string             `json:"peerAlias,omitempty"`
+	StopReason         string             `json:"stopReason,omitempty"`
+	Actions            []string           `json:"actions"`
+	DeviceFingerprint  string             `json:"deviceFingerprint"`
+	IdentityGeneration uint64             `json:"identityGeneration"`
+	WorkspaceInput     *WorkspaceInput    `json:"workspaceInput,omitempty"`
+	InputSwitch        *InputSwitchStatus `json:"inputSwitch,omitempty"` // workspace v6
 }
 
 type OperationRequest struct {

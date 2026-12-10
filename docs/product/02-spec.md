@@ -91,6 +91,14 @@ Starting with g607, a Windows or GNOME Wayland PC with one active display can as
 
 The Windows input owner checks foreground and pressed-input admission at the second edge. The Wayland portal has a second barrier that releases capture locally and discards captured input before asking the agent to switch. It suppresses the switch when it observes key, button, or wheel activity during that capture. If GNOME rejects only the second barrier, the original barrier remains in use. Existing session cleanup, trust checks, and permission prompts still apply to the target. When a target cannot connect within the acquisition window, use the device list to reconnect. Paired files, layouts, and the regular connect, disconnect, and manual switch operations remain available. The preview stores only the two selected fingerprints in a separate local preference, and uses the existing peer protocol.
 
+## Input switch status and recovery
+
+Starting with g608, the workspace names the selected target and shows when Krasis is releasing the old connection, connecting to the target, waiting for desktop approval here or on the other PC, or releasing input after cancellation or timeout. The app reports a successful switch only after the new supervisor connects. It reports local input only after cleanup completes. If release cannot be confirmed, the app keeps the recovery action available.
+
+The agent owns this status for both manual and screen-edge switching. Local permission events belong to the current runner. Remote permission status is based on a recent authenticated observation for the target. A newly polled copy of an old permission timeout cannot be used as the new attempt's timeout. Prompt controls remain with the desktop that requests permission.
+
+The authenticated workspace status v6 read adds an optional `inputSwitch` object. Earlier status versions, the existing switch command and peer wire format retain their shapes. The ordinary apply gate still rejects an update while a switch owns input or reserves the slot. File transfers keep their original recipients.
+
 ## Core behavior
 
 ### Experimental Windows pre-sign-in connection

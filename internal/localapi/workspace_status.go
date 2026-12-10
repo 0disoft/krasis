@@ -8,7 +8,7 @@ import (
 
 const (
 	workspaceStatusQueryPrefix = "workspaceInput="
-	workspaceStatusLatest      = 5
+	workspaceStatusLatest      = 6
 )
 
 func workspaceStatusVersion(query string) int {
@@ -52,6 +52,12 @@ func workspaceStatusReader(source any, version int) func(context.Context) (Statu
 		}); ok {
 			return status.WorkspaceStatusV5
 		}
+	case 6:
+		if status, ok := source.(interface {
+			WorkspaceStatusV6(context.Context) (Status, error)
+		}); ok {
+			return status.WorkspaceStatusV6
+		}
 	}
 	return nil
 }
@@ -74,7 +80,7 @@ func ReadWorkspaceStatus(ctx context.Context, client interface {
 func (client *Client) readWorkspaceStatus(ctx context.Context, version int) (Status, error) {
 	for {
 		value, err := client.readStatus(ctx, "/v1/status?"+workspaceStatusQueryPrefix+strconv.Itoa(version))
-		if err != nil || value.WorkspaceInput != nil || version == 1 {
+		if err != nil || value.WorkspaceInput != nil || value.InputSwitch != nil || version == 1 {
 			return value, err
 		}
 		version--

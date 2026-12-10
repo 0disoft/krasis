@@ -66,7 +66,7 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 }
 
 type WorkspaceInspection struct {
-	LastSeen                          time.Time
+	LastSeen, InputWaitingSince       time.Time
 	Online                            bool
 	State, Platform                   string
 	Capabilities                      PeerCapabilities
@@ -117,6 +117,7 @@ func (m *Manager) InspectWorkspace(peer string, now time.Time) (v WorkspaceInspe
 			v.Platform = "ubuntu"
 		}
 	}
+	v.InputWaitingSince = observation.inputWaitingSince
 	v.Capabilities = observation.info.Features
 	v.ClipboardReady, v.PeerUpdateAllowed = observation.info.Clipboard, observation.info.Allowed
 	return v

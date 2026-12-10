@@ -132,7 +132,7 @@ func TestLatestWorkspaceStatusKeepsLegacyFallbackOrder(t *testing.T) {
 				})},
 			}
 			v, err := ReadWorkspaceStatus(t.Context(), client)
-			if got := strings.Join(queries, " "); got != "workspaceInput=5 workspaceInput=4 workspaceInput=3 workspaceInput=2" {
+			if got := strings.Join(queries, " "); got != "workspaceInput=6 workspaceInput=5 workspaceInput=4 workspaceInput=3 workspaceInput=2" {
 				t.Fatalf("workspace queries: %s", got)
 			}
 			if terminalStatus == http.StatusUnauthorized {

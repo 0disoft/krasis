@@ -82,30 +82,46 @@ func (o *Operations) peerInputState(peer string) string {
 }
 
 func (o *Operations) WorkspaceStatus(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, false, false, false, false)
+	return o.workspaceStatus(ctx, 1)
 }
 
 func (o *Operations) WorkspaceStatusV2(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, true, false, false, false)
+	return o.workspaceStatus(ctx, 2)
 }
 
 func (o *Operations) WorkspaceStatusV3(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, true, true, false, false)
+	return o.workspaceStatus(ctx, 3)
 }
 
 func (o *Operations) WorkspaceStatusV4(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, true, true, true, false)
+	return o.workspaceStatus(ctx, 4)
 }
 
 func (o *Operations) WorkspaceStatusV5(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, true, true, true, true)
+	return o.workspaceStatus(ctx, 5)
 }
 
-func (o *Operations) workspaceStatus(ctx context.Context, features, placement, overlap, devices bool) (localapi.Status, error) {
+func (o *Operations) WorkspaceStatusV6(ctx context.Context) (localapi.Status, error) {
+	return o.workspaceStatus(ctx, 6)
+}
+
+func (o *Operations) workspaceStatus(ctx context.Context, version int) (localapi.Status, error) {
 	trust, err := o.Trust(ctx)
 	o.mu.Lock()
 	status, input, sessionPeer := o.statusLocked(), o.workspaceInput, o.sessionFingerprint
+	var progress inputSwitchProgress
+	if version >= 6 && o.switchProgress != nil {
+		progress = *o.switchProgress
+	}
 	o.mu.Unlock()
+	if progress.status.Target != "" {
+		var observation peerupdate.WorkspaceInspection
+		if progress.status.Phase == localapi.SwitchConnecting && o.updates != nil {
+			observation = o.updates.InspectWorkspace(progress.status.Target, time.Now())
+		}
+		projected := progress.project(input, observation)
+		status.InputSwitch = &projected
+	}
 	if sessionPeer == "" {
 		sessionPeer = input.peer // The runner resolves alias-only legacy requests.
 	}
@@ -127,20 +143,20 @@ func (o *Operations) workspaceStatus(ctx context.Context, features, placement, o
 			observed = o.updates.InspectWorkspace(peer.Fingerprint, now)
 		}
 		v := localapi.WorkspacePeerInput{State: observed.State, Platform: observed.Platform}
-		if devices {
+		if version >= 5 {
 			v.InputConnected = status.State == "CONNECTED" && sessionPeer == peer.Fingerprint
 			v.Online = observed.Online
 			if !observed.LastSeen.IsZero() {
 				v.LastSeenMillis = observed.LastSeen.UnixMilli()
 			}
 		}
-		if cap := observed.Capabilities; features && cap != (peerupdate.PeerCapabilities{}) {
+		if cap := observed.Capabilities; version >= 2 && cap != (peerupdate.PeerCapabilities{}) {
 			v.Features = &localapi.WorkspacePeerFeatures{Layout: cap.Layout, VerticalLayout: cap.VerticalLayout, ImageClipboard: cap.ImageClipboard,
 				DeviceFiles: cap.DeviceFiles, ReleaseUpdates: cap.ReleaseUpdates, ClipboardReady: observed.ClipboardReady, PeerUpdateAllowed: observed.PeerUpdateAllowed}
-			if placement {
+			if version >= 3 {
 				v.Features.Placement = cap.Placement
 			}
-			if overlap {
+			if version >= 4 {
 				v.Features.OverlapAvailable, v.Features.EdgeProfile = cap.OverlapAvailable, cap.EdgeProfile
 			}
 		}

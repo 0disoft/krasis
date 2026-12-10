@@ -16,27 +16,28 @@ const BridgeSchema = "krasis.desktop/v1"
 // Notice is legacy localized panel copy; native integration must map it to catalog
 // codes before advertising complete localization of agent failures.
 type BridgeSnapshot struct {
-	pendingResume    resumeTarget // Process-local proof, never part of renderer JSON.
-	agentPrepared    bool         // Native lifecycle proof, never renderer input/output.
-	InputRefreshCode string       `json:"inputRefreshCode,omitempty"`
-	InputAttemptCode string       `json:"inputAttemptCode,omitempty"`
-	ReconnectCode    string       `json:"reconnectCode,omitempty"`
-	ResumeState      string       `json:"resumeState,omitempty"`
-	BoundaryBlocked  string       `json:"boundaryBlocked,omitempty"`
-	UpdateOutcome    string       `json:"updateOutcome,omitempty"`
-	UpdateStage      string       `json:"updateStage,omitempty"`
-	UpdatePhase      string       `json:"updatePhase,omitempty"`
-	InputState       string       `json:"inputState,omitempty"`
-	InputSetup       string       `json:"inputSetup,omitempty"`
-	InputBackend     string       `json:"inputBackend"`
-	Revision         uint64       `json:"revision,omitempty"`
-	Schema           string       `json:"schema"`
-	State            string       `json:"state"`
-	PeerAlias        string       `json:"peerAlias"`
-	StopReason       string       `json:"stopReason,omitempty"`
-	Peers            []BridgePeer `json:"peers"`
-	Code             string       `json:"code"`
-	Notice           string       `json:"notice"`
+	pendingResume    resumeTarget               // Process-local proof, never part of renderer JSON.
+	agentPrepared    bool                       // Native lifecycle proof, never renderer input/output.
+	InputRefreshCode string                     `json:"inputRefreshCode,omitempty"`
+	InputAttemptCode string                     `json:"inputAttemptCode,omitempty"`
+	ReconnectCode    string                     `json:"reconnectCode,omitempty"`
+	ResumeState      string                     `json:"resumeState,omitempty"`
+	BoundaryBlocked  string                     `json:"boundaryBlocked,omitempty"`
+	UpdateOutcome    string                     `json:"updateOutcome,omitempty"`
+	UpdateStage      string                     `json:"updateStage,omitempty"`
+	UpdatePhase      string                     `json:"updatePhase,omitempty"`
+	InputSwitch      localapi.InputSwitchStatus `json:"inputSwitch,omitzero"`
+	InputState       string                     `json:"inputState,omitempty"`
+	InputSetup       string                     `json:"inputSetup,omitempty"`
+	InputBackend     string                     `json:"inputBackend"`
+	Revision         uint64                     `json:"revision,omitempty"`
+	Schema           string                     `json:"schema"`
+	State            string                     `json:"state"`
+	PeerAlias        string                     `json:"peerAlias"`
+	StopReason       string                     `json:"stopReason,omitempty"`
+	Peers            []BridgePeer               `json:"peers"`
+	Code             string                     `json:"code"`
+	Notice           string                     `json:"notice"`
 }
 
 type BridgePeer struct {
@@ -177,6 +178,9 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 	if guard.workspaceInput != nil {
 		result.InputState = guard.workspaceInput.State
 	}
+	if guard.inputSwitch != nil {
+		result.InputSwitch = *guard.inputSwitch
+	}
 	for _, name := range view.Peers {
 		if fp := view.Fingerprints[name]; len(fp) == 64 {
 			p := BridgePeer{Alias: name, Fingerprint: fp, AllowInboundControl: guard.inbound[fp]}
@@ -216,6 +220,7 @@ type bridgeClient struct {
 	inputBackend                                        string
 	boundaryBlocked                                     string
 	workspaceInput                                      *localapi.WorkspaceInput
+	inputSwitch                                         *localapi.InputSwitchStatus
 	fingerprint                                         string
 	stale                                               bool
 	trustFailed                                         bool
@@ -238,9 +243,9 @@ func (c *bridgeClient) Trust(ctx context.Context) (localapi.Trust, error) {
 
 func (c *bridgeClient) Status(ctx context.Context) (localapi.Status, error) {
 	v, err := localapi.ReadWorkspaceStatus(ctx, c.Client)
-	c.workspaceInput = nil
+	c.workspaceInput, c.inputSwitch = nil, nil
 	if err == nil {
-		c.workspaceInput = v.WorkspaceInput
+		c.workspaceInput, c.inputSwitch = v.WorkspaceInput, v.InputSwitch
 	}
 	// A successful command followed by an unreadable status is not a safe
 	// pre-send failure. Retain uncertainty rather than invite another command.

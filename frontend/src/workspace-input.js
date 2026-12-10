@@ -1,4 +1,5 @@
 import { workspaceUpdateNotice, workspaceUpdatePhase } from './update-progress.js';
+import { inputSwitchNotice } from './input-switch-status.js';
 
 const readyStates = new Set(['SEND_ONLY', 'SEND_RECEIVE']);
 const opposite = { LEFT: 'RIGHT', RIGHT: 'LEFT', TOP: 'BOTTOM', BOTTOM: 'TOP' };
@@ -9,6 +10,13 @@ export function workspaceInputDisplay(snapshot, selectedPeer, edge) {
   const local = snapshot.inputState;
   const peer = selectedPeer?.inputState;
   const platform = platformNames[selectedPeer?.platform] ?? '';
+  const switching = snapshot.inputSwitch?.phase;
+  if (switching && switching !== 'CONNECTED') {
+    if (switching === 'WAITING_LOCAL_PERMISSION') return { permission: 'local', indicator: 'waiting', platform };
+    if (switching === 'WAITING_PEER_PERMISSION') return { permission: 'peer', indicator: 'waiting', platform };
+    if (switching === 'PEER_PERMISSION_EXPIRED') return { permission: 'peer-expired', platform };
+    return { platform };
+  }
   if (['CONNECTING', 'RECONNECTING'].includes(snapshot.state) && local === 'WAITING_PERMISSION') {
     return { permission: 'local', indicator: 'waiting', platform };
   }
@@ -50,10 +58,13 @@ export function workspaceConnectionBadge(snapshot, input, canRetryPermission) {
   if (['INSTALLING', 'RESTARTING'].includes(phase)) return 'workspace_updating';
   if (['WAITING_PERMISSION_LOCAL', 'WAITING_PERMISSION_PEER'].includes(phase)) return 'input_permission_waiting';
   if (['PERMISSION_EXPIRED', 'PERMISSION_EXPIRED_PEER'].includes(phase)) return 'input_permission_expired';
+  if (['RELEASING', 'STOPPING'].includes(snapshot.inputSwitch?.phase)) return 'input_switch_releasing';
   return snapshot.state;
 }
 
 export function workspaceConnectionNotice(snapshot, input, canRetryPermission, hasPeer) {
+  const switchNotice = inputSwitchNotice(snapshot.inputSwitch);
+  if (switchNotice) return switchNotice;
   if (input.permission === 'local') return 'input_permission_local';
   if (canRetryPermission) return 'input_permission_retry_help';
   if (input.permission === 'peer-expired') return 'input_permission_peer_retry_help';

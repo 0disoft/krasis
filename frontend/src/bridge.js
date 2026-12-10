@@ -1,5 +1,6 @@
 import { parseEdgeProfile } from './edge-overlap.js';
 import { validUpdatePhase } from './update-progress.js';
+import { readInputSwitchStatus } from './input-switch-status.js';
 
 const updateOutcomes = new Set([
   'VERIFYING_AGENT', 'AGENT_UNVERIFIED', 'NO_SAVED_CONNECTION', 'RECONNECTING', 'RECONNECTED',
@@ -22,7 +23,8 @@ export function createBridge(binding) {
   let busy = false;
   let refreshing = false;
   let latest;
-  const copy = value => ({ ...value, peers: value.peers.map(peer => ({ ...peer })) });
+  const copy = value => ({ ...value, peers: value.peers.map(peer => ({ ...peer })),
+    ...(value.inputSwitch ? { inputSwitch: { ...value.inputSwitch } } : {}) });
   async function call(method, args = [], readOnly = false) {
     if (readOnly ? refreshing : busy) throw new Error('bridge_busy');
     if (readOnly) refreshing = true;
@@ -38,11 +40,13 @@ export function createBridge(binding) {
         throw new Error('bridge_protocol');
       }
       if (latest && value.revision > 0 && value.revision < latest.revision) return copy(latest);
+      const inputSwitch = readInputSwitchStatus(value.inputSwitch);
       const result = { schema: value.schema, state: value.state, peerAlias: value.peerAlias,
         code: value.code, notice: value.notice,
         updateStage: ['INSTALLING','RESTARTING','WAITING_SAFE_APPLY','WAITING_SAFE_RESTART'].includes(value.updateStage) ? value.updateStage : '',
         updateOutcome: updateOutcomes.has(value.updateOutcome) ? value.updateOutcome : '',
         ...(validUpdatePhase(value.updatePhase) ? { updatePhase: value.updatePhase } : {}),
+        ...(inputSwitch ? { inputSwitch } : {}),
 		inputPermissionExpired: value.state === 'LOCAL' && value.stopReason === 'input_permission_expired',
         inputSwitchTimedOut: value.state === 'LOCAL' && value.stopReason === 'input_switch_timeout',
 		resumeState: ['SAVED','FAILED'].includes(value.resumeState) ? value.resumeState : 'UNKNOWN',

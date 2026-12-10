@@ -66,6 +66,11 @@ func (client *Client) WorkspaceStatusV5(ctx context.Context) (Status, error) {
 	return client.readWorkspaceStatus(ctx, 5)
 }
 
+// WorkspaceStatusV6 opts into the current input switch and its outcome.
+func (client *Client) WorkspaceStatusV6(ctx context.Context) (Status, error) {
+	return client.readWorkspaceStatus(ctx, 6)
+}
+
 func (client *Client) readStatus(ctx context.Context, path string) (Status, error) {
 	var value Status
 	err := client.get(ctx, path, &value)

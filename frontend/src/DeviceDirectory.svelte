@@ -2,7 +2,7 @@
   import { groupDevices } from './device-groups.js';
   import ThreeDeviceLayout from './ThreeDeviceLayout.svelte';
 
-  let { peers, groups, groupsUnavailable, save, switchTo, switchAllowed, activePeer, switching, switchNotice, previewBridge, previewCanEdit, locale, t } = $props();
+  let { peers, groups, groupsUnavailable, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, locale, t } = $props();
   const grouped = $derived(groupDevices(peers, groups, locale));
   const names = $derived([...new Set([t('device_home'), t('device_study_cafe'), ...grouped.map(([name]) => name).filter(Boolean)])]);
   const dateFormat = $derived(new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }));
@@ -54,7 +54,7 @@
                 {#if peer.alias !== activePeer && !peer.inputConnected}
                   <button type="button" class="primary" disabled={!switchAllowed || saving || !!switching}
                     aria-label={t('input_switch_to').replace('{device}', () => peer.alias)}
-                    onclick={() => switchTo(peer)}>{t(switching === peer.fingerprint ? 'input_switch_releasing' : 'input_switch')}</button>
+                    onclick={() => switchTo(peer)}>{t(switching === peer.fingerprint ? (requestReleasing ? 'switch_progress_releasing_short' : 'switch_progress_requested') : 'input_switch')}</button>
                 {/if}
                 {#if editing !== peer.fingerprint}
                   <button type="button" disabled={saving || groupsUnavailable} onclick={() => {

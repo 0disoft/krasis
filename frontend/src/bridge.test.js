@@ -218,3 +218,19 @@ test('the native bridge accepts only known optional update phases', async () => 
     assert.equal(value.updateOutcome, 'RECONNECTING');
   }
 });
+
+test('a delayed status cannot replace or mutate a newer input switch outcome', async () => {
+  let finish;
+  const target = peer.fingerprint;
+  const bridge = createBridge({
+    Refresh: () => new Promise(resolve => { finish = resolve; }),
+    Connect() {},
+    Disconnect: async () => ({ ...snapshot('LOCAL'), revision: 12, inputSwitch: { target, phase: 'LOCAL', reason: 'cancelled' } }),
+  });
+  const pending = bridge.refresh();
+  const current = await bridge.disconnect();
+  assert.equal(current.inputSwitch.reason, 'cancelled');
+  current.inputSwitch.phase = 'RELEASING';
+  finish({ ...snapshot('DISCONNECTING'), revision: 11, inputSwitch: { target, phase: 'RELEASING' } });
+  assert.deepEqual((await pending).inputSwitch, { target, phase: 'LOCAL', reason: 'cancelled' });
+});

@@ -53,12 +53,14 @@ func (o *Operations) switchInput(ctx context.Context, request localapi.Operation
 	var transfer context.Context
 	var cancel context.CancelFunc
 	done, outcome := o.sessionDone, o.sessionOutcome
+	progress := &inputSwitchProgress{status: localapi.InputSwitchStatus{Target: request.Fingerprint, Phase: localapi.SwitchReleasing}}
 	begin := func() {
 		saveErr = o.forgetConnectionLocked()
 		if saveErr != nil {
 			return
 		}
 		o.manualStop, o.switchHold = true, true
+		o.switchProgress = progress
 		if done != nil {
 			transfer, cancel = context.WithCancel(ctx)
 			o.inputSwitch = cancel
@@ -79,7 +81,7 @@ func (o *Operations) switchInput(ctx context.Context, request localapi.Operation
 		return failed("resume_save_failed"), nil
 	}
 	if done == nil {
-		result := o.startConnectionLocked(request, true)
+		result := o.startConnectionLocked(request, progress)
 		o.mu.Unlock()
 		return result, nil
 	}
@@ -92,21 +94,26 @@ func (o *Operations) switchInput(ctx context.Context, request localapi.Operation
 	defer cancel()
 	o.inputSwitch = nil
 	if err != nil || result.Status != "COMPLETED" {
+		progress.set(localapi.SwitchRecoveryRequired, localapi.SwitchReleaseFailed)
 		return result, err
 	}
 	if o.desktopChanging {
+		progress.rejected("operation_cancelled")
 		return rejected("input_switch_busy"), nil
 	}
 	if code := o.connectionAdmissionLocked(transfer, request); code != "" {
+		progress.rejected(code)
 		return rejected(code), nil
 	}
 	if boundary != nil && !o.boundarySwitchTargetCurrent(boundary) {
+		progress.rejected("selected_peer_changed")
 		return rejected("selected_peer_changed"), nil
 	}
 	if code := o.checkConnectionLocked(transfer, request, true); code != "" {
+		progress.rejected(code)
 		return rejected(code), nil
 	}
-	result = o.startConnectionLocked(request, true)
+	result = o.startConnectionLocked(request, progress)
 	session := o.sessionDone
 	if boundary != nil && o.updates != nil {
 		go func() { _, _ = o.updates.QueuePeerConnectForSession(request.Fingerprint, session) }()
@@ -118,23 +125,31 @@ func (o *Operations) switchInput(ctx context.Context, request localapi.Operation
 // fresh report of a remote permission dialog allows that prompt to finish.
 func (o *Operations) checkInputSwitchDeadline(done chan struct{}, peer string, approvalUntil time.Time) {
 	now := time.Now()
-	waiting := now.Before(approvalUntil) && o.updates != nil &&
-		o.updates.InspectWorkspace(peer, now).State == peerupdate.InputWaitingPermission
+	var observation peerupdate.WorkspaceInspection
+	if o.updates != nil {
+		observation = o.updates.InspectWorkspace(peer, now)
+	}
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.sessionDone != done || o.sessionOutcome == nil || !o.sessionOutcome.switching ||
+	if o.sessionDone != done || o.sessionOutcome == nil || o.sessionOutcome.inputSwitch == nil ||
 		o.sessionOutcome.connected || !workspaceConnecting(o.sessionState) || o.root.Err() != nil {
 		return
 	}
 	outcome := o.sessionOutcome
-	if waiting {
+	progress := outcome.inputSwitch
+	approval := progress.peerApproval(observation)
+	if now.Before(approvalUntil) && observation.State == peerupdate.InputWaitingPermission {
 		outcome.switchTimer = time.AfterFunc(min(inputSwitchPermissionPoll, time.Until(approvalUntil)), func() {
 			o.checkInputSwitchDeadline(done, peer, approvalUntil)
 		})
 		return
 	}
-	outcome.switchTimedOut = true
+	reason := localapi.SwitchConnectionTimeout
+	if approval == peerupdate.InputPermissionExpired || approval == peerupdate.InputWaitingPermission {
+		reason = localapi.SwitchRemotePermissionExpired
+	}
+	progress.set(localapi.SwitchStopping, reason)
 	o.manualStop = true
 	o.sessionState = "DISCONNECTING"
 	o.sessionStop(errLocalDisconnect)

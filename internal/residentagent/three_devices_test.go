@@ -90,7 +90,8 @@ func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
 		default:
 			t.Fatal("old input session still owns native resources")
 		}
-		if status, err := c.Status(ctx); err != nil || status.State != "CONNECTED" || status.PeerAlias != step.to {
+		if status, err := c.WorkspaceStatusV6(ctx); err != nil || status.State != "CONNECTED" || status.PeerAlias != step.to ||
+			status.InputSwitch == nil || *status.InputSwitch != (localapi.InputSwitchStatus{Target: step.id, Phase: localapi.SwitchConnected}) {
 			t.Fatal(status, err)
 		}
 	}

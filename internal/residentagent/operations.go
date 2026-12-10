@@ -70,6 +70,7 @@ type Operations struct {
 	mu                   sync.Mutex
 	sessionStop          context.CancelCauseFunc
 	inputSwitch          context.CancelFunc
+	switchProgress       *inputSwitchProgress
 	switchHold           bool
 	sessionTransition    context.CancelCauseFunc
 	sessionSourceRefresh *sourceRefreshSlot
@@ -286,7 +287,7 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 	if code := operations.checkConnectionLocked(requestContext, request, false); code != "" {
 		return rejected(code), nil
 	}
-	return operations.startConnectionLocked(request, false), nil
+	return operations.startConnectionLocked(request, nil), nil
 }
 
 func (operations *Operations) connectionAdmissionLocked(requestContext context.Context, request localapi.OperationRequest) string {
@@ -383,11 +384,16 @@ func (operations *Operations) checkConnectionLocked(requestContext context.Conte
 	return ""
 }
 
-func (operations *Operations) startConnectionLocked(request localapi.OperationRequest, switching bool) localapi.OperationResult {
+func (operations *Operations) startConnectionLocked(request localapi.OperationRequest, progress *inputSwitchProgress) localapi.OperationResult {
 	ctx, cancel := context.WithCancelCause(operations.root)
 	ctx = localapi.WithPeerFingerprint(ctx, request.Fingerprint)
 	done := make(chan struct{})
-	outcome := &sessionOutcome{switching: switching}
+	outcome := &sessionOutcome{inputSwitch: progress}
+	operations.switchProgress = progress
+	if progress != nil {
+		progress.acquiring = time.Now()
+		progress.set(localapi.SwitchConnecting, "")
+	}
 	operations.sessionOutcome = outcome
 	operations.sessionStop = cancel
 	operations.sessionDone = done
@@ -399,9 +405,9 @@ func (operations *Operations) startConnectionLocked(request localapi.OperationRe
 	operations.sessionFingerprint = request.Fingerprint
 	operations.lastStopReason = ""
 	operations.manualStop = false
-	operations.switchHold = switching
+	operations.switchHold = progress != nil
 	operations.recordLocked("connect_started")
-	resumeSaved := switching || operations.rememberConnectionLocked(request.PeerAlias, request.Fingerprint)
+	resumeSaved := progress != nil || operations.rememberConnectionLocked(request.PeerAlias, request.Fingerprint)
 	go func(alias string) {
 		defer cancel(nil)
 		inspect := boundedProtectedInputInspection(wininput.ProtectedInputActive)
@@ -436,6 +442,11 @@ func (operations *Operations) disconnect(ctx context.Context, forget bool) (loca
 	var resumeErr error
 	if forget {
 		resumeErr = operations.forgetConnectionLocked()
+		if p := operations.switchProgress; p != nil && p.status.Phase == localapi.SwitchConnecting {
+			p.set(localapi.SwitchStopping, localapi.SwitchCancelled)
+		} else if p != nil && p.status.Phase == localapi.SwitchLocal {
+			operations.switchProgress = nil
+		}
 	}
 	operations.lastStopReason = ""
 	operations.manualStop = operations.manualStop || forget
@@ -619,7 +630,8 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 		if permissionExpired && !outcome.failed {
 			operations.lastStopReason = localapi.StopReasonInputPermissionExpired
 			operations.recordLocked(localapi.StopReasonInputPermissionExpired)
-		} else if outcome.switchTimedOut && !outcome.failed {
+		} else if p := outcome.inputSwitch; p != nil && !outcome.failed &&
+			(p.status.Reason == localapi.SwitchConnectionTimeout || p.status.Reason == localapi.SwitchRemotePermissionExpired) {
 			operations.lastStopReason = localapi.StopReasonInputSwitchTimeout
 			operations.recordLocked(localapi.StopReasonInputSwitchTimeout)
 		} else if displayChanged && !outcome.failed {
@@ -627,6 +639,7 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 		} else {
 			operations.lastStopReason = ""
 		}
+		operations.finishInputSwitchLocked(outcome, permissionExpired)
 		if operations.lastStopReason != localapi.StopReasonInputPermissionExpired {
 			operations.peerAlias = ""
 		}

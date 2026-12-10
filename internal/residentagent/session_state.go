@@ -8,18 +8,18 @@ import (
 
 	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/agentlifecycle"
+	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peer"
 	"github.com/0disoft/krasis/internal/productlog"
 	"github.com/0disoft/krasis/internal/wininput"
 )
 
 type sessionOutcome struct {
-	failed         bool
-	switching      bool
-	switchTimedOut bool
-	switchTimer    *time.Timer
-	connected      bool
-	faultCodes     map[string]bool
+	failed      bool
+	inputSwitch *inputSwitchProgress
+	switchTimer *time.Timer
+	connected   bool
+	faultCodes  map[string]bool
 }
 
 func displayChangeOnly(err error) bool {
@@ -187,7 +187,7 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 	var state string
 	switch snapshot.State {
 	case agent.SupervisorAcquiring:
-		if outcome := operations.sessionOutcome; outcome != nil && outcome.switching && !outcome.connected && outcome.switchTimer == nil {
+		if outcome := operations.sessionOutcome; outcome != nil && outcome.inputSwitch != nil && !outcome.connected && outcome.switchTimer == nil {
 			peer := operations.sessionFingerprint
 			approvalUntil := time.Now().Add(inputSwitchPermissionLimit)
 			outcome.switchTimer = time.AfterFunc(inputSwitchAcquireTimeout, func() {
@@ -201,9 +201,12 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 	case agent.SupervisorActive:
 		state = "CONNECTED"
 		if outcome := operations.sessionOutcome; outcome != nil {
-			if outcome.switching && !outcome.connected {
+			if outcome.inputSwitch != nil && !outcome.connected {
 				if outcome.switchTimer != nil {
 					outcome.switchTimer.Stop()
+				}
+				if operations.switchProgress == outcome.inputSwitch {
+					outcome.inputSwitch.set(localapi.SwitchConnected, "")
 				}
 				operations.switchHold = false
 				operations.rememberConnectionLocked(operations.peerAlias, operations.sessionFingerprint)
@@ -217,6 +220,9 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 		if snapshot.PeerTimeoutObserved {
 			operations.log.Event("heartbeat_timeout_observed")
 			operations.counters["heartbeat_timeout_observed"]++
+		}
+		if p := operations.switchProgress; p != nil && p.status.Phase == localapi.SwitchConnected {
+			operations.switchProgress = nil
 		}
 		observer.retrying = true
 		state = "RECONNECTING"

@@ -18,6 +18,7 @@ import (
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/truststore"
+	"github.com/0disoft/krasis/internal/wininput"
 )
 
 func TestInputSwitchReleasesOldSessionAndKeepsItsFileTransfer(t *testing.T) {
@@ -131,6 +132,16 @@ func TestInputSwitchReleasesOldSessionAndKeepsItsFileTransfer(t *testing.T) {
 	if got, err := sender.SwitchInput(target, "living"); err != nil || got.Code != "input_switch_busy" {
 		t.Fatal("second switch was admitted", got, err)
 	}
+	if status, err := sender.WorkspaceStatusV6(ctx); err != nil || status.InputSwitch == nil ||
+		*status.InputSwitch != (localapi.InputSwitchStatus{Target: livingID, Phase: localapi.SwitchReleasing}) || status.PeerAlias != "room" {
+		t.Fatal("release must identify the new target while the old runner still owns input", status, err)
+	}
+	if status, err := sender.WorkspaceStatusV5(ctx); err != nil || status.InputSwitch != nil {
+		t.Fatal("legacy projection changed", status, err)
+	}
+	if got, err := local.operations.ReleaseClaim(ctx, "during-switch", 609, "", true); err != nil || got.Code != "agent_busy" {
+		t.Fatal("an update was admitted during input release", got, err)
+	}
 	if got, err := sender.Connect(target, "living"); err != nil || got.Code != "input_switch_busy" {
 		t.Fatal("ordinary connect bypassed switch reservation", got, err)
 	}
@@ -163,6 +174,10 @@ func TestInputSwitchReleasesOldSessionAndKeepsItsFileTransfer(t *testing.T) {
 	if status, err := sender.Status(ctx); err != nil || status.State != "CONNECTED" || status.PeerAlias != "living" {
 		t.Fatal(status, err)
 	}
+	if status, err := sender.WorkspaceStatusV6(ctx); err != nil || status.InputSwitch == nil ||
+		*status.InputSwitch != (localapi.InputSwitchStatus{Target: livingID, Phase: localapi.SwitchConnected}) {
+		t.Fatal("did not project the proven connection", status, err)
+	}
 	if resume, err := appsettings.LoadResume(local.operations.localAppData); err != nil || resume.ManualStop ||
 		resume.Alias != "living" || resume.Fingerprint != livingID {
 		t.Fatal("connected destination not saved for recovery", resume, err)
@@ -179,11 +194,13 @@ func TestInputSwitchReleasesOldSessionAndKeepsItsFileTransfer(t *testing.T) {
 func TestInputSwitchRejectsLateOrUnsafeReplacement(t *testing.T) {
 	for _, test := range []struct {
 		name, code string
+		phase      localapi.InputSwitchPhase
+		reason     localapi.InputSwitchReason
 		cleanupErr error
 	}{
-		{"trust revoked during release", "selected_peer_changed", nil},
-		{"manual stop during release", "operation_cancelled", nil},
-		{"cleanup failed", "session_failed", errors.New("input release failed")},
+		{"trust revoked during release", "selected_peer_changed", localapi.SwitchLocal, localapi.SwitchTargetChanged, nil},
+		{"manual stop during release", "operation_cancelled", localapi.SwitchLocal, localapi.SwitchCancelled, nil},
+		{"cleanup failed", "session_failed", localapi.SwitchRecoveryRequired, localapi.SwitchReleaseFailed, errors.New("input release failed")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -224,8 +241,9 @@ func TestInputSwitchRejectsLateOrUnsafeReplacement(t *testing.T) {
 				if test.cleanupErr != nil {
 					want = "FAULTED"
 				}
-				if status, _ := operations.Status(t.Context()); status.State != want {
-					t.Fatal(status)
+				if status, _ := operations.WorkspaceStatusV6(t.Context()); status.State != want || status.InputSwitch == nil ||
+					*status.InputSwitch != (localapi.InputSwitchStatus{Target: next.Fingerprint, Phase: test.phase, Reason: test.reason}) {
+					t.Fatal(status.State, status.InputSwitch)
 				}
 			})
 		})
@@ -254,16 +272,21 @@ func TestInputSwitchAcquisitionTimeoutLeavesLocalAndDoesNotRememberUnreachablePe
 			t.Fatal(got)
 		}
 		time.Sleep(inputSwitchAcquireTimeout + time.Second)
-		if status, _ := operations.WorkspaceStatusV5(t.Context()); status.State != "CONNECTING" ||
-			status.WorkspaceInput.State != peerupdate.InputWaitingPermission {
+		if status, _ := operations.WorkspaceStatusV6(t.Context()); status.State != "CONNECTING" ||
+			status.WorkspaceInput.State != peerupdate.InputWaitingPermission || status.InputSwitch == nil ||
+			*status.InputSwitch != (localapi.InputSwitchStatus{Target: next.Fingerprint, Phase: localapi.SwitchWaitingLocalPermission}) {
 			t.Fatal("local permission time was consumed by the network timeout", status)
+		}
+		if got, err := operations.ReleaseClaim(t.Context(), "during-permission", 609, "", true); err != nil || got.Code != "agent_busy" {
+			t.Fatal("an update was admitted during permission wait", got, err)
 		}
 		close(beginAcquisition)
 		synctest.Wait()
 		time.Sleep(inputSwitchAcquireTimeout + time.Second)
 		synctest.Wait()
-		if status, _ := operations.Status(t.Context()); status.State != "LOCAL" || status.StopReason != localapi.StopReasonInputSwitchTimeout {
-			t.Fatal(status)
+		if status, _ := operations.WorkspaceStatusV6(t.Context()); status.State != "LOCAL" || status.StopReason != localapi.StopReasonInputSwitchTimeout ||
+			status.InputSwitch == nil || *status.InputSwitch != (localapi.InputSwitchStatus{Target: next.Fingerprint, Phase: localapi.SwitchLocal, Reason: localapi.SwitchConnectionTimeout}) {
+			t.Fatal(status.State, status.StopReason, status.InputSwitch)
 		}
 		if resume, err := appsettings.LoadResume(operations.localAppData); err != nil || !resume.ManualStop || resume.Alias != "" {
 			t.Fatal("unreachable peer or previous peer saved for recovery", resume, err)
@@ -282,4 +305,47 @@ func switchTrust() (*stubTrustStore, localapi.OperationRequest, localapi.Operati
 		{Alias: next.PeerAlias, Fingerprint: next.Fingerprint},
 	}}}
 	return store, old, next
+}
+
+func TestInputSwitchIgnoresRetiredObserverAndRetainsLocalPermissionExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, old, next := switchTrust()
+		expire := make(chan struct{})
+		runners := make(chan *sessionObserver, 2)
+		o := testOperations(t, func(ctx context.Context, alias string, observer agent.SupervisorObserver) error {
+			runner := observer.(*sessionObserver)
+			runners <- runner
+			if alias == next.PeerAlias {
+				runner.ObserveInputPermission(next.Fingerprint, true)
+				<-expire
+				runner.ObserveInputPermission(next.Fingerprint, false)
+				return wininput.ErrWaylandPermissionExpired
+			}
+			<-ctx.Done()
+			return context.Cause(ctx)
+		})
+		o.trust = store
+		if got, _ := o.Connect(t.Context(), old); got.Code != "connect_started" {
+			t.Fatal(got)
+		}
+		retired := <-runners
+		if got, _ := o.SwitchInput(t.Context(), next); got.Code != "connect_started" {
+			t.Fatal(got)
+		}
+		<-runners
+		synctest.Wait()
+		retired.ObserveInputPermission(next.Fingerprint, false)
+		retired.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorActive})
+		if status, _ := o.WorkspaceStatusV6(t.Context()); status.InputSwitch == nil ||
+			status.InputSwitch.Phase != localapi.SwitchWaitingLocalPermission || status.State != "CONNECTING" {
+			t.Fatal(status.State, status.InputSwitch)
+		}
+		close(expire)
+		synctest.Wait()
+		if status, _ := o.WorkspaceStatusV6(t.Context()); status.InputSwitch == nil ||
+			*status.InputSwitch != (localapi.InputSwitchStatus{Target: next.Fingerprint, Phase: localapi.SwitchLocal, Reason: localapi.SwitchLocalPermissionExpired}) ||
+			status.State != "LOCAL" || status.StopReason != localapi.StopReasonInputPermissionExpired || status.PeerAlias != next.PeerAlias {
+			t.Fatal(status.State, status.StopReason, status.InputSwitch)
+		}
+	})
 }

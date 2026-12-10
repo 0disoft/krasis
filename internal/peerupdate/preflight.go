@@ -36,12 +36,13 @@ type PeerInfo struct {
 	Allowed              bool                 `json:"allowed"`
 }
 type peerObservation struct {
-	info         PeerInfo
-	at           time.Time
-	idleAt       time.Time
-	challenge    string
-	challengeAt  time.Time
-	responseEcho string
+	info              PeerInfo
+	at                time.Time
+	idleAt            time.Time
+	inputWaitingSince time.Time
+	challenge         string
+	challengeAt       time.Time
+	responseEcho      string
 }
 
 func (m *Manager) info(peer string) PeerInfo {
@@ -163,6 +164,22 @@ func (m *Manager) observePeerExchange(peer string, info PeerInfo, checked time.T
 			idleAt = old.challengeAt
 		}
 		old.challenge, old.challengeAt = "", time.Time{}
+	}
+	// Keep the first waiting observation across repeated status responses and
+	// its corresponding expiry. A refresh alone cannot make an old prompt new.
+	agentChanged := previous.Generation != info.Generation || previous.Revision != info.Revision
+	sampled := now
+	if !checked.IsZero() {
+		sampled = checked
+	}
+	switch {
+	case info.InputState == InputWaitingPermission:
+		if previous.InputState != InputWaitingPermission || agentChanged {
+			old.inputWaitingSince = sampled
+		}
+	case info.InputState != InputPermissionExpired || agentChanged || sampled.Before(old.inputWaitingSince) ||
+		(previous.InputState != InputWaitingPermission && previous.InputState != InputPermissionExpired):
+		old.inputWaitingSince = time.Time{}
 	}
 	old.info, old.at, old.idleAt = info, now, idleAt
 	m.peers[peer] = old

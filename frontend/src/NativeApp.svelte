@@ -30,6 +30,7 @@
   import { createOperationGate } from './operation-gate.js';
   import { createPairingController } from './pairing-controller.js';
   import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
+  import { inputSwitchInProgress, inputSwitchNotice, readInputSwitchStatus } from './input-switch-status.js';
   import { createTrayLocaleSync } from './tray-locale.js';
   import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceInputDisplay, workspacePlacementNotice } from './workspace-input.js';
   const linux = import.meta.env.VITE_KRASIS_PLATFORM === 'linux';
@@ -69,6 +70,17 @@
   let deviceDirectoryDlg;
   let deviceDirectoryOpen = $state(false);
   let switchingInput = $state('');
+  let requestReleasing = $state(false);
+  let switchRequestEpoch = 0;
+  let readSwitchProgress;
+  async function refreshSwitchRequest() {
+    if (!switchingInput || !readSwitchProgress || disposed) return;
+    const epoch = switchRequestEpoch;
+    const progress = readInputSwitchStatus(await readSwitchProgress());
+    if (!disposed && epoch === switchRequestEpoch && progress?.target === switchingInput && progress.phase === 'RELEASING') {
+      requestReleasing = true;
+    }
+  }
   let directorySwitchNotice = $state('');
   let deviceGroups = $state.raw({});
   let deviceGroupsUnavailable = $state(false);
@@ -109,6 +121,8 @@
     if (disposed || !canSwitchInput) return;
     directorySwitchNotice = '';
     switchingInput = peer.fingerprint;
+    requestReleasing = false;
+    ++switchRequestEpoch;
     const value = await workspaceOperation(async () => {
       if (disposed) return;
       try {
@@ -121,6 +135,7 @@
     });
     if (disposed) return;
     switchingInput = '';
+    ++switchRequestEpoch;
     if (value === 'ok') deviceDirectoryDlg?.close();
     else directorySwitchNotice = value ?? 'busy';
   }
@@ -310,10 +325,13 @@
   const firstPosition = $derived(verticalPlacement ? 'above' : 'left');
   const secondPosition = $derived(verticalPlacement ? 'below' : 'right');
   const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
+  const switchBusy = $derived(inputSwitchInProgress(snapshot.inputSwitch));
+  const switchNotice = $derived(inputSwitchNotice(snapshot.inputSwitch));
+  const switchTarget = $derived(snapshot.peers.find(p => p.fingerprint === snapshot.inputSwitch?.target)?.alias);
   const canRetryPermission = $derived(linux && snapshot.inputPermissionExpired && !!selectedPeer && selectedPeer.alias === snapshot.peerAlias);
   const progressNotice = $derived(workspaceConnectionNotice(snapshot, inputDisplay, canRetryPermission, !!selectedPeer));
   const updatePhase = $derived(workspaceUpdatePhase(snapshot));
-  const updateNotice = $derived(workspaceUpdateNotice(snapshot) ? progressNotice : '');
+  const updateNotice = $derived(workspaceUpdateNotice(snapshot));
   const localizedUpdateNotice = $derived(updateNotice ? t(updateNotice).replace('{device}', () => inputDisplay.platform || peerName) : '');
   const connectionBadge = $derived(workspaceConnectionBadge(snapshot, inputDisplay, canRetryPermission));
   const savedOverlap = $derived(shownEdge && validOverlap(layout.overlap) ? layout.overlap : null);
@@ -323,12 +341,12 @@
   const localPlatform = linux ? 'Ubuntu' : 'Windows';
   const peerName = $derived(snapshot.peerAlias || selectedPeer?.alias || '—');
   const indicatorIcons = { both: 'arrows-horizontal', left: 'arrow-left', right: 'arrow-right', waiting: 'wait' };
-  const canPlace = $derived(snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !busy);
-  const canSwitchInput = $derived(!!bridge && !busy && !inputBusy && !pairBusy && !pairing.job &&
+  const canPlace = $derived(snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !busy && !switchBusy);
+  const canSwitchInput = $derived(!!bridge && !busy && !switchBusy && !inputBusy && !pairBusy && !pairing.job &&
     ['LOCAL', 'CONNECTING', 'CONNECTED', 'RECONNECTING'].includes(snapshot.state) &&
     !['INSTALLING', 'RESTARTING'].includes(updatePhase));
   const activeDirectoryPeer = $derived(snapshot.state !== 'LOCAL' ? snapshot.peerAlias : '');
-  const canPair = $derived(snapshot.state === 'LOCAL' && !pairing.job && !busy && !pairBusy);
+  const canPair = $derived(snapshot.state === 'LOCAL' && !switchBusy && !pairing.job && !busy && !pairBusy);
   async function runDiagnostics(action, background = false) {
     if (!diagnosticsBridge || diagBusy || disposed) return;
     await diagnosticsOperation(async () => {
@@ -457,6 +475,7 @@
         async () => { if (!disposed && !diagBusy && diagnosticsBridge) await runDiagnostics('status', true); },
         async () => { if (!disposed) await pollUIReplacement(); },
         async () => { await pollDeviceFiles(); },
+        refreshSwitchRequest,
       ]);
       if (!disposed) timer = setTimeout(poll, 1500);
     }
@@ -508,6 +527,7 @@
         void Call.ByName(name+'WindowVersion').then(version => {
           if (!disposed && Number.isSafeInteger(version) && version > 0) windowVersion = 'g'+version;
         }).catch(() => {});
+        readSwitchProgress = () => Call.ByName(name+'InputSwitchProgress');
         bridge = createBridge({
           Refresh: () => Call.ByName(name + 'Refresh'),
           RefreshNow: () => Call.ByName(name + 'RefreshNow'),
@@ -594,7 +614,7 @@
   <h1 class="sr-only">{t('workspace')}</h1>
   <section class="workspace-toolbar" aria-label={t('devices')}>
     <div class="device-controls">
-      <label class="device-select">{t('peer')}<select bind:value={selected} disabled={busy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option><GroupedPeerOptions peers={snapshot.peers} groups={deviceGroups} {locale} {t} /></select></label>
+      <label class="device-select">{t('peer')}<select bind:value={selected} disabled={busy || switchBusy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option><GroupedPeerOptions peers={snapshot.peers} groups={deviceGroups} {locale} {t} /></select></label>
 {#if !linux}      {#key selectedPeer?.fingerprint}<PeerAppButton bridge={appOpenBridge} peer={selectedPeer} {locale} compact />{/key}{/if}
       {#if snapshot.peers.length}<button class="add-device" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('addDevice')}</button>{/if}
     </div>
@@ -602,7 +622,7 @@
     <span class="connection" class:fault={connectionBadge !== 'CONNECTED'} role="status" aria-atomic="true"><span class="status-dot"></span>{t(connectionBadge)}</span>
     <button class="icon-button" aria-label={t('refresh')} title={t('refresh')} disabled={busy || !bridge} onclick={() => run('recheck')}><Icon name="arrows-clockwise" size={18} /></button>
     {#if snapshot.state === 'LOCAL'}
-      <button class="primary" disabled={busy || !selectedPeer || !!pairing.job || !!placementNotice} onclick={() => run('connect')}>{t(canRetryPermission ? 'input_permission_retry' : 'connect')}</button>
+      <button class="primary" disabled={busy || switchBusy || !selectedPeer || !!pairing.job || !!placementNotice} onclick={() => run('connect')}>{t(canRetryPermission ? 'input_permission_retry' : 'connect')}</button>
     {:else if snapshot.state === 'FAULTED' || snapshot.state === 'UNKNOWN'}
       <button disabled={busy || !bridge} onclick={() => run('restart')}>{t('restart')}</button>
     {:else}
@@ -632,7 +652,7 @@
     {#if connectionNotice}
       <p class="input-permission" class:connection-progress={!inputDisplay.permission && !canRetryPermission} role="status">
         <Icon name="info" size={19} />
-        {t(connectionNotice).replace('{device}', () => inputDisplay.platform || peerName)}
+        {t(connectionNotice).replace('{device}', () => switchNotice ? switchTarget || t('switch_progress_selected_device') : inputDisplay.platform || peerName)}
       </p>
     {/if}
     {#if snapshot.state === 'LOCAL' && snapshot.peers.length === 0}
@@ -769,7 +789,7 @@
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   {#if deviceDirectoryOpen}<DeviceDirectory peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} save={saveDeviceGroup}
     switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activeDirectoryPeer}
-    switching={switchingInput} switchNotice={directorySwitchNotice} {previewBridge}
+    switching={switchingInput} {requestReleasing} switchNotice={directorySwitchNotice} {previewBridge}
     previewCanEdit={snapshot.state === 'LOCAL' && canSwitchInput} {t} {locale} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceDirectoryDlg.close()}>{t('close')}</button></div>
 </dialog>

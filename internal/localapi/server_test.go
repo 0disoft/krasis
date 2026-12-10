@@ -139,33 +139,41 @@ func (o *workspaceStatusOperations) WorkspaceStatusV5(ctx context.Context) (Stat
 	return value, err
 }
 
+func (o *workspaceStatusOperations) WorkspaceStatusV6(ctx context.Context) (Status, error) {
+	value, err := o.WorkspaceStatusV5(ctx)
+	value.InputSwitch = &InputSwitchStatus{Target: strings.Repeat("a", 64), Phase: SwitchConnecting}
+	return value, err
+}
+
 func TestWorkspaceStatusIsAuthenticatedAndOptIn(t *testing.T) {
 	token := strings.Repeat("a", 64)
 	h := &handler{token: token, operations: &workspaceStatusOperations{}}
 	for _, tc := range []struct {
-		path, token                                      string
-		status                                           int
-		workspace, features, placement, overlap, devices bool
+		path, token                                                   string
+		status                                                        int
+		workspace, features, placement, overlap, devices, inputSwitch bool
 	}{
-		{"/v1/status", token, http.StatusOK, false, false, false, false, false},
-		{"/v1/status?workspaceInput=1", token, http.StatusOK, true, false, false, false, false},
-		{"/v1/status?workspaceInput=2", token, http.StatusOK, true, true, false, false, false},
-		{"/v1/status?workspaceInput=3", token, http.StatusOK, true, true, true, false, false},
-		{"/v1/status?workspaceInput=4", token, http.StatusOK, true, true, true, true, false},
-		{"/v1/status?workspaceInput=5", token, http.StatusOK, true, true, true, true, true},
-		{"/v1/status?workspaceInput=5", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false},
-		{"/v1/status?workspaceInput=4", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false},
-		{"/v1/status?workspaceInput=3", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false},
-		{"/v1/status?workspaceInput=2&extra=1", token, http.StatusOK, false, false, false, false, false},
-		{"/v1/status?workspaceInput=1", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false},
-		{"/v1/status?workspaceInput=2", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false},
+		{"/v1/status", token, http.StatusOK, false, false, false, false, false, false},
+		{"/v1/status?workspaceInput=1", token, http.StatusOK, true, false, false, false, false, false},
+		{"/v1/status?workspaceInput=2", token, http.StatusOK, true, true, false, false, false, false},
+		{"/v1/status?workspaceInput=3", token, http.StatusOK, true, true, true, false, false, false},
+		{"/v1/status?workspaceInput=4", token, http.StatusOK, true, true, true, true, false, false},
+		{"/v1/status?workspaceInput=5", token, http.StatusOK, true, true, true, true, true, false},
+		{"/v1/status?workspaceInput=6", token, http.StatusOK, true, true, true, true, true, true},
+		{"/v1/status?workspaceInput=6", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false, false},
+		{"/v1/status?workspaceInput=5", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false, false},
+		{"/v1/status?workspaceInput=4", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false, false},
+		{"/v1/status?workspaceInput=3", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false, false},
+		{"/v1/status?workspaceInput=2&extra=1", token, http.StatusOK, false, false, false, false, false, false},
+		{"/v1/status?workspaceInput=1", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false, false},
+		{"/v1/status?workspaceInput=2", strings.Repeat("b", 64), http.StatusUnauthorized, false, false, false, false, false, false},
 	} {
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		req.Header.Set("Authorization", "Bearer "+tc.token)
 		res := httptest.NewRecorder()
 		h.ServeHTTP(res, req)
 		body := res.Body.String()
-		if res.Code != tc.status || strings.Contains(body, `"workspaceInput"`) != tc.workspace || strings.Contains(body, `"features"`) != tc.features || strings.Contains(body, `"placement"`) != tc.placement || strings.Contains(body, `"edgeProfile"`) != tc.overlap || strings.Contains(body, `"lastSeenMillis"`) != tc.devices || strings.Contains(body, `"inputConnected"`) != tc.devices {
+		if res.Code != tc.status || strings.Contains(body, `"workspaceInput"`) != tc.workspace || strings.Contains(body, `"features"`) != tc.features || strings.Contains(body, `"placement"`) != tc.placement || strings.Contains(body, `"edgeProfile"`) != tc.overlap || strings.Contains(body, `"lastSeenMillis"`) != tc.devices || strings.Contains(body, `"inputConnected"`) != tc.devices || strings.Contains(body, `"inputSwitch"`) != tc.inputSwitch {
 			t.Fatalf("%s: status %d, body %s", tc.path, res.Code, body)
 		}
 	}
