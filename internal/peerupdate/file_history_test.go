@@ -86,29 +86,35 @@ func TestReceivedFilesRecordTerminalResultsAndSurviveAgentRestart(t *testing.T) 
 }
 
 func TestUnreadableReceivedHistoryDoesNotRewriteTheExistingFile(t *testing.T) {
-	m := testManager(t)
-	path := filepath.Join(m.path, receivedHistoryName)
-	original := []byte(`{"futureFormat":true}`)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	base := t.TempDir()
+	if _, err := peercredentials.ProtectSecurityDirectory(base); err != nil {
+		t.Fatal(err)
+	}
+	before, err := Open(base, receivedHistoryGeneration)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := peercredentials.ProtectSecurityFileHandle(f); err != nil {
-		f.Close()
+	defer before.Close()
+	if before.files.history.directory == nil {
+		t.Fatal("received history directory unavailable")
+	}
+	original := []byte(`{"futureFormat":true}`)
+	writeErr := replaceFileState(before.files.history.directory, receivedHistoryName, original)
+	if err := errors.Join(writeErr, before.Close()); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.Write(original)
-	if err := errors.Join(err, f.Close()); err != nil {
+	m, err := Open(base, receivedHistoryGeneration)
+	if err != nil {
 		t.Fatal(err)
 	}
-	m.files.history.open(m.path)
+	defer m.Close()
 	offer := deviceFileTestOffer(nil)
 	m.files.history.record(FileTransferJob{ID: offer.ID, Peer: strings.Repeat("a", 64), Name: offer.Name, State: fileFailed})
 	status := m.FileTransfersWithHistory()
 	if !status.HistoryUnavailable || len(status.History) != 1 {
 		t.Fatal(status)
 	}
-	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, original) {
+	if got, err := os.ReadFile(filepath.Join(m.path, receivedHistoryName)); err != nil || !bytes.Equal(got, original) {
 		t.Fatal("failed load overwrote existing history", err)
 	}
 }
