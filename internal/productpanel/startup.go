@@ -134,6 +134,15 @@ func (s Startup) Ensure(ctx context.Context) error {
 					return err
 				}
 				result, err := client.StopForUpgrade(ctx, info.Instance, s.Generation, s.Revision)
+				// The retired session can release its guard just after it
+				// publishes LOCAL. Retry only that explicit rejection against
+				// the same agent instance, with the normal startup budget.
+				for retries := 0; err == nil && result.Status == "REJECTED" && result.Code == "guard_exit_pending" && retries < 4; retries++ {
+					if err := s.Pause(ctx); err != nil {
+						return ErrAgentNotReady
+					}
+					result, err = client.StopForUpgrade(ctx, info.Instance, s.Generation, s.Revision)
+				}
 				if err != nil {
 					return err
 				}

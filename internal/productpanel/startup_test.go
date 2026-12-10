@@ -13,6 +13,7 @@ type runtimeStub struct {
 	generation   int
 	legacy, busy bool
 	stops        int
+	guardPending int
 }
 
 func (r *runtimeStub) Status(context.Context) (localapi.Status, error) {
@@ -96,10 +97,50 @@ func (r *runtimeStub) Runtime(context.Context) (localapi.RuntimeInfo, error) {
 }
 func (r *runtimeStub) StopForUpgrade(context.Context, string, int, string) (localapi.OperationResult, error) {
 	r.stops++
+	if r.guardPending > 0 {
+		r.guardPending--
+		return localapi.OperationResult{Status: "REJECTED", Code: "guard_exit_pending"}, nil
+	}
 	if r.busy {
 		return localapi.OperationResult{Status: "REJECTED"}, nil
 	}
 	return localapi.OperationResult{Status: "COMPLETED", Code: "upgrade_stop_requested"}, nil
+}
+
+func TestStartupWaitsForGuardBeforeReplacingAgent(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		pending   int
+		wantStops int
+		wantError error
+	}{
+		{"retires", 2, 3, nil},
+		{"still pending", 5, 5, ErrAgentBusy},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := &runtimeStub{generation: 1, guardPending: test.pending}
+			starts := 0
+			s := Startup{
+				Generation: 2,
+				Lock:       func() (io.Closer, error) { return closerStub{}, nil },
+				Open:       func() (RuntimeClient, error) { return r, nil },
+				Verify:     func() error { return nil },
+				Available:  func() (bool, error) { return true, nil },
+				Start: func() error {
+					if r.stops != test.wantStops || test.wantError != nil {
+						t.Fatal("agent started before the guard retired")
+					}
+					starts++
+					r.generation = 2
+					return nil
+				},
+				Pause: func(context.Context) error { return nil },
+			}
+			if err := s.Ensure(t.Context()); !errors.Is(err, test.wantError) || r.stops != test.wantStops || (starts == 1) != (test.wantError == nil) {
+				t.Fatalf("startup error=%v, stop calls=%d, starts=%d", err, r.stops, starts)
+			}
+		})
+	}
 }
 
 type closerStub struct{}
