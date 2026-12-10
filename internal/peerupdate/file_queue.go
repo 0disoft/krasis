@@ -120,9 +120,13 @@ func (m *Manager) RunFileQueue(ctx context.Context, authorized func(context.Cont
 func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context.Context, string) bool) {
 	f := &m.files
 	f.mu.Lock()
+	if f.closed || f.maintenance.Load() || f.preparing || !f.flushSendCompletionLocked() {
+		f.mu.Unlock()
+		return
+	}
 	q := f.queue
 	index := q.next()
-	if index < 0 || q.Paused || q.blocked || f.closed || f.maintenance.Load() || f.preparing || f.out != nil && f.out.active() {
+	if index < 0 || q.Paused || q.blocked || f.out != nil && f.out.active() {
 		f.mu.Unlock()
 		return
 	}
@@ -191,18 +195,33 @@ func (f *deviceFiles) claimQueueFile(peer, id string) string {
 	return "ok"
 }
 
-func (f *deviceFiles) finishQueueFile(id, state, code string) {
+func (f *deviceFiles) finishQueueFile(id, state, code string) bool {
 	q := f.queue
 	index := slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.ID == id && item.State == fileQueueActive })
 	if index < 0 {
-		return
+		return true
 	}
 	q.Items = slices.Clone(q.Items)
 	q.Items[index].State, q.Items[index].Code = state, code
-	if !f.saveFileQueue(q) {
-		// Keep the observed result in this session and stop advancing. The
-		// previous record on disk can still be reconciled on the next start.
-		q.blocked = true
-		f.queue = q
+	if f.saveFileQueue(q) {
+		return true
 	}
+	// Retain the observed result without advancing past the durable queue.
+	q.blocked = true
+	f.queue = q
+	return false
+}
+
+func (f *deviceFiles) flushSendCompletionLocked() bool {
+	if !f.pendingSendCompletion {
+		return true
+	}
+	q := f.queue
+	q.blocked = false
+	if !f.writeFileQueue(q) {
+		return false
+	}
+	f.pendingSendCompletion = false
+	f.clearSendCheckpoint(f.out.ID)
+	return true
 }

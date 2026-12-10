@@ -252,6 +252,85 @@ func TestFileQueueRestartDoesNotRepublishTerminalOrUnprovenOffers(t *testing.T) 
 	}
 }
 
+func TestFileQueueRecoversCompletedItemAfterQueueWriteFailure(t *testing.T) {
+	for _, mode := range []string{"running", "restarted"} {
+		t.Run(mode, func(t *testing.T) {
+			base, folder := t.TempDir(), t.TempDir()
+			sender := openFileAgentGeneration(t, base, FileQueueGeneration)
+			receiver := openFileAgent(t, t.TempDir())
+			senderID, receiverID := strings.Repeat("a", 64), strings.Repeat("b", 64)
+			authorized := func() bool { return true }
+			allowed := func(_ context.Context, peer string) bool { return peer == receiverID }
+			observeFileQueuePeer(sender, receiverID, FileResumeGeneration)
+			paths := queueSources(t, "saved.txt", "next.txt")
+			if code := sender.QueueFiles(t.Context(), receiverID, paths, authorized); code != "ok" {
+				t.Fatal(code)
+			}
+			queue := sender.FileTransfersWithQueue(false).Queue
+			sender.runNextQueuedFile(t.Context(), allowed)
+
+			server := httptest.NewTLSServer(receiver.handler(senderID, authorized))
+			defer server.Close()
+			var pacing filePacing
+			poll := func() {
+				t.Helper()
+				waitForChunkPacing(sender, receiver)
+				sender.pollDeviceFiles(t.Context(), server.Client(), server.Client(), server.URL, receiverID,
+					sender.files.frameMode(receiverID, true, ""), true, &pacing, authorized)
+				sender.workers.Wait()
+			}
+			poll()
+			if code := receiver.DecideFile(senderID, queue.Items[0].ID, "ACCEPT", folder, authorized); code != "ok" {
+				t.Fatal(code)
+			}
+			poll()
+			dst := filepath.Join(folder, receivedDirectory)
+			if data, err := os.ReadFile(filepath.Join(dst, "saved.txt")); err != nil || string(data) != "saved.txt" {
+				t.Fatalf("receiver did not commit the file: %q, %v", data, err)
+			}
+
+			queuePath := filepath.Join(sender.path, fileQueueName)
+			backup := queuePath + ".backup"
+			if err := os.Rename(queuePath, backup); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(queuePath, 0700); err != nil {
+				t.Fatal(err)
+			}
+			poll() // The receiver's completion arrives while the queue cannot be replaced.
+			sender.runNextQueuedFile(t.Context(), allowed)
+			if got := sender.FileTransfersWithQueue(false).Queue; !got.Unavailable ||
+				got.Items[0].State != fileDone || got.Items[1].State != fileQueued {
+				t.Fatalf("queue lost the observed completion or advanced during the failure: %+v", got)
+			}
+			if err := os.Remove(queuePath); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(backup, queuePath); err != nil {
+				t.Fatal(err)
+			}
+
+			if mode == "restarted" {
+				if err := sender.Close(); err != nil {
+					t.Fatal(err)
+				}
+				sender = openFileAgentGeneration(t, base, FileQueueGeneration)
+				observeFileQueuePeer(sender, receiverID, FileResumeGeneration)
+				poll() // Reconcile the original transfer with the receiver's saved receipt.
+			}
+			sender.runNextQueuedFile(t.Context(), allowed)
+			status := sender.FileTransfersWithQueue(false)
+			if status.Queue.Unavailable || status.Queue.Items[0].State != fileDone ||
+				status.Outgoing == nil || status.Outgoing.ID != queue.Items[1].ID {
+				t.Fatalf("queue did not reconcile the completion and advance: queue=%+v, outgoing=%+v", status.Queue, status.Outgoing)
+			}
+			if entries, err := os.ReadDir(dst); err != nil || len(entries) != 1 {
+				t.Fatalf("reconciliation wrote another file: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
 func TestCorruptQueueRemainsUntouchedAndDoesNotDisableSingleFiles(t *testing.T) {
 	base := t.TempDir()
 	old := openFileAgentGeneration(t, base, FileQueueGeneration)

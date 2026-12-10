@@ -112,7 +112,11 @@ func (q fileQueue) valid() bool {
 }
 
 func (f *deviceFiles) saveFileQueue(q fileQueue) bool {
-	if f.queue.blocked || f.history.directory == nil || !q.valid() {
+	return !f.queue.blocked && f.writeFileQueue(q)
+}
+
+func (f *deviceFiles) writeFileQueue(q fileQueue) bool {
+	if f.history.directory == nil || !q.valid() {
 		return false
 	}
 	data, err := json.Marshal(q)

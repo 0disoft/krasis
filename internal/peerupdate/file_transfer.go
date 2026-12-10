@@ -103,6 +103,7 @@ type deviceFiles struct {
 	batchSendBlocked, batchReceiveBlocked   bool
 	resumeReady                             bool
 	pendingReceiveCompletion                *FileTransferJob
+	pendingSendCompletion                   bool
 	maintenance                             atomic.Bool
 	sendingChunk, receivingChunk            bool
 	nextSendChunk, nextReceiveChunk         time.Time
@@ -182,13 +183,21 @@ func (f *deviceFiles) readyForResumableFile() bool {
 
 func (f *deviceFiles) finishOutgoing(j *fileJob, state string) {
 	j.finish(state)
-	f.finishQueueFile(j.ID, state, "")
+	if !f.finishQueueFile(j.ID, state, "") && j.resumable && state == fileDone {
+		// Preserve the original identity so a restart can collect the receipt again.
+		f.pendingSendCompletion = true
+		return
+	}
 	if j.resumable {
-		if err := f.history.directory.Remove(sendCheckpointName); err == nil || errors.Is(err, os.ErrNotExist) {
-			_ = f.history.directory.Remove(sendSpoolName(j.ID))
-		} else {
-			f.resumeReady = false
-		}
+		f.clearSendCheckpoint(j.ID)
+	}
+}
+
+func (f *deviceFiles) clearSendCheckpoint(id string) {
+	if err := f.history.directory.Remove(sendCheckpointName); err == nil || errors.Is(err, os.ErrNotExist) {
+		_ = f.history.directory.Remove(sendSpoolName(id))
+	} else {
+		f.resumeReady = false
 	}
 }
 
@@ -344,7 +353,7 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 	}
 	f := &m.files
 	f.mu.Lock()
-	if f.closed || f.maintenance.Load() || f.preparing || (f.out != nil && f.out.active()) {
+	if f.closed || f.maintenance.Load() || f.preparing || f.pendingSendCompletion || (f.out != nil && f.out.active()) {
 		f.mu.Unlock()
 		return "busy"
 	}
