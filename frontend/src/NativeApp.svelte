@@ -6,6 +6,7 @@
   import { appReleaseNotice, emptyAppSettings } from './app-settings-bridge.js';
   import DeviceFiles from './DeviceFiles.svelte';
   import DeviceDirectory from './DeviceDirectory.svelte';
+  import { workspaceInputDefault, workspaceModes, workspaceTargets } from './workspace-profiles.js';
   import GroupedPeerOptions from './GroupedPeerOptions.svelte';
   import ClipboardShelf from './ClipboardShelf.svelte';
   import KeyboardPanel from './KeyboardPanel.svelte';
@@ -87,6 +88,47 @@
   let deviceGroupsLoading = $state(true);
   let deviceGroupsBridge = $state.raw();
   let previewBridge = $state.raw();
+  let profiles = $state.raw();
+  let profileBusy = $state(false);
+  let profileStatus = $state('');
+  let profileBridge;
+  let pendingInputDefault = false;
+  const profileNameKey = $derived(workspaceModes.find(([mode]) => mode === profiles?.active && mode !== 'ALL')?.[1]);
+  const profileFilePeer = $derived(workspaceTargets(profiles)?.filePeer ?? '');
+
+  function applyProfileInput(value) {
+    if (!pendingInputDefault || busy || inputBusy || switchBusy || pairing.job) return;
+    const preferred = workspaceInputDefault(value, profiles);
+    if (preferred === undefined) return;
+    if (preferred) selected = preferred;
+    pendingInputDefault = false;
+  }
+
+  async function changeProfile(action, mode, inputPeer, filePeer) {
+    if (disposed || profileBusy) return;
+    profileBusy = true;
+    profileStatus = '';
+    try {
+      const result = await profileBridge[action](mode, inputPeer, filePeer);
+      if (disposed) return;
+      if (result?.code === 'ok') {
+        const changed = result.profiles.active !== profiles?.active ||
+          workspaceTargets(result.profiles)?.inputPeer !== workspaceTargets(profiles)?.inputPeer;
+        profiles = result.profiles;
+        if (changed) {
+          pendingInputDefault = true;
+          applyProfileInput(snapshot);
+        }
+        if (action === 'targets') profileStatus = 'saved';
+      } else {
+        profileStatus = result?.code === 'stale_peer' ? 'stale_peer' : 'unavailable';
+      }
+    } catch {
+      if (!disposed) profileStatus = 'unavailable';
+    } finally {
+      if (!disposed) profileBusy = false;
+    }
+  }
   async function loadDeviceGroups() {
     try {
       const result = await deviceGroupsBridge.list();
@@ -458,6 +500,7 @@
     if (value.code === 'busy') { error = 'busy'; return; }
     snapshot = value;
     selected = workspacePeerSelection(value, selected);
+    applyProfileInput(value);
     error = ['ok', 'desktop_recovery_waiting'].includes(value.code) || value.code.startsWith('input_refresh_') ? '' : value.code;
     if (action === 'input' && (value.code === value.inputRefreshCode || value.code === value.reconnectCode)) error = '';
   }
@@ -517,6 +560,12 @@
           save: (first, second) => Call.ByName(name+'SetThreeDeviceLayout', first, second),
         };
         void loadDeviceGroups();
+        profileBridge = {
+          list: () => Call.ByName(name+'WorkspaceProfiles'),
+          select: mode => Call.ByName(name+'SelectWorkspaceProfile', mode),
+          targets: (mode, inputPeer, filePeer) => Call.ByName(name+'SetWorkspaceTargets', mode, inputPeer, filePeer),
+        };
+        void changeProfile('list');
         fileBridge = {
           status: history => Call.ByName(name + (history ? 'DeviceFilesHistory' : 'DeviceFilesStatus')),
           send: peer => Call.ByName(name+'DeviceFileSend', peer, locale),
@@ -636,7 +685,7 @@
   <h1 class="sr-only">{t('workspace')}</h1>
   <section class="workspace-toolbar" aria-label={t('devices')}>
     <div class="device-controls">
-      <label class="device-select">{t('peer')}<select bind:value={selected} disabled={busy || switchBusy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option><GroupedPeerOptions peers={snapshot.peers} groups={deviceGroups} {locale} {t} /></select></label>
+      <label class="device-select">{t('peer')}<select bind:value={selected} onchange={() => { pendingInputDefault = false; }} disabled={busy || switchBusy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option><GroupedPeerOptions peers={snapshot.peers} groups={deviceGroups} {locale} {t} /></select></label>
 {#if !linux}      {#key selectedPeer?.fingerprint}<PeerAppButton bridge={appOpenBridge} peer={selectedPeer} {locale} compact />{/key}{/if}
       {#if snapshot.peers.length}<button class="add-device" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('addDevice')}</button>{/if}
     </div>
@@ -713,7 +762,7 @@
       <span id="clipboard-state" class="utility-state" aria-live="polite">{t(!clipboardKnown ? 'clipboard_unknown' : clipboardEnabled ? 'clipboard_enabled' : 'clipboard_disabled')}{#if clipboardEnabled && clipboardAlias} · {clipboardAlias}{/if}</span>
     </div>
     <div class="utility-actions">
-      <button aria-haspopup="dialog" disabled={!deviceGroupsBridge || deviceGroupsLoading} onclick={openDeviceDirectory}><Icon name="monitor" size={18} />{t('device_directory')}</button>
+      <button aria-haspopup="dialog" disabled={!deviceGroupsBridge || deviceGroupsLoading} onclick={openDeviceDirectory}><Icon name="monitor" size={18} />{t('device_directory')}{#if profileNameKey}{' · '}{t(profileNameKey)}{/if}</button>
       <button aria-haspopup="dialog" disabled={!fileBridge} onclick={openDeviceFiles}><Icon name="paper-plane-tilt" size={18} />{t('device_files')}{#if incomingFileCount}<span class="file-request-count">{incomingFileCount}</span>{/if}</button>
       <button aria-haspopup="dialog" disabled={!shelfBridge} onclick={openShelf}><Icon name="file-text" size={18} />{t('shelf_title')}</button>
       <button aria-haspopup="dialog" onclick={openUpdates}><Icon name="arrows-clockwise" size={18} />{t('update')}</button>
@@ -812,12 +861,13 @@
   {#if deviceDirectoryOpen}<DeviceDirectory peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} save={saveDeviceGroup}
     switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activeDirectoryPeer}
     switching={switchingInput} {requestReleasing} switchNotice={directorySwitchNotice} {previewBridge}
+    profileModel={{ profiles, change: changeProfile, busy: profileBusy, status: profileStatus }}
     previewCanEdit={snapshot.state === 'LOCAL' && canSwitchInput} {t} {locale} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceDirectoryDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceFilesOpen}<DeviceFiles {locale} {t} peers={snapshot.peers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} />{/if}
+  {#if deviceFilesOpen}<DeviceFiles {locale} {t} peers={snapshot.peers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={profileFilePeer} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { shelfOpen = false; restoreDialogFocus(); }}>

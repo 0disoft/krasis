@@ -251,17 +251,24 @@ func (r *progressReader) Read(p []byte) (int, error) {
 }
 
 func (m *Manager) exchangeStatus(client *http.Client, request *http.Request, peer string) bool {
+	ok, _ := m.exchangeStatusResult(client, request, peer)
+	return ok
+}
+
+// Discovery starts only after transport failure. An authenticated HTTP
+// rejection or temporary lane contention must retain its normal meaning.
+func (m *Manager) exchangeStatusResult(client *http.Client, request *http.Request, peer string) (ok, transportFailed bool) {
 	checked := time.Now()
 	response, err := client.Do(request)
 	if err != nil {
 		m.failOffer(peer, "PEER_UNREACHABLE")
-		return false
+		return false, true
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusTooManyRequests {
 		// A shared handler slot is temporarily occupied. Keep the queued archive
 		// and its deadline, but require a fresh successful preflight before sending.
-		return false
+		return false, false
 	}
 	if response.StatusCode != http.StatusOK {
 		reason := "PEER_UNREACHABLE"
@@ -272,13 +279,13 @@ func (m *Manager) exchangeStatus(client *http.Client, request *http.Request, pee
 			reason = "PEER_NOT_ALLOWED"
 		}
 		m.failOffer(peer, reason)
-		return false
+		return false, false
 	}
 	info, err := readPeerInfo(response.Body)
 	if err != nil {
 		m.failOffer(peer, "PEER_UNSUPPORTED")
-		return false
+		return false, false
 	}
 	m.observePeerExchange(peer, info, checked, false)
-	return true
+	return true, false
 }

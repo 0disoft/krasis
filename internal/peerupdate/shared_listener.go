@@ -5,6 +5,9 @@ import (
 	"crypto/tls"
 	"errors"
 	"net/http"
+	"time"
+
+	"github.com/0disoft/krasis/internal/peerdiscovery"
 
 	"github.com/0disoft/krasis/internal/transport"
 )
@@ -24,7 +27,7 @@ type managementListener struct {
 
 // A PC can pair as the listener with several devices on the same address.
 // Route each handshake and HTTP request by the presented paired product key.
-func (m *Manager) runSharedManagement(ctx context.Context, address, peer, anchorKey string, config *tls.Config, authorized func() bool) {
+func (m *Manager) runSharedManagement(ctx context.Context, address, peer, anchorKey string, config *tls.Config, authorized func() bool, resolveListener func() (string, error)) {
 	address, err := auxiliaryAddress(address)
 	if err != nil || anchorKey == "" || config.VerifyConnection == nil || config.GetCertificate == nil {
 		return
@@ -51,10 +54,10 @@ func (m *Manager) runSharedManagement(ctx context.Context, address, peer, anchor
 	group.peers[anchorKey] = route
 	m.managementMu.Unlock()
 
-	select {
-	case <-ctx.Done():
-	case <-group.done:
+	if managementLANAddress(address) {
+		m.ensureManagementAdvertisement()
 	}
+	m.waitForManagementListener(ctx, group, address, resolveListener)
 	m.managementMu.Lock()
 	if group.peers[anchorKey] == route {
 		delete(group.peers, anchorKey)
@@ -74,6 +77,53 @@ func (m *Manager) runSharedManagement(ctx context.Context, address, peer, anchor
 		}
 		m.managementMu.Unlock()
 	}
+}
+
+// A changed address retires this route; Start rejoins on the same chosen
+// interface. Other peers sharing the socket keep their independent lifetime.
+func (m *Manager) waitForManagementListener(ctx context.Context, group *managementListener, address string, resolve func() (string, error)) {
+	var ticks <-chan time.Time
+	if resolve != nil {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		ticks = ticker.C
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-group.done:
+			return
+		case <-ticks:
+			bind, err := resolve()
+			if err != nil {
+				return
+			}
+			if next, err := auxiliaryAddress(bind); err != nil || next != address {
+				return
+			}
+		}
+	}
+}
+
+func (m *Manager) ensureManagementAdvertisement() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.lanAdvertisement != nil || time.Now().Before(m.lanRetry) {
+		return
+	}
+	m.lanRetry = time.Now().Add(15 * time.Second)
+	m.lanAdvertisement, _ = peerdiscovery.AdvertiseManagement(func() []string {
+		m.managementMu.Lock()
+		defer m.managementMu.Unlock()
+		addresses := make([]string, 0, len(m.managementListeners))
+		for address, group := range m.managementListeners {
+			if !group.closing && len(group.peers) != 0 {
+				addresses = append(addresses, address)
+			}
+		}
+		return addresses
+	})
 }
 
 // Caller holds managementMu until registration is complete.

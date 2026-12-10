@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/0disoft/krasis/internal/peerdiscovery"
 )
 
 // Serve uses the existing paired TLS roles on the adjacent TCP port. Both roles
@@ -32,6 +34,10 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 		serveAuxiliary(ctx, s, ln)
 		return
 	}
+	m.runManagementConnector(ctx, address, peer, cfg, authorized, peerdiscovery.DiscoverManagement)
+}
+
+func (m *Manager) runManagementAt(ctx context.Context, address, peer string, cfg *tls.Config, authorized func() bool, recoverAddress func(context.Context, *http.Client, string) string) string {
 	t := &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true, DisableCompression: true, MaxConnsPerHost: 1, ResponseHeaderTimeout: 5 * time.Second, TLSHandshakeTimeout: 5 * time.Second, Proxy: nil}
 	defer t.CloseIdleConnections()
 	client := &http.Client{Transport: t, Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -91,7 +97,7 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return ""
 		case <-ticker.C:
 			if !authorized() {
 				continue
@@ -100,8 +106,13 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 			statusCtx, cancelStatus := context.WithTimeout(ctx, 6*time.Second)
 			statusRequest, _ := http.NewRequestWithContext(statusCtx, http.MethodPost, "https://"+address+"/v2/status", bytes.NewReader(statusData))
 			statusRequest.Header.Set("Content-Type", "application/json")
-			statusOK := m.exchangeStatus(client, statusRequest, peer)
+			statusOK, transportFailure := m.exchangeStatusResult(client, statusRequest, peer)
 			cancelStatus()
+			if transportFailure {
+				if recovered := recoverAddress(ctx, client, address); recovered != "" {
+					return recovered
+				}
+			}
 			if !statusOK {
 				continue
 			}

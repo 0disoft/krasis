@@ -95,7 +95,7 @@ func advertiseAt(ctx context.Context, inputPort int, address *net.UDPAddr) (*adv
 	return a, nil
 }
 
-func broadcastTargets() ([]*net.UDPAddr, error) {
+func broadcastTargets(port int) ([]*net.UDPAddr, error) {
 	addresses, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func broadcastTargets() ([]*net.UDPAddr, error) {
 			continue
 		}
 		ip, mask := network.IP.To4(), network.Mask
-		targets = append(targets, &net.UDPAddr{IP: net.IPv4(ip[0]|^mask[0], ip[1]|^mask[1], ip[2]|^mask[2], ip[3]|^mask[3]), Port: Port})
+		targets = append(targets, &net.UDPAddr{IP: net.IPv4(ip[0]|^mask[0], ip[1]|^mask[1], ip[2]|^mask[2], ip[3]|^mask[3]), Port: port})
 		if len(targets) == 16 {
 			break
 		}
@@ -118,7 +118,7 @@ func broadcastTargets() ([]*net.UDPAddr, error) {
 // Discover is bounded to 1.5s and eight candidates. Every returned address must
 // still pass the caller's pinned mTLS/role/current-trust verification.
 func Discover(ctx context.Context) ([]string, error) {
-	targets, err := broadcastTargets()
+	targets, err := broadcastTargets(Port)
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +126,13 @@ func Discover(ctx context.Context) ([]string, error) {
 }
 
 func discoverAt(ctx context.Context, targets []*net.UDPAddr) ([]string, error) {
+	return discoverWithPrefix(ctx, targets, prefix)
+}
+
+func discoverWithPrefix(ctx context.Context, targets []*net.UDPAddr, prefix string) ([]string, error) {
+	if len(targets) == 0 {
+		return nil, ctx.Err()
+	}
 	conn, err := net.ListenUDP("udp4", nil)
 	if err != nil {
 		return nil, err

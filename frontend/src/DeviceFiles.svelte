@@ -1,8 +1,9 @@
 <script>
   import GroupedPeerOptions from './GroupedPeerOptions.svelte';
 
-  let { t, locale, peers, groups, result, busy, run, pickBatchFolder } = $props();
+  let { t, locale, peers, groups, result, busy, run, pickBatchFolder, defaultPeer } = $props();
   let target = $state('');
+  let choseTarget = $state(false);
   let folder = $state(null);
   let folderError = $state(null);
   const batch = $derived(peers.some(peer => peer.fingerprint === result.transfers?.batch?.peer) ? result.transfers.batch : null);
@@ -25,6 +26,11 @@
   const queued = $derived(queue?.items ?? []);
   const pending = $derived(queued.some(item => item.state === 'QUEUED'));
   const queueActive = $derived(canQueue && (pending || queued.some(item => item.state === 'ACTIVE')));
+  $effect(() => {
+    if (!choseTarget && !busy && !outgoingActive && !queueActive && supported.some(peer => peer.fingerprint === defaultPeer)) {
+      target = defaultPeer;
+    }
+  });
   const labels = new Set(['WAITING', 'ACCEPTED', 'SENDING', 'RECEIVING', 'COMPLETED', 'DECLINED', 'FAILED', 'EXPIRED', 'CANCELED', 'QUEUED', 'ACTIVE']);
   const queueErrors = new Set(['invalid_file', 'file_too_large', 'source_changed', 'resume_unavailable', 'unavailable', 'interrupted']);
   const linkLabels = new Set(['WAITING_LINK', 'RESUMING']);
@@ -76,7 +82,7 @@
     {#if supported.length}
       <div class="file-controls">
         <label>{t('device_file_destination')}
-          <select bind:value={target} disabled={!!busy || outgoingActive || queueActive}>
+          <select bind:value={target} onchange={() => { choseTarget = true; }} disabled={!!busy || outgoingActive || queueActive}>
             <option value="">{t('choose')}</option>
             <GroupedPeerOptions peers={supported} {groups} {locale} {t} />
           </select>

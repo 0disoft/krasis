@@ -76,6 +76,8 @@ type Manager struct {
 	files                deviceFiles
 	managementMu         sync.Mutex
 	managementListeners  map[string]*managementListener
+	lanAdvertisement     io.Closer
+	lanRetry             time.Time
 	diagnostic           diagnosticTransfer
 	ReceiveDiagnostic    func(string, []byte) (string, error)
 	ReceiveCollection    func(string, string, []byte) (string, error)
@@ -231,8 +233,12 @@ func (m *Manager) closeContext(ctx context.Context) error {
 		for _, cancel := range m.cancels {
 			cancel()
 		}
+		discovery := m.lanAdvertisement
 		go func() {
 			defer close(m.closeDone)
+			if discovery != nil {
+				_ = discovery.Close()
+			}
 			m.workers.Wait()
 			m.files.close()
 			m.mu.Lock()
@@ -251,7 +257,7 @@ func (m *Manager) closeContext(ctx context.Context) error {
 	}
 }
 
-func (m *Manager) Start(ctx context.Context, address, peer, anchorKey string, listener bool, config *tls.Config, authorized func() bool) {
+func (m *Manager) Start(ctx context.Context, address, peer, anchorKey string, listener bool, config *tls.Config, authorized func() bool, resolveListener func() (string, error)) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -272,7 +278,13 @@ func (m *Manager) Start(ctx context.Context, address, peer, anchorKey string, li
 		defer func() { m.mu.Lock(); delete(m.cancels, id); m.mu.Unlock() }()
 		for run.Err() == nil {
 			if listener {
-				m.runSharedManagement(run, address, peer, anchorKey, config, authorized)
+				bindAddress := address
+				if resolveListener != nil {
+					bindAddress, _ = resolveListener()
+				}
+				if bindAddress != "" {
+					m.runSharedManagement(run, bindAddress, peer, anchorKey, config, authorized, resolveListener)
+				}
 			} else {
 				m.Run(run, address, peer, false, config, authorized)
 			}

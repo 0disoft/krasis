@@ -201,9 +201,17 @@ func (o *Operations) runUpdates(ctx context.Context, alias string, prepared prod
 	if err != nil {
 		return
 	}
-	o.updates.Start(ctx, prepared.profile.Address, prepared.peer.CertificateSHA256, anchorKey, string(prepared.peer.Role) == "CONNECTOR", prepared.tls, func() bool {
+	listener := prepared.peer.Role == transport.AuthenticatedPeerConnector
+	var resolveListener func() (string, error)
+	if listener {
+		saved := prepared.profile.Address
+		if index := interfaceForAddress(saved); index != 0 {
+			resolveListener = func() (string, error) { return resolveInterfaceAddress(saved, index) }
+		}
+	}
+	o.updates.Start(ctx, prepared.profile.Address, prepared.peer.CertificateSHA256, anchorKey, listener, prepared.tls, func() bool {
 		profile, err := trust.PeerConnectionWithKeyAnchor(prepared.peer, alias, time.Now())
 		return err == nil && profile.Address == prepared.profile.Address && profile.Fingerprint == prepared.profile.Fingerprint &&
 			ctx.Err() == nil && o.updateManagementAvailable()
-	})
+	}, resolveListener)
 }
