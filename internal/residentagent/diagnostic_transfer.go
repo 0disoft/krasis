@@ -8,7 +8,6 @@ import (
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/productlog"
 	"io"
-	"path/filepath"
 )
 
 func (o *Operations) CollectDiagnostic(ctx context.Context, request localapi.DiagnosticCollectionRequest) (localapi.DiagnosticCollectionResult, error) {
@@ -95,28 +94,7 @@ func (o *Operations) exportDiagnosticForRequestContext(ctx context.Context, peer
 	if o.updates.DiagnosticRequestHandled(peer, requestID) {
 		return nil
 	}
-	path, err := productlog.ExportForRequest(o.localAppData, requestID)
-	if err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	dir, err := productidentity.PrepareDiagnostics(o.localAppData)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	f, err := dir.Open(filepath.Base(path))
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, productlog.MaxSupportBytes+1))
-	if err != nil {
-		return err
-	}
-	clean, err := productlog.SanitizeSupport(data)
+	clean, err := productlog.PeerSnapshot(o.localAppData)
 	if err != nil {
 		return err
 	}

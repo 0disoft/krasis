@@ -3,6 +3,8 @@ package residentagent
 import (
 	"context"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,4 +47,31 @@ func TestDiagnosticCollectionExposesStorageLimitWithoutQueueing(t *testing.T) {
 	if err != nil || result.Code != "storage_limit" || result.ID != "" || result.LocalPath != "" || result.PeerPath != "" {
 		t.Fatal(result, err)
 	}
+
+	t.Run("paired response leaves collection storage untouched", func(t *testing.T) {
+		names := func() []string {
+			t.Helper()
+			entries, err := os.ReadDir(paths.Diagnostics)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := make([]string, 0, len(entries))
+			for _, entry := range entries {
+				result = append(result, entry.Name())
+			}
+			return result
+		}
+		before := names()
+		requestID := strings.Repeat("b", 32)
+		if err := o.exportDiagnosticForRequestContext(t.Context(), peer, requestID); err != nil {
+			t.Fatal(err)
+		}
+		if !m.DiagnosticRequestHandled(peer, requestID) {
+			t.Fatal("authorized diagnostic response did not queue")
+		}
+		if after := names(); !slices.Equal(after, before) {
+			t.Fatal("peer diagnostic response changed the local diagnostic files")
+		}
+	})
+
 }

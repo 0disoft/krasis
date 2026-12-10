@@ -66,7 +66,40 @@ func exportTo(dir *securefs.Directory) error {
 	return exportToNamed(dir, ExportName, false)
 }
 
-func exportToNamed(dir *securefs.Directory, name string, immutable bool) error {
+// PeerSnapshot returns a sanitized response without writing to local collection history.
+func PeerSnapshot(base string) ([]byte, error) {
+	dir, err := productidentity.PrepareDiagnostics(base)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	data, err := json.Marshal(collectSupport(dir))
+	if err != nil {
+		return nil, err
+	}
+	return SanitizeSupport(data)
+}
+
+type supportDocument struct {
+	Schema                       string                    `json:"schema"`
+	Created                      string                    `json:"created"`
+	Scope                        string                    `json:"scope"`
+	Logs                         []exportLog               `json:"logs"`
+	Installation                 *installationdiag.Summary `json:"installation,omitempty"`
+	InstallationIncomplete       bool                      `json:"installationIncomplete,omitempty"`
+	Recovery                     *RecoverySummary          `json:"recovery,omitempty"`
+	RecoveryIncomplete           bool                      `json:"recoveryIncomplete,omitempty"`
+	Cleanup                      *CleanupSummary           `json:"cleanup,omitempty"`
+	CleanupIncomplete            bool                      `json:"cleanupIncomplete,omitempty"`
+	LoginConfiguration           *logindiag.Summary        `json:"loginConfiguration,omitempty"`
+	LoginConfigurationIncomplete bool                      `json:"loginConfigurationIncomplete,omitempty"`
+	LoginRuntime                 *logindiag.Runtime        `json:"loginRuntime,omitempty"`
+	LoginRuntimeIncomplete       bool                      `json:"loginRuntimeIncomplete,omitempty"`
+	InputHealth                  *InputHealthSummary       `json:"inputHealth,omitempty"`
+	InputHealthIncomplete        bool                      `json:"inputHealthIncomplete,omitempty"`
+}
+
+func collectSupport(dir *securefs.Directory) supportDocument {
 	logs := make([]exportLog, 0, 4)
 	for _, name := range []string{"agent.previous.jsonl", "agent.jsonl", "control.previous.jsonl", "control.jsonl"} {
 		log := exportLog{Source: name, Incomplete: true, Events: []exportEvent{}}
@@ -84,24 +117,20 @@ func exportToNamed(dir *securefs.Directory, name string, immutable bool) error {
 	loginConfiguration, loginErr := readLoginConfigurationReceipt(dir)
 	loginRuntime, runtimeErr := readLoginRuntime()
 	inputHealth, healthErr := readInputHealth(dir)
-	document := struct {
-		Schema                       string                    `json:"schema"`
-		Created                      string                    `json:"created"`
-		Scope                        string                    `json:"scope"`
-		Logs                         []exportLog               `json:"logs"`
-		Installation                 *installationdiag.Summary `json:"installation,omitempty"`
-		InstallationIncomplete       bool                      `json:"installationIncomplete,omitempty"`
-		Recovery                     *RecoverySummary          `json:"recovery,omitempty"`
-		RecoveryIncomplete           bool                      `json:"recoveryIncomplete,omitempty"`
-		Cleanup                      *CleanupSummary           `json:"cleanup,omitempty"`
-		CleanupIncomplete            bool                      `json:"cleanupIncomplete,omitempty"`
-		LoginConfiguration           *logindiag.Summary        `json:"loginConfiguration,omitempty"`
-		LoginConfigurationIncomplete bool                      `json:"loginConfigurationIncomplete,omitempty"`
-		LoginRuntime                 *logindiag.Runtime        `json:"loginRuntime,omitempty"`
-		LoginRuntimeIncomplete       bool                      `json:"loginRuntimeIncomplete,omitempty"`
-		InputHealth                  *InputHealthSummary       `json:"inputHealth,omitempty"`
-		InputHealthIncomplete        bool                      `json:"inputHealthIncomplete,omitempty"`
-	}{"krasis.support/v1", time.Now().UTC().Format(time.RFC3339), "Event history only; not a live agent status or complete crash report.", logs, installation, receiptErr != nil, recovery, recoveryErr != nil, cleanup, cleanupErr != nil, loginConfiguration, loginErr != nil, loginRuntime, runtimeErr != nil, inputHealth, healthErr != nil}
+	return supportDocument{
+		Schema: "krasis.support/v1", Created: time.Now().UTC().Format(time.RFC3339),
+		Scope: "Event history only; not a live agent status or complete crash report.", Logs: logs,
+		Installation: installation, InstallationIncomplete: receiptErr != nil,
+		Recovery: recovery, RecoveryIncomplete: recoveryErr != nil,
+		Cleanup: cleanup, CleanupIncomplete: cleanupErr != nil,
+		LoginConfiguration: loginConfiguration, LoginConfigurationIncomplete: loginErr != nil,
+		LoginRuntime: loginRuntime, LoginRuntimeIncomplete: runtimeErr != nil,
+		InputHealth: inputHealth, InputHealthIncomplete: healthErr != nil,
+	}
+}
+
+func exportToNamed(dir *securefs.Directory, name string, immutable bool) error {
+	document := collectSupport(dir)
 	f, temp, err := dir.CreateTemporary(".support-", 0600)
 	if err != nil {
 		return err
