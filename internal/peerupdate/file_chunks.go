@@ -122,7 +122,8 @@ func (f *deviceFiles) commitChunk(ctx context.Context, c fileChunk, source io.Re
 		return false
 	}
 	if next != c.offset && f.saveCheckpoint(receiveCheckpointName, j, next) != nil {
-		f.finishIncoming(j, fileFailed)
+		// Keep advertising the previous checkpoint. A retry overwrites the
+		// uncommitted bytes at the same offset and syncs them again.
 		f.mu.Unlock()
 		return false
 	}

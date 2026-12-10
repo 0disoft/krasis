@@ -169,6 +169,58 @@ func TestResumableFilesResumeAfterBothAgentsRestartAndDeduplicateReceipt(t *test
 	})
 }
 
+func TestResumableFileRetriesChunkAfterCheckpointWriteFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := openFileAgent(t, t.TempDir())
+		folder := t.TempDir()
+		peer := strings.Repeat("d", 64)
+		authorized := func() bool { return true }
+		first := bytes.Repeat([]byte("A"), fileChunkSize)
+		last := []byte("retry after the checkpoint becomes writable")
+		payload := append(bytes.Clone(first), last...)
+		offer := deviceFileTestOffer(payload)
+		m.files.updateFromPeerMode(peer, fileFrame{Offer: &offer}, true)
+		if code := m.DecideFile(peer, offer.ID, "ACCEPT", folder, authorized); code != "ok" {
+			t.Fatal(code)
+		}
+		handler := m.handler(peer, authorized)
+		if got := postTestChunk(handler, offer.ID, 0, first, int64(len(first)), chunkSHA(first)); got != http.StatusNoContent {
+			t.Fatalf("first chunk status = %d", got)
+		}
+		time.Sleep(250 * time.Millisecond)
+
+		checkpoint := filepath.Join(m.path, receiveCheckpointName)
+		backup := checkpoint + ".backup"
+		if err := os.Rename(checkpoint, backup); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(checkpoint, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := postTestChunk(handler, offer.ID, fileChunkSize, last, int64(len(last)), chunkSHA(last)); got != http.StatusUnprocessableEntity {
+			t.Fatalf("failed checkpoint write status = %d", got)
+		}
+		receipt := m.files.frameMode(peer, true, offer.ID).Receipt
+		if receipt == nil || receipt.State != fileAccepted || receipt.Offset == nil || *receipt.Offset != fileChunkSize {
+			t.Fatalf("verified prefix lost after checkpoint write failure: %+v", receipt)
+		}
+		if err := os.Remove(checkpoint); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(backup, checkpoint); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(250 * time.Millisecond)
+		if got := postTestChunk(handler, offer.ID, fileChunkSize, last, int64(len(last)), chunkSHA(last)); got != http.StatusNoContent {
+			t.Fatalf("retried chunk status = %d", got)
+		}
+		saved, err := os.ReadFile(filepath.Join(folder, receivedDirectory, offer.Name))
+		if err != nil || !bytes.Equal(saved, payload) {
+			t.Fatal("retry did not publish the verified file", err)
+		}
+	})
+}
+
 func TestResumableFileRecoversPromotionWithoutAReceipt(t *testing.T) {
 	receiverRoot, folder := t.TempDir(), t.TempDir()
 	m := openFileAgent(t, receiverRoot)
