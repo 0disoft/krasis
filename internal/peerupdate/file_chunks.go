@@ -35,17 +35,21 @@ type fileChunk struct {
 	size   int64
 }
 
-func (f *deviceFiles) reserveChunk(peer, id string, offset int64, receive bool) (fileChunk, bool) {
+func (f *deviceFiles) reserveChunk(peer, id string, offset int64, receive, fast bool) (fileChunk, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	j := f.out
-	busy, next := &f.sendingChunk, &f.nextSendChunk
+	busy, next, fastNext := &f.sendingChunk, &f.nextSendChunk, &f.nextFastSendChunk
 	if receive {
 		j = f.in[peer]
-		busy, next = &f.receivingChunk, &f.nextReceiveChunk
+		busy, next, fastNext = &f.receivingChunk, &f.nextReceiveChunk, &f.nextFastReceiveChunk
 	}
 	now := time.Now()
-	if f.closed || f.maintenance.Load() || *busy || now.Before(*next) || j == nil ||
+	availableAt := *next
+	if fast {
+		availableAt = *fastNext
+	}
+	if f.closed || f.maintenance.Load() || *busy || now.Before(availableAt) || j == nil ||
 		j.Peer != peer || j.ID != id || !j.resumable || !now.Before(j.deadline) ||
 		offset != j.offset || offset < 0 || offset > j.Bytes {
 		return fileChunk{}, false
@@ -60,7 +64,8 @@ func (f *deviceFiles) reserveChunk(peer, id string, offset int64, receive bool) 
 	}
 	size := min(j.Bytes-offset, fileChunkSize)
 	*busy = true
-	*next = now.Add(time.Duration(size) * time.Second / fileBytesPerSecond)
+	gap := time.Duration(size) * time.Second / fileBytesPerSecond
+	*next, *fastNext = now.Add(gap), now.Add(gap/2)
 	return fileChunk{job: j, file: j.file, dir: j.dir, offset: offset, size: size}, true
 }
 
@@ -105,6 +110,7 @@ func (f *deviceFiles) commitChunk(ctx context.Context, c fileChunk, source io.Re
 		data = make([]byte, size)
 	}
 	if _, err := io.ReadFull(reader, data); err != nil {
+		f.fileLinkFailed(c.job.Peer, c.job.ID)
 		return false
 	}
 	var extra [1]byte
@@ -141,6 +147,7 @@ func (f *deviceFiles) commitChunk(ctx context.Context, c fileChunk, source io.Re
 		return false
 	}
 	j.offset = next
+	j.linkFailed, j.resuming = false, false
 	f.mu.Unlock()
 	if next != j.Bytes {
 		return true
@@ -191,7 +198,8 @@ func (m *Manager) resumeFileHTTP(w http.ResponseWriter, r *http.Request, peer, i
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	c, ok := m.files.reserveChunk(peer, id, offset, receive)
+	fast := r.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer)
+	c, ok := m.files.reserveChunk(peer, id, offset, receive, fast)
 	if !ok {
 		w.WriteHeader(http.StatusConflict)
 		return
@@ -221,7 +229,7 @@ func (m *Manager) resumeFileHTTP(w http.ResponseWriter, r *http.Request, peer, i
 	_, _ = w.Write(data)
 }
 
-func (m *Manager) scheduleResumeChunks(ctx context.Context, client *http.Client, origin, peer string, local, remote *fileReceipt, authorized func() bool) {
+func (m *Manager) scheduleResumeChunks(ctx context.Context, client *http.Client, origin, peer string, local, remote *fileReceipt, fast bool, authorized func() bool) {
 	for _, request := range []struct {
 		receipt *fileReceipt
 		receive bool
@@ -230,7 +238,7 @@ func (m *Manager) scheduleResumeChunks(ctx context.Context, client *http.Client,
 		if r == nil || r.Offset == nil || !authorized() || !m.admitAuxiliaryRequest() {
 			continue
 		}
-		c, ok := m.files.reserveChunk(peer, r.ID, *r.Offset, request.receive)
+		c, ok := m.files.reserveChunk(peer, r.ID, *r.Offset, request.receive, fast)
 		if !ok {
 			m.workers.Done()
 			continue
@@ -238,12 +246,15 @@ func (m *Manager) scheduleResumeChunks(ctx context.Context, client *http.Client,
 		go func() {
 			defer m.workers.Done()
 			defer m.files.releaseChunk(request.receive)
-			m.exchangeChunk(ctx, client, origin, c, request.receive, authorized)
+			m.exchangeChunk(ctx, client, origin, c, request.receive, fast, authorized)
 		}()
 	}
 }
 
-func (m *Manager) exchangeChunk(ctx context.Context, client *http.Client, origin string, c fileChunk, receive bool, authorized func() bool) {
+func (m *Manager) exchangeChunk(ctx context.Context, client *http.Client, origin string, c fileChunk, receive, fast bool, authorized func() bool) {
+	if fast && !m.canAccelerateFiles(c.job.Peer) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, fileChunkTimeout)
 	defer cancel()
 	method := http.MethodGet
@@ -263,12 +274,16 @@ func (m *Manager) exchangeChunk(ctx context.Context, client *http.Client, origin
 	}
 	req.Header.Set(deviceFileIDHeader, c.job.ID)
 	req.Header.Set(fileOffsetHeader, strconv.FormatInt(c.offset, 10))
+	if fast {
+		req.Header.Set(filePacingHeader, filePacingFast)
+	}
 	if !receive {
 		req.Header.Set(fileChunkHashHeader, digest)
 		req.Header.Set("Content-Type", "application/octet-stream")
 	}
 	response, err := client.Do(req)
 	if err != nil {
+		m.files.fileLinkFailed(c.job.Peer, c.job.ID)
 		return
 	}
 	defer response.Body.Close()

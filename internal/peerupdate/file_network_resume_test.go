@@ -22,8 +22,8 @@ func TestFilePollResumesFromLastVerifiedOffsetAfterConnectionLoss(t *testing.T) 
 		t.Run(method, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			connector := openFileAgent(t, t.TempDir())
-			listener := openFileAgent(t, t.TempDir())
+			connector := openFileAgentGeneration(t, t.TempDir(), filePacingGeneration)
+			listener := openFileAgentGeneration(t, t.TempDir(), filePacingGeneration)
 			connectorID, listenerID := strings.Repeat("a", 64), strings.Repeat("b", 64)
 			sender, receiver := connector, listener
 			senderID, receiverID := connectorID, listenerID
@@ -49,9 +49,10 @@ func TestFilePollResumesFromLastVerifiedOffsetAfterConnectionLoss(t *testing.T) 
 			client := server.Client()
 			// A fresh socket makes one deliberately dropped GET observable to the poller.
 			client.Transport.(*http.Transport).DisableKeepAlives = true
+			var pacing filePacing
 			poll := func() {
 				connector.pollDeviceFiles(ctx, client, client, server.URL, listenerID,
-					connector.files.frameMode(listenerID, true, ""), true, authorized)
+					connector.files.frameMode(listenerID, true, ""), true, &pacing, authorized)
 				connector.workers.Wait()
 			}
 			expectChunk := func(offset int64) {
@@ -96,11 +97,20 @@ func TestFilePollResumesFromLastVerifiedOffsetAfterConnectionLoss(t *testing.T) 
 			expectChunk(0)
 			expectVerified(job.ID, fileChunkSize)
 
+			sender.files.updateFromPeerMode(receiverID, receiver.files.frameMode(senderID, true, job.ID), true)
 			waitForChunkPacing(sender, receiver)
 			disconnect.Store(true)
 			poll()
 			expectChunk(fileChunkSize)
 			expectVerified(job.ID, fileChunkSize)
+			view := connector.FileTransfersWithProgress()
+			affected := view.Outgoing
+			if method == http.MethodGet {
+				affected = &view.Incoming[0]
+			}
+			if affected == nil || affected.Link != fileWaitingLink || affected.Verified == nil || *affected.Verified != fileChunkSize {
+				t.Fatalf("link loss did not preserve the verified position: %+v", affected)
+			}
 			saved := filepath.Join(folder, receivedDirectory, job.Name)
 			if _, err := os.Stat(saved); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("destination was published during the interruption: %v", err)

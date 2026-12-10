@@ -107,3 +107,30 @@ func TestIdleMaintenanceRequiresCurrentPairBothIdleAndNoLease(t *testing.T) {
 		})
 	}
 }
+
+func TestFileAccelerationNeedsFreshDesktopAndNoRemoteLease(t *testing.T) {
+	o := &Operations{root: t.Context()}
+	if o.fileInputIdle() {
+		t.Fatal("unknown desktop state allowed faster transfers")
+	}
+	stale := time.Now().Add(-2 * maintenanceSampleAge)
+	o.desktopIdle.fileSample.Store(&stale)
+	if o.fileInputIdle() {
+		t.Fatal("stale desktop state allowed faster transfers")
+	}
+	fresh := time.Now()
+	o.desktopIdle.fileSample.Store(&fresh)
+	if !o.fileInputIdle() {
+		t.Fatal("an idle local desktop could not accelerate")
+	}
+	o.sessionDone = make(chan struct{})
+	o.sessionState = "CONNECTED"
+	o.maintenanceLeaseIdle = func() bool { return false }
+	if o.fileInputIdle() {
+		t.Fatal("an active remote lease allowed faster transfers")
+	}
+	o.maintenanceLeaseIdle = func() bool { return true }
+	if !o.fileInputIdle() {
+		t.Fatal("a connected peer with local input idle could not accelerate")
+	}
+}

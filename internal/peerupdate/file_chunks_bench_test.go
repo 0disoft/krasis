@@ -18,7 +18,7 @@ func BenchmarkReceiveFileChunk(b *testing.B) {
 	if got := m.DecideFile(peer, offer.ID, "ACCEPT", b.TempDir(), authorized); got != "ok" {
 		b.Fatal(got)
 	}
-	chunk, ok := m.files.reserveChunk(peer, offer.ID, 0, true)
+	chunk, ok := m.files.reserveChunk(peer, offer.ID, 0, true, false)
 	if !ok {
 		b.Fatal("could not reserve a full receive chunk")
 	}

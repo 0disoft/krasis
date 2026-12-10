@@ -192,6 +192,7 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			updates.ConnectPeer = operations.connectForPeer
 			updates.PeerInputState = operations.peerInputState
 			updates.MaintenanceIdle = operations.advertiseMaintenanceIdle
+			updates.FileInputIdle = operations.fileInputIdle
 			operations.peerMaintenanceIdle = updates.PeerMaintenanceIdle
 			updates.UIReady = operations.uiReadySince
 			defer updates.Close()

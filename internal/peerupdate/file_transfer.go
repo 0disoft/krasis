@@ -62,6 +62,7 @@ type FileTransferJob struct {
 	State     string `json:"state"`
 	Directory string `json:"directory,omitempty"`
 	Verified  *int64 `json:"verified,omitempty"`
+	Link      string `json:"link,omitempty"`
 }
 
 type FileTransfers struct {
@@ -73,30 +74,33 @@ type FileTransfers struct {
 
 type fileJob struct {
 	FileTransferJob
-	offer      FileOffer
-	timer      *time.Timer
-	until      time.Time
-	file       *os.File
-	dir        *securefs.Directory
-	resumable  bool
-	checkpoint bool
-	deadline   time.Time
-	offset     int64
+	offer                FileOffer
+	timer                *time.Timer
+	until                time.Time
+	file                 *os.File
+	dir                  *securefs.Directory
+	resumable            bool
+	checkpoint           bool
+	deadline             time.Time
+	offset               int64
+	lastControl          time.Time
+	linkFailed, resuming bool
 }
 
 type deviceFiles struct {
-	mu                              sync.Mutex
-	closed                          bool
-	preparing                       bool
-	receiving                       bool
-	out                             *fileJob
-	in                              map[string]*fileJob
-	history                         receivedHistory
-	resumeReady                     bool
-	pendingReceiveCompletion        *FileTransferJob
-	maintenance                     atomic.Bool
-	sendingChunk, receivingChunk    bool
-	nextSendChunk, nextReceiveChunk time.Time
+	mu                                      sync.Mutex
+	closed                                  bool
+	preparing                               bool
+	receiving                               bool
+	out                                     *fileJob
+	in                                      map[string]*fileJob
+	history                                 receivedHistory
+	resumeReady                             bool
+	pendingReceiveCompletion                *FileTransferJob
+	maintenance                             atomic.Bool
+	sendingChunk, receivingChunk            bool
+	nextSendChunk, nextReceiveChunk         time.Time
+	nextFastSendChunk, nextFastReceiveChunk time.Time
 }
 
 func (f *deviceFiles) close() {
@@ -248,11 +252,16 @@ func (f *deviceFiles) newJob(peer, state string, offer FileOffer, incoming, resu
 	return j
 }
 
-func (j *fileJob) view(progress bool) FileTransferJob {
+func (j *fileJob) view(progress, showLink bool, now time.Time) FileTransferJob {
 	result := j.FileTransferJob
 	if progress && j.resumable {
 		offset := j.offset
 		result.Verified = &offset
+		if showLink && j.waitingForLink(now) {
+			result.Link = fileWaitingLink
+		} else if showLink && j.resuming && (j.State == fileSending || j.acceptedReceive()) {
+			result.Link = fileResuming
+		}
 	}
 	return result
 }
@@ -284,16 +293,17 @@ func (m *Manager) fileTransfers(includeHistory, includeProgress bool) FileTransf
 	defer f.mu.Unlock()
 	f.prune()
 	var result FileTransfers
+	showLink, now := m.generation >= filePacingGeneration, time.Now()
 	if includeHistory {
 		result.History = append([]ReceivedFile(nil), f.history.items...)
 		result.HistoryUnavailable = f.history.unsaved || f.history.blocked
 	}
 	if f.out != nil {
-		value := f.out.view(includeProgress)
+		value := f.out.view(includeProgress, showLink, now)
 		result.Outgoing = &value
 	}
 	for _, j := range f.in {
-		result.Incoming = append(result.Incoming, j.view(includeProgress))
+		result.Incoming = append(result.Incoming, j.view(includeProgress, showLink, now))
 	}
 	sort.Slice(result.Incoming, func(i, j int) bool { return result.Incoming[i].Peer < result.Incoming[j].Peer })
 	return result
@@ -530,6 +540,7 @@ func (m *Manager) DecideFile(peer, id, action, folder string, authorized func() 
 			j.checkpoint = true
 		}
 		j.dir, j.Directory, j.State = dir, path, fileAccepted
+		j.lastControl = time.Now()
 		return "ok"
 	}
 	return "unavailable"

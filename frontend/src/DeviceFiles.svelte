@@ -16,6 +16,7 @@
   const outgoing = $derived(result.transfers?.outgoing);
   const outgoingActive = $derived(['WAITING', 'ACCEPTED', 'SENDING'].includes(outgoing?.state));
   const labels = new Set(['WAITING', 'ACCEPTED', 'SENDING', 'RECEIVING', 'COMPLETED', 'DECLINED', 'FAILED', 'EXPIRED', 'CANCELED']);
+  const linkLabels = new Set(['WAITING_LINK', 'RESUMING']);
   const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer', 'resume_unavailable']);
 
   function alias(fp) {
@@ -29,6 +30,10 @@
     return n.format(bytes / (1024 ** 2)) + ' MiB';
   }
 </script>
+
+{#snippet transferState(job)}
+  <span role="status">{t('device_file_' + (linkLabels.has(job.link) ? job.link : labels.has(job.state) ? job.state : 'FAILED'))}</span>
+{/snippet}
 
 {#snippet verified(job)}
   {#if Number.isSafeInteger(job.verified) && job.verified >= 0 && job.bytes > 0}
@@ -62,7 +67,7 @@
         <div class="file-detail">
           <strong><bdi>{outgoing.name}</bdi></strong>
           <span><bdi>{alias(outgoing.peer)}</bdi> · {size(outgoing.bytes)}</span>
-          <span role="status">{t('device_file_' + (labels.has(outgoing.state) ? outgoing.state : 'FAILED'))}</span>
+          {@render transferState(outgoing)}
           {#if outgoingActive}{@render verified(outgoing)}{/if}
         </div>
         {#if outgoing.state === 'WAITING' || (outgoingActive && outgoing.verified !== undefined)}
@@ -81,7 +86,7 @@
             <strong><bdi>{job.name}</bdi></strong>
             <span><bdi>{alias(job.peer)}</bdi> · {size(job.bytes)}</span>
             {#if job.state !== 'WAITING'}
-              <span role="status">{t('device_file_' + (labels.has(job.state) ? job.state : 'FAILED'))}</span>
+              {@render transferState(job)}
               {@render verified(job)}
             {/if}
           </div>

@@ -22,10 +22,15 @@ import (
 
 func openFileAgent(t testing.TB, base string) *Manager {
 	t.Helper()
+	return openFileAgentGeneration(t, base, FileResumeGeneration)
+}
+
+func openFileAgentGeneration(t testing.TB, base string, generation int) *Manager {
+	t.Helper()
 	if _, err := peercredentials.ProtectSecurityDirectory(base); err != nil {
 		t.Fatal(err)
 	}
-	m, err := Open(base, FileResumeGeneration)
+	m, err := Open(base, generation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +123,7 @@ func TestResumableFilesResumeAfterBothAgentsRestartAndDeduplicateReceipt(t *test
 				t.Fatalf("receipt did not resume at verified offset %d: %+v", offset, receipt)
 			}
 			sender.files.updateFromPeerMode(receiverID, fileFrame{Receipt: receipt}, true)
-			c, ok := sender.files.reserveChunk(receiverID, offer.ID, offset, false)
+			c, ok := sender.files.reserveChunk(receiverID, offer.ID, offset, false, false)
 			if !ok {
 				t.Fatal("sender spool did not resume", offset)
 			}
@@ -565,4 +570,35 @@ func TestNewOfferReplacesCanceledResumableReceiveBetweenChunks(t *testing.T) {
 	if _, err := os.Stat(part); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("superseded partial file remains: %v", err)
 	}
+}
+
+func TestFileChunkImmediatelyReturnsToStandardPacingWhenInputIsActive(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "source-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	synctest.Test(t, func(t *testing.T) {
+		j := &fileJob{FileTransferJob: FileTransferJob{State: fileSending, Bytes: 3 * fileChunkSize, ID: "job", Peer: "peer"},
+			resumable: true, file: file, deadline: time.Now().Add(time.Minute)}
+		files := deviceFiles{out: j}
+		if _, ok := files.reserveChunk("peer", "job", 0, false, true); !ok {
+			t.Fatal("initial chunk denied")
+		}
+		files.releaseChunk(false)
+		j.offset = fileChunkSize
+		time.Sleep(fileFastControlInterval)
+		if _, ok := files.reserveChunk("peer", "job", j.offset, false, false); ok {
+			t.Fatal("active input was paced at the fast rate")
+		}
+		if _, ok := files.reserveChunk("peer", "job", j.offset, false, true); !ok {
+			t.Fatal("eligible second chunk was not accelerated")
+		}
+		files.releaseChunk(false)
+		j.offset += fileChunkSize
+		time.Sleep(fileControlInterval)
+		if _, ok := files.reserveChunk("peer", "job", j.offset, false, false); !ok {
+			t.Fatal("standard pacing did not recover")
+		}
+	})
 }

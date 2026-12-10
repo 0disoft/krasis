@@ -68,6 +68,7 @@ type Manager struct {
 	VerticalLayout       bool // Native availability, set before workers start.
 	WorkspaceLayoutHints func(string) (placement, overlapProfile string)
 	MaintenanceIdle      func(string) bool
+	FileInputIdle        func() bool // Set before management workers start.
 	OpenUI               func(string) string
 	UIReady              func(time.Time) bool
 	clipboard            clipboardState

@@ -71,11 +71,16 @@ func (f *deviceFiles) updateFromPeerMode(peer string, received fileFrame, resuma
 	if f.closed || f.maintenance.Load() {
 		return
 	}
+	now := time.Now()
 	if j, r := f.out, received.Receipt; j != nil && r != nil && j.Peer == peer && j.ID == r.ID && j.active() && j.resumable == resumable {
 		switch r.State {
 		case fileAccepted:
 			if resumable {
 				if r.Offset != nil && *r.Offset <= j.Bytes && (*r.Offset == j.Bytes || *r.Offset%fileChunkSize == 0) {
+					j.observeFileControl(now)
+					if *r.Offset > j.offset {
+						j.resuming = false
+					}
 					j.offset = *r.Offset
 					j.State = fileSending
 				}
@@ -101,6 +106,9 @@ func (f *deviceFiles) updateFromPeerMode(peer string, received fileFrame, resuma
 	}
 	offer := *received.Offer
 	if j != nil && j.ID == offer.ID {
+		if j.resumable && resumable && j.acceptedReceive() {
+			j.observeFileControl(now)
+		}
 		return // Consent and terminal results belong to the original metadata.
 	}
 	if j != nil && j.active() {
@@ -209,6 +217,9 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 			return
 		}
 		f.updateFromPeerMode(peer, frame, resumable)
+		if resumable && r.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer) {
+			w.Header().Set(filePacingHeader, filePacingFast)
+		}
 		var offeredID string
 		if frame.Offer != nil {
 			offeredID = frame.Offer.ID
@@ -265,6 +276,7 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient *http.Client, address, peer string, authorized func() bool) {
 	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
+	var pacing filePacing
 	for {
 		select {
 		case <-ctx.Done():
@@ -276,51 +288,69 @@ func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient 
 				resumable := caps.DeviceFileResume && m.generation >= FileResumeGeneration
 				frame := m.files.frameMode(peer, resumable, "")
 				if resumable && (frame.Offer != nil || frame.Receipt != nil && frame.Receipt.Offset != nil) {
-					delay = 250 * time.Millisecond
+					delay = fileControlInterval
 				}
-				m.pollDeviceFiles(ctx, client, chunkClient, "https://"+address, peer, frame, resumable, authorized)
+				if m.pollDeviceFiles(ctx, client, chunkClient, "https://"+address, peer, frame, resumable, &pacing, authorized) {
+					delay = fileFastControlInterval
+				}
+			} else {
+				pacing.observe(false, 0)
 			}
 			timer.Reset(delay)
 		}
 	}
 }
 
-func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http.Client, origin, peer string, frame fileFrame, resumable bool, authorized func() bool) {
+func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http.Client, origin, peer string, frame fileFrame, resumable bool, pacing *filePacing, authorized func() bool) bool {
 	f := &m.files
 	path := deviceFileControlPath
 	if resumable {
 		path = fileResumeControlPath
 	}
+	started := time.Now()
+	if resumable && f.fileLinkWaiting(peer, started) {
+		pacing.observe(false, 0)
+	}
+	canAccelerate := resumable && (frame.Offer != nil || frame.Receipt != nil && frame.Receipt.Offset != nil) && m.canAccelerateFiles(peer)
 	control, stop := context.WithTimeout(ctx, 4*time.Second)
 	data, _ := json.Marshal(frame)
 	req, err := http.NewRequestWithContext(control, http.MethodPost, origin+path, bytes.NewReader(data))
 	if err != nil {
 		stop()
-		return
+		return pacing.observe(false, 0)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if canAccelerate {
+		req.Header.Set(filePacingHeader, filePacingFast)
+	}
 	response, err := client.Do(req)
 	if err != nil {
 		stop()
-		return
+		if resumable && ctx.Err() == nil {
+			f.fileLinkFailed(peer, "")
+		}
+		return pacing.observe(false, 0)
 	}
 	remote, err := readFileFrameMode(response.Body, resumable)
 	response.Body.Close()
 	stop()
 	if response.StatusCode != http.StatusOK || err != nil || !authorized() {
-		return
+		return pacing.observe(false, 0)
 	}
 	f.updateFromPeerMode(peer, remote, resumable)
 	if resumable {
-		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, authorized)
-		return
+		fast := pacing.observe(canAccelerate && response.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer), time.Since(started))
+		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, fast, authorized)
+		return fast && (frame.Receipt != nil && frame.Receipt.Offset != nil || remote.Receipt != nil && remote.Receipt.Offset != nil)
 	}
+	pacing.observe(false, 0)
 	if r := frame.Receipt; r != nil && r.State == fileAccepted {
 		m.pullDeviceFile(ctx, client, origin, peer, r.ID, authorized)
 	}
 	if r := remote.Receipt; r != nil && r.State == fileAccepted && authorized() {
 		m.pushDeviceFile(ctx, client, origin, peer, r.ID, authorized)
 	}
+	return false
 }
 
 func (m *Manager) pushDeviceFile(ctx context.Context, client *http.Client, origin, peer, id string, authorized func() bool) {

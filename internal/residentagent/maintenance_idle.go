@@ -11,15 +11,18 @@ import (
 
 const maintenanceIdleMinimum = time.Minute
 const maintenanceSampleAge = 1500 * time.Millisecond
+const fileInputIdleMinimum = 3 * time.Second
 
 type desktopIdleEvidence struct {
-	sample atomic.Pointer[time.Time]
+	sample     atomic.Pointer[time.Time]
+	fileSample atomic.Pointer[time.Time]
 }
 
 func (e *desktopIdleEvidence) run(ctx context.Context, measure func(context.Context) (time.Duration, bool)) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	defer e.sample.Store(nil)
+	defer e.fileSample.Store(nil)
 	for ctx.Err() == nil {
 		// Bound age from the start of measurement, not from a late response.
 		at := time.Now()
@@ -28,6 +31,11 @@ func (e *desktopIdleEvidence) run(ctx context.Context, measure func(context.Cont
 			e.sample.Store(&at)
 		} else {
 			e.sample.Store(nil)
+		}
+		if known && idle >= fileInputIdleMinimum {
+			e.fileSample.Store(&at)
+		} else {
+			e.fileSample.Store(nil)
 		}
 		select {
 		case <-ctx.Done():
@@ -40,6 +48,21 @@ func (e *desktopIdleEvidence) run(ctx context.Context, measure func(context.Cont
 func (e *desktopIdleEvidence) fresh(now time.Time) bool {
 	at := e.sample.Load()
 	return at != nil && now.Sub(*at) >= 0 && now.Sub(*at) <= maintenanceSampleAge
+}
+
+// Use the existing observation and lease state without acquiring any file lock.
+func (o *Operations) fileInputIdle() bool {
+	at := o.desktopIdle.fileSample.Load()
+	if at == nil {
+		return false
+	}
+	if age := time.Since(*at); age < 0 || age > maintenanceSampleAge {
+		return false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.root.Err() == nil && !o.desktopChanging && !o.updateApplying && !o.sessionFaulted &&
+		(o.sessionDone == nil || o.sessionState == "CONNECTED" && o.maintenanceLeaseIdle != nil && o.maintenanceLeaseIdle())
 }
 
 // Only the paired peer of the current input session receives a readiness bit.
