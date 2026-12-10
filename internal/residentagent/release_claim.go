@@ -36,11 +36,16 @@ func (o *Operations) ReleaseClaim(ctx context.Context, id string, generation int
 	if o.updates != nil && !o.updates.HoldFilesForMaintenance() {
 		return rejected("file_transfer_busy"), nil
 	}
-	o.updateApplying, o.updateTargetGeneration, o.updateTargetRevision, o.releaseClaimID = true, generation, revision, id
-	claimLifetime := &releaseClaimLifetime{}
-	o.releaseClaim = claimLifetime
-	claimLifetime.timer = time.AfterFunc(3*time.Minute, func() { o.expireReleaseClaim(claimLifetime) })
+	o.beginReleaseClaimLocked(generation, revision, id, 3*time.Minute, nil)
 	return completed("release_claimed"), nil
+}
+
+func (o *Operations) beginReleaseClaimLocked(generation int, revision, requestID string, timeout time.Duration, peerExpiry func() bool) *releaseClaimLifetime {
+	claim := &releaseClaimLifetime{peerExpiry: peerExpiry}
+	o.updateApplying, o.updateTargetGeneration, o.updateTargetRevision, o.releaseClaimID = true, generation, revision, requestID
+	o.releaseClaim = claim
+	claim.timer = time.AfterFunc(timeout, func() { o.expireReleaseClaim(claim) })
+	return claim
 }
 
 func (o *Operations) expireReleaseClaim(claim *releaseClaimLifetime) {

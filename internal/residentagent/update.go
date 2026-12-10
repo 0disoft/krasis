@@ -116,14 +116,11 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 			result.Code, result.Status = "apply_claim_failed", projectUpdateStatus(o.updates.Status())
 			return result, nil
 		}
-		o.updateApplying = true
-		o.updateTargetGeneration = o.updates.Status().Generation
-		o.updateTargetRevision = revision
 		// Allow the bounded installer/replacement to finish, but never fence
 		// local input and management forever after a replacement UI crashes.
-		claim := &releaseClaimLifetime{peerExpiry: func() bool { return o.updates.ExpireClaim(r.ID, r.Peer) }}
-		o.releaseClaim = claim
-		claim.timer = time.AfterFunc(5*time.Minute, func() { o.expireReleaseClaim(claim) })
+		claim := o.beginReleaseClaimLocked(o.updates.Status().Generation, revision, "", 5*time.Minute, func() bool {
+			return o.updates.ExpireClaim(r.ID, r.Peer)
+		})
 		idle := o.sessionDone == nil
 		o.mu.Unlock()
 		stop := completed("no_active_session")
