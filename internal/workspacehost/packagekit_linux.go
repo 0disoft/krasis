@@ -56,6 +56,23 @@ func packageKitTransaction(ctx context.Context, bus *dbus.Conn, method string, i
 	if err := transaction.CallWithContext(ctx, packageTransaction+".SetHints", 0, []string{"interactive=" + strconv.FormatBool(interactive)}).Err; err != nil {
 		return nil, err
 	}
+	return runPackageKitTransaction(ctx, transaction, signals, method, args...)
+}
+
+func runPackageKitTransaction(ctx context.Context, transaction dbus.BusObject, signals <-chan *dbus.Signal, method string, args ...any) ([]packageEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	finished := false
+	defer func() {
+		if finished {
+			return
+		}
+		// A lost start reply does not cancel work already accepted by PackageKit.
+		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = transaction.CallWithContext(cleanup, packageTransaction+".Cancel", 0).Err
+	}()
 	if err := transaction.CallWithContext(ctx, packageTransaction+"."+method, 0, args...).Err; err != nil {
 		return nil, err
 	}
@@ -64,15 +81,12 @@ func packageKitTransaction(ctx context.Context, bus *dbus.Conn, method string, i
 	for {
 		select {
 		case <-ctx.Done():
-			cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
-			_ = transaction.CallWithContext(cleanup, packageTransaction+".Cancel", 0).Err
-			cancel()
 			return nil, ctx.Err()
 		case event, ok := <-signals:
 			if !ok {
 				return nil, errPackageTransaction
 			}
-			if event.Sender != owner || event.Path != path {
+			if event.Sender != transaction.Destination() || event.Path != transaction.Path() {
 				continue
 			}
 			switch event.Name {
@@ -91,7 +105,11 @@ func packageKitTransaction(ctx context.Context, bus *dbus.Conn, method string, i
 			case packageTransaction + ".ErrorCode":
 				failed = true
 			case packageTransaction + ".Finished":
-				if failed || len(event.Body) != 2 || event.Body[0] != uint32(1) {
+				if len(event.Body) != 2 {
+					return nil, errPackageTransaction
+				}
+				finished = true
+				if failed || event.Body[0] != uint32(1) {
 					return nil, errPackageTransaction
 				}
 				return packages, nil

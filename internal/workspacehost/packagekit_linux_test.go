@@ -2,7 +2,13 @@
 
 package workspacehost
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/godbus/dbus/v5"
+)
 
 func TestKrasisAPTCandidate(t *testing.T) {
 	const next = "krasis-workspace;0.9.4~preview.g582-1;amd64;" + krasisAPTOrigin
@@ -41,5 +47,77 @@ func TestPackageKitSimulationAllowsOnlyOneProductUpgrade(t *testing.T) {
 		if krasisOnlyUpgrade(append(expected, packageEvent{Info: info, ID: "unrelated"}), next) {
 			t.Fatalf("second action %d accepted", info)
 		}
+	}
+}
+
+type packageKitTransactionStub struct {
+	dbus.BusObject
+	call func(context.Context, string) error
+}
+
+func (s packageKitTransactionStub) CallWithContext(ctx context.Context, method string, _ dbus.Flags, _ ...any) *dbus.Call {
+	return &dbus.Call{Err: s.call(ctx, method)}
+}
+
+func (packageKitTransactionStub) Destination() string   { return ":1.1" }
+func (packageKitTransactionStub) Path() dbus.ObjectPath { return "/org/freedesktop/PackageKit/test" }
+
+func TestPackageKitCancelsWhenStartReplyIsInterrupted(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	cancelCalls := 0
+	transaction := packageKitTransactionStub{call: func(callCtx context.Context, method string) error {
+		switch method {
+		case packageTransaction + ".UpdatePackages":
+			stop()
+			return callCtx.Err()
+		case packageTransaction + ".Cancel":
+			cancelCalls++
+			if callCtx.Err() != nil {
+				t.Fatalf("cleanup uses a canceled context: %v", callCtx.Err())
+			}
+			if _, bounded := callCtx.Deadline(); !bounded {
+				t.Fatal("cleanup has no deadline")
+			}
+			return errors.New("cleanup reply unavailable")
+		default:
+			t.Fatalf("unexpected method %q", method)
+			return nil
+		}
+	}}
+	if _, err := runPackageKitTransaction(ctx, transaction, nil, "UpdatePackages", pkOnlyTrusted, []string{"fixture"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("start error = %v, want context cancellation", err)
+	}
+	if cancelCalls != 1 {
+		t.Fatalf("sent %d cleanup requests, want one", cancelCalls)
+	}
+}
+
+func TestPackageKitDoesNotCancelFinishedTransaction(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		exit   uint32
+		failed bool
+	}{
+		{"completed", 1, false},
+		{"failed", 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			transaction := packageKitTransactionStub{call: func(_ context.Context, method string) error {
+				if method != packageTransaction+".UpdatePackages" {
+					t.Fatalf("unexpected method %q", method)
+				}
+				return nil
+			}}
+			signals := make(chan *dbus.Signal, 1)
+			signals <- &dbus.Signal{
+				Sender: transaction.Destination(), Path: transaction.Path(),
+				Name: packageTransaction + ".Finished", Body: []any{tc.exit, uint32(0)},
+			}
+			_, err := runPackageKitTransaction(t.Context(), transaction, signals, "UpdatePackages", pkOnlyTrusted, []string{"fixture"})
+			if (tc.failed && !errors.Is(err, errPackageTransaction)) || (!tc.failed && err != nil) {
+				t.Fatalf("unexpected result for Finished(%d): %v", tc.exit, err)
+			}
+		})
 	}
 }
