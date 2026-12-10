@@ -277,3 +277,51 @@ func TestResumableChunkDoesNotOccupyFileControlLane(t *testing.T) {
 		}
 	})
 }
+
+func TestNewOfferReplacesCanceledResumableReceiveBetweenChunks(t *testing.T) {
+	m := openFileAgent(t, t.TempDir())
+	peer := strings.Repeat("a", 64)
+	folder := t.TempDir()
+	authorized := func() bool { return true }
+	oldOffer := deviceFileTestOffer(bytes.Repeat([]byte("x"), fileChunkSize+1))
+	newOffer := deviceFileTestOffer([]byte("replacement"))
+	handler := m.handler(peer, authorized)
+	poll := func(offer FileOffer) {
+		t.Helper()
+		body, err := json.Marshal(fileFrame{Offer: &offer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, fileResumeControlPath, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != http.StatusOK {
+			t.Fatalf("file poll returned %d", res.Code)
+		}
+	}
+	poll(oldOffer)
+	if code := m.DecideFile(peer, oldOffer.ID, "ACCEPT", folder, authorized); code != "ok" {
+		t.Fatal(code)
+	}
+	first := bytes.Repeat([]byte("x"), fileChunkSize)
+	if status := postTestChunk(handler, oldOffer.ID, 0, first, fileChunkSize, chunkSHA(first)); status != http.StatusNoContent {
+		t.Fatalf("first chunk returned %d", status)
+	}
+
+	// The sender canceled and queued a new file before its next poll. The
+	// receiver sees only the replacement offer, without an empty frame.
+	poll(newOffer)
+	transfers := m.FileTransfersWithHistory()
+	if len(transfers.Incoming) != 1 || transfers.Incoming[0].ID != newOffer.ID ||
+		transfers.Incoming[0].State != fileWaiting {
+		t.Fatalf("replacement was not offered: %+v", transfers.Incoming)
+	}
+	if len(transfers.History) != 1 || transfers.History[0].ID != oldOffer.ID || transfers.History[0].State != fileCanceled {
+		t.Fatalf("superseded receive was not canceled: %+v", transfers.History)
+	}
+	part := filepath.Join(folder, receivedDirectory, receivePartName(oldOffer.ID))
+	if _, err := os.Stat(part); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("superseded partial file remains: %v", err)
+	}
+}

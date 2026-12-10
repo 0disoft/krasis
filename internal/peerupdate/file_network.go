@@ -103,8 +103,15 @@ func (f *deviceFiles) updateFromPeerMode(peer string, received fileFrame, resuma
 	if j != nil && j.ID == offer.ID {
 		return // Consent and terminal results belong to the original metadata.
 	}
-	if j != nil && (j.State == fileReading || (j.active() && j.resumable != resumable)) {
-		return
+	if j != nil && j.active() {
+		if j.resumable != resumable {
+			return
+		}
+		// A resumable receive remains in READING between chunk requests.
+		// Only protect a read currently committing data.
+		if j.State == fileReading && (!j.resumable || f.receivingChunk) {
+			return
+		}
 	}
 	f.prune()
 	if resumable {
