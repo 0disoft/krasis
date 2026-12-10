@@ -12,6 +12,8 @@ import (
 
 const (
 	deviceFileControlPath = "/v1/device-file"
+	fileBatchControlPath  = "/v3/device-file"
+	fileBatchFrameLimit   = 32 << 10
 	deviceFileDataPath    = "/v1/device-file/data"
 	deviceFileFrameLimit  = 4096
 	deviceFileIDHeader    = "X-Krasis-File-ID"
@@ -24,8 +26,12 @@ type fileReceipt struct {
 }
 
 type fileFrame struct {
-	Offer   *FileOffer   `json:"offer,omitempty"`
-	Receipt *fileReceipt `json:"receipt,omitempty"`
+	Offer        *FileOffer        `json:"offer,omitempty"`
+	Receipt      *fileReceipt      `json:"receipt,omitempty"`
+	Batch        *fileBatchOffer   `json:"batch,omitempty"`
+	BatchFile    string            `json:"batchFile,omitempty"`
+	BatchReceipt *fileBatchReceipt `json:"batchReceipt,omitempty"`
+	batchMode    bool
 }
 
 func readFileFrame(body io.Reader) (fileFrame, error) {
@@ -33,8 +39,16 @@ func readFileFrame(body io.Reader) (fileFrame, error) {
 }
 
 func readFileFrameMode(body io.Reader, resumable bool) (fileFrame, error) {
+	return readFileFrameWire(body, resumable, false)
+}
+
+func readFileFrameWire(body io.Reader, resumable, batch bool) (fileFrame, error) {
 	var frame *fileFrame
-	lr := &io.LimitedReader{R: body, N: deviceFileFrameLimit + 1}
+	limit := int64(deviceFileFrameLimit)
+	if batch {
+		limit = fileBatchFrameLimit
+	}
+	lr := &io.LimitedReader{R: body, N: limit + 1}
 	d := json.NewDecoder(lr)
 	d.DisallowUnknownFields()
 	if err := d.Decode(&frame); err != nil || frame == nil || d.Decode(new(any)) != io.EOF || lr.N == 0 {
@@ -58,6 +72,23 @@ func readFileFrameMode(body io.Reader, resumable bool) (fileFrame, error) {
 			return fileFrame{}, ErrDenied
 		}
 	}
+	if !batch && (frame.Batch != nil || frame.BatchFile != "" || frame.BatchReceipt != nil) {
+		return fileFrame{}, ErrDenied
+	}
+	if frame.Batch != nil && !frame.Batch.fileManifest.valid() ||
+		frame.BatchFile != "" && (!validID(frame.BatchFile, 32) || frame.Offer == nil) {
+		return fileFrame{}, ErrDenied
+	}
+	if r := frame.BatchReceipt; r != nil {
+		if !validID(r.ID, 32) {
+			return fileFrame{}, ErrDenied
+		}
+		switch r.State {
+		case fileWaiting, fileAccepted, fileDeclined, fileExpired, fileDone:
+		default:
+			return fileFrame{}, ErrDenied
+		}
+	}
 	return *frame, nil
 }
 
@@ -66,6 +97,10 @@ func (f *deviceFiles) updateFromPeer(peer string, received fileFrame) {
 }
 
 func (f *deviceFiles) updateFromPeerMode(peer string, received fileFrame, resumable bool) {
+	f.updateFromPeerWire(peer, received, resumable, false, nil)
+}
+
+func (f *deviceFiles) updateFromPeerWire(peer string, received fileFrame, resumable, batch bool, authorized func() bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed || f.maintenance.Load() {
@@ -94,6 +129,13 @@ func (f *deviceFiles) updateFromPeerMode(peer string, received fileFrame, resuma
 			}
 		case fileDeclined, fileFailed, fileExpired, fileCanceled:
 			f.finishOutgoing(j, r.State)
+		}
+	}
+	if batch {
+		f.observeBatchLocked(peer, received)
+		if received.BatchFile != "" {
+			f.acceptBatchFileLocked(peer, received.BatchFile, *received.Offer, authorized)
+			return
 		}
 	}
 	j := f.in[peer]
@@ -163,10 +205,17 @@ func (f *deviceFiles) frame(peer string) fileFrame {
 }
 
 func (f *deviceFiles) frameMode(peer string, resumable bool, offeredID string) fileFrame {
+	return f.fileFrameWire(peer, resumable, false, offeredID, "")
+}
+
+func (f *deviceFiles) fileFrameWire(peer string, resumable, batch bool, offeredID, batchID string) (result fileFrame) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.prune()
-	var result fileFrame
+	if batch {
+		result.batchMode = true
+		defer f.batchFrameLocked(peer, &result, batchID)
+	}
 	if j := f.out; j != nil && j.Peer == peer && j.active() && j.resumable == resumable {
 		offer := j.offer
 		result.Offer = &offer
@@ -201,22 +250,27 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 		http.NotFound(w, r)
 		return
 	}
-	resumable := r.URL.Path == fileResumeControlPath || r.URL.Path == fileResumeDataPath
+	batch := r.URL.Path == fileBatchControlPath
+	if batch && (m.generation < FileBatchGeneration || !m.InspectWorkspace(peer, time.Now()).Capabilities.DeviceFileBatch) {
+		http.NotFound(w, r)
+		return
+	}
+	resumable := batch || r.URL.Path == fileResumeControlPath || r.URL.Path == fileResumeDataPath
 	if resumable && m.generation < FileResumeGeneration {
 		http.NotFound(w, r)
 		return
 	}
-	if r.URL.Path == deviceFileControlPath || r.URL.Path == fileResumeControlPath {
+	if batch || r.URL.Path == deviceFileControlPath || r.URL.Path == fileResumeControlPath {
 		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		frame, err := readFileFrameMode(r.Body, resumable)
+		frame, err := readFileFrameWire(r.Body, resumable, batch)
 		if err != nil || !authorized() {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		f.updateFromPeerMode(peer, frame, resumable)
+		f.updateFromPeerWire(peer, frame, resumable, batch, authorized)
 		if resumable && r.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer) {
 			w.Header().Set(filePacingHeader, filePacingFast)
 		}
@@ -225,7 +279,11 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 			offeredID = frame.Offer.ID
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(f.frameMode(peer, resumable, offeredID))
+		var batchID string
+		if frame.Batch != nil {
+			batchID = frame.Batch.ID
+		}
+		_ = json.NewEncoder(w).Encode(f.fileFrameWire(peer, resumable, batch, offeredID, batchID))
 		return
 	}
 	id := r.Header.Get(deviceFileIDHeader)
@@ -286,7 +344,8 @@ func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient 
 			caps := m.InspectWorkspace(peer, time.Now()).Capabilities
 			if caps.DeviceFiles && authorized() {
 				resumable := caps.DeviceFileResume && m.generation >= FileResumeGeneration
-				frame := m.files.frameMode(peer, resumable, "")
+				batch := resumable && m.generation >= FileBatchGeneration && caps.DeviceFileBatch
+				frame := m.files.fileFrameWire(peer, resumable, batch, "", "")
 				if resumable && (frame.Offer != nil || frame.Receipt != nil && frame.Receipt.Offset != nil) {
 					delay = fileControlInterval
 				}
@@ -306,6 +365,9 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 	path := deviceFileControlPath
 	if resumable {
 		path = fileResumeControlPath
+	}
+	if frame.batchMode {
+		path = fileBatchControlPath
 	}
 	started := time.Now()
 	if resumable && f.fileLinkWaiting(peer, started) {
@@ -331,13 +393,13 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 		}
 		return pacing.observe(false, 0)
 	}
-	remote, err := readFileFrameMode(response.Body, resumable)
+	remote, err := readFileFrameWire(response.Body, resumable, frame.batchMode)
 	response.Body.Close()
 	stop()
 	if response.StatusCode != http.StatusOK || err != nil || !authorized() {
 		return pacing.observe(false, 0)
 	}
-	f.updateFromPeerMode(peer, remote, resumable)
+	f.updateFromPeerWire(peer, remote, resumable, frame.batchMode, authorized)
 	if resumable {
 		fast := pacing.observe(canAccelerate && response.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer), time.Since(started))
 		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, fast, authorized)

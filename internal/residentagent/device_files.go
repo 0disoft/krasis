@@ -25,6 +25,8 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithProgress()}
 	case "STATUS_HISTORY":
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithHistory()}
+	case "STATUS_BATCH", "STATUS_BATCH_PROGRESS":
+		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithBatch(request.Action == "STATUS_BATCH_PROGRESS")}
 	case "STATUS_QUEUE", "STATUS_QUEUE_PROGRESS":
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithQueue(request.Action == "STATUS_QUEUE_PROGRESS")}
 	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE":
@@ -42,6 +44,9 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 			return localapi.DeviceFilesResult{Code: o.updates.QueueFiles(ctx, request.Peer, request.Paths, authorized), Transfers: o.updates.FileTransfersWithQueue(false)}
 		case "SEND":
 			result.Code = o.updates.OfferFile(ctx, request.Peer, request.Path, authorized)
+		case "BATCH_ACCEPT", "BATCH_DECLINE":
+			return localapi.DeviceFilesResult{Code: o.updates.DecideFileBatch(request.Peer, request.ID, request.Action, request.Path, authorized),
+				Transfers: o.updates.FileTransfersWithBatch(false)}
 		case "ACCEPT", "DECLINE", "CANCEL":
 			result.Code = o.updates.DecideFile(request.Peer, request.ID, request.Action, request.Path, authorized)
 		}

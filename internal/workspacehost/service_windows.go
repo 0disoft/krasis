@@ -16,6 +16,7 @@ import (
 )
 
 type WorkspaceService struct {
+	fileBatchFolder   batchFolderSelection
 	uiReplacement     uiReplacement
 	visibleWindow     atomic.Pointer[application.WebviewWindow]
 	uiReadyEpoch      atomic.Uint64

@@ -148,8 +148,9 @@
   let fileEpoch = 0;
   let filePollAt = 0;
   let fileReading = false;
+  const waitingBatch = $derived(fileResult.transfers?.batch?.state === 'WAITING' && snapshot.peers.some(peer => peer.fingerprint === fileResult.transfers.batch.peer));
   const incomingFileCount = $derived((fileResult.transfers?.incoming ?? []).filter(job =>
-    job.state === 'WAITING' && snapshot.peers.some(peer => peer.fingerprint === job.peer)).length);
+    job.state === 'WAITING' && snapshot.peers.some(peer => peer.fingerprint === job.peer)).length + Number(waitingBatch));
   async function pollDeviceFiles(force = false) {
     if (disposed || !fileBridge || fileBusy || fileReading || (!deviceFilesOpen && !snapshot.peers.length)) return;
     const now = performance.now();
@@ -187,6 +188,21 @@
       } : fileResult.transfers };
     } catch {
       if (!disposed) fileResult = { code:'unavailable', transfers:fileResult.transfers };
+    } finally {
+      if (!disposed) {
+        fileBusy = '';
+        void pollDeviceFiles(true);
+      }
+    }
+  }
+  async function pickDeviceBatchFolder(peer, id) {
+    if (disposed || !fileBridge || fileBusy) return {code:'busy'};
+    fileBusy = 'batchFolder';
+    ++fileEpoch;
+    try {
+      return await fileBridge.batchFolder(peer, id);
+    } catch {
+      return {code:'unavailable'};
     } finally {
       if (!disposed) {
         fileBusy = '';
@@ -506,6 +522,9 @@
           send: peer => Call.ByName(name+'DeviceFileSend', peer, locale),
           accept: (peer, id) => Call.ByName(name+'DeviceFileAccept', peer, id, locale),
           decline: (peer, id) => Call.ByName(name+'DeviceFileDecline', peer, id),
+          batchFolder: (peer, id) => Call.ByName(name+'DeviceFileBatchFolder', peer, id, locale),
+          batchAccept: (peer, id) => Call.ByName(name+'DeviceFileBatchAccept', peer, id),
+          batchDecline: (peer, id) => Call.ByName(name+'DeviceFileBatchDecline', peer, id),
           cancel: (peer, id) => Call.ByName(name+'DeviceFileCancel', peer, id),
           queuePause: (_peer, id) => Call.ByName(name+'DeviceFileQueuePause', id),
           queueResume: (_peer, id) => Call.ByName(name+'DeviceFileQueueResume', id),
@@ -798,7 +817,7 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceFilesOpen}<DeviceFiles {locale} {t} peers={snapshot.peers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} />{/if}
+  {#if deviceFilesOpen}<DeviceFiles {locale} {t} peers={snapshot.peers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { shelfOpen = false; restoreDialogFocus(); }}>

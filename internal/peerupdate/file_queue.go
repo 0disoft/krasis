@@ -126,6 +126,40 @@ func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context
 		f.mu.Unlock()
 		return
 	}
+	caps := m.InspectWorkspace(q.Peer, time.Now()).Capabilities
+	var expected *FileOffer
+	batchSupported := m.generation >= FileBatchGeneration && caps.DeviceFileBatch && caps.DeviceFileResume
+	if batchSupported && f.batchOut.Manifest.ID == q.ID {
+		switch f.batchOut.state {
+		case fileAccepted:
+			for _, file := range f.batchOut.Manifest.Files {
+				if file.ID == q.Items[index].ID {
+					expected = &file
+					break
+				}
+			}
+			if expected == nil {
+				f.queue.blocked = true
+				f.mu.Unlock()
+				return
+			}
+		case fileDeclined, fileExpired, fileDone:
+			state := f.batchOut.state
+			if state == fileDone {
+				state = fileCanceled
+			}
+			f.rejectQueuedBatchLocked(q, state)
+			f.mu.Unlock()
+			return
+		default:
+			f.mu.Unlock()
+			return
+		}
+	} else if batchSupported && eligibleFileBatch(q) {
+		f.mu.Unlock()
+		m.prepareSendBatch(ctx, q, func() bool { return authorized(ctx, q.Peer) })
+		return
+	}
 	item := q.Items[index]
 	f.mu.Unlock()
 	allowed := func() bool { return authorized(ctx, q.Peer) }
@@ -134,7 +168,7 @@ func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context
 	}
 	prepare, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	m.offerFile(prepare, q.Peer, item.Source.Path, &item, allowed)
+	m.offerFile(prepare, q.Peer, item.Source.Path, &item, expected, allowed)
 }
 
 // Claim the first entry durably before publishing its offer. Store the same ID

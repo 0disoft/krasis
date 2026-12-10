@@ -25,6 +25,7 @@ import (
 )
 
 type WorkspaceService struct {
+	fileBatchFolder         batchFolderSelection
 	diagnostics             *productpanel.DiagnosticsBridge
 	updates                 *productpanel.UpdateSettingsBridge
 	packages                packageUpdate

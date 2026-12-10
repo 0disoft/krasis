@@ -41,15 +41,15 @@ func (r DeviceFilesRequest) valid() bool {
 	}
 	pathOK := len(r.Path) <= 4096 && filepath.IsAbs(r.Path)
 	switch r.Action {
-	case "STATUS", "STATUS_HISTORY", "STATUS_PROGRESS", "STATUS_QUEUE", "STATUS_QUEUE_PROGRESS", "MAINTENANCE":
+	case "STATUS", "STATUS_HISTORY", "STATUS_PROGRESS", "STATUS_QUEUE", "STATUS_QUEUE_PROGRESS", "STATUS_BATCH", "STATUS_BATCH_PROGRESS", "MAINTENANCE":
 		return r.Peer == "" && r.ID == "" && r.Path == ""
 	case "SEND":
 		return validFingerprint(r.Peer) && r.ID == "" && pathOK
-	case "ACCEPT":
+	case "ACCEPT", "BATCH_ACCEPT":
 		return validFingerprint(r.Peer) && validCollectionID(r.ID) && pathOK
 	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE":
 		return r.Peer == "" && validCollectionID(r.ID) && r.Path == ""
-	case "DECLINE", "CANCEL":
+	case "DECLINE", "CANCEL", "BATCH_DECLINE":
 		return validFingerprint(r.Peer) && validCollectionID(r.ID) && r.Path == ""
 	}
 	return false
@@ -64,7 +64,7 @@ func (c *Client) DeviceFiles(ctx context.Context, request DeviceFilesRequest) (D
 		}
 	}
 	limit := int64(maxResponseBytes)
-	if request.Action == "STATUS_HISTORY" || request.Action == "STATUS_PROGRESS" || request.Action == "STATUS_QUEUE_PROGRESS" {
+	if request.Action == "STATUS_HISTORY" || request.Action == "STATUS_PROGRESS" || request.Action == "STATUS_QUEUE_PROGRESS" || request.Action == "STATUS_BATCH_PROGRESS" {
 		limit += peerupdate.ReceivedHistoryBytes
 	}
 	err := c.requestHeadersLimit(ctx, http.MethodPost, deviceFilesPath, request, &result, nil, limit)

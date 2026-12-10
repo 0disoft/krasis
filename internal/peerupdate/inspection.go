@@ -16,6 +16,7 @@ type PeerCapabilities struct {
 	Layout           string          `json:"layout,omitempty"`
 	Placement        string          `json:"placement,omitempty"`
 	VerticalLayout   bool            `json:"verticalLayout,omitempty"`
+	DeviceFileBatch  bool            `json:"deviceFileBatch,omitempty"`
 	DeviceFilePacing bool            `json:"deviceFilePacing,omitempty"`
 	DeviceFileResume bool            `json:"deviceFileResume,omitempty"`
 	DeviceFiles      bool            `json:"deviceFiles,omitempty"`
@@ -41,6 +42,7 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 		_ = json.Unmarshal(f["deviceFileResume"], &v.DeviceFileResume)
 		if v.DeviceFileResume {
 			_ = json.Unmarshal(f["deviceFilePacing"], &v.DeviceFilePacing)
+			_ = json.Unmarshal(f["deviceFileBatch"], &v.DeviceFileBatch)
 		}
 	}
 	_ = json.Unmarshal(f["verticalLayout"], &v.VerticalLayout)

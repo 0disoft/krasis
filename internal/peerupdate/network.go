@@ -240,7 +240,7 @@ func auxiliaryLaneForPath(path string) auxiliaryRequestLane {
 	switch path {
 	case fileResumeDataPath:
 		return auxiliaryFileChunkLane
-	case deviceFileControlPath, deviceFileDataPath, fileResumeControlPath:
+	case deviceFileControlPath, deviceFileDataPath, fileResumeControlPath, fileBatchControlPath:
 		return auxiliaryDeviceFileLane
 	case "/v1/app-open", peerConnectPath, "/v2/status":
 		return auxiliaryControlLane
@@ -305,7 +305,7 @@ func (m *Manager) handler(peer string, authorized func() bool) http.Handler {
 func (m *Manager) serveAuxiliaryRequest(w http.ResponseWriter, r *http.Request, peer string, authorized func() bool) {
 	switch {
 	case r.URL.Path == deviceFileControlPath || r.URL.Path == deviceFileDataPath ||
-		r.URL.Path == fileResumeControlPath || r.URL.Path == fileResumeDataPath:
+		r.URL.Path == fileResumeControlPath || r.URL.Path == fileResumeDataPath || r.URL.Path == fileBatchControlPath:
 		m.deviceFileHTTP(w, r, peer, authorized)
 	case r.URL.Path == peerConnectPath:
 		m.peerConnectHTTP(w, r, peer, authorized)

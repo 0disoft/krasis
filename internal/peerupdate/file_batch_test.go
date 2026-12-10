@@ -1,0 +1,309 @@
+//go:build linux || windows
+
+package peerupdate
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func observeBatchPeer(m *Manager, peer string, generation int) {
+	m.observePeer(peer, PeerInfo{Protocol: 2, Generation: generation, Features: PeerCapabilities{
+		DeviceFiles: true, DeviceFileResume: true, DeviceFileBatch: generation >= FileBatchGeneration,
+	}})
+}
+
+func TestFileBatchAcceptsOnceResumesAndSkipsChangedSource(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	sendBase, receiveBase := t.TempDir(), t.TempDir()
+	sender := openFileAgentGeneration(t, sendBase, FileBatchGeneration)
+	receiver := openFileAgentGeneration(t, receiveBase, FileBatchGeneration)
+	senderID, receiverID := strings.Repeat("c", 64), strings.Repeat("d", 64)
+	authorized := func() bool { return true }
+	allowed := func(_ context.Context, peer string) bool { return peer == receiverID }
+	observe := func() {
+		observeBatchPeer(sender, receiverID, FileBatchGeneration)
+		observeBatchPeer(receiver, senderID, FileBatchGeneration)
+	}
+	observe()
+
+	paths := queueSources(t, "first.bin", "change.txt", "last.txt")
+	first := append(bytes.Repeat([]byte{19}, fileChunkSize), []byte("tail after reconnect")...)
+	if err := os.WriteFile(paths[0], first, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code := sender.QueueFiles(ctx, receiverID, paths, authorized); code != "ok" {
+		t.Fatal(code)
+	}
+	queue := sender.FileTransfersWithBatch(false).Queue
+	sender.runNextQueuedFile(ctx, allowed)
+	sender.runNextQueuedFile(ctx, allowed)
+	if sender.FileTransfers().Outgoing != nil || !sender.FilesReadyForMaintenance() {
+		t.Fatal("pending batch spooled a file or blocked maintenance")
+	}
+
+	var liveReceiver atomic.Pointer[Manager]
+	liveReceiver.Store(receiver)
+	var dropChunk atomic.Bool
+	offsets := make(chan string, 16)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == fileResumeDataPath {
+			offsets <- r.Header.Get(fileOffsetHeader)
+			if dropChunk.Swap(false) {
+				panic(http.ErrAbortHandler)
+			}
+		}
+		liveReceiver.Load().handler(senderID, authorized).ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	client := server.Client()
+	client.Transport.(*http.Transport).DisableKeepAlives = true
+	var pacing filePacing
+	poll := func() {
+		t.Helper()
+		waitForChunkPacing(sender, receiver)
+		observe()
+		sender.pollDeviceFiles(ctx, client, client, server.URL, receiverID,
+			sender.files.fileFrameWire(receiverID, true, true, "", ""), true, &pacing, authorized)
+		sender.workers.Wait()
+	}
+	expectChunk := func(offset int64) {
+		t.Helper()
+		select {
+		case received := <-offsets:
+			if received != strconv.FormatInt(offset, 10) {
+				t.Fatalf("chunk offset = %s, want %d", received, offset)
+			}
+		default:
+			t.Fatalf("no chunk at offset %d", offset)
+		}
+	}
+	expectOffset := func(want int64) {
+		t.Helper()
+		incoming := receiver.FileTransfersWithBatch(true).Incoming
+		if len(incoming) != 1 || incoming[0].Verified == nil || *incoming[0].Verified != want {
+			t.Fatalf("receiver = %+v, want verified %d", incoming, want)
+		}
+	}
+
+	poll()
+	view := receiver.FileTransfersWithBatch(true)
+	batch := view.Batch
+	if batch == nil || batch.State != fileWaiting || batch.Peer != senderID || batch.ID == queue.ID ||
+		len(batch.Files) != 3 || batch.Files[0].ID != queue.Items[0].ID || batch.Bytes != int64(len(first)+len("change.txt")+len("last.txt")) {
+		t.Fatalf("review did not include the entire manifest: %+v", batch)
+	}
+	if receiver.FileTransfersWithQueue(true).Batch != nil || len(view.Incoming) != 0 {
+		t.Fatal("approval leaked into legacy status or individual file offers")
+	}
+	folder := t.TempDir()
+	if code := receiver.DecideFileBatch(receiverID, batch.ID, "BATCH_ACCEPT", folder, authorized); code != "stale_offer" {
+		t.Fatalf("another peer took the batch: %s", code)
+	}
+	if code := receiver.DecideFileBatch(senderID, batch.ID, "BATCH_ACCEPT", folder, authorized); code != "ok" {
+		t.Fatal(code)
+	}
+	poll() // Transfer the one batch acceptance to the sender.
+	sender.runNextQueuedFile(ctx, allowed)
+
+	poll()
+	expectChunk(0)
+	expectOffset(fileChunkSize)
+	dropChunk.Store(true)
+	poll()
+	expectChunk(fileChunkSize)
+	expectOffset(fileChunkSize)
+	savedFolder := filepath.Join(folder, receivedDirectory)
+	if _, err := os.Stat(filepath.Join(savedFolder, "first.bin")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("partially received file was visible: %v", err)
+	}
+
+	if err := sender.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := receiver.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sender = openFileAgentGeneration(t, sendBase, FileBatchGeneration)
+	receiver = openFileAgentGeneration(t, receiveBase, FileBatchGeneration)
+	liveReceiver.Store(receiver)
+	poll()
+	expectChunk(fileChunkSize)
+	poll()
+	if out := sender.FileTransfers().Outgoing; out == nil || out.State != fileDone || out.ID != queue.Items[0].ID {
+		t.Fatalf("first item did not resume with the original identity: %+v", out)
+	}
+
+	// Even preserved size, file identity and mtime cannot make different
+	// contents pass the previously approved manifest hash.
+	info, err := os.Stat(paths[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths[1], bytes.Repeat([]byte("X"), int(info.Size())), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(paths[1], info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	sender.runNextQueuedFile(ctx, allowed)
+	sender.runNextQueuedFile(ctx, allowed)
+	poll()
+	expectChunk(0)
+	poll()
+	poll() // Convey batch completion after the last file receipt.
+	final := sender.FileTransfersWithBatch(true).Queue.Items
+	if final[0].State != fileDone || final[1].State != fileFailed || final[1].Code != "source_changed" || final[2].State != fileDone {
+		t.Fatalf("unexpected queue results: %+v", final)
+	}
+	if receiver.FileTransfersWithBatch(true).Batch != nil {
+		t.Fatal("completed batch still asks for consent")
+	}
+	for name, expected := range map[string][]byte{"first.bin": first, "last.txt": []byte("last.txt")} {
+		got, err := os.ReadFile(filepath.Join(savedFolder, name))
+		if err != nil || !bytes.Equal(got, expected) {
+			t.Fatalf("%s differs from the approved source: %v", name, err)
+		}
+	}
+	files, err := os.ReadDir(savedFolder)
+	if err != nil || len(files) != 2 {
+		t.Fatalf("expected exactly two completed files: %v, %v", files, err)
+	}
+}
+
+func TestFileBatchRejectsUnapprovedAndChangedMetadata(t *testing.T) {
+	receiver := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+	peer := strings.Repeat("a", 64)
+	authorized := func() bool { return true }
+	data := func(id, name string) FileOffer {
+		return FileOffer{ID: strings.Repeat(id, 32), Name: name, Bytes: 5, SHA256: strings.Repeat("b", 64)}
+	}
+	one, two := data("1", "one.txt"), data("2", "two.txt")
+	manifest := fileBatchOffer{fileManifest: fileManifest{ID: strings.Repeat("3", 32), Files: []FileOffer{one, two}}}
+	frame := fileFrame{Batch: &manifest, BatchFile: manifest.ID, Offer: &one}
+	body, err := json.Marshal(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readFileFrameMode(bytes.NewReader(body), true); err == nil {
+		t.Fatal("legacy file framing accepted a batch")
+	}
+	if parsed, err := readFileFrameWire(bytes.NewReader(body), true, true); err != nil || parsed.Batch == nil || !parsed.Batch.fileManifest.equal(manifest.fileManifest) {
+		t.Fatalf("batch did not round-trip: %+v, %v", parsed, err)
+	}
+	receiver.files.updateFromPeerWire(peer, frame, true, true, authorized)
+	if len(receiver.FileTransfersWithBatch(true).Incoming) != 0 {
+		t.Fatal("unapproved manifest opened a receive job")
+	}
+	review := receiver.FileTransfersWithBatch(true).Batch
+	if review == nil {
+		t.Fatal("missing local review")
+	}
+	if code := receiver.DecideFileBatch(peer, review.ID, "BATCH_ACCEPT", t.TempDir(), authorized); code != "ok" {
+		t.Fatal(code)
+	}
+	changed := one
+	changed.Name = "other.txt"
+	frame.Offer = &changed
+	changedManifest := fileBatchOffer{fileManifest: fileManifest{ID: manifest.ID, Files: []FileOffer{changed, two}}}
+	frame.Batch = &changedManifest
+	receiver.files.updateFromPeerWire(peer, frame, true, true, authorized)
+	view := receiver.FileTransfersWithBatch(true)
+	if len(view.Incoming) != 0 || view.Batch == nil || view.Batch.Files[0].Name != one.Name {
+		t.Fatalf("accepted a modified file list: %+v", view)
+	}
+	replacement := fileBatchOffer{fileManifest: fileManifest{ID: strings.Repeat("4", 32), Files: []FileOffer{one, two}}}
+	receiver.files.updateFromPeerWire(peer, fileFrame{Batch: &replacement}, true, true, authorized)
+	receiver.files.updateFromPeerWire(peer, fileFrame{Batch: &changedManifest}, true, true, authorized)
+	if code := receiver.DecideFileBatch(peer, review.ID, "BATCH_ACCEPT", t.TempDir(), authorized); code != "stale_offer" {
+		t.Fatalf("an old review approved a newer manifest using the same wire ID: %s", code)
+	}
+}
+
+func TestFileBatchFallsBackToIndividualOffersWithoutBothCapabilities(t *testing.T) {
+	m := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+	oldPeer := strings.Repeat("a", 64)
+	observeBatchPeer(m, oldPeer, FileBatchGeneration-1)
+	allowed := func() bool { return true }
+	if got := m.QueueFiles(t.Context(), oldPeer, queueSources(t, "old.txt", "next.txt"), allowed); got != "ok" {
+		t.Fatal(got)
+	}
+	m.runNextQueuedFile(t.Context(), func(context.Context, string) bool { return true })
+	frame := m.files.frameMode(oldPeer, true, "")
+	if frame.Batch != nil || frame.Offer == nil || frame.Offer.Name != "old.txt" {
+		t.Fatalf("an older device did not get its first individual offer: %+v", frame)
+	}
+}
+
+func TestFileBatchCanBePulledWithOneApproval(t *testing.T) {
+	sender := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+	receiver := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+	senderID, receiverID := strings.Repeat("e", 64), strings.Repeat("f", 64)
+	observeBatchPeer(sender, receiverID, FileBatchGeneration)
+	observeBatchPeer(receiver, senderID, FileBatchGeneration)
+	authorized := func() bool { return true }
+	next := func() { sender.runNextQueuedFile(t.Context(), func(context.Context, string) bool { return true }) }
+	if code := sender.QueueFiles(t.Context(), receiverID, queueSources(t, "pulled.txt", "also.txt"), authorized); code != "ok" {
+		t.Fatal(code)
+	}
+	next()
+	server := httptest.NewTLSServer(sender.handler(receiverID, authorized))
+	defer server.Close()
+	var pacing filePacing
+	poll := func() {
+		waitForChunkPacing(sender, receiver)
+		receiver.pollDeviceFiles(t.Context(), server.Client(), server.Client(), server.URL, senderID,
+			receiver.files.fileFrameWire(senderID, true, true, "", ""), true, &pacing, authorized)
+		receiver.workers.Wait()
+	}
+	poll()
+	batch := receiver.FileTransfersWithBatch(true).Batch
+	if batch == nil {
+		t.Fatal("connector did not see the listener's batch")
+	}
+	folder := t.TempDir()
+	if code := receiver.DecideFileBatch(senderID, batch.ID, "BATCH_ACCEPT", folder, authorized); code != "ok" {
+		t.Fatal(code)
+	}
+	poll()
+	for _, item := range batch.Files {
+		next()
+		poll() // Obtain and accept the next offer.
+		poll() // Send the accepted offset and pull its bytes.
+		poll() // Report completion to the sender.
+		if got, err := os.ReadFile(filepath.Join(folder, receivedDirectory, item.Name)); err != nil || string(got) != item.Name {
+			t.Fatalf("%s was not pulled from the batch: %q, %v", item.Name, got, err)
+		}
+	}
+}
+
+func TestFileBatchDeclineStopsQueue(t *testing.T) {
+	m := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+	peer := strings.Repeat("a", 64)
+	observeBatchPeer(m, peer, FileBatchGeneration)
+	authorized := func() bool { return true }
+	if got := m.QueueFiles(t.Context(), peer, queueSources(t, "one.txt", "two.txt"), authorized); got != "ok" {
+		t.Fatal(got)
+	}
+	run := func() { m.runNextQueuedFile(t.Context(), func(context.Context, string) bool { return true }) }
+	run()
+	batch := m.files.fileFrameWire(peer, true, true, "", "").Batch
+	m.files.updateFromPeerWire(peer, fileFrame{BatchReceipt: &fileBatchReceipt{ID: batch.ID, State: fileDeclined}}, true, true, authorized)
+	run()
+	view := m.FileTransfersWithBatch(true)
+	if view.Outgoing != nil || view.Queue.Items[0].State != fileDeclined || view.Queue.Items[1].State != fileDeclined {
+		t.Fatalf("decline did not stop the whole queue: %+v", view)
+	}
+}

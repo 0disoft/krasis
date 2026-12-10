@@ -66,11 +66,12 @@ type FileTransferJob struct {
 }
 
 type FileTransfers struct {
-	Outgoing           *FileTransferJob  `json:"outgoing,omitempty"`
-	Incoming           []FileTransferJob `json:"incoming,omitempty"`
-	History            []ReceivedFile    `json:"history,omitempty"`
-	HistoryUnavailable bool              `json:"historyUnavailable,omitempty"`
-	Queue              *FileQueueView    `json:"queue,omitempty"`
+	Outgoing           *FileTransferJob   `json:"outgoing,omitempty"`
+	Incoming           []FileTransferJob  `json:"incoming,omitempty"`
+	History            []ReceivedFile     `json:"history,omitempty"`
+	HistoryUnavailable bool               `json:"historyUnavailable,omitempty"`
+	Queue              *FileQueueView     `json:"queue,omitempty"`
+	Batch              *IncomingFileBatch `json:"batch,omitempty"`
 }
 
 type fileJob struct {
@@ -97,6 +98,9 @@ type deviceFiles struct {
 	in                                      map[string]*fileJob
 	history                                 receivedHistory
 	queue                                   fileQueue
+	batchOut                                sendFileBatch
+	batchIn                                 receiveFileBatch
+	batchSendBlocked, batchReceiveBlocked   bool
 	resumeReady                             bool
 	pendingReceiveCompletion                *FileTransferJob
 	maintenance                             atomic.Bool
@@ -279,22 +283,26 @@ func (f *deviceFiles) prune() {
 }
 
 func (m *Manager) FileTransfers() FileTransfers {
-	return m.fileTransfers(false, false, false)
+	return m.fileTransfers(false, false, false, false)
 }
 
 func (m *Manager) FileTransfersWithHistory() FileTransfers {
-	return m.fileTransfers(true, false, false)
+	return m.fileTransfers(true, false, false, false)
 }
 
 func (m *Manager) FileTransfersWithProgress() FileTransfers {
-	return m.fileTransfers(true, true, false)
+	return m.fileTransfers(true, true, false, false)
 }
 
 func (m *Manager) FileTransfersWithQueue(progress bool) FileTransfers {
-	return m.fileTransfers(progress, progress, true)
+	return m.fileTransfers(progress, progress, true, false)
 }
 
-func (m *Manager) fileTransfers(includeHistory, includeProgress, includeQueue bool) FileTransfers {
+func (m *Manager) FileTransfersWithBatch(progress bool) FileTransfers {
+	return m.fileTransfers(progress, progress, true, true)
+}
+
+func (m *Manager) fileTransfers(includeHistory, includeProgress, includeQueue, includeBatch bool) FileTransfers {
 	f := &m.files
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -304,6 +312,9 @@ func (m *Manager) fileTransfers(includeHistory, includeProgress, includeQueue bo
 		result.Queue = f.queue.view()
 	}
 	showLink, now := m.generation >= filePacingGeneration, time.Now()
+	if includeBatch && m.generation >= FileBatchGeneration {
+		result.Batch = f.batchIn.view(now)
+	}
 	if includeHistory {
 		result.History = append([]ReceivedFile(nil), f.history.items...)
 		result.HistoryUnavailable = f.history.unsaved || f.history.blocked
@@ -320,10 +331,10 @@ func (m *Manager) fileTransfers(includeHistory, includeProgress, includeQueue bo
 }
 
 func (m *Manager) OfferFile(ctx context.Context, peer, source string, authorized func() bool) string {
-	return m.offerFile(ctx, peer, source, nil, authorized)
+	return m.offerFile(ctx, peer, source, nil, nil, authorized)
 }
 
-func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *queuedFile, authorized func() bool) string {
+func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *queuedFile, batchFile *FileOffer, authorized func() bool) string {
 	caps := m.InspectWorkspace(peer, time.Now()).Capabilities
 	if !caps.DeviceFiles {
 		return "peer_unavailable"
@@ -336,6 +347,10 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 	if f.closed || f.maintenance.Load() || f.preparing || (f.out != nil && f.out.active()) {
 		f.mu.Unlock()
 		return "busy"
+	}
+	if batchFile != nil && (m.generation < FileBatchGeneration || !caps.DeviceFileBatch || !caps.DeviceFileResume) {
+		f.mu.Unlock()
+		return "peer_unavailable"
 	}
 	id := randomID()
 	if queued != nil {
@@ -366,6 +381,9 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 		}
 	}
 	file, offer, code := prepareDeviceFile(ctx, source, id, spool, queued)
+	if code == "ok" && batchFile != nil && offer != *batchFile {
+		code = "source_changed"
+	}
 	if spool != nil {
 		if err := errors.Join(spool.Sync(), spool.Close()); err != nil && code == "ok" {
 			code = "resume_unavailable"
@@ -468,6 +486,9 @@ func (r *fileContextReader) Read(p []byte) (int, error) {
 
 const receivedDirectory = "Krasis Received"
 
+// ReceivedDirectory is the folder added to a user-selected save location.
+const ReceivedDirectory = receivedDirectory
+
 func openReceivedDirectory(folder string) (*securefs.Directory, string, error) {
 	if !filepath.IsAbs(folder) {
 		return nil, "", securefs.ErrUnsafePath
@@ -531,34 +552,38 @@ func (m *Manager) DecideFile(peer, id, action, folder string, authorized func() 
 		if err != nil {
 			return "unsafe_folder"
 		}
-		if !authorized() {
-			_ = dir.Close()
-			return "unavailable"
-		}
-		if j.resumable {
-			part, err := createPrivateFile(dir, receivePartName(j.ID))
-			if err == nil {
-				err = errors.Join(part.Sync(), part.Close())
-			}
-			if err == nil {
-				j.Directory = path
-				err = f.saveCheckpoint(receiveCheckpointName, j, 0)
-			}
-			if err != nil {
-				if part != nil {
-					_ = dir.Remove(receivePartName(j.ID))
-				}
-				j.Directory = ""
-				_ = dir.Close()
-				return "resume_unavailable"
-			}
-			j.checkpoint = true
-		}
-		j.dir, j.Directory, j.State = dir, path, fileAccepted
-		j.lastControl = time.Now()
-		return "ok"
+		return f.acceptFileLocked(j, dir, path, authorized)
 	}
 	return "unavailable"
+}
+
+func (f *deviceFiles) acceptFileLocked(j *fileJob, dir *securefs.Directory, path string, authorized func() bool) string {
+	if !authorized() {
+		_ = dir.Close()
+		return "unavailable"
+	}
+	if j.resumable {
+		part, err := createPrivateFile(dir, receivePartName(j.ID))
+		if err == nil {
+			err = errors.Join(part.Sync(), part.Close())
+		}
+		if err == nil {
+			j.Directory = path
+			err = f.saveCheckpoint(receiveCheckpointName, j, 0)
+		}
+		if err != nil {
+			if part != nil {
+				_ = dir.Remove(receivePartName(j.ID))
+			}
+			j.Directory = ""
+			_ = dir.Close()
+			return "resume_unavailable"
+		}
+		j.checkpoint = true
+	}
+	j.dir, j.Directory, j.State = dir, path, fileAccepted
+	j.lastControl = time.Now()
+	return "ok"
 }
 
 func (f *deviceFiles) beginFileSend(peer, id string) (io.Reader, int64, bool) {

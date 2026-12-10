@@ -5,6 +5,7 @@ package workspacehost
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
@@ -13,7 +14,10 @@ import (
 )
 
 func (s *WorkspaceService) DeviceFilesStatus() localapi.DeviceFilesResult {
-	result := s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_QUEUE"})
+	result := s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_BATCH"})
+	if result.Code == "unavailable" {
+		result = s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_QUEUE"})
+	}
 	if result.Code == "unavailable" {
 		return s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS"})
 	}
@@ -21,7 +25,10 @@ func (s *WorkspaceService) DeviceFilesStatus() localapi.DeviceFilesResult {
 }
 
 func (s *WorkspaceService) DeviceFilesHistory() localapi.DeviceFilesResult {
-	result := s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_QUEUE_PROGRESS"})
+	result := s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_BATCH_PROGRESS"})
+	if result.Code == "unavailable" {
+		result = s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_QUEUE_PROGRESS"})
+	}
 	if result.Code == "unavailable" {
 		result = s.deviceFiles(localapi.DeviceFilesRequest{Action: "STATUS_PROGRESS"})
 	}
@@ -113,9 +120,18 @@ func (s *WorkspaceService) DeviceFileCancel(peer, id string) localapi.DeviceFile
 }
 
 func (s *WorkspaceService) pickDeviceFilePath(request localapi.DeviceFilesRequest, title string, folder bool) localapi.DeviceFilesResult {
+	path, code := s.pickFilePath(title, folder)
+	if code != "ok" {
+		return localapi.DeviceFilesResult{Code: code}
+	}
+	request.Path = path
+	return s.deviceFiles(request)
+}
+
+func (s *WorkspaceService) pickFilePath(title string, folder bool) (string, string) {
 	app := application.Get()
 	if !s.live() || app == nil {
-		return localapi.DeviceFilesResult{Code: "unavailable"}
+		return "", "unavailable"
 	}
 	dialog := app.Dialog.OpenFile().CanChooseFiles(!folder).CanChooseDirectories(folder).SetTitle(title)
 	if win := app.Window.Current(); win != nil {
@@ -123,13 +139,66 @@ func (s *WorkspaceService) pickDeviceFilePath(request localapi.DeviceFilesReques
 	}
 	path, err := dialog.PromptForSingleSelection()
 	if err != nil {
-		return localapi.DeviceFilesResult{Code: "unavailable"}
+		return "", "unavailable"
 	}
 	if path == "" {
-		return localapi.DeviceFilesResult{Code: "cancelled"}
+		return "", "cancelled"
 	}
-	request.Path = path
-	return s.deviceFiles(request)
+	return path, "ok"
+}
+
+type batchFolderSelection struct {
+	mu             sync.Mutex
+	peer, id, path string
+}
+
+type BatchFolderResult struct {
+	Code string `json:"code"`
+	Path string `json:"path,omitempty"`
+}
+
+// Keep the native picker result scoped to the reviewed peer and batch.
+func (s *WorkspaceService) DeviceFileBatchFolder(peer, id, locale string) BatchFolderResult {
+	batch := s.DeviceFilesStatus().Transfers.Batch
+	if batch == nil || batch.Peer != peer || batch.ID != id || batch.State != "WAITING" {
+		return BatchFolderResult{Code: "stale_offer"}
+	}
+	title := "Choose where to save these files"
+	if locale == "ko" {
+		title = "받을 파일을 저장할 위치 선택"
+	}
+	path, code := s.pickFilePath(title, true)
+	if code != "ok" {
+		return BatchFolderResult{Code: code}
+	}
+	selection := &s.fileBatchFolder
+	selection.mu.Lock()
+	selection.peer, selection.id, selection.path = peer, id, path
+	selection.mu.Unlock()
+	return BatchFolderResult{Code: "ok", Path: filepath.Join(path, peerupdate.ReceivedDirectory)}
+}
+
+func (s *WorkspaceService) DeviceFileBatchAccept(peer, id string) localapi.DeviceFilesResult {
+	selection := &s.fileBatchFolder
+	selection.mu.Lock()
+	if peer == "" || id == "" || selection.peer != peer || selection.id != id {
+		selection.mu.Unlock()
+		return localapi.DeviceFilesResult{Code: "stale_offer"}
+	}
+	path := selection.path
+	selection.peer, selection.id, selection.path = "", "", ""
+	selection.mu.Unlock()
+	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "BATCH_ACCEPT", Peer: peer, ID: id, Path: path})
+}
+
+func (s *WorkspaceService) DeviceFileBatchDecline(peer, id string) localapi.DeviceFilesResult {
+	selection := &s.fileBatchFolder
+	selection.mu.Lock()
+	if selection.peer == peer && selection.id == id {
+		selection.peer, selection.id, selection.path = "", "", ""
+	}
+	selection.mu.Unlock()
+	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "BATCH_DECLINE", Peer: peer, ID: id})
 }
 
 func (s *WorkspaceService) deviceFiles(request localapi.DeviceFilesRequest) localapi.DeviceFilesResult {
@@ -138,7 +207,8 @@ func (s *WorkspaceService) deviceFiles(request localapi.DeviceFilesRequest) loca
 	}
 	timeout := 9 * time.Second
 	if request.Action == "STATUS" || request.Action == "STATUS_HISTORY" || request.Action == "STATUS_PROGRESS" ||
-		request.Action == "STATUS_QUEUE" || request.Action == "STATUS_QUEUE_PROGRESS" {
+		request.Action == "STATUS_QUEUE" || request.Action == "STATUS_QUEUE_PROGRESS" ||
+		request.Action == "STATUS_BATCH" || request.Action == "STATUS_BATCH_PROGRESS" {
 		timeout = 2 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, timeout)

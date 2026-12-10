@@ -1,8 +1,13 @@
 <script>
   import GroupedPeerOptions from './GroupedPeerOptions.svelte';
 
-  let { t, locale, peers, groups, result, busy, run } = $props();
+  let { t, locale, peers, groups, result, busy, run, pickBatchFolder } = $props();
   let target = $state('');
+  let folder = $state(null);
+  let folderError = $state(null);
+  const batch = $derived(peers.some(peer => peer.fingerprint === result.transfers?.batch?.peer) ? result.transfers.batch : null);
+  const chosenFolder = $derived(folder?.id === batch?.id && folder?.peer === batch?.peer ? folder?.path : '');
+  const currentFolderError = $derived(folderError?.id === batch?.id ? folderError?.code : '');
   const supported = $derived(peers.filter(peer => peer.deviceFiles));
   const incomingActive = new Set(['WAITING', 'ACCEPTED', 'RECEIVING']);
   const visibleJobs = $derived((result.transfers?.incoming ?? []).filter(job => peers.some(peer => peer.fingerprint === job.peer)));
@@ -24,6 +29,22 @@
   const queueErrors = new Set(['invalid_file', 'file_too_large', 'source_changed', 'resume_unavailable', 'unavailable', 'interrupted']);
   const linkLabels = new Set(['WAITING_LINK', 'RESUMING']);
   const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer', 'resume_unavailable', 'queue_full', 'queue_unavailable']);
+
+  async function chooseFolder(offer) {
+    folderError = null;
+    const selection = await pickBatchFolder(offer.peer, offer.id);
+    if (selection?.code === 'ok') {
+      folder = {id:offer.id, peer:offer.peer, path:selection.path};
+    } else if (selection?.code !== 'cancelled') {
+      folderError = {id:offer.id, code:selection?.code ?? 'unavailable'};
+    }
+  }
+
+  function decideBatch(action, offer) {
+    folder = null;
+    folderError = null;
+    return run(action, offer.peer, offer.id);
+  }
 
   function alias(fp) {
     return peers.find(peer => peer.fingerprint === fp)?.alias ?? t('device_previous_sender');
@@ -115,7 +136,34 @@
   </section>
   <section aria-labelledby="device-file-incoming-title">
     <h3 id="device-file-incoming-title">{t('device_file_incoming')}</h3>
-    {#if !incoming.length}<p>{t('device_file_empty')}</p>{/if}
+    {#if batch}
+      <div class="file-batch">
+        <div class="file-detail">
+          <strong>{t('device_batch_title')} · <bdi>{alias(batch.peer)}</bdi></strong>
+          <span>{t('device_batch_total').replace('{count}', () => batch.files.length).replace('{size}', () => size(batch.bytes))}</span>
+          <ul class="batch-list">
+            {#each batch.files as file (file.id)}
+              <li><bdi>{file.name}</bdi> <span>{size(file.bytes)}</span></li>
+            {/each}
+          </ul>
+          {#if chosenFolder || batch.directory}
+            <span class="file-directory">{t('device_batch_folder')} <bdi>{batch.directory || chosenFolder}</bdi></span>
+          {/if}
+          {#if batch.state === 'ACCEPTED'}
+            <span role="status">{t('device_batch_accepted')}</span>
+          {/if}
+        </div>
+        {#if batch.state === 'WAITING'}
+          {#if knownErrors.has(currentFolderError)}<p class="file-error" role="status">{t('device_file_error_' + currentFolderError)}</p>{/if}
+          <div class="file-controls">
+            <button class:primary={!chosenFolder} disabled={!!busy} onclick={() => chooseFolder(batch)}>{t('device_batch_choose_folder')}</button>
+            {#if chosenFolder}<button class="primary" disabled={!!busy} onclick={() => decideBatch('batchAccept', batch)}>{t('device_batch_accept')}</button>{/if}
+            <button disabled={!!busy} onclick={() => decideBatch('batchDecline', batch)}>{t('device_file_decline')}</button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+    {#if !incoming.length && !batch}<p>{t('device_file_empty')}</p>{/if}
     <ul>
       {#each incoming as job (job.id + job.peer)}
         <li class="file-job">
@@ -176,6 +224,9 @@
   .file-job { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 8px 10px; gap: 8px; margin-top: 8px; border: 1px solid #454a55; border-radius: 8px; }
   .file-detail { flex: 1 1 170px; min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
   progress { width: 100%; height: 8px; accent-color: #a675f2; }
+  .file-batch { display: grid; gap: 9px; padding: 10px; border: 1px solid #625183; border-radius: 8px; }
+  .batch-list { display: grid; gap: 3px; margin: 4px 0; }
+  .batch-list li { display: flex; flex-wrap: wrap; column-gap: 8px; justify-content: space-between; }
   .file-directory { user-select: text; }
   .file-error { color: #ffc2cb; margin-top: 12px; }
 </style>

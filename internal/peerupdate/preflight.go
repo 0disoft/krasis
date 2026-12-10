@@ -68,6 +68,7 @@ func (m *Manager) info(peer string) PeerInfo {
 		info.Features.DeviceFiles = m.generation >= FileTransferGeneration
 		info.Features.DeviceFileResume = m.generation >= FileResumeGeneration
 		info.Features.DeviceFilePacing = m.generation >= filePacingGeneration
+		info.Features.DeviceFileBatch = m.generation >= FileBatchGeneration
 	}
 	if info.UpdateChannel == "APT" {
 		info.Features.ReleaseUpdates = "APT"

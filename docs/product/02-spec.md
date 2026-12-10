@@ -55,7 +55,7 @@ Both devices need g600 or later for this operation. Each PC can send and receive
 
 g601 adds **Device list** to both desktop apps. Group assignments are stored locally by paired certificate fingerprint. Clearing the group name removes the assignment. Group labels are used in device and file destination selectors and have no effect on pairing, input routing, or permissions.
 
-The device list distinguishes the active input connection from a recent authenticated management status. An older observation is shown as a last-seen time. Older peers without a status observation show unknown presence. A destination still needs fresh file support, current trust, and per-file acceptance.
+The device list distinguishes the active input connection from a recent authenticated management status. An older observation is shown as a last-seen time. Older peers without a status observation show unknown presence. A destination still needs fresh file support, current trust, and receiver acceptance.
 
 The receiving agent keeps the latest 30 terminal results on this PC, including completed, declined, canceled, expired, and failed transfers. Only completed entries record a save location. The history contains file names, byte counts, the peer fingerprint, and finish time, and is never sent to peers. If the local store cannot be loaded or saved, the app reports incomplete history, and the usual transfer result still applies. A g600 peer can still send and receive through the original protocol.
 
@@ -71,11 +71,19 @@ The file dialog keeps the last verified byte count visible while waiting for a p
 
 ## File send queue
 
-Starting with g605, the Ubuntu and Windows file pickers can select up to 12 files for one paired destination. The sending agent offers one file at a time in picker order. Each file still requires separate acceptance and stays within the 64 MiB limit. g600 and later receivers use their existing single-file protocol. Resumable transfers spool only the current file and keep the existing checkpoint and hash checks.
+Starting with g605, the Ubuntu and Windows file pickers can select up to 12 files for one paired destination. The sending agent offers one file at a time in picker order. Individual files stay within the 64 MiB limit. Without batch support on both sides, each file requires separate acceptance. Resumable transfers spool only the current file and keep the existing checkpoint and hash checks.
 
 The send queue shows each file's outcome and keeps waiting entries when the window closes or the agent restarts. Pending entries can be removed locally. **Pause after current file** keeps the remaining entries queued, even across an app update. **Resume sending** starts the next offer once the peer is reachable. A new offer waits while an update holds the file maintenance fence.
 
 The agent stores the ordered list, local source metadata, and pause state in a protected local file. Before preparing an offer it rechecks the destination and the selected file's identity, size, and modification time. Source paths are removed from the queue record as items leave the waiting state. A restored active item must have its original send checkpoint. If that checkpoint is missing, the app reports the interrupted item without automatically offering it again. Separate local queue commands expose these controls. The existing file status commands and peer messages keep their original format. Earlier agents can still send single files.
+
+## Batch file acceptance
+
+When both paired agents support g611 batch acceptance, the receiver can review the sender, file names and sizes, and total size before accepting a group. Choose the destination with the native folder picker. The file dialog shows the resulting **Krasis Received** path before **Accept all** becomes available. Each receiver can review or accept one batch at a time. Single-file sends and older agents continue to ask for permission per file.
+
+The sender freezes an ordered manifest of file IDs, names, sizes, and hashes before offering it. The approved manifest, destination, and position survive a reconnect or agent restart within the 15-minute approval window. The sender spools only the next file, compares its original identity and content with the manifest, and marks changed files as failed. Later unchanged files continue in picker order. Canceling or removing a queued item skips it. Declining or letting a batch expire ends the remaining queue. A file already receiving retains its own checkpoint and deadline.
+
+Batch consent uses a separate negotiated file-control route and protected local state. The existing chunk lane, resume checkpoint, SHA-256 verification, final receipts, and no-overwrite promotion handle each file as before. The original queue record and legacy control and status formats remain readable. Batch metadata carries no local paths.
 
 ## Switching input devices
 

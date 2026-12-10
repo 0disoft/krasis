@@ -208,6 +208,9 @@ func Open(productRoot string, generation int) (*Manager, error) {
 	}
 	if generation >= FileQueueGeneration {
 		m.files.restoreFileQueue()
+		if m.generation >= FileBatchGeneration {
+			m.files.restoreFileBatches()
+		}
 	}
 	return m, nil
 }
