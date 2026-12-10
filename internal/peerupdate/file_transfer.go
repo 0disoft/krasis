@@ -70,6 +70,7 @@ type FileTransfers struct {
 	Incoming           []FileTransferJob `json:"incoming,omitempty"`
 	History            []ReceivedFile    `json:"history,omitempty"`
 	HistoryUnavailable bool              `json:"historyUnavailable,omitempty"`
+	Queue              *FileQueueView    `json:"queue,omitempty"`
 }
 
 type fileJob struct {
@@ -95,6 +96,7 @@ type deviceFiles struct {
 	out                                     *fileJob
 	in                                      map[string]*fileJob
 	history                                 receivedHistory
+	queue                                   fileQueue
 	resumeReady                             bool
 	pendingReceiveCompletion                *FileTransferJob
 	maintenance                             atomic.Bool
@@ -176,6 +178,7 @@ func (f *deviceFiles) readyForResumableFile() bool {
 
 func (f *deviceFiles) finishOutgoing(j *fileJob, state string) {
 	j.finish(state)
+	f.finishQueueFile(j.ID, state, "")
 	if j.resumable {
 		if err := f.history.directory.Remove(sendCheckpointName); err == nil || errors.Is(err, os.ErrNotExist) {
 			_ = f.history.directory.Remove(sendSpoolName(j.ID))
@@ -276,23 +279,30 @@ func (f *deviceFiles) prune() {
 }
 
 func (m *Manager) FileTransfers() FileTransfers {
-	return m.fileTransfers(false, false)
+	return m.fileTransfers(false, false, false)
 }
 
 func (m *Manager) FileTransfersWithHistory() FileTransfers {
-	return m.fileTransfers(true, false)
+	return m.fileTransfers(true, false, false)
 }
 
 func (m *Manager) FileTransfersWithProgress() FileTransfers {
-	return m.fileTransfers(true, true)
+	return m.fileTransfers(true, true, false)
 }
 
-func (m *Manager) fileTransfers(includeHistory, includeProgress bool) FileTransfers {
+func (m *Manager) FileTransfersWithQueue(progress bool) FileTransfers {
+	return m.fileTransfers(progress, progress, true)
+}
+
+func (m *Manager) fileTransfers(includeHistory, includeProgress, includeQueue bool) FileTransfers {
 	f := &m.files
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.prune()
 	var result FileTransfers
+	if includeQueue && m.generation >= FileQueueGeneration {
+		result.Queue = f.queue.view()
+	}
 	showLink, now := m.generation >= filePacingGeneration, time.Now()
 	if includeHistory {
 		result.History = append([]ReceivedFile(nil), f.history.items...)
@@ -310,6 +320,10 @@ func (m *Manager) fileTransfers(includeHistory, includeProgress bool) FileTransf
 }
 
 func (m *Manager) OfferFile(ctx context.Context, peer, source string, authorized func() bool) string {
+	return m.offerFile(ctx, peer, source, nil, authorized)
+}
+
+func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *queuedFile, authorized func() bool) string {
 	caps := m.InspectWorkspace(peer, time.Now()).Capabilities
 	if !caps.DeviceFiles {
 		return "peer_unavailable"
@@ -323,15 +337,22 @@ func (m *Manager) OfferFile(ctx context.Context, peer, source string, authorized
 		f.mu.Unlock()
 		return "busy"
 	}
+	id := randomID()
+	if queued != nil {
+		id = queued.ID
+		if code := f.claimQueueFile(peer, id); code != "ok" {
+			f.mu.Unlock()
+			return code
+		}
+	}
 	resumable := m.generation >= FileResumeGeneration && caps.DeviceFileResume
 	if resumable && !f.readyForResumableFile() {
+		f.finishQueueFile(id, fileFailed, "resume_unavailable")
 		f.mu.Unlock()
 		return "resume_unavailable"
 	}
 	f.preparing = true
 	f.mu.Unlock()
-
-	id := randomID()
 	var spool *os.File
 	if resumable {
 		var err error
@@ -339,11 +360,12 @@ func (m *Manager) OfferFile(ctx context.Context, peer, source string, authorized
 		if err != nil {
 			f.mu.Lock()
 			f.preparing = false
+			f.finishQueueFile(id, fileFailed, "resume_unavailable")
 			f.mu.Unlock()
 			return "resume_unavailable"
 		}
 	}
-	file, offer, code := prepareDeviceFile(ctx, source, id, spool)
+	file, offer, code := prepareDeviceFile(ctx, source, id, spool, queued)
 	if spool != nil {
 		if err := errors.Join(spool.Sync(), spool.Close()); err != nil && code == "ok" {
 			code = "resume_unavailable"
@@ -382,37 +404,30 @@ func (m *Manager) OfferFile(ctx context.Context, peer, source string, authorized
 			job.file, file = file, nil
 		}
 	}
-	if code != "ok" && resumable {
-		if file != nil {
-			_ = file.Close()
-			file = nil
+	if code != "ok" {
+		f.finishQueueFile(id, fileFailed, code)
+		if resumable {
+			if file != nil {
+				_ = file.Close()
+				file = nil
+			}
+			_ = f.history.directory.Remove(sendSpoolName(id))
 		}
-		_ = f.history.directory.Remove(sendSpoolName(id))
 	}
 	return code
 }
 
-func prepareDeviceFile(ctx context.Context, path, id string, spool *os.File) (*os.File, FileOffer, string) {
-	var offer FileOffer
-	dir, err := securefs.OpenReadDirectory(filepath.Dir(path))
-	if err != nil {
-		return nil, offer, "invalid_file"
-	}
-	defer dir.Close()
-	file, err := dir.Open(filepath.Base(path))
-	if err != nil {
-		return nil, offer, "invalid_file"
+func prepareDeviceFile(ctx context.Context, path, id string, spool *os.File, queued *queuedFile) (*os.File, FileOffer, string) {
+	file, before, code := openDeviceFile(path)
+	if code != "ok" {
+		return nil, FileOffer{}, code
 	}
 	fail := func(code string) (*os.File, FileOffer, string) {
 		_ = file.Close()
-		return nil, offer, code
+		return nil, FileOffer{}, code
 	}
-	before, err := file.Stat()
-	if err != nil || !before.Mode().IsRegular() {
-		return fail("invalid_file")
-	}
-	if before.Size() > MaxDeviceFileBytes {
-		return fail("file_too_large")
+	if queued != nil && !queued.Source.matches(file, before, queued.Bytes) {
+		return fail("source_changed")
 	}
 	hash := sha256.New()
 	var output io.Writer = hash
@@ -427,7 +442,7 @@ func prepareDeviceFile(ctx context.Context, path, id string, spool *os.File) (*o
 	if err != nil || statErr != nil || n != before.Size() || after.Size() != before.Size() || after.ModTime() != before.ModTime() {
 		return fail("invalid_file")
 	}
-	offer = FileOffer{ID: id, Name: filepath.Base(path), Bytes: before.Size(), SHA256: hex.EncodeToString(hash.Sum(nil))}
+	offer := FileOffer{ID: id, Name: filepath.Base(path), Bytes: before.Size(), SHA256: hex.EncodeToString(hash.Sum(nil))}
 	return file, offer, "ok"
 }
 

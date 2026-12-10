@@ -196,6 +196,15 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			operations.peerMaintenanceIdle = updates.PeerMaintenanceIdle
 			updates.UIReady = operations.uiReadySince
 			defer updates.Close()
+			queueCtx, stopQueue := context.WithCancel(operations.Context())
+			queueDone := make(chan struct{})
+			go func() {
+				defer close(queueDone)
+				updates.RunFileQueue(queueCtx, func(ctx context.Context, peer string) bool {
+					return operations.updateAuthorized(ctx, "", peer)
+				})
+			}()
+			defer func() { stopQueue(); <-queueDone }()
 			managementCtx, stopManagement := context.WithCancel(operations.Context())
 			managementDone := make(chan struct{})
 			go func() { defer close(managementDone); operations.maintainUpdates(managementCtx, identities, trust) }()

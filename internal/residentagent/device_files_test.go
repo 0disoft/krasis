@@ -5,6 +5,7 @@ package residentagent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -20,6 +21,48 @@ import (
 	"github.com/0disoft/krasis/internal/transport"
 	"github.com/0disoft/krasis/internal/truststore"
 )
+
+func TestDeviceFileQueueStatusPreservesLegacyResponseShape(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	node := newFlowNode(t, ctx)
+	manager, err := peerupdate.Open(filepath.Dir(node.control), localapi.AgentGeneration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	node.operations.updates = manager
+
+	client := deviceFileTestClient(t, node)
+	for _, tc := range []struct {
+		action    string
+		wantQueue bool
+	}{
+		{"STATUS", false},
+		{"STATUS_HISTORY", false},
+		{"STATUS_PROGRESS", false},
+		{"STATUS_QUEUE", true},
+		{"STATUS_QUEUE_PROGRESS", true},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			result := deviceFileRequest(t, ctx, client, localapi.DeviceFilesRequest{Action: tc.action})
+			if result.Code != "ok" {
+				t.Fatal(result.Code)
+			}
+			data, err := json.Marshal(result.Transfers)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(data, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if _, present := fields["queue"]; present != tc.wantQueue {
+				t.Fatalf("queue presence = %t, want %t", present, tc.wantQueue)
+			}
+		})
+	}
+}
 
 func TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Second)

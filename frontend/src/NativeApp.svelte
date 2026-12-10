@@ -144,7 +144,8 @@
       const result = await fileBridge[action](peer, id);
       if (disposed) return;
       fileResult = { code: result?.code ?? 'unavailable', transfers: result?.transfers ? {
-        ...result.transfers, history: fileResult.transfers?.history, historyUnavailable: fileResult.transfers?.historyUnavailable,
+        ...result.transfers, queue: result.transfers.queue ?? fileResult.transfers?.queue,
+        history: fileResult.transfers?.history, historyUnavailable: fileResult.transfers?.historyUnavailable,
       } : fileResult.transfers };
     } catch {
       if (!disposed) fileResult = { code:'unavailable', transfers:fileResult.transfers };
@@ -454,6 +455,9 @@
           accept: (peer, id) => Call.ByName(name+'DeviceFileAccept', peer, id, locale),
           decline: (peer, id) => Call.ByName(name+'DeviceFileDecline', peer, id),
           cancel: (peer, id) => Call.ByName(name+'DeviceFileCancel', peer, id),
+          queuePause: (_peer, id) => Call.ByName(name+'DeviceFileQueuePause', id),
+          queueResume: (_peer, id) => Call.ByName(name+'DeviceFileQueueResume', id),
+          queueRemove: (_peer, id) => Call.ByName(name+'DeviceFileQueueRemove', id),
         };
         shelfBridge = {
           list: query => Call.ByName(name+'ClipboardShelfList', query),
@@ -734,7 +738,7 @@
   {#if deviceDirectoryOpen}<DeviceDirectory peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} save={saveDeviceGroup} {t} {locale} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceDirectoryDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { deviceFilesOpen = false; restoreDialogFocus(); }}>
+<dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   {#if deviceFilesOpen}<DeviceFiles {locale} {t} peers={snapshot.peers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>

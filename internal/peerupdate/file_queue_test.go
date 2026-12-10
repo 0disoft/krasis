@@ -1,0 +1,282 @@
+//go:build linux || windows
+
+package peerupdate
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/0disoft/krasis/internal/peercredentials"
+)
+
+func queueSources(t *testing.T, names ...string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	var paths []string
+	for _, name := range names {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func observeFileQueuePeer(sender *Manager, recipient string, generation int) {
+	sender.observePeer(recipient, PeerInfo{Protocol: 2, Generation: generation,
+		Features: PeerCapabilities{DeviceFiles: true, DeviceFileResume: generation >= FileResumeGeneration}})
+}
+
+func TestFileQueueOffersOneFileAtATimeToOldAndNewReceivers(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		generation int
+	}{
+		{"g600", FileTransferGeneration}, {"g602", FileResumeGeneration},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			sender := openFileAgentGeneration(t, t.TempDir(), FileQueueGeneration)
+			receiver := openFileAgentGeneration(t, t.TempDir(), test.generation)
+			senderID, receiverID := strings.Repeat("a", 64), strings.Repeat("b", 64)
+			authorized := func() bool { return true }
+			allowed := func(_ context.Context, peer string) bool { return peer == receiverID }
+			server := httptest.NewTLSServer(receiver.handler(senderID, authorized))
+			defer server.Close()
+			observeFileQueuePeer(sender, receiverID, test.generation)
+			paths := queueSources(t, "first.txt", "second.txt", "third.txt")
+			if got := sender.QueueFiles(ctx, receiverID, paths, authorized); got != "ok" {
+				t.Fatal(got)
+			}
+			queue := sender.FileTransfersWithQueue(false).Queue
+			if sender.FileTransfers().Queue != nil || sender.FileTransfersWithProgress().Queue != nil {
+				t.Fatal("the legacy status response changed when the queue was populated")
+			}
+			if !sender.FilesReadyForMaintenance() {
+				t.Fatal("waiting files blocked maintenance")
+			}
+			if got := sender.QueueFiles(ctx, receiverID, paths, authorized); got != "busy" {
+				t.Fatalf("replaced a pending queue: %s", got)
+			}
+			sender.runNextQueuedFile(ctx, allowed)
+			firstID := queue.Items[0].ID
+			checkOutgoing := func(want, state string) {
+				t.Helper()
+				if out := sender.FileTransfersWithQueue(false).Outgoing; out == nil || out.ID != want || out.State != state {
+					t.Fatalf("unexpected outgoing job: %+v", out)
+				}
+			}
+			checkOutgoing(firstID, fileWaiting)
+			if sender.FilesReadyForMaintenance() {
+				t.Fatal("active offer did not fence maintenance")
+			}
+			sender.runNextQueuedFile(ctx, allowed)
+			checkOutgoing(firstID, fileWaiting)
+			if got := sender.EditFileQueue("QUEUE_REMOVE", firstID); got != "stale_offer" {
+				t.Fatalf("removed active entry: %s", got)
+			}
+			if got := sender.EditFileQueue("QUEUE_REMOVE", queue.Items[2].ID); got != "ok" {
+				t.Fatal(got)
+			}
+			resumable := test.generation >= FileResumeGeneration
+			var pacing filePacing
+			poll := func() {
+				sender.pollDeviceFiles(ctx, server.Client(), server.Client(), server.URL, receiverID,
+					sender.files.frameMode(receiverID, resumable, ""), resumable, &pacing, authorized)
+				sender.workers.Wait()
+			}
+			poll()
+			incoming := receiver.FileTransfersWithQueue(false).Incoming
+			if len(incoming) != 1 || incoming[0].ID != firstID || incoming[0].State != fileWaiting {
+				t.Fatalf("unexpected offers: %+v", incoming)
+			}
+			folder := t.TempDir()
+			if got := receiver.DecideFile(senderID, firstID, "ACCEPT", folder, authorized); got != "ok" {
+				t.Fatal(got)
+			}
+			poll()
+			poll() // Receive the completion receipt before the next file is admitted.
+			checkOutgoing(firstID, fileDone)
+			if data, err := os.ReadFile(filepath.Join(folder, receivedDirectory, "first.txt")); err != nil || string(data) != "first.txt" {
+				t.Fatalf("saved file: %q, %v", data, err)
+			}
+			sender.runNextQueuedFile(ctx, allowed)
+			secondID := queue.Items[1].ID
+			checkOutgoing(secondID, fileWaiting)
+			poll()
+			if got := receiver.DecideFile(senderID, secondID, "DECLINE", "", authorized); got != "ok" {
+				t.Fatal(got)
+			}
+			poll()
+			sender.runNextQueuedFile(ctx, allowed)
+			checkOutgoing(secondID, fileDeclined)
+			reopened := sender.FileTransfersWithQueue(true).Queue
+			if reopened.Items[0].State != fileDone || reopened.Items[1].State != fileDeclined || reopened.Items[2].State != fileCanceled {
+				t.Fatalf("unexpected outcomes: %+v", reopened)
+			}
+			if data, err := json.Marshal(reopened); err != nil || strings.Contains(string(data), "source") || strings.Contains(string(data), "path") {
+				t.Fatalf("queue leaked private paths: %s %v", data, err)
+			}
+		})
+	}
+}
+
+func TestFileQueuePauseSurvivesRestartAndAChangedFileDoesNotBlockTheNext(t *testing.T) {
+	ctx := t.Context()
+	base := t.TempDir()
+	peer := strings.Repeat("a", 64)
+	authorized := func() bool { return true }
+	allowed := func(_ context.Context, _ string) bool { return true }
+	paths := queueSources(t, "current.txt", "change.txt", "after.txt")
+	before := openFileAgentGeneration(t, base, FileQueueGeneration)
+	observeFileQueuePeer(before, peer, FileResumeGeneration)
+	if got := before.QueueFiles(ctx, peer, paths, authorized); got != "ok" {
+		t.Fatal(got)
+	}
+	queue := before.FileTransfersWithQueue(false).Queue
+	before.runNextQueuedFile(ctx, allowed)
+	if got := before.EditFileQueue("QUEUE_PAUSE", queue.ID); got != "ok" {
+		t.Fatal(got)
+	}
+	if before.HoldFilesForMaintenance() {
+		t.Fatal("pause interrupted an active offer")
+	}
+	if got := before.DecideFile(peer, queue.Items[0].ID, "CANCEL", "", authorized); got != "ok" {
+		t.Fatal(got)
+	}
+	if !before.HoldFilesForMaintenance() {
+		t.Fatal("paused queue blocked maintenance after current file ended")
+	}
+	if err := before.Close(); err != nil {
+		t.Fatal(err)
+	}
+	after := openFileAgentGeneration(t, base, FileQueueGeneration)
+	observeFileQueuePeer(after, peer, FileResumeGeneration)
+	after.runNextQueuedFile(ctx, allowed)
+	if status := after.FileTransfersWithQueue(false); status.Outgoing != nil || !status.Queue.Paused || status.Queue.Items[1].State != fileQueued {
+		t.Fatalf("lost pause across replacement: %+v", status)
+	}
+	old, err := os.Stat(paths[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := filepath.Join(filepath.Dir(paths[1]), "replacement.txt")
+	if err := os.WriteFile(replacement, []byte("CHANGE.TXT"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(replacement, old.ModTime(), old.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, paths[1]); err != nil {
+		t.Fatal(err)
+	}
+	if got := after.EditFileQueue("QUEUE_RESUME", queue.ID); got != "ok" {
+		t.Fatal(got)
+	}
+	if !after.HoldFilesForMaintenance() {
+		t.Fatal("waiting queue blocked maintenance")
+	}
+	after.runNextQueuedFile(ctx, allowed)
+	if after.FileTransfersWithQueue(false).Outgoing != nil {
+		t.Fatal("started an offer during maintenance")
+	}
+	after.ReleaseFilesForMaintenance()
+	after.runNextQueuedFile(ctx, func(context.Context, string) bool { return false })
+	if after.FileTransfersWithQueue(false).Outgoing != nil {
+		t.Fatal("offered a file after trust was withdrawn")
+	}
+	after.runNextQueuedFile(ctx, allowed)
+	if status := after.FileTransfersWithQueue(false); status.Outgoing != nil || status.Queue.Items[1].State != fileFailed || status.Queue.Items[1].Code != "source_changed" {
+		t.Fatalf("offered a changed file: %+v", status)
+	}
+	after.runNextQueuedFile(ctx, allowed)
+	if out := after.FileTransfersWithQueue(false).Outgoing; out == nil || out.ID != queue.Items[2].ID || out.State != fileWaiting {
+		t.Fatalf("valid file after failure was not offered: %+v", out)
+	}
+}
+
+func TestFileQueueRestartDoesNotRepublishTerminalOrUnprovenOffers(t *testing.T) {
+	for _, state := range []string{fileQueueActive, fileDone, "interrupted"} {
+		t.Run(state, func(t *testing.T) {
+			base, ctx := t.TempDir(), t.Context()
+			peer := strings.Repeat("a", 64)
+			allow := func(context.Context, string) bool { return true }
+			first := openFileAgentGeneration(t, base, FileQueueGeneration)
+			observeFileQueuePeer(first, peer, FileResumeGeneration)
+			if got := first.QueueFiles(ctx, peer, queueSources(t, "current.txt", "remaining.txt"), func() bool { return true }); got != "ok" {
+				t.Fatal(got)
+			}
+			id := first.FileTransfersWithQueue(false).Queue.Items[0].ID
+			if state == "interrupted" {
+				first.files.mu.Lock()
+				code := first.files.claimQueueFile(peer, id)
+				first.files.mu.Unlock()
+				if code != "ok" {
+					t.Fatal(code)
+				}
+			} else {
+				first.runNextQueuedFile(ctx, allow)
+				if state == fileDone {
+					first.files.mu.Lock()
+					first.files.finishQueueFile(id, fileDone, "") // Crash after persisting result, before unlinking the send checkpoint.
+					first.files.mu.Unlock()
+				}
+			}
+			if err := first.Close(); err != nil {
+				t.Fatal(err)
+			}
+			second := openFileAgentGeneration(t, base, FileQueueGeneration)
+			status := second.FileTransfersWithQueue(false)
+			frame := second.files.frameMode(peer, true, "")
+			switch state {
+			case fileQueueActive:
+				if status.Queue.Items[0].State != fileQueueActive || frame.Offer == nil || frame.Offer.ID != id {
+					t.Fatalf("original checkpoint was not restored: %+v %+v", status, frame)
+				}
+			case fileDone:
+				if status.Queue.Items[0].State != fileDone || frame.Offer != nil {
+					t.Fatalf("terminal offer was restored: %+v %+v", status, frame)
+				}
+			default:
+				if status.Queue.Items[0].State != fileFailed || status.Queue.Items[0].Code != "interrupted" || frame.Offer != nil {
+					t.Fatalf("interrupted offer was published: %+v %+v", status, frame)
+				}
+			}
+		})
+	}
+}
+
+func TestCorruptQueueRemainsUntouchedAndDoesNotDisableSingleFiles(t *testing.T) {
+	base := t.TempDir()
+	old := openFileAgentGeneration(t, base, FileQueueGeneration)
+	file := filepath.Join(old.path, fileQueueName)
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("damaged queue"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := peercredentials.ProtectSecurityFile(file); err != nil {
+		t.Fatal(err)
+	}
+	current := openFileAgentGeneration(t, base, FileQueueGeneration)
+	peer := strings.Repeat("b", 64)
+	observeFileQueuePeer(current, peer, FileResumeGeneration)
+	paths := queueSources(t, "test.txt")
+	allow := func() bool { return true }
+	if got := current.QueueFiles(t.Context(), peer, paths, allow); got != "queue_unavailable" {
+		t.Fatal(got)
+	}
+	if got := current.OfferFile(t.Context(), peer, paths[0], allow); got != "ok" {
+		t.Fatal(got)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "damaged queue" {
+		t.Fatalf("queue was overwritten: %q %v", data, err)
+	}
+}

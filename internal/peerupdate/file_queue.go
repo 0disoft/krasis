@@ -1,0 +1,174 @@
+package peerupdate
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"time"
+)
+
+func (q fileQueue) next() int {
+	return slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.State == fileQueued })
+}
+
+func (q fileQueue) view() *FileQueueView {
+	view := &FileQueueView{ID: q.ID, Peer: q.Peer, Paused: q.Paused, Unavailable: q.blocked}
+	for _, item := range q.Items {
+		view.Items = append(view.Items, item.QueuedFile)
+	}
+	return view
+}
+
+func (m *Manager) QueueFiles(ctx context.Context, peer string, paths []string, authorized func() bool) string {
+	if m.generation < FileQueueGeneration {
+		return "unavailable"
+	}
+	if len(paths) == 0 || len(paths) > MaxQueuedFiles {
+		return "queue_full"
+	}
+	if !validID(peer, 64) || ctx.Err() != nil || !authorized() {
+		return "unavailable"
+	}
+	if !m.InspectWorkspace(peer, time.Now()).Capabilities.DeviceFiles {
+		return "peer_unavailable"
+	}
+	q := fileQueue{ID: randomID(), Peer: peer, Items: make([]queuedFile, 0, len(paths))}
+	seen := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		if !ValidQueuedFilePath(path) || seen[path] {
+			return "invalid_file"
+		}
+		seen[path] = true
+		if ctx.Err() != nil {
+			return "unavailable"
+		}
+		source, size, code := inspectQueuedSource(path)
+		item := queuedFile{QueuedFile: QueuedFile{ID: randomID(), Name: filepath.Base(path), Bytes: size, State: fileQueued}, Source: source}
+		if code != "ok" {
+			item.State, item.Code = fileFailed, code
+		}
+		q.Items = append(q.Items, item)
+	}
+	f := &m.files
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed || f.maintenance.Load() || ctx.Err() != nil || !authorized() {
+		return "unavailable"
+	}
+	if slices.ContainsFunc(f.queue.Items, func(item queuedFile) bool { return item.State == fileQueued || item.State == fileQueueActive }) {
+		return "busy"
+	}
+	if !f.saveFileQueue(q) {
+		return "queue_unavailable"
+	}
+	return "ok"
+}
+
+// EditFileQueue changes only local intent. Removing pending files remains
+// possible if trust was revoked or the selected device is offline.
+func (m *Manager) EditFileQueue(action, id string) string {
+	f := &m.files
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if m.generation < FileQueueGeneration || f.closed || f.maintenance.Load() {
+		return "unavailable"
+	}
+	q := f.queue
+	if q.blocked {
+		return "queue_unavailable"
+	}
+	switch action {
+	case "QUEUE_PAUSE", "QUEUE_RESUME":
+		if id != q.ID || q.next() < 0 {
+			return "stale_offer"
+		}
+		q.Paused = action == "QUEUE_PAUSE"
+	case "QUEUE_REMOVE":
+		index := slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.ID == id && item.State == fileQueued })
+		if index < 0 {
+			return "stale_offer"
+		}
+		q.Items = slices.Clone(q.Items)
+		q.Items[index].State, q.Items[index].Source = fileCanceled, nil
+	default:
+		return "invalid_request"
+	}
+	if !f.saveFileQueue(q) {
+		return "queue_unavailable"
+	}
+	return "ok"
+}
+
+// The caller owns the worker lifetime and joins it before closing the manager.
+// A timer retries pending work after a peer reconnects or maintenance ends.
+func (m *Manager) RunFileQueue(ctx context.Context, authorized func(context.Context, string) bool) {
+	if m.generation < FileQueueGeneration {
+		return
+	}
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.runNextQueuedFile(ctx, authorized)
+		}
+	}
+}
+
+func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context.Context, string) bool) {
+	f := &m.files
+	f.mu.Lock()
+	q := f.queue
+	index := q.next()
+	if index < 0 || q.Paused || q.blocked || f.closed || f.maintenance.Load() || f.preparing || f.out != nil && f.out.active() {
+		f.mu.Unlock()
+		return
+	}
+	item := q.Items[index]
+	f.mu.Unlock()
+	allowed := func() bool { return authorized(ctx, q.Peer) }
+	if ctx.Err() != nil || !allowed() {
+		return
+	}
+	prepare, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	m.offerFile(prepare, q.Peer, item.Source.Path, &item, allowed)
+}
+
+// Claim the first entry durably before publishing its offer. Store the same ID
+// in the normal send checkpoint, so a restart cannot create a second offer.
+func (f *deviceFiles) claimQueueFile(peer, id string) string {
+	q := f.queue
+	index := q.next()
+	if q.blocked {
+		return "queue_unavailable"
+	}
+	if q.Paused || index < 0 || q.Peer != peer || q.Items[index].ID != id {
+		return "stale_offer"
+	}
+	q.Items = slices.Clone(q.Items)
+	q.Items[index].State, q.Items[index].Source = fileQueueActive, nil
+	if !f.saveFileQueue(q) {
+		f.queue.blocked = true
+		return "queue_unavailable"
+	}
+	return "ok"
+}
+
+func (f *deviceFiles) finishQueueFile(id, state, code string) {
+	q := f.queue
+	index := slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.ID == id && item.State == fileQueueActive })
+	if index < 0 {
+		return
+	}
+	q.Items = slices.Clone(q.Items)
+	q.Items[index].State, q.Items[index].Code = state, code
+	if !f.saveFileQueue(q) {
+		// Keep the observed result in this session and stop advancing. The
+		// previous record on disk can still be reconciled on the next start.
+		q.blocked = true
+		f.queue = q
+	}
+}

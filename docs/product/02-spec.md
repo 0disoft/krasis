@@ -49,7 +49,7 @@ g600 adds **File transfer** to the Ubuntu and Windows workspaces. Choose a paire
 
 The existing authenticated management connection advertises a file transfer capability. A shared management listener can serve several paired peers on the same address, using each peer's pinned product key and current trust. A file offer and its acceptance belong to one peer and one transfer ID. Only the intended recipient can fetch the bytes and only an explicitly accepted upload can write a temporary file. The receiver checks the size and SHA-256 before committing the file without replacing any existing file. The sender reports a successful save after the receiver confirms it.
 
-Both devices need g600 or later for this operation. Each PC can send and receive one file at a time. The g600–g601 protocol keeps jobs in memory and expires offers after four minutes. Failed transfers can be offered again manually. Batch transfer is outside this preview.
+Both devices need g600 or later for this operation. Each PC can send and receive one file at a time. The g600–g601 protocol keeps jobs in memory and expires offers after four minutes. Failed transfers can be offered again manually.
 
 ## Device groups and received-file history
 
@@ -68,6 +68,14 @@ Only one chunk is in flight per direction per agent. The default pacing rate is 
 Both agents must support g604 adaptive pacing before a connector may use the faster 8 MiB/s ceiling. Each desktop must report fresh idle evidence with no active remote input lease. Three consecutive file-control replies must arrive within 40 ms each. Active input, uncertain idle evidence, slow replies, or a failed exchange returns the transfer to the 4 MiB/s rate. This affects only new chunks. The receiver continues to use authenticated 1 MiB checkpoints and the final SHA-256 check. Older paired versions continue at their existing rate.
 
 The file dialog keeps the last verified byte count visible while waiting for a paired device to reconnect or resuming from a checkpoint. The local progress response adds an optional `link` state for those phases. A live connection alone does not advance the byte count.
+
+## File send queue
+
+Starting with g605, the Ubuntu and Windows file pickers can select up to 12 files for one paired destination. The sending agent offers one file at a time in picker order. Each file still requires separate acceptance and stays within the 64 MiB limit. g600 and later receivers use their existing single-file protocol. Resumable transfers spool only the current file and keep the existing checkpoint and hash checks.
+
+The send queue shows each file's outcome and keeps waiting entries when the window closes or the agent restarts. Pending entries can be removed locally. **Pause after current file** keeps the remaining entries queued, even across an app update. **Resume sending** starts the next offer once the peer is reachable. A new offer waits while an update holds the file maintenance fence.
+
+The agent stores the ordered list, local source metadata, and pause state in a protected local file. Before preparing an offer it rechecks the destination and the selected file's identity, size, and modification time. Source paths are removed from the queue record as items leave the waiting state. A restored active item must have its original send checkpoint. If that checkpoint is missing, the app reports the interrupted item without automatically offering it again. Separate local queue commands expose these controls. The existing file status commands and peer messages keep their original format. Earlier agents can still send single files.
 
 ## Core behavior
 

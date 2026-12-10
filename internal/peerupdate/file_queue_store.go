@@ -1,0 +1,153 @@
+package peerupdate
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/0disoft/krasis/internal/peercredentials"
+	"github.com/0disoft/krasis/internal/securefs"
+)
+
+const (
+	FileQueueGeneration = 605
+	MaxQueuedFiles      = 12
+	fileQueueName       = "device-send-queue.json"
+	fileQueueBytes      = 512 << 10
+	fileQueued          = "QUEUED"
+	fileQueueActive     = "ACTIVE"
+)
+
+type QueuedFile struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
+	State string `json:"state"`
+	Code  string `json:"code,omitempty"`
+}
+
+type FileQueueView struct {
+	ID          string       `json:"id,omitempty"`
+	Peer        string       `json:"peer,omitempty"`
+	Paused      bool         `json:"paused,omitempty"`
+	Unavailable bool         `json:"unavailable,omitempty"`
+	Items       []QueuedFile `json:"items,omitempty"`
+}
+
+type queuedFile struct {
+	QueuedFile
+	Source *queuedFileSource `json:"source,omitempty"`
+}
+
+type fileQueue struct {
+	ID      string       `json:"id"`
+	Peer    string       `json:"peer"`
+	Paused  bool         `json:"paused,omitempty"`
+	Items   []queuedFile `json:"items"`
+	blocked bool
+}
+
+func readFileQueue(dir *securefs.Directory) (fileQueue, error) {
+	file, err := dir.Open(fileQueueName)
+	if err != nil {
+		return fileQueue{}, err
+	}
+	defer file.Close()
+	if err := peercredentials.ValidateSecurityFileHandle(file); err != nil {
+		return fileQueue{}, err
+	}
+	body := &io.LimitedReader{R: file, N: fileQueueBytes + 1}
+	decoder := json.NewDecoder(body)
+	decoder.DisallowUnknownFields()
+	var queue fileQueue
+	if decoder.Decode(&queue) != nil || decoder.Decode(new(any)) != io.EOF || body.N == 0 || !queue.valid() {
+		return fileQueue{}, ErrDenied
+	}
+	return queue, nil
+}
+
+func (q fileQueue) valid() bool {
+	if !validID(q.ID, 32) || !validID(q.Peer, 64) || len(q.Items) == 0 || len(q.Items) > MaxQueuedFiles {
+		return false
+	}
+	seen := make(map[string]bool, len(q.Items))
+	activeOrPending := false
+	for _, item := range q.Items {
+		if !validID(item.ID, 32) || seen[item.ID] || !validDeviceFileName(item.Name) || item.Bytes < 0 || item.Bytes > MaxDeviceFileBytes {
+			return false
+		}
+		seen[item.ID] = true
+		if item.State != fileQueued && item.Source != nil {
+			return false
+		}
+		if item.State != fileFailed && item.Code != "" {
+			return false
+		}
+		switch item.State {
+		case fileQueued:
+			if item.Source == nil || !ValidQueuedFilePath(item.Source.Path) || filepath.Base(item.Source.Path) != item.Name || item.Source.Index == 0 || item.Source.Modified.IsZero() {
+				return false
+			}
+			activeOrPending = true
+		case fileQueueActive:
+			if activeOrPending {
+				return false
+			}
+			activeOrPending = true
+		case fileFailed:
+			switch item.Code {
+			case "invalid_file", "file_too_large", "source_changed", "resume_unavailable", "unavailable", "interrupted", "":
+			default:
+				return false
+			}
+		case fileDone, fileDeclined, fileExpired, fileCanceled:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (f *deviceFiles) saveFileQueue(q fileQueue) bool {
+	if f.queue.blocked || f.history.directory == nil || !q.valid() {
+		return false
+	}
+	data, err := json.Marshal(q)
+	if err != nil || len(data) > fileQueueBytes || replaceFileState(f.history.directory, fileQueueName, data) != nil {
+		return false
+	}
+	f.queue = q
+	return true
+}
+
+func (f *deviceFiles) restoreFileQueue() {
+	if f.history.directory == nil {
+		f.queue.blocked = true
+		return
+	}
+	queue, err := readFileQueue(f.history.directory)
+	if err != nil {
+		f.queue.blocked = !errors.Is(err, os.ErrNotExist)
+		return
+	}
+	f.queue = queue
+	if f.out != nil && f.out.Peer == queue.Peer {
+		for _, item := range queue.Items {
+			if item.ID == f.out.ID && item.State != fileQueueActive && item.State != fileQueued {
+				// A terminal queue record can survive a crash before the old
+				// checkpoint is deleted. It must never publish another offer.
+				f.finishOutgoing(f.out, item.State)
+				break
+			}
+		}
+	}
+	index := slices.IndexFunc(queue.Items, func(item queuedFile) bool { return item.State == fileQueueActive })
+	if index >= 0 && (f.out == nil || f.out.ID != queue.Items[index].ID || f.out.Peer != queue.Peer) {
+		// The offer may already have been published before the process stopped.
+		// Only an existing resumable checkpoint can restore that offer safely.
+		f.finishQueueFile(queue.Items[index].ID, fileFailed, "interrupted")
+	}
+}

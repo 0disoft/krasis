@@ -25,6 +25,10 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithProgress()}
 	case "STATUS_HISTORY":
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithHistory()}
+	case "STATUS_QUEUE", "STATUS_QUEUE_PROGRESS":
+		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithQueue(request.Action == "STATUS_QUEUE_PROGRESS")}
+	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE":
+		return localapi.DeviceFilesResult{Code: o.updates.EditFileQueue(request.Action, request.ID), Transfers: o.updates.FileTransfersWithQueue(false)}
 	}
 	if request.Action == "STATUS" {
 		result.Code = "ok"
@@ -34,6 +38,8 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 			return result
 		}
 		switch request.Action {
+		case "QUEUE_ADD":
+			return localapi.DeviceFilesResult{Code: o.updates.QueueFiles(ctx, request.Peer, request.Paths, authorized), Transfers: o.updates.FileTransfersWithQueue(false)}
 		case "SEND":
 			result.Code = o.updates.OfferFile(ctx, request.Peer, request.Path, authorized)
 		case "ACCEPT", "DECLINE", "CANCEL":

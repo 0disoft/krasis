@@ -15,9 +15,15 @@
   const dateFormat = $derived(new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }));
   const outgoing = $derived(result.transfers?.outgoing);
   const outgoingActive = $derived(['WAITING', 'ACCEPTED', 'SENDING'].includes(outgoing?.state));
-  const labels = new Set(['WAITING', 'ACCEPTED', 'SENDING', 'RECEIVING', 'COMPLETED', 'DECLINED', 'FAILED', 'EXPIRED', 'CANCELED']);
+  const queue = $derived(result.transfers?.queue);
+  const canQueue = $derived(queue && !queue.unavailable);
+  const queued = $derived(queue?.items ?? []);
+  const pending = $derived(queued.some(item => item.state === 'QUEUED'));
+  const queueActive = $derived(canQueue && (pending || queued.some(item => item.state === 'ACTIVE')));
+  const labels = new Set(['WAITING', 'ACCEPTED', 'SENDING', 'RECEIVING', 'COMPLETED', 'DECLINED', 'FAILED', 'EXPIRED', 'CANCELED', 'QUEUED', 'ACTIVE']);
+  const queueErrors = new Set(['invalid_file', 'file_too_large', 'source_changed', 'resume_unavailable', 'unavailable', 'interrupted']);
   const linkLabels = new Set(['WAITING_LINK', 'RESUMING']);
-  const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer', 'resume_unavailable']);
+  const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer', 'resume_unavailable', 'queue_full', 'queue_unavailable']);
 
   function alias(fp) {
     return peers.find(peer => peer.fingerprint === fp)?.alias ?? t('device_previous_sender');
@@ -49,20 +55,51 @@
     {#if supported.length}
       <div class="file-controls">
         <label>{t('device_file_destination')}
-          <select bind:value={target} disabled={!!busy || outgoingActive}>
+          <select bind:value={target} disabled={!!busy || outgoingActive || queueActive}>
             <option value="">{t('choose')}</option>
             <GroupedPeerOptions peers={supported} {groups} {locale} {t} />
           </select>
         </label>
-        <button class="primary" disabled={!!busy || outgoingActive || !supported.some(peer => peer.fingerprint === target)} onclick={() => run('send', target)}>
-          {t('device_file_choose')}
+        <button class="primary" disabled={!!busy || outgoingActive || queueActive || !supported.some(peer => peer.fingerprint === target)} onclick={() => run('send', target)}>
+          {t(canQueue ? 'device_file_choose_many' : 'device_file_choose')}
         </button>
       </div>
-      <p class="hint">{t('device_file_limit')}</p>
+      <p class="hint">{t(canQueue ? 'device_file_queue_limit' : 'device_file_limit')}</p>
     {:else}
       <p>{t(peers.length ? 'device_file_no_peer' : 'device_file_pair')}</p>
     {/if}
-    {#if outgoing}
+    {#if queue?.unavailable && result.code !== 'queue_unavailable'}<p class="file-error" role="status">{t('device_file_error_queue_unavailable')}</p>{/if}
+    {#if queued.length}
+      <div class="file-controls queue-controls">
+        <strong>{t('device_file_queue')} · <bdi>{alias(queue.peer)}</bdi></strong>
+        {#if pending}
+          <button disabled={!!busy || queue.unavailable} onclick={() => run(queue.paused ? 'queueResume' : 'queuePause', queue.peer, queue.id)}>
+            {t(queue.paused ? 'device_file_queue_resume' : 'device_file_queue_pause')}
+          </button>
+        {/if}
+      </div>
+      {#if pending && queue.paused}<p class="hint" role="status">{t('device_file_queue_paused')}</p>{/if}
+      <ul>
+        {#each queued as item (item.id)}
+          {@const current = item.state === 'ACTIVE' && outgoing?.id === item.id ? outgoing : null}
+          <li class="file-job">
+            <div class="file-detail">
+              <strong><bdi>{item.name}</bdi></strong>
+              {#if !item.code || item.bytes > 0}<span>{size(item.bytes)}</span>{/if}
+              {@render transferState(current ?? item)}
+              {#if current}{@render verified(current)}{/if}
+              {#if queueErrors.has(item.code)}<span>{t('device_file_error_' + item.code)}</span>{/if}
+            </div>
+            {#if item.state === 'QUEUED'}
+              <button disabled={!!busy || queue.unavailable} onclick={() => run('queueRemove', queue.peer, item.id)}>{t('device_file_queue_remove')}</button>
+            {:else if current && (current.state === 'WAITING' || current.verified !== undefined)}
+              <button disabled={!!busy} onclick={() => run('cancel', current.peer, current.id)}>{t('cancel')}</button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if outgoing && !queued.some(item => item.id === outgoing.id)}
       <div class="file-job">
         <div class="file-detail">
           <strong><bdi>{outgoing.name}</bdi></strong>
@@ -131,6 +168,7 @@
   h3 { font-size: 15px; margin: 0 0 8px; }
   p { margin: 6px 0; }
   .file-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .queue-controls { margin: 8px 0; justify-content: space-between; }
   .file-controls label { margin: 0; max-width: 100%; }
   select { max-width: min(235px, 45vw); }
   .hint, .file-detail span { color: #b4b8c7; font-size: .88em; }

@@ -203,6 +203,9 @@ func Open(productRoot string, generation int) (*Manager, error) {
 	if generation >= FileResumeGeneration {
 		m.files.restoreResumable()
 	}
+	if generation >= FileQueueGeneration {
+		m.files.restoreFileQueue()
+	}
 	return m, nil
 }
 

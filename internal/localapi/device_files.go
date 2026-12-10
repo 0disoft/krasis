@@ -2,6 +2,7 @@ package localapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"path/filepath"
 
@@ -11,10 +12,11 @@ import (
 const deviceFilesPath = "/v1/device-files"
 
 type DeviceFilesRequest struct {
-	Action string `json:"action"`
-	Peer   string `json:"peer,omitempty"`
-	ID     string `json:"id,omitempty"`
-	Path   string `json:"path,omitempty"`
+	Action string   `json:"action"`
+	Peer   string   `json:"peer,omitempty"`
+	ID     string   `json:"id,omitempty"`
+	Path   string   `json:"path,omitempty"`
+	Paths  []string `json:"paths,omitempty"`
 }
 
 type DeviceFilesResult struct {
@@ -23,14 +25,30 @@ type DeviceFilesResult struct {
 }
 
 func (r DeviceFilesRequest) valid() bool {
+	if r.Action == "QUEUE_ADD" {
+		if !validFingerprint(r.Peer) || r.ID != "" || r.Path != "" || len(r.Paths) == 0 || len(r.Paths) > peerupdate.MaxQueuedFiles {
+			return false
+		}
+		for _, path := range r.Paths {
+			if !peerupdate.ValidQueuedFilePath(path) {
+				return false
+			}
+		}
+		return true
+	}
+	if r.Paths != nil {
+		return false
+	}
 	pathOK := len(r.Path) <= 4096 && filepath.IsAbs(r.Path)
 	switch r.Action {
-	case "STATUS", "STATUS_HISTORY", "STATUS_PROGRESS", "MAINTENANCE":
+	case "STATUS", "STATUS_HISTORY", "STATUS_PROGRESS", "STATUS_QUEUE", "STATUS_QUEUE_PROGRESS", "MAINTENANCE":
 		return r.Peer == "" && r.ID == "" && r.Path == ""
 	case "SEND":
 		return validFingerprint(r.Peer) && r.ID == "" && pathOK
 	case "ACCEPT":
 		return validFingerprint(r.Peer) && validCollectionID(r.ID) && pathOK
+	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE":
+		return r.Peer == "" && validCollectionID(r.ID) && r.Path == ""
 	case "DECLINE", "CANCEL":
 		return validFingerprint(r.Peer) && validCollectionID(r.ID) && r.Path == ""
 	}
@@ -39,8 +57,14 @@ func (r DeviceFilesRequest) valid() bool {
 
 func (c *Client) DeviceFiles(ctx context.Context, request DeviceFilesRequest) (DeviceFilesResult, error) {
 	var result DeviceFilesResult
+	if request.Action == "QUEUE_ADD" {
+		data, err := json.Marshal(request)
+		if err != nil || len(data) > maxRequestBytes {
+			return DeviceFilesResult{Code: "queue_full"}, nil
+		}
+	}
 	limit := int64(maxResponseBytes)
-	if request.Action == "STATUS_HISTORY" || request.Action == "STATUS_PROGRESS" {
+	if request.Action == "STATUS_HISTORY" || request.Action == "STATUS_PROGRESS" || request.Action == "STATUS_QUEUE_PROGRESS" {
 		limit += peerupdate.ReceivedHistoryBytes
 	}
 	err := c.requestHeadersLimit(ctx, http.MethodPost, deviceFilesPath, request, &result, nil, limit)
