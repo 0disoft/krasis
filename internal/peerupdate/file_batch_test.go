@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -420,6 +421,97 @@ func TestFileBatchContinuesAfterCancelingAcceptedFile(t *testing.T) {
 	if files, err := os.ReadDir(savedFolder); err != nil || len(files) != 1 {
 		t.Fatalf("canceled file left a file behind: %v, %v", files, err)
 	}
+}
+
+func TestFileBatchApprovalExpiryCompletesActiveFileAndStopsQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sender := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+		receiver := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+		senderID, receiverID := strings.Repeat("a", 64), strings.Repeat("b", 64)
+		authorized := func() bool { return true }
+		allowed := func(_ context.Context, peer string) bool { return peer == receiverID }
+		observe := func() {
+			observeBatchPeer(sender, receiverID, FileBatchGeneration)
+			observeBatchPeer(receiver, senderID, FileBatchGeneration)
+		}
+		observe()
+		paths := queueSources(t, "started.bin", "waiting.txt")
+		payload := append(bytes.Repeat([]byte{19}, fileChunkSize), []byte("tail after approval expiry")...)
+		if err := os.WriteFile(paths[0], payload, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if code := sender.QueueFiles(t.Context(), receiverID, paths, authorized); code != "ok" {
+			t.Fatal(code)
+		}
+		next := func() { sender.runNextQueuedFile(t.Context(), allowed) }
+		next() // Prepare the manifest.
+		client := &http.Client{Transport: batchTestTransport{receiver.handler(senderID, authorized)}}
+		var pacing filePacing
+		poll := func() {
+			t.Helper()
+			waitForChunkPacing(sender, receiver)
+			observe()
+			sender.pollDeviceFiles(t.Context(), client, client, "https://batch.test", receiverID,
+				sender.files.fileFrameWire(receiverID, true, true, "", ""), true, &pacing, authorized)
+			sender.workers.Wait()
+		}
+		expires := time.Now().Add(fileBatchLifetime)
+		poll()
+		batch := receiver.FileTransfersWithBatch(true).Batch
+		if batch == nil || batch.State != fileWaiting || len(batch.Files) != 2 {
+			t.Fatalf("receiver did not get the batch to review: %+v", batch)
+		}
+		folder := t.TempDir()
+		if code := receiver.DecideFileBatch(senderID, batch.ID, "BATCH_ACCEPT", folder, authorized); code != "ok" {
+			t.Fatal(code)
+		}
+		poll()
+
+		time.Sleep(time.Until(expires.Add(-time.Second)))
+		observe()
+		next()
+		poll()
+		first, second := batch.Files[0], batch.Files[1]
+		incoming := receiver.FileTransfersWithBatch(true).Incoming
+		if len(incoming) != 1 || incoming[0].ID != first.ID || incoming[0].State != fileReading ||
+			incoming[0].Verified == nil || *incoming[0].Verified != fileChunkSize {
+			t.Fatalf("first file did not start before approval expired: %+v", incoming)
+		}
+
+		time.Sleep(time.Until(expires))
+		if view := receiver.FileTransfersWithBatch(true).Batch; view != nil {
+			t.Fatalf("batch approval remained visible at its expiry: %+v", view)
+		}
+		poll() // Commit the active file's final chunk after expiry.
+		poll() // Observe its completion receipt on the sender.
+		next() // Resolve the remaining queue against the expired approval.
+		poll()
+		view := sender.FileTransfersWithBatch(true)
+		if view.Outgoing == nil || view.Outgoing.ID != first.ID || view.Outgoing.State != fileDone ||
+			view.Queue == nil || len(view.Queue.Items) != 2 || view.Queue.Items[0].State != fileDone ||
+			view.Queue.Items[1].ID != second.ID || view.Queue.Items[1].State != fileExpired {
+			t.Fatalf("expiry affected the active file or allowed the queued file: outgoing=%+v queue=%+v", view.Outgoing, view.Queue)
+		}
+		destination := filepath.Join(folder, receivedDirectory)
+		if data, err := os.ReadFile(filepath.Join(destination, first.Name)); err != nil || !bytes.Equal(data, payload) {
+			t.Fatal("active file was not saved intact after expiry", err)
+		}
+		if entries, err := os.ReadDir(destination); err != nil || len(entries) != 1 {
+			t.Fatalf("expiry created an unexpected file: %v, %v", entries, err)
+		}
+	})
+}
+
+// Keep the HTTP framing and handler dispatch while letting synctest advance the clock.
+type batchTestTransport struct{ handler http.Handler }
+
+func (transport batchTestTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Body != nil {
+		defer request.Body.Close()
+	}
+	response := httptest.NewRecorder()
+	transport.handler.ServeHTTP(response, request)
+	return response.Result(), nil
 }
 
 func TestFileBatchDeclineStopsQueue(t *testing.T) {
