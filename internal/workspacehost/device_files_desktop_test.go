@@ -1,0 +1,47 @@
+//go:build (windows || linux) && desktop
+
+package workspacehost
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/0disoft/krasis/internal/peerupdate"
+)
+
+func TestOpenReceivedFileFolder(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, peerupdate.ReceivedDirectory)
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, peer, state, path, want string
+		openErr                       error
+		calls                         int
+	}{
+		{name: "saved folder", peer: "sender", state: "COMPLETED", path: folder, want: "ok", calls: 1},
+		{name: "wrong peer", peer: "other", state: "COMPLETED", path: folder, want: "folder_unavailable"},
+		{name: "unsuccessful transfer", peer: "sender", state: "FAILED", path: folder, want: "folder_unavailable"},
+		{name: "missing folder", peer: "sender", state: "COMPLETED", path: filepath.Join(root, "deleted", peerupdate.ReceivedDirectory), want: "folder_unavailable"},
+		{name: "outside receipt folder", peer: "sender", state: "COMPLETED", path: root, want: "folder_unavailable"},
+		{name: "file manager failed", peer: "sender", state: "COMPLETED", path: folder, openErr: errors.New("cannot launch"), want: "folder_open_failed", calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := peerupdate.ReceivedFile{FileTransferJob: peerupdate.FileTransferJob{ID: "transfer", Peer: "sender", State: tc.state, Directory: tc.path}}
+			calls := 0
+			code := openReceivedFileFolder([]peerupdate.ReceivedFile{item}, tc.peer, "transfer", func(path string) error {
+				calls++
+				if path != folder {
+					t.Fatalf("opened %q, want %q", path, folder)
+				}
+				return tc.openErr
+			})
+			if code != tc.want || calls != tc.calls {
+				t.Fatalf("got %q and %d opens, want %q and %d", code, calls, tc.want, tc.calls)
+			}
+		})
+	}
+}

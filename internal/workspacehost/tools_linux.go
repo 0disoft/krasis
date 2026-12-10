@@ -3,12 +3,14 @@
 package workspacehost
 
 import (
+	"context"
+	"os"
+	"os/exec"
+
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/productlog"
 	"github.com/0disoft/krasis/internal/productpanel"
-	"os"
-	"os/exec"
 )
 
 func (s *WorkspaceService) setupLinuxTools() {
@@ -32,15 +34,20 @@ func (s *WorkspaceService) setupLinuxTools() {
 		if err != nil {
 			return err
 		}
-		cmd := exec.CommandContext(s.ctx, "xdg-open", paths.Diagnostics)
-		cmd.Stdout = os.Stderr
-		if err = cmd.Start(); err == nil {
-			go cmd.Wait()
-		}
-		return err
+		return openLocalFolder(s.ctx, paths.Diagnostics)
 	})
 	s.diagnostics.ConfigureCollectionStorage(func() (*productlog.CollectionReceipt, error) { return productlog.LoadCollectionReceipt(s.base) }, func(r productlog.CollectionReceipt) error { return productlog.SaveCollectionReceipt(s.base, r) })
 }
 func (s *WorkspaceService) UpdateSettings(peer string) productpanel.UpdateSettingsSnapshot {
 	return s.updates.Status(peer)
+}
+
+func openLocalFolder(ctx context.Context, path string) error {
+	cmd := exec.CommandContext(ctx, "xdg-open", path)
+	cmd.Stdout = os.Stderr
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
 }

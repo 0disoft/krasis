@@ -4,12 +4,15 @@ package workspacehost
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
+	"github.com/0disoft/krasis/internal/securefs"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -40,6 +43,42 @@ func (s *WorkspaceService) DeviceFilesHistory() localapi.DeviceFilesResult {
 		result.Transfers.HistoryUnavailable = result.Code == "ok"
 	}
 	return result
+}
+
+// The renderer identifies a transfer. Only the local receipt provides a path.
+func (s *WorkspaceService) DeviceFileOpenFolder(peer, id string) localapi.DeviceFilesResult {
+	result := s.DeviceFilesHistory()
+	if result.Code == "ok" {
+		result.Code = openReceivedFileFolder(result.Transfers.History, peer, id, func(path string) error {
+			return openLocalFolder(s.ctx, path)
+		})
+	}
+	return result
+}
+
+func openReceivedFileFolder(history []peerupdate.ReceivedFile, peer, id string, open func(string) error) string {
+	for _, item := range history {
+		if item.Peer != peer || item.ID != id || item.State != "COMPLETED" {
+			continue
+		}
+		path := item.Directory
+		if !filepath.IsAbs(path) || path != filepath.Clean(path) || filepath.Base(path) != peerupdate.ReceivedDirectory {
+			return "folder_unavailable"
+		}
+		dir, err := securefs.OpenReadDirectory(path)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, securefs.ErrUnsafePath) {
+			return "folder_unavailable"
+		}
+		if err != nil {
+			return "folder_open_failed"
+		}
+		defer dir.Close()
+		if err := open(path); err != nil {
+			return "folder_open_failed"
+		}
+		return "ok"
+	}
+	return "folder_unavailable"
 }
 
 func (s *WorkspaceService) DeviceFileSend(peer, locale string) localapi.DeviceFilesResult {

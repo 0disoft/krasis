@@ -57,7 +57,7 @@ g601 adds **Device list** to both desktop apps. Group assignments are stored loc
 
 The device list distinguishes the active input connection from a recent authenticated management status. An older observation is shown as a last-seen time. Older peers without a status observation show unknown presence. A destination still needs fresh file support, current trust, and receiver acceptance.
 
-The receiving agent keeps the latest 30 terminal results on this PC, including completed, declined, canceled, expired, and failed transfers. Only completed entries record a save location. The history contains file names, byte counts, the peer fingerprint, and finish time, and is never sent to peers. If the local store cannot be loaded or saved, the app reports incomplete history, and the usual transfer result still applies. A g600 peer can still send and receive through the original protocol.
+The receiving agent keeps the latest 30 terminal results on this PC, including completed, declined, canceled, expired, and failed transfers. Only completed entries record a save location. Use **Open folder** on a completed entry to open its saved folder in the system file manager. The history contains file names, byte counts, the peer fingerprint, and finish time, and is never sent to peers. If the local store cannot be loaded or saved, the app reports incomplete history, and the usual transfer result still applies. A g600 peer can still send and receive through the original protocol.
 
 ## Workspace profiles and LAN recovery
 

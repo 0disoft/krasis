@@ -3,6 +3,7 @@
 package workspacehost
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -101,8 +102,15 @@ func openDiagnosticsFolder(base string) error {
 		}
 		return windows.ShellExecute(0, verb, explorer, args, nil, windows.SW_SHOWNORMAL)
 	}
+	return openLocalFolder(context.Background(), paths.Diagnostics)
+}
+
+func openLocalFolder(ctx context.Context, directory string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	verb, _ := windows.UTF16PtrFromString("open")
-	path, err := windows.UTF16PtrFromString(paths.Diagnostics)
+	path, err := windows.UTF16PtrFromString(directory)
 	if err != nil {
 		return err
 	}

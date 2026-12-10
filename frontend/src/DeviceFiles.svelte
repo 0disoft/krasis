@@ -34,7 +34,7 @@
   const labels = new Set(['WAITING', 'ACCEPTED', 'SENDING', 'RECEIVING', 'COMPLETED', 'DECLINED', 'FAILED', 'EXPIRED', 'CANCELED', 'QUEUED', 'ACTIVE']);
   const queueErrors = new Set(['invalid_file', 'file_too_large', 'source_changed', 'resume_unavailable', 'unavailable', 'interrupted']);
   const linkLabels = new Set(['WAITING_LINK', 'RESUMING']);
-  const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer', 'resume_unavailable', 'queue_full', 'queue_unavailable']);
+  const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer', 'resume_unavailable', 'queue_full', 'queue_unavailable', 'folder_unavailable', 'folder_open_failed']);
 
   async function chooseFolder(offer) {
     folderError = null;
@@ -210,6 +210,9 @@
               <span class="file-directory"><bdi>{job.directory}</bdi></span>
             {/if}
           </div>
+          {#if job.state === 'COMPLETED' && job.directory && job.finishedMillis}
+            <button disabled={!!busy} onclick={() => run('openFolder', job.peer, job.id)}>{t('device_file_open_folder')}</button>
+          {/if}
         </li>
       {/each}
     </ul>

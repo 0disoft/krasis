@@ -575,6 +575,7 @@
           batchAccept: (peer, id) => Call.ByName(name+'DeviceFileBatchAccept', peer, id),
           batchDecline: (peer, id) => Call.ByName(name+'DeviceFileBatchDecline', peer, id),
           cancel: (peer, id) => Call.ByName(name+'DeviceFileCancel', peer, id),
+          openFolder: (peer, id) => Call.ByName(name+'DeviceFileOpenFolder', peer, id),
           queuePause: (_peer, id) => Call.ByName(name+'DeviceFileQueuePause', id),
           queueResume: (_peer, id) => Call.ByName(name+'DeviceFileQueueResume', id),
           queueRemove: (_peer, id) => Call.ByName(name+'DeviceFileQueueRemove', id),
