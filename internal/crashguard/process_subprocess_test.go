@@ -56,11 +56,11 @@ func TestCrashGuardReleasesInputAfterParentIsKilled(t *testing.T) {
 			}
 			return
 		}
-		if !errors.Is(readErr, os.ErrNotExist) {
+		if !retryRecoveryMarkerRead(readErr) {
 			t.Fatal(readErr)
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("guard did not recover prepared input after parent death")
+			t.Fatalf("guard did not recover prepared input after parent death: %v", readErr)
 		}
 		<-ticker.C
 	}
