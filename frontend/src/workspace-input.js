@@ -58,6 +58,7 @@ export function workspaceConnectionNotice(snapshot, input, canRetryPermission, h
   if (canRetryPermission) return 'input_permission_retry_help';
   if (input.permission === 'peer-expired') return 'input_permission_peer_retry_help';
   if (input.permission === 'peer') return 'input_permission_peer';
+  if (snapshot.inputSwitchTimedOut) return 'input_switch_timeout';
   const updateNotice = workspaceUpdateNotice(snapshot);
   if (updateNotice) return updateNotice;
   if (hasPeer && (snapshot.state === 'CONNECTING' || snapshot.state === 'RECONNECTING')) return 'workspace_peer_waiting';

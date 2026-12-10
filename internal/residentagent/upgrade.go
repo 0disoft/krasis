@@ -17,7 +17,7 @@ func (operations *Operations) StopForUpgrade(ctx context.Context, generation int
 	if operations.updateApplying && (generation == 0 || revision == "" || generation != operations.updateTargetGeneration || revision != operations.updateTargetRevision) {
 		return rejected("update_apply_in_progress"), nil
 	}
-	if operations.sessionDone != nil {
+	if operations.sessionDone != nil || operations.inputSwitch != nil {
 		return rejected("active_session_requires_disconnect"), nil
 	}
 	if operations.guardExitPendingLocked() {

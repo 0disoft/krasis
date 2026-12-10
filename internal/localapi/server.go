@@ -33,7 +33,10 @@ const (
 	maxRequestBytes      = 64 << 10
 )
 
-const StopReasonInputPermissionExpired = "input_permission_expired"
+const (
+	StopReasonInputPermissionExpired = "input_permission_expired"
+	StopReasonInputSwitchTimeout     = "input_switch_timeout"
+)
 
 type Status struct {
 	ResumeState     string `json:"resumeState,omitempty"`
@@ -270,6 +273,15 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		writeJSON(response, http.StatusOK, value)
 	case "/v1/connect":
 		handler.operation(response, request, "connect", handler.operations.Connect)
+	case "/v1/input/switch":
+		ops, ok := handler.operations.(interface {
+			SwitchInput(context.Context, OperationRequest) (OperationResult, error)
+		})
+		if !ok {
+			writeResult(response, http.StatusNotFound, OperationResult{SchemaVersion: ResultSchemaVersion, Status: "REJECTED", Code: "not_found"})
+			return
+		}
+		handler.operation(response, request, "input-switch", ops.SwitchInput)
 	case "/v1/disconnect":
 		handler.operation(response, request, "disconnect", handler.operations.Disconnect)
 	case "/v1/pair":
@@ -390,7 +402,10 @@ func validateOperationRequest(kind string, value OperationRequest) error {
 		return errors.New("unexpected address")
 	}
 	switch kind {
-	case "connect":
+	case "connect", "input-switch":
+		if kind == "input-switch" && !validFingerprint(value.Fingerprint) {
+			return errors.New("input switch requires a selected peer")
+		}
 		if !validAlias(value.PeerAlias) || value.PairingAction != "" || value.PairingID != "" || value.ConfirmationCode != "" || value.AllowInboundControl != nil || value.Fingerprint != "" && !validFingerprint(value.Fingerprint) {
 			return errors.New("connect request is invalid")
 		}

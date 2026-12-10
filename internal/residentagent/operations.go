@@ -56,6 +56,7 @@ type Operations struct {
 	runner                 SessionRunner
 	inputGate              *agentlifecycle.InputGate
 	preflight              func(string) error
+	switchPreflight        func(string, string) error
 	credentials            *productidentity.Store
 	pairing                PairWorkflow
 	trust                  trustStore
@@ -68,6 +69,8 @@ type Operations struct {
 
 	mu                   sync.Mutex
 	sessionStop          context.CancelCauseFunc
+	inputSwitch          context.CancelFunc
+	switchHold           bool
 	sessionTransition    context.CancelCauseFunc
 	sessionSourceRefresh *sourceRefreshSlot
 	x11LocalSamples      func() uint64
@@ -245,7 +248,7 @@ func (operations *Operations) statusLocked() localapi.Status {
 	actions := []string{"PAIR", "SAFE_STOP"}
 	if operations.sessionDone != nil {
 		actions = []string{"DISCONNECT", "SAFE_STOP"}
-	} else if operations.sessionFaulted {
+	} else if operations.sessionFaulted || operations.inputSwitch != nil {
 		actions = []string{"SAFE_STOP"}
 	} else {
 		actions = append(actions, "CONNECT")
@@ -270,95 +273,121 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 	}
 	operations.mu.Lock()
 	defer operations.mu.Unlock()
-	if requestContext.Err() != nil || operations.root.Err() != nil {
-		return rejected("operation_cancelled"), nil
+	if operations.inputSwitch != nil {
+		return rejected("input_switch_busy"), nil
 	}
-	if operations.lastStopReason == localapi.StopReasonInputPermissionExpired {
-		if _, remote := requestContext.Value(peerConnectPermissionKey{}).(string); remote || request.AutomaticResume {
-			return rejected(localapi.StopReasonInputPermissionExpired), nil
-		}
-	}
-	if request.AutomaticResume && operations.manualStop {
-		return rejected("resume_cancelled"), nil
-	}
-	if request.AutomaticResume && operations.localAppData != "" {
-		resume, err := appsettings.LoadResume(operations.localAppData)
-		if err != nil {
-			operations.recordLocked("resume_read_failed")
-			return rejected("resume_unavailable"), nil
-		}
-		if resume.ManualStop {
-			operations.manualStop = true
-			return rejected("resume_cancelled"), nil
-		}
-	}
-	if operations.updateApplying {
-		return rejected("update_in_progress"), nil
-	}
-	if operations.sessionFaulted {
-		return rejected("session_failed"), nil
-	}
-	if workflow, ok := operations.pairing.(interface{ Active() bool }); ok && workflow.Active() {
-		return rejected("pairing_already_active"), nil
-	}
-	if operations.runner == nil {
-		operations.recordLocked("not_configured")
-		return rejected("not_configured"), nil
+	if code := operations.connectionAdmissionLocked(requestContext, request); code != "" {
+		return rejected(code), nil
 	}
 	if operations.sessionDone != nil {
 		operations.recordLocked("already_active")
 		return rejected("already_active"), nil
 	}
+	if code := operations.checkConnectionLocked(requestContext, request, false); code != "" {
+		return rejected(code), nil
+	}
+	return operations.startConnectionLocked(request, false), nil
+}
+
+func (operations *Operations) connectionAdmissionLocked(requestContext context.Context, request localapi.OperationRequest) string {
+	if requestContext.Err() != nil || operations.root.Err() != nil {
+		return "operation_cancelled"
+	}
+	_, remote := requestContext.Value(peerConnectPermissionKey{}).(string)
+	if (remote || request.AutomaticResume) && operations.lastStopReason == localapi.StopReasonInputPermissionExpired {
+		return localapi.StopReasonInputPermissionExpired
+	}
+	if (remote || request.AutomaticResume) && operations.switchHold {
+		return "resume_cancelled"
+	}
+	if request.AutomaticResume && operations.manualStop {
+		return "resume_cancelled"
+	}
+	if request.AutomaticResume && operations.localAppData != "" {
+		resume, err := appsettings.LoadResume(operations.localAppData)
+		if err != nil {
+			operations.recordLocked("resume_read_failed")
+			return "resume_unavailable"
+		}
+		if resume.ManualStop {
+			operations.manualStop = true
+			return "resume_cancelled"
+		}
+	}
+	if operations.updateApplying {
+		return "update_in_progress"
+	}
+	if operations.sessionFaulted {
+		return "session_failed"
+	}
+	if workflow, ok := operations.pairing.(interface{ Active() bool }); ok && workflow.Active() {
+		return "pairing_already_active"
+	}
+	if operations.runner == nil {
+		operations.recordLocked("not_configured")
+		return "not_configured"
+	}
+	return ""
+}
+
+func (operations *Operations) checkConnectionLocked(requestContext context.Context, request localapi.OperationRequest, switching bool) string {
 	if request.Fingerprint != "" {
 		if operations.trust == nil {
-			return rejected("selected_peer_changed"), nil
+			return "selected_peer_changed"
 		}
 		document, err := operations.trust.List()
 		if err != nil {
-			return rejected("credential_unavailable"), nil
+			return "credential_unavailable"
 		}
 		matches := 0
 		for _, peer := range document.Peers {
 			if peer.Alias == request.PeerAlias && peer.RevokedAt == nil {
 				matches++
 				if peer.Fingerprint != request.Fingerprint {
-					return rejected("selected_peer_changed"), nil
+					return "selected_peer_changed"
 				}
 			}
 		}
 		if matches != 1 {
-			return rejected("selected_peer_changed"), nil
+			return "selected_peer_changed"
 		}
 	}
-	if operations.preflight != nil {
-		if err := operations.preflight(request.PeerAlias); err != nil {
-			code := "credential_unavailable"
-			if errors.Is(err, truststore.ErrConnectionNotConfigured) {
-				code = "connection_not_configured"
-			}
-			if errors.Is(err, truststore.ErrPeerNotFound) || errors.Is(err, truststore.ErrStoreNotFound) {
-				code = "peer_not_found"
-			}
-			if errors.Is(err, truststore.ErrAliasAmbiguous) {
-				code = "peer_alias_ambiguous"
-			}
-			operations.recordLocked(code)
-			return rejected(code), nil
+	var preflightErr error
+	if switching && operations.switchPreflight != nil {
+		preflightErr = operations.switchPreflight(request.PeerAlias, request.Fingerprint)
+	} else if operations.preflight != nil {
+		preflightErr = operations.preflight(request.PeerAlias)
+	}
+	if preflightErr != nil {
+		code := "credential_unavailable"
+		switch {
+		case errors.Is(preflightErr, truststore.ErrConnectionNotConfigured):
+			code = "connection_not_configured"
+		case errors.Is(preflightErr, truststore.ErrPeerNotFound), errors.Is(preflightErr, truststore.ErrStoreNotFound):
+			code = "peer_not_found"
+		case errors.Is(preflightErr, truststore.ErrAliasAmbiguous):
+			code = "peer_alias_ambiguous"
 		}
+		operations.recordLocked(code)
+		return code
 	}
 	if requestContext.Err() != nil || operations.root.Err() != nil {
-		return rejected("operation_cancelled"), nil
+		return "operation_cancelled"
 	}
 	if fp, remote := requestContext.Value(peerConnectPermissionKey{}).(string); remote {
 		p, ok := operations.updatePeer(fp)
 		if !ok || !p.AllowInboundControl || fp != request.Fingerprint || p.Alias != request.PeerAlias {
-			return rejected("selected_peer_changed"), nil
+			return "selected_peer_changed"
 		}
 	}
+	return ""
+}
+
+func (operations *Operations) startConnectionLocked(request localapi.OperationRequest, switching bool) localapi.OperationResult {
 	ctx, cancel := context.WithCancelCause(operations.root)
 	ctx = localapi.WithPeerFingerprint(ctx, request.Fingerprint)
 	done := make(chan struct{})
-	outcome := &sessionOutcome{}
+	outcome := &sessionOutcome{switching: switching}
 	operations.sessionOutcome = outcome
 	operations.sessionStop = cancel
 	operations.sessionDone = done
@@ -370,8 +399,9 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 	operations.sessionFingerprint = request.Fingerprint
 	operations.lastStopReason = ""
 	operations.manualStop = false
+	operations.switchHold = switching
 	operations.recordLocked("connect_started")
-	resumeSaved := operations.rememberConnectionLocked(request.PeerAlias, request.Fingerprint)
+	resumeSaved := switching || operations.rememberConnectionLocked(request.PeerAlias, request.Fingerprint)
 	go func(alias string) {
 		defer cancel(nil)
 		inspect := boundedProtectedInputInspection(wininput.ProtectedInputActive)
@@ -383,9 +413,9 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 		operations.finishSession(done, outcome, err, (ctx.Err() != nil && cancellationOnly(err, context.Cause(ctx))) || peerDisconnectOnly(err, context.Cause(ctx)) || protectedInputOnly(err), displayChanged)
 	}(request.PeerAlias)
 	if !resumeSaved {
-		return completed("connect_started_resume_save_failed"), nil
+		return completed("connect_started_resume_save_failed")
 	}
-	return completed("connect_started"), nil
+	return completed("connect_started")
 }
 
 func (operations *Operations) Disconnect(ctx context.Context, request localapi.OperationRequest) (localapi.OperationResult, error) {
@@ -400,15 +430,12 @@ func (operations *Operations) disconnect(ctx context.Context, forget bool) (loca
 		return rejected("invalid_request"), nil
 	}
 	operations.mu.Lock()
+	if operations.inputSwitch != nil {
+		operations.inputSwitch()
+	}
 	var resumeErr error
-	if forget && operations.localAppData != "" {
-		resumeErr = appsettings.SaveResume(operations.localAppData, appsettings.Resume{ManualStop: true})
-		if resumeErr != nil {
-			operations.resumeState = "FAILED"
-			operations.recordLocked("resume_save_failed")
-		} else {
-			operations.resumeState = "SAVED"
-		}
+	if forget {
+		resumeErr = operations.forgetConnectionLocked()
 	}
 	operations.lastStopReason = ""
 	operations.manualStop = operations.manualStop || forget
@@ -469,7 +496,7 @@ func (operations *Operations) Pair(ctx context.Context, request localapi.Operati
 	if operations.sessionFaulted {
 		return rejected("session_failed"), nil
 	}
-	if operations.sessionDone != nil {
+	if operations.sessionDone != nil || operations.inputSwitch != nil {
 		return rejected("active_session_requires_disconnect"), nil
 	}
 	if operations.pairing == nil {
@@ -509,6 +536,9 @@ func (operations *Operations) SafeStop(context.Context) (localapi.OperationResul
 		if err := appsettings.PauseRecovery(operations.localAppData, true); err != nil {
 			operations.recordLocked("recovery_pause_failed")
 		}
+	}
+	if operations.inputSwitch != nil {
+		operations.inputSwitch()
 	}
 	operations.recordLocked("safe_stop_requested")
 	if operations.sessionDone != nil {
@@ -553,6 +583,9 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 			operations.guardExitDone = pending.Done
 		}
 	}
+	if outcome.switchTimer != nil {
+		outcome.switchTimer.Stop()
+	}
 	displayChanged = displayChanged && outcome.connected && !operations.manualStop && operations.root.Err() == nil
 	// This exact error is returned only during portal preparation, after its
 	// helpers have exited and before the transport owns any input lease.
@@ -586,6 +619,9 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 		if permissionExpired && !outcome.failed {
 			operations.lastStopReason = localapi.StopReasonInputPermissionExpired
 			operations.recordLocked(localapi.StopReasonInputPermissionExpired)
+		} else if outcome.switchTimedOut && !outcome.failed {
+			operations.lastStopReason = localapi.StopReasonInputSwitchTimeout
+			operations.recordLocked(localapi.StopReasonInputSwitchTimeout)
 		} else if displayChanged && !outcome.failed {
 			operations.lastStopReason = "display_change"
 		} else {

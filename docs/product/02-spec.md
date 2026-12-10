@@ -77,6 +77,14 @@ The send queue shows each file's outcome and keeps waiting entries when the wind
 
 The agent stores the ordered list, local source metadata, and pause state in a protected local file. Before preparing an offer it rechecks the destination and the selected file's identity, size, and modification time. Source paths are removed from the queue record as items leave the waiting state. A restored active item must have its original send checkpoint. If that checkpoint is missing, the app reports the interrupted item without automatically offering it again. Separate local queue commands expose these controls. The existing file status commands and peer messages keep their original format. Earlier agents can still send single files.
 
+## Switching input devices
+
+Starting with g606, open **Devices** and choose **Switch to this device** next to a paired PC. The local agent checks the selected identity and its saved placement, releases the old keyboard and pointer session, then checks the target again before starting the existing input connection. Only one peer owns an input session at a time. File transfers continue with their original recipients during the switch.
+
+If the target cannot be reached, network acquisition ends after 30 seconds. The existing local permission prompt has its own deadline, and a reported remote permission prompt can extend the wait up to five minutes from the start of acquisition. The app shows that input remains available on the local PC after a timeout. Login and background recovery save the new peer once a connection is established. A previous peer is never automatically restored by a failed switch. If the old input session fails to release, the app retains its existing recovery requirement.
+
+The existing pairing, per-device layout, and input protocol apply to each connection. Only the initiating PC needs the g606 switch operation. A desktop app paired with an older local agent keeps the regular connect and disconnect controls.
+
 ## Core behavior
 
 ### Experimental Windows pre-sign-in connection

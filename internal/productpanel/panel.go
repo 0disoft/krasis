@@ -96,6 +96,14 @@ func Execute(ctx context.Context, open func() (Client, error), action, alias str
 			return view
 		}
 		result, err = client.Connect(ctx, alias)
+	case "switch":
+		switcher, ok := client.(interface {
+			SwitchInput(context.Context, string) (localapi.OperationResult, error)
+		})
+		if !ok || counts[alias] != 1 {
+			return view
+		}
+		result, err = switcher.SwitchInput(ctx, alias)
 	default:
 		view.Notice = "지원하지 않는 동작입니다."
 		return view

@@ -111,6 +111,10 @@ func (client *Client) ResumeConnection(ctx context.Context, alias string) (Opera
 	return client.operation(ctx, "/v1/connect", OperationRequest{SchemaVersion: OperationSchemaVersion, PeerAlias: alias, Fingerprint: PeerFingerprint(ctx), AutomaticResume: true})
 }
 
+func (client *Client) SwitchInput(ctx context.Context, alias string) (OperationResult, error) {
+	return client.operation(ctx, "/v1/input/switch", OperationRequest{SchemaVersion: OperationSchemaVersion, PeerAlias: alias, Fingerprint: PeerFingerprint(ctx)})
+}
+
 func (client *Client) Disconnect(ctx context.Context) (OperationResult, error) {
 	return client.operation(ctx, "/v1/disconnect", OperationRequest{SchemaVersion: OperationSchemaVersion})
 }

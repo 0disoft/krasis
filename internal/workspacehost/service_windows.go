@@ -226,6 +226,17 @@ func (s *WorkspaceService) Connect(alias, fingerprint string) productpanel.Bridg
 	}
 	return s.withInputSetup(s.raw.Connect(alias, fingerprint))
 }
+func (s *WorkspaceService) SwitchInput(alias, fingerprint string) productpanel.BridgeSnapshot {
+	if s.managed != nil {
+		v := s.managed.SwitchInput(alias, fingerprint)
+		s.requestUpdatedPeerConnection(s.ctx, v, fingerprint)
+		return s.withReleaseProgress(v)
+	}
+	v := s.raw.SwitchInput(alias, fingerprint)
+	s.requestUpdatedPeerConnection(s.ctx, v, fingerprint)
+	return s.withInputSetup(v)
+}
+
 func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot {
 	if s.managed != nil {
 		return s.withReleaseProgress(s.managed.Disconnect())

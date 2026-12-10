@@ -44,6 +44,7 @@ export function createBridge(binding) {
         updateOutcome: updateOutcomes.has(value.updateOutcome) ? value.updateOutcome : '',
         ...(validUpdatePhase(value.updatePhase) ? { updatePhase: value.updatePhase } : {}),
 		inputPermissionExpired: value.state === 'LOCAL' && value.stopReason === 'input_permission_expired',
+        inputSwitchTimedOut: value.state === 'LOCAL' && value.stopReason === 'input_switch_timeout',
 		resumeState: ['SAVED','FAILED'].includes(value.resumeState) ? value.resumeState : 'UNKNOWN',
 		inputRefreshCode: value.inputRefreshCode === undefined ? '' : refreshCodes.has(value.inputRefreshCode) ? value.inputRefreshCode : 'unknown',
 		inputAttemptCode: value.inputAttemptCode === undefined ? '' : refreshCodes.has(value.inputAttemptCode) ? value.inputAttemptCode : 'unknown',
@@ -81,18 +82,20 @@ export function createBridge(binding) {
       else busy = false;
     }
   }
+  function select(method, peer) {
+    if (!peer || typeof peer.alias !== 'string' || !peer.alias || peer.alias.length > 256 ||
+        typeof peer.fingerprint !== 'string' || !/^[a-f0-9]{64}$/i.test(peer.fingerprint)) {
+      return Promise.reject(new Error('bridge_invalid_peer'));
+    }
+    return call(method, [peer.alias, peer.fingerprint]);
+  }
   // Only cached Refresh has an independent read lane. Fresh health checks and
   // all explicit actions still share one mutation lane without automatic replay.
   return Object.freeze({
     refresh: () => call('Refresh', [], true),
     refreshNow: () => call('RefreshNow'),
-    connect: peer => {
-      if (!peer || typeof peer.alias !== 'string' || !peer.alias || peer.alias.length > 256 ||
-          typeof peer.fingerprint !== 'string' || !/^[a-f0-9]{64}$/i.test(peer.fingerprint)) {
-        return Promise.reject(new Error('bridge_invalid_peer'));
-      }
-      return call('Connect', [peer.alias, peer.fingerprint]);
-    },
+    connect: peer => select('Connect', peer),
+    switchInput: peer => select('SwitchInput', peer),
     disconnect: () => call('Disconnect'),
     restart: () => call('Restart'),
     inputRefresh: () => call('InputRefresh'),

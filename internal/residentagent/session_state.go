@@ -3,6 +3,7 @@ package residentagent
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/agentlifecycle"
@@ -12,9 +13,12 @@ import (
 )
 
 type sessionOutcome struct {
-	failed     bool
-	connected  bool
-	faultCodes map[string]bool
+	failed         bool
+	switching      bool
+	switchTimedOut bool
+	switchTimer    *time.Timer
+	connected      bool
+	faultCodes     map[string]bool
 }
 
 func displayChangeOnly(err error) bool {
@@ -181,14 +185,28 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 	var state string
 	switch snapshot.State {
 	case agent.SupervisorAcquiring:
+		if outcome := operations.sessionOutcome; outcome != nil && outcome.switching && !outcome.connected && outcome.switchTimer == nil {
+			peer := operations.sessionFingerprint
+			approvalUntil := time.Now().Add(inputSwitchPermissionLimit)
+			outcome.switchTimer = time.AfterFunc(inputSwitchAcquireTimeout, func() {
+				operations.checkInputSwitchDeadline(observer.done, peer, approvalUntil)
+			})
+		}
 		state = "CONNECTING"
 		if observer.retrying {
 			state = "RECONNECTING"
 		}
 	case agent.SupervisorActive:
 		state = "CONNECTED"
-		if operations.sessionOutcome != nil {
-			operations.sessionOutcome.connected = true
+		if outcome := operations.sessionOutcome; outcome != nil {
+			if outcome.switching && !outcome.connected {
+				if outcome.switchTimer != nil {
+					outcome.switchTimer.Stop()
+				}
+				operations.switchHold = false
+				operations.rememberConnectionLocked(operations.peerAlias, operations.sessionFingerprint)
+			}
+			outcome.connected = true
 		}
 	case agent.SupervisorBackoff:
 		reason := productlog.ReconnectCode(snapshot.FailureKind, snapshot.FailureComponent, snapshot.FailurePhase, snapshot.FailureCode)

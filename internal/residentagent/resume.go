@@ -2,6 +2,20 @@ package residentagent
 
 import "github.com/0disoft/krasis/internal/appsettings"
 
+func (o *Operations) forgetConnectionLocked() error {
+	if o.localAppData == "" {
+		return nil
+	}
+	err := appsettings.SaveResume(o.localAppData, appsettings.Resume{ManualStop: true})
+	if err != nil {
+		o.resumeState = "FAILED"
+		o.recordLocked("resume_save_failed")
+	} else {
+		o.resumeState = "SAVED"
+	}
+	return err
+}
+
 // Persist only the uniquely matched live trust entry. Both GUI and CLI use this
 // operation; shutdown and update handoff preserve it, explicit disconnect clears it.
 func (o *Operations) rememberConnectionLocked(alias, fingerprint string) bool {

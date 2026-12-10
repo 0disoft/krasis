@@ -77,6 +77,9 @@ func (b *DesktopBridge) Refresh() BridgeSnapshot { return b.execute("refresh", "
 func (b *DesktopBridge) Connect(alias, fingerprint string) BridgeSnapshot {
 	return b.execute("connect", alias, fingerprint)
 }
+func (b *DesktopBridge) SwitchInput(alias, fingerprint string) BridgeSnapshot {
+	return b.execute("switch", alias, fingerprint)
+}
 func (b *DesktopBridge) Resume(alias, fingerprint string) BridgeSnapshot {
 	return b.execute("resume", alias, fingerprint)
 }
@@ -122,7 +125,7 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 	if err != nil || client == nil {
 		return bridgeFailure("unavailable")
 	}
-	if (action == "connect" || action == "resume") && !validBridgePeer(alias, fingerprint) {
+	if (action == "connect" || action == "resume" || action == "switch") && !validBridgePeer(alias, fingerprint) {
 		return bridgeFailure("invalid_peer")
 	}
 	guard := &bridgeClient{Client: client, fingerprint: fingerprint, automaticResume: action == "resume", maintenanceStop: action == "maintenance_stop"}
@@ -148,6 +151,9 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 		Peers: []BridgePeer{}, Code: "ok", Notice: view.Notice}
 	if action != "refresh" && (!guard.attempted || guard.rejected) {
 		result.Code = "rejected"
+	}
+	if guard.switchCode != "" {
+		result.Code = guard.switchCode
 	}
 	if result.State == "" {
 		result.State = "UNKNOWN"
@@ -206,6 +212,7 @@ type bridgeClient struct {
 	inbound map[string]bool
 	Client
 	resumeState                                         string
+	switchCode                                          string
 	inputBackend                                        string
 	boundaryBlocked                                     string
 	workspaceInput                                      *localapi.WorkspaceInput
@@ -260,10 +267,10 @@ func (c *bridgeClient) Status(ctx context.Context) (localapi.Status, error) {
 
 // Recheck the selected identity immediately before handing the alias to the
 // existing agent API. The agent remains the final trust/permission authority.
-func (c *bridgeClient) Connect(ctx context.Context, alias string) (result localapi.OperationResult, err error) {
+func (c *bridgeClient) checkSelectedPeer(ctx context.Context, alias string) error {
 	trust, err := c.Trust(ctx)
 	if err != nil {
-		return result, err
+		return err
 	}
 	count := 0
 	for _, peer := range trust.Peers {
@@ -276,7 +283,14 @@ func (c *bridgeClient) Connect(ctx context.Context, alias string) (result locala
 	}
 	if count != 1 || c.stale {
 		c.stale = true
-		return result, errors.New("selected peer changed")
+		return errors.New("selected peer changed")
+	}
+	return nil
+}
+
+func (c *bridgeClient) Connect(ctx context.Context, alias string) (result localapi.OperationResult, err error) {
+	if err := c.checkSelectedPeer(ctx, alias); err != nil {
+		return result, err
 	}
 	c.attempted = true
 	ctx = localapi.WithPeerFingerprint(ctx, c.fingerprint)
@@ -298,6 +312,46 @@ func (c *bridgeClient) Connect(ctx context.Context, alias string) (result locala
 	c.rejected = err == nil && result.Status != "COMPLETED"
 	if err == nil && result.Code == "selected_peer_changed" {
 		c.stale = true
+	}
+	return result, err
+}
+
+func (c *bridgeClient) SwitchInput(ctx context.Context, alias string) (result localapi.OperationResult, err error) {
+	switcher, ok := c.Client.(interface {
+		Runtime(context.Context) (localapi.RuntimeInfo, error)
+		SwitchInput(context.Context, string) (localapi.OperationResult, error)
+	})
+	if !ok {
+		c.switchCode = "agent_incompatible"
+		return result, ErrAgentIncompatible
+	}
+	info, err := switcher.Runtime(ctx)
+	if err != nil {
+		c.switchCode = "unavailable"
+		return result, err
+	}
+	if info.Generation < localapi.InputSwitchGeneration {
+		c.switchCode = "agent_incompatible"
+		return result, ErrAgentIncompatible
+	}
+	if err := c.checkSelectedPeer(ctx, alias); err != nil {
+		return result, err
+	}
+	c.attempted = true
+	result, err = switcher.SwitchInput(localapi.WithPeerFingerprint(ctx, c.fingerprint), alias)
+	c.uncertain = err != nil
+	c.rejected = err == nil && result.Status != "COMPLETED"
+	if c.rejected {
+		switch result.Code {
+		case "selected_peer_changed", "peer_not_found", "peer_alias_ambiguous":
+			c.switchCode = "stale_peer"
+		case "connection_not_configured", "credential_unavailable":
+			c.switchCode = "input_switch_target_unavailable"
+		case "resume_save_failed", "input_switch_busy":
+			c.switchCode = result.Code
+		case "operation_cancelled":
+			c.switchCode = "cancelled"
+		}
 	}
 	return result, err
 }

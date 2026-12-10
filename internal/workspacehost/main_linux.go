@@ -88,6 +88,17 @@ func (s *WorkspaceService) Connect(alias, fp string) productpanel.BridgeSnapshot
 	}
 	return s.withPackageProgress(v)
 }
+func (s *WorkspaceService) SwitchInput(alias, fp string) productpanel.BridgeSnapshot {
+	v := s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
+		s.updateObservation.Supersede()
+		return s.raw.SwitchInput(alias, fp)
+	})
+	if v.Code == "ok" && (v.State == "CONNECTING" || v.State == "RECONNECTING") {
+		s.requestPeerConnection(fp)
+	}
+	return s.withPackageProgress(v)
+}
+
 func (s *WorkspaceService) SetInboundControl(fp string, allow bool) bool {
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
 	defer cancel()

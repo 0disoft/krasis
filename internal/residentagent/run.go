@@ -162,6 +162,10 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			})
 		}
 		operations.preflight = func(alias string) error { _, err := prepareProductConnection(identities, trust, alias); return err }
+		operations.switchPreflight = func(alias, fingerprint string) error {
+			_, err := prepareProductConnectionMode(identities, trust, alias, true, fingerprint)
+			return err
+		}
 		operations.credentials = identities
 		updates, updateErr := peerupdate.Open(paths.Root, localapi.AgentGeneration)
 		if updateErr == nil {

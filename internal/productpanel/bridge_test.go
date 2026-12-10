@@ -193,3 +193,52 @@ func TestDesktopBridgeDoesNotReportRejectedOrFaultedAsSuccess(t *testing.T) {
 		t.Fatalf("fault: %+v", r)
 	}
 }
+
+type inputSwitchClient struct {
+	*fakeClient
+	active     string
+	generation int
+	switches   int
+	selected   string
+}
+
+func (c *inputSwitchClient) Status(ctx context.Context) (localapi.Status, error) {
+	status, err := c.fakeClient.Status(ctx)
+	status.PeerAlias = c.active
+	return status, err
+}
+
+func (c *inputSwitchClient) Runtime(context.Context) (localapi.RuntimeInfo, error) {
+	return localapi.RuntimeInfo{Generation: c.generation}, nil
+}
+
+func (c *inputSwitchClient) SwitchInput(ctx context.Context, alias string) (localapi.OperationResult, error) {
+	c.switches++
+	c.selected = localapi.PeerFingerprint(ctx)
+	c.state, c.active = "CONNECTING", alias
+	return localapi.OperationResult{Status: "COMPLETED", Code: "connect_started"}, nil
+}
+
+func TestDesktopSwitchUsesDedicatedOperationWithExactPeerAndOlderAgentFallback(t *testing.T) {
+	old := strings.Repeat("a", 64)
+	next := strings.Repeat("b", 64)
+	client := &inputSwitchClient{fakeClient: &fakeClient{
+		state: "CONNECTED",
+		peers: []localapi.TrustedPeer{{Alias: "room", Fingerprint: old}, {Alias: "living", Fingerprint: next}},
+	}, active: "room", generation: localapi.InputSwitchGeneration - 1}
+	bridge := NewDesktopBridge(t.Context(), func() (Client, error) { return client, nil })
+
+	if result := bridge.SwitchInput("living", next); result.Code != "agent_incompatible" ||
+		result.State != "CONNECTED" || result.PeerAlias != "room" || client.switches != 0 {
+		t.Fatal("older agent was mutated", result)
+	}
+	client.generation++
+	if result := bridge.SwitchInput("living", old); result.Code != "stale_peer" || client.switches != 0 {
+		t.Fatal("switch admitted stale identity", result)
+	}
+	if result := bridge.SwitchInput("living", next); result.Code != "ok" ||
+		result.State != "CONNECTING" || result.PeerAlias != "living" ||
+		client.switches != 1 || client.selected != next || client.connects != 0 || client.disconnects != 0 {
+		t.Fatal("switch did not use one exact-peer mutation", result)
+	}
+}

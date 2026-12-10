@@ -89,7 +89,7 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 		}
 	case "APPLY":
 		o.mu.Lock()
-		if o.updateApplying {
+		if o.updateApplying || o.inputSwitch != nil {
 			o.recordLocked("peer_update_apply_busy")
 			o.mu.Unlock()
 			result.Code, result.Status = "apply_busy", projectUpdateStatus(o.updates.Status())

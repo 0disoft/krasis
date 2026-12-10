@@ -137,6 +137,14 @@ func (b *DesktopLifecycle) failedStartup(ctx context.Context, err error) BridgeS
 }
 
 func (b *DesktopLifecycle) Connect(alias, fingerprint string) BridgeSnapshot {
+	return b.connectSelected(alias, fingerprint, false)
+}
+
+func (b *DesktopLifecycle) SwitchInput(alias, fingerprint string) BridgeSnapshot {
+	return b.connectSelected(alias, fingerprint, true)
+}
+
+func (b *DesktopLifecycle) connectSelected(alias, fingerprint string, switching bool) BridgeSnapshot {
 	if !validBridgePeer(alias, fingerprint) {
 		return bridgeFailure("invalid_peer")
 	}
@@ -155,6 +163,9 @@ func (b *DesktopLifecycle) Connect(alias, fingerprint string) BridgeSnapshot {
 	b.updatedResume = nil
 	b.recovery.Reset()
 	b.clearMaintenanceOutcome()
+	if switching {
+		return b.save(NewDesktopBridge(ctx, b.open).SwitchInput(alias, fingerprint))
+	}
 	if err := b.startup(ctx); err != nil {
 		value := b.failedStartup(ctx, err)
 		if pendingInputAgent(err) && b.pendingInput != nil {

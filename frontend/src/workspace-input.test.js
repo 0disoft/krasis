@@ -131,3 +131,9 @@ test('shared update progress distinguishes an installation, permission and recon
   const installing = { state: 'CONNECTING', updatePhase: 'INSTALLING' };
   assert.equal(workspaceConnectionNotice(installing, { permission: 'local' }, false, true), 'input_permission_local');
 });
+
+test('an unreachable switch target has a local-input notice after timeout', () => {
+  const snapshot = { state: 'LOCAL', inputSwitchTimedOut: true };
+  assert.equal(workspaceConnectionNotice(snapshot, {}, false, true), 'input_switch_timeout');
+  assert.equal(workspaceConnectionBadge(snapshot, {}, false), 'LOCAL');
+});

@@ -68,6 +68,8 @@
   let settingsDlg;
   let deviceDirectoryDlg;
   let deviceDirectoryOpen = $state(false);
+  let switchingInput = $state('');
+  let directorySwitchNotice = $state('');
   let deviceGroups = $state.raw({});
   let deviceGroupsUnavailable = $state(false);
   let deviceGroupsLoading = $state(true);
@@ -98,8 +100,28 @@
     if (!deviceGroupsBridge || !deviceDirectoryDlg || deviceDirectoryDlg.open) return;
     openDialog(deviceDirectoryDlg);
     deviceDirectoryOpen = true;
+    directorySwitchNotice = '';
     await tick();
     if (deviceDirectoryDlg.open) focusFirstControl(deviceDirectoryDlg);
+  }
+  async function switchInput(peer) {
+    if (disposed || !canSwitchInput) return;
+    directorySwitchNotice = '';
+    switchingInput = peer.fingerprint;
+    const value = await workspaceOperation(async () => {
+      if (disposed) return;
+      try {
+        const result = await bridge.switchInput(peer);
+        if (!disposed && result.code !== 'unavailable') applyWorkspaceSnapshot(result, 'switch');
+        return result.code;
+      } catch {
+        return 'outcome_unknown';
+      }
+    });
+    if (disposed) return;
+    switchingInput = '';
+    if (value === 'ok') deviceDirectoryDlg?.close();
+    else directorySwitchNotice = value ?? 'busy';
   }
   let deviceFilesDlg;
   let deviceFilesOpen = $state(false);
@@ -301,6 +323,10 @@
   const peerName = $derived(snapshot.peerAlias || selectedPeer?.alias || '—');
   const indicatorIcons = { both: 'arrows-horizontal', left: 'arrow-left', right: 'arrow-right', waiting: 'wait' };
   const canPlace = $derived(snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !busy);
+  const canSwitchInput = $derived(!!bridge && !busy && !inputBusy && !pairBusy && !pairing.job &&
+    ['LOCAL', 'CONNECTING', 'CONNECTED', 'RECONNECTING'].includes(snapshot.state) &&
+    !['INSTALLING', 'RESTARTING'].includes(updatePhase));
+  const activeDirectoryPeer = $derived(snapshot.state !== 'LOCAL' ? snapshot.peerAlias : '');
   const canPair = $derived(snapshot.state === 'LOCAL' && !pairing.job && !busy && !pairBusy);
   async function runDiagnostics(action, background = false) {
     if (!diagnosticsBridge || diagBusy || disposed) return;
@@ -481,6 +507,7 @@
           Refresh: () => Call.ByName(name + 'Refresh'),
           RefreshNow: () => Call.ByName(name + 'RefreshNow'),
           Connect: (alias, fingerprint) => Call.ByName(name + 'Connect', alias, fingerprint),
+          SwitchInput: (alias, fingerprint) => Call.ByName(name + 'SwitchInput', alias, fingerprint),
           Disconnect: () => Call.ByName(name + 'Disconnect'),
           Restart: () => Call.ByName(name + 'Restart'),
           InputRefresh: () => Call.ByName(name + 'InputRefresh'),
@@ -733,9 +760,11 @@
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => diagnosticsDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog class="device-files-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { deviceDirectoryOpen = false; restoreDialogFocus(); }}>
+<dialog class="device-files-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { if (!deviceDirectoryDlg?.open) { deviceDirectoryOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceDirectoryOpen}<DeviceDirectory peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} save={saveDeviceGroup} {t} {locale} />{/if}
+  {#if deviceDirectoryOpen}<DeviceDirectory peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} save={saveDeviceGroup}
+    switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activeDirectoryPeer}
+    switching={switchingInput} switchNotice={directorySwitchNotice} {t} {locale} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceDirectoryDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; restoreDialogFocus(); } }}>

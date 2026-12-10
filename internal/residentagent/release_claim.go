@@ -27,7 +27,7 @@ func (o *Operations) ReleaseClaim(ctx context.Context, id string, generation int
 		o.clearReleaseClaimLocked()
 		return completed("release_released"), nil
 	}
-	if o.updateApplying || o.sessionDone != nil || o.sessionFaulted {
+	if o.updateApplying || o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted {
 		return rejected("agent_busy"), nil
 	}
 	if p, ok := o.pairing.(interface{ Active() bool }); ok && p.Active() {

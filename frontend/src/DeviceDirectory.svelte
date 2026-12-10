@@ -1,7 +1,7 @@
 <script>
   import { groupDevices } from './device-groups.js';
 
-  let { peers, groups, groupsUnavailable, save, locale, t } = $props();
+  let { peers, groups, groupsUnavailable, save, switchTo, switchAllowed, activePeer, switching, switchNotice, locale, t } = $props();
   const grouped = $derived(groupDevices(peers, groups, locale));
   const names = $derived([...new Set([t('device_home'), t('device_study_cafe'), ...grouped.map(([name]) => name).filter(Boolean)])]);
   const dateFormat = $derived(new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }));
@@ -24,6 +24,7 @@
 <div class="dlg-body">
   {#if !peers.length}<p>{t('device_file_pair')}</p>{/if}
   {#if groupsUnavailable}<p role="status">{t('device_groups_unavailable')}</p>{/if}
+  {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
   {#each grouped as [name, items] (name)}
     <section>
       <h3><bdi>{name || t('device_ungrouped')}</bdi></h3>
@@ -47,13 +48,20 @@
                   {/if}
                 </div>
               </div>
-              {#if editing !== peer.fingerprint}
-                <button type="button" disabled={saving || groupsUnavailable} onclick={() => {
-                  editing = peer.fingerprint;
-                  draft = name;
-                  status = '';
-                }}>{t('device_group_edit')}</button>
-              {/if}
+              <div class="device-actions">
+                {#if peer.alias !== activePeer && !peer.inputConnected}
+                  <button type="button" class="primary" disabled={!switchAllowed || saving || !!switching}
+                    aria-label={t('input_switch_to').replace('{device}', () => peer.alias)}
+                    onclick={() => switchTo(peer)}>{t(switching === peer.fingerprint ? 'input_switch_releasing' : 'input_switch')}</button>
+                {/if}
+                {#if editing !== peer.fingerprint}
+                  <button type="button" disabled={saving || groupsUnavailable} onclick={() => {
+                    editing = peer.fingerprint;
+                    draft = name;
+                    status = '';
+                  }}>{t('device_group_edit')}</button>
+                {/if}
+              </div>
             </div>
             {#if editing === peer.fingerprint}
               <form onsubmit={submit}>
@@ -81,7 +89,7 @@
   h3 { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { margin-bottom: 8px; padding: 9px 10px; border: 1px solid #454a55; border-radius: 8px; }
-  .device-row, form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .device-row, .device-actions, form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .device-row { justify-content: space-between; }
   .device-details { min-width: 0; overflow-wrap: anywhere; }
   .device-state { display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 3px; margin-top: 4px; font-size: .87em; color: var(--muted); }
