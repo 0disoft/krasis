@@ -51,7 +51,7 @@ func (f *deviceFiles) reserveChunk(peer, id string, offset int64, receive bool) 
 		return fileChunk{}, false
 	}
 	if receive {
-		if (j.State != fileAccepted && j.State != fileReading) || !j.checkpoint || j.dir == nil {
+		if !j.acceptedReceive() || !j.checkpoint || j.dir == nil {
 			return fileChunk{}, false
 		}
 		j.State = fileReading

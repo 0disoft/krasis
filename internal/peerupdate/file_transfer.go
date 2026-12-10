@@ -209,6 +209,19 @@ func (j *fileJob) active() bool {
 	return false
 }
 
+func (j *fileJob) acceptedReceive() bool {
+	return j.State == fileAccepted || j.State == fileReading
+}
+
+func (f *deviceFiles) hasAcceptedReceive() bool {
+	for _, job := range f.in {
+		if job.acceptedReceive() {
+			return true
+		}
+	}
+	return false
+}
+
 func (f *deviceFiles) newJob(peer, state string, offer FileOffer, incoming, resumable bool, deadline time.Time) *fileJob {
 	if deadline.IsZero() {
 		deadline = time.Now().Add(fileOfferLifetime)
@@ -486,10 +499,8 @@ func (m *Manager) DecideFile(peer, id, action, folder string, authorized func() 
 		if j.resumable && !f.readyForResumableFile() {
 			return "resume_unavailable"
 		}
-		for _, next := range f.in {
-			if next.State == fileAccepted || next.State == fileReading {
-				return "busy"
-			}
+		if f.hasAcceptedReceive() {
+			return "busy"
 		}
 		dir, path, err := openReceivedDirectory(folder)
 		if err != nil {

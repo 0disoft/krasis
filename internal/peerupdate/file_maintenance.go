@@ -30,14 +30,7 @@ func (m *Manager) ReleaseFilesForMaintenance() {
 }
 
 func (f *deviceFiles) activeWork() bool {
-	if f.preparing || f.receiving || f.sendingChunk || f.receivingChunk || f.out != nil && f.out.active() {
-		return true
-	}
-	for _, job := range f.in {
-		// An unsolicited offer cannot delay this PC's updates.
-		if job.State == fileAccepted || job.State == fileReading {
-			return true
-		}
-	}
-	return false
+	// An unsolicited offer cannot delay this PC's updates.
+	return f.preparing || f.receiving || f.sendingChunk || f.receivingChunk ||
+		f.out != nil && f.out.active() || f.hasAcceptedReceive()
 }
