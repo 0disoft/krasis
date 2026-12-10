@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/0disoft/krasis/internal/transport"
 )
@@ -129,8 +128,7 @@ func (m *Manager) startManagementListener(address string, template *tls.Config) 
 		}
 		w.WriteHeader(http.StatusForbidden)
 	})
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 90 * time.Second,
-		WriteTimeout: 90 * time.Second, IdleTimeout: auxiliaryIdleTimeout, MaxHeaderBytes: 4096}
+	server := newAuxiliaryHTTPServer(handler)
 	go func() {
 		defer close(group.done)
 		serveAuxiliary(ctx, server, listener)

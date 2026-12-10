@@ -4,7 +4,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -27,10 +26,15 @@ func TestAuxiliaryConnectionLimitPrecedesTLSAndReleasesCapacity(t *testing.T) {
 	allowed.Store(true)
 	var checks, active, peak atomic.Int32
 	opened, closed := make(chan struct{}, 32), make(chan struct{}, 32)
-	s := &http.Server{ReadHeaderTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0), Handler: m.handler(strings.Repeat("a", 64), func() bool {
+	s := newAuxiliaryHTTPServer(m.handler(strings.Repeat("a", 64), func() bool {
 		checks.Add(1)
 		return allowed.Load()
-	}), ConnState: func(_ net.Conn, state http.ConnState) {
+	}))
+	if s.ErrorLog == nil || s.ErrorLog.Writer() != io.Discard {
+		t.Fatal("management HTTP server exposes raw connection diagnostics")
+	}
+	s.ReadHeaderTimeout = time.Minute
+	s.ConnState = func(_ net.Conn, state http.ConnState) {
 		switch state {
 		case http.StateNew:
 			n := active.Add(1)
@@ -41,7 +45,7 @@ func TestAuxiliaryConnectionLimitPrecedesTLSAndReleasesCapacity(t *testing.T) {
 			active.Add(-1)
 			closed <- struct{}{}
 		}
-	}}
+	}
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(listener) }()
 	defer func() { _ = s.Close(); <-done }()

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -27,7 +28,7 @@ func (m *Manager) Run(ctx context.Context, address, peer string, listener bool, 
 		if err != nil {
 			return
 		}
-		s := &http.Server{Handler: m.handler(peer, authorized), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 90 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: auxiliaryIdleTimeout, MaxHeaderBytes: 4096}
+		s := newAuxiliaryHTTPServer(m.handler(peer, authorized))
 		serveAuxiliary(ctx, s, ln)
 		return
 	}
@@ -194,6 +195,19 @@ func managementTLSConfig(config *tls.Config) *tls.Config {
 	cfg.NextProtos = []string{"http/1.1"}
 	cfg.SessionTicketsDisabled = true
 	return cfg
+}
+
+func newAuxiliaryHTTPServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 3 * time.Second,
+		ReadTimeout:       90 * time.Second,
+		WriteTimeout:      90 * time.Second,
+		IdleTimeout:       auxiliaryIdleTimeout,
+		MaxHeaderBytes:    4096,
+		// net/http includes peer addresses and unfiltered errors in its log.
+		ErrorLog: log.New(io.Discard, "", 0),
+	}
 }
 
 func serveAuxiliary(ctx context.Context, server *http.Server, listener net.Listener) {
