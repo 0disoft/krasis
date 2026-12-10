@@ -102,6 +102,37 @@ func (store *Store) PeerKeyAnchorTraced(peer transport.AuthenticatedPeerContext,
 	return store.peerCertificateTraced(peer, now, trace, true)
 }
 
+// PeerConnectionWithKeyAnchor reads the live paired certificate and connection
+// profile from one locked trust snapshot.
+func (store *Store) PeerConnectionWithKeyAnchor(peer transport.AuthenticatedPeerContext, alias string, now time.Time) (ConnectionProfile, error) {
+	if store == nil {
+		return ConnectionProfile{}, errors.New("trust store is not initialized")
+	}
+	if err := peer.Validate(); err != nil {
+		return ConnectionProfile{}, err
+	}
+	document, directory, release, err := store.openReadLocked()
+	if err != nil {
+		return ConnectionProfile{}, err
+	}
+	defer release()
+	record, err := resolveConnectionPeer(document, alias)
+	if err != nil {
+		return ConnectionProfile{}, err
+	}
+	if record.Fingerprint != peer.CertificateSHA256 {
+		return ConnectionProfile{}, ErrPeerNotFound
+	}
+	der, err := readPairedCertificate(directory, peer, record, nil)
+	if err != nil {
+		return ConnectionProfile{}, err
+	}
+	if _, err := validatePeerKeyAnchor(peer, der, now); err != nil {
+		return ConnectionProfile{}, err
+	}
+	return readConnection(directory, record.Fingerprint)
+}
+
 func (store *Store) peerCertificateTraced(peer transport.AuthenticatedPeerContext, now time.Time, trace *ReadTrace, keyAnchor bool) (*x509.Certificate, error) {
 	var leaf *x509.Certificate
 	err := store.withPeerCertificate(peer, trace, func(der []byte) (err error) {
@@ -143,19 +174,23 @@ func (store *Store) withPeerRecordCertificate(peer transport.AuthenticatedPeerCo
 		if record.Fingerprint != peer.CertificateSHA256 {
 			continue
 		}
-		if record.RevokedAt != nil {
-			return ErrPeerRevoked
-		}
-		if record.Role != peer.Role {
-			return errors.New("trusted peer role mismatch")
-		}
-		der, err := readPeerCertificateVerifiedTraced(directory, peer.CertificateSHA256, peercredentials.ValidateSecurityFileHandle, trace)
+		der, err := readPairedCertificate(directory, peer, record, trace)
 		if err != nil {
 			return err
 		}
 		return validate(record, der)
 	}
 	return ErrPeerNotFound
+}
+
+func readPairedCertificate(directory *securefs.Directory, peer transport.AuthenticatedPeerContext, record PeerRecord, trace *ReadTrace) ([]byte, error) {
+	if record.RevokedAt != nil {
+		return nil, ErrPeerRevoked
+	}
+	if record.Role != peer.Role {
+		return nil, errors.New("trusted peer role mismatch")
+	}
+	return readPeerCertificateVerifiedTraced(directory, peer.CertificateSHA256, peercredentials.ValidateSecurityFileHandle, trace)
 }
 
 func validatePeerKeyAnchor(peer transport.AuthenticatedPeerContext, der []byte, now time.Time) (*x509.Certificate, error) {

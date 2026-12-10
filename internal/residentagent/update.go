@@ -186,6 +186,10 @@ func (o *Operations) updateAuthorized(ctx context.Context, alias, fp string) boo
 	if _, ok := o.updatePeer(fp); !ok {
 		return false
 	}
+	return o.updateManagementAvailable()
+}
+
+func (o *Operations) updateManagementAvailable() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.root.Err() == nil && !o.updateApplying
@@ -201,8 +205,8 @@ func (o *Operations) runUpdates(ctx context.Context, alias string, prepared prod
 		return
 	}
 	o.updates.Start(ctx, prepared.profile.Address, prepared.peer.CertificateSHA256, anchorKey, string(prepared.peer.Role) == "CONNECTOR", prepared.tls, func() bool {
-		_, err := trust.PeerKeyAnchor(prepared.peer, time.Now())
-		profile, profileErr := trust.Connection(alias)
-		return err == nil && profileErr == nil && profile.Address == prepared.profile.Address && profile.Fingerprint == prepared.profile.Fingerprint && o.updateAuthorized(ctx, alias, prepared.peer.CertificateSHA256)
+		profile, err := trust.PeerConnectionWithKeyAnchor(prepared.peer, alias, time.Now())
+		return err == nil && profile.Address == prepared.profile.Address && profile.Fingerprint == prepared.profile.Fingerprint &&
+			ctx.Err() == nil && o.updateManagementAvailable()
 	})
 }
