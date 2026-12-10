@@ -66,19 +66,18 @@ func (adapter *InputAdapter) PrepareEntry(ctx context.Context, sourceEdge contro
 		}
 	}
 	stage = "geometry"
-	top, height := systemMetric(smYVIRTUALSCREEN), systemMetric(smCYVIRTUALSCREEN)
-	x, y, err := cursorEntryPoint(
-		sourceEdge,
-		systemMetric(smXVIRTUALSCREEN),
-		top,
-		systemMetric(smCXVIRTUALSCREEN),
-		height,
-		control.EdgeHeightFromContext(ctx),
-	)
+	monitor := adapter.previewMonitor
+	if monitor.Width == 0 {
+		monitor = control.MonitorRect{
+			Left: systemMetric(smXVIRTUALSCREEN), Top: systemMetric(smYVIRTUALSCREEN),
+			Width: systemMetric(smCXVIRTUALSCREEN), Height: systemMetric(smCYVIRTUALSCREEN),
+		}
+	}
+	x, y, err := cursorEntryPoint(sourceEdge, monitor.Left, monitor.Top, monitor.Width, monitor.Height, control.EdgeHeightFromContext(ctx))
 	if err != nil {
 		return err
 	}
-	adapter.setReturnGeometry(top, height)
+	adapter.setReturnGeometry(monitor.Top, monitor.Height)
 	if adapter.injection != nil {
 		// A lost worker ACK may follow an applied cursor write. Preserve a
 		// pending, unverified entry instead of claiming rollback was unnecessary.
@@ -247,6 +246,12 @@ func (adapter *InputAdapter) Move(ctx context.Context, deltaX, deltaY int32) err
 		if err != nil {
 			return err
 		}
+	}
+	if monitor := adapter.previewMonitor; monitor.Width != 0 {
+		if !monitor.Contains(position.X, position.Y) {
+			return nil
+		}
+		return adapter.observeReturnPosition(position.X, monitor.Left, monitor.Width, position.Y)
 	}
 	return adapter.observeReturnPosition(position.X, systemMetric(smXVIRTUALSCREEN), systemMetric(smCXVIRTUALSCREEN), position.Y)
 }

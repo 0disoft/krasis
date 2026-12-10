@@ -184,7 +184,12 @@ func TestDesktopLifecycleRetriesDisplayChangeAfterGeometrySettles(t *testing.T) 
 	client := &fakeClient{state: "LOCAL", stopReason: "display_change", peers: []localapi.TrustedPeer{{Alias: "B", Fingerprint: fp}}}
 	ready := false
 	starts := 0
-	b := NewDesktopLifecycle(context.Background(), func() (Client, error) { return client, nil }, func(context.Context) error { starts++; return nil }, nil, func() bool { return ready })
+	b := NewDesktopLifecycle(context.Background(), func() (Client, error) { return client, nil }, func(context.Context) error { starts++; return nil }, nil, func(_ context.Context, alias, fingerprint string) bool {
+		if alias != "B" || fingerprint != fp {
+			t.Fatalf("display readiness queried for different peer %q", alias)
+		}
+		return ready
+	})
 	b.recovery.Alias, b.recovery.Fingerprint = "B", fp
 	now := time.Now()
 	b.tick(now)

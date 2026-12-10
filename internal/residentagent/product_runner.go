@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
+	"github.com/0disoft/krasis/internal/agentlifecycle"
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/crashguard"
 	"github.com/0disoft/krasis/internal/handoff"
@@ -172,6 +173,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				}
 				if err != nil {
 					log.Event("wayland_inbound_unavailable")
+					if pointer.Geometry().Count == 2 {
+						pointer.Close()
+						return err
+					}
 				}
 				if receiver != nil {
 					defer receiver.Close()
@@ -179,30 +184,55 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}
 		var diagnostics lab.Diagnostics
+		var geometry wininput.DisplayGeometry
 		readGeometry := wininput.CurrentDisplayGeometry
 		if pointer != nil {
 			defer pointer.Close()
 			readGeometry = pointer.Geometry
-			g := readGeometry()
-			diagnostics.Display = lab.DisplayInfo{MonitorCount: g.Count, Width: g.Width, Height: g.Height, MouseButtons: 5}
+			geometry = readGeometry()
+			diagnostics.Display = lab.DisplayInfo{MonitorCount: geometry.Count, MouseButtons: 5}
 		} else {
 			diagnostics, err = wininput.NewPlatform().Diagnose(parent)
+			if err != nil {
+				return err
+			}
+			display := diagnostics.Display
+			geometry = wininput.DisplayGeometry{Count: display.MonitorCount, Left: display.Left, Top: display.Top, Width: display.Width, Height: display.Height}
+			if wininput.DualMonitorPreview && runtime.GOOS == "windows" && geometry.Count == 2 {
+				readGeometry = func() wininput.DisplayGeometry { return wininput.PreviewDisplayGeometry(prepared.edge) }
+				geometry = readGeometry()
+			}
 		}
-		if err != nil {
-			return err
+		if !geometry.Valid() {
+			return errors.New("unsupported input display arrangement")
 		}
-		if diagnostics.Display.MonitorCount != 1 {
-			return errors.New("one active display is required")
+		dualMonitor := geometry.Count == 2
+		if dualMonitor {
+			alternate = layoutPeer{}
 		}
+		diagnostics.Display.Left, diagnostics.Display.Top = geometry.Left, geometry.Top
+		diagnostics.Display.Width, diagnostics.Display.Height = geometry.Width, geometry.Height
 		deadlineCtx, cancel := productConnectionContext(parent, prepared.deadline)
 		defer cancel()
 		ctx, cancelCause := context.WithCancelCause(deadlineCtx)
 		defer cancelCause(context.Canceled)
+		stopForGeometry := func() {
+			log.Event("lifecycle_display_change")
+			if wininput.DualMonitorPreview {
+				cancelCause(&agentlifecycle.TransitionError{Event: agentlifecycle.EventDisplayChange})
+			} else {
+				cancelCause(wininput.ErrDisplayGeometryChanged)
+			}
+		}
 		if pointer != nil {
 			go func() {
 				select {
 				case <-pointer.Done():
-					cancelCause(errors.New("Wayland capture closed"))
+					if pointer.DisplayChanged() {
+						stopForGeometry()
+					} else {
+						cancelCause(errors.New("Wayland capture closed"))
+					}
 				case <-ctx.Done():
 				}
 			}()
@@ -215,6 +245,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if worker != nil {
 			worker.event = log.Event
 			defer func() { err = errors.Join(err, worker.shutdown()) }()
+			if dualMonitor {
+				return errors.New("dual-monitor preview requires the portable Windows input backend")
+			}
 		}
 		var input *wininput.InputAdapter
 		var guard productSessionGuard
@@ -241,6 +274,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			return err
 		}
 		input.SetReturnEdgeSpan(prepared.overlap.Local)
+		if dualMonitor && pointer == nil {
+			input.SetPreviewMonitor(geometry.MonitorRect())
+		}
 		if receiver != nil {
 			receiver.SetReturnEdgeSpan(prepared.overlap.Local)
 		}
@@ -285,6 +321,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			} else {
 				transport.EnableVerticalLayout(sessionTLS, prepared.edge, listener)
 			}
+		}
+		if dualMonitor {
+			sessionTLS = sessionTLS.Clone()
+			transport.LimitDualMonitorPreview(sessionTLS, prepared.peer.Role == transport.AuthenticatedPeerConnector)
 		}
 		var source agent.ConnectionSource
 		if prepared.peer.Role == transport.AuthenticatedPeerConnector {
@@ -370,7 +410,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		config := agent.DefaultConfig(control.BoundaryConfig{Edge: prepared.edge, ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, ScreenTop: diagnostics.Display.Top, ScreenHeight: diagnostics.Display.Height, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true, EdgeSpan: prepared.overlap.Local})
 		config.EdgeOverlap = prepared.overlap
 		windowsPortable := runtime.GOOS == "windows" && worker == nil
-		if route, ok := observer.(*sessionObserver); ok && windowsPortable && route.edgeSwitch {
+		if route, ok := observer.(*sessionObserver); ok && windowsPortable && !dualMonitor && route.edgeSwitch {
 			config.RearmOnStart = true
 			config.BoundaryContinuation = route.gesture
 		}
@@ -442,9 +482,16 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		config.Liveness = &agent.LivenessPolicy{HeartbeatInterval: 250 * time.Millisecond, PeerTimeout: 2 * time.Second}
 		backoff := agent.DefaultBackoffPolicy()
 		backoff.Jitter = true
-		geometry := wininput.DisplayGeometry{Count: diagnostics.Display.MonitorCount, Left: diagnostics.Display.Left, Top: diagnostics.Display.Top, Width: diagnostics.Display.Width, Height: diagnostics.Display.Height}
-		checkGeometry := displayGeometryGuard(ctx, geometry, readGeometry, func() { log.Event("lifecycle_display_change"); cancelCause(wininput.ErrDisplayGeometryChanged) })
+		checkGeometry := displayGeometryGuard(ctx, geometry, readGeometry, stopForGeometry)
+		if wininput.DualMonitorPreview && runtime.GOOS == "windows" {
+			defer startDisplayGeometryWatch(ctx, checkGeometry)()
+		}
 		hook := wininput.NewSourceHook(progress)
+		if dualMonitor {
+			if native, ok := any(hook).(interface{ SetPreviewMonitor(control.MonitorRect) }); ok {
+				native.SetPreviewMonitor(geometry.MonitorRect())
+			}
+		}
 		if x11, ok := any(hook).(interface {
 			SetX11InputOrigin(*wininput.InputAdapter)
 			X11LocalSamples() uint64

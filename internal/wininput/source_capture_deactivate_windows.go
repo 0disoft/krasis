@@ -41,6 +41,14 @@ func (current *sourceWheelCaptureRun) deactivateWindowProfile(profile context.Co
 		ctx = control.WithVerticalReturn(ctx)
 		origin, span = systemMetric(smXVIRTUALSCREEN), systemMetric(smCXVIRTUALSCREEN)
 	}
+	if monitor, ok := profile.Value(returnMonitorKey{}).(control.MonitorRect); ok {
+		ctx = context.WithValue(ctx, returnMonitorKey{}, monitor)
+		if control.VerticalReturnFromContext(profile) {
+			origin, span = monitor.Left, monitor.Width
+		} else {
+			origin, span = monitor.Top, monitor.Height
+		}
+	}
 	return restoreCursorHeight(ctx, nativeInjectionPort{}, height, origin, span)
 }
 

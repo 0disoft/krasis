@@ -26,7 +26,7 @@ type DesktopLifecycle struct {
 	open                     func() (Client, error)
 	ensure                   func(context.Context) error
 	diagnose                 func(context.Context, string) error
-	displayReady             func() bool
+	displayReady             func(context.Context, string, string) bool
 	diagnosticActive         atomic.Bool
 	gate                     lifecycleGate
 	cancelMu                 sync.Mutex
@@ -39,7 +39,7 @@ type DesktopLifecycle struct {
 	state                    BridgeSnapshot
 }
 
-func NewDesktopLifecycle(ctx context.Context, open func() (Client, error), ensure func(context.Context) error, diagnose func(context.Context, string) error, displayReady ...func() bool) *DesktopLifecycle {
+func NewDesktopLifecycle(ctx context.Context, open func() (Client, error), ensure func(context.Context) error, diagnose func(context.Context, string) error, displayReady ...func(context.Context, string, string) bool) *DesktopLifecycle {
 	b := &DesktopLifecycle{ctx: ctx, open: open, ensure: ensure, diagnose: diagnose, state: bridgeFailure("preparing")}
 	if len(displayReady) > 0 {
 		b.displayReady = displayReady[0]
@@ -310,7 +310,7 @@ func (b *DesktopLifecycle) tick(now time.Time) {
 	}
 	view := View{State: value.State, PeerAlias: value.PeerAlias, StopReason: value.StopReason, DisplayReady: true, Fingerprints: map[string]string{}}
 	if value.State == "LOCAL" && value.StopReason == "display_change" && b.displayReady != nil {
-		view.DisplayReady = b.displayReady()
+		view.DisplayReady = b.displayReady(ctx, b.recovery.Alias, b.recovery.Fingerprint)
 	}
 	for _, peer := range value.Peers {
 		view.Fingerprints[peer.Alias] = peer.Fingerprint

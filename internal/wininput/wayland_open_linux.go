@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,6 +75,9 @@ func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge cont
 		args = append(args, string(alternate.Edge), strconv.Itoa(int(alternate.Rearm)),
 			strconv.Itoa(int(alternate.Band.Start)), strconv.Itoa(int(alternate.Band.End)))
 	}
+	if DualMonitorPreview {
+		args = append(args, "--dual-monitor")
+	}
 	cmd := exec.CommandContext(root, "/proc/self/fd/3", args...)
 	cmd.Args[0] = image.Name()
 	cmd.ExtraFiles = []*os.File{image}
@@ -111,6 +115,10 @@ func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge cont
 				stop()
 				break
 			}
+			if m == (pointerMessage{kind: "geometry_changed"}) && DualMonitorPreview {
+				p.geometryChanged.Store(true)
+				break
+			}
 			select {
 			case p.events <- m:
 			case <-root.Done():
@@ -130,6 +138,7 @@ func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge cont
 
 func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan time.Time, permission func(bool)) error {
 	waiting := false
+	var zones waylandMonitorZones
 	report := func(pending bool) {
 		if permission != nil && waiting != pending {
 			permission(pending)
@@ -147,6 +156,21 @@ func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan
 				report(false)
 			case "alternate_unavailable":
 				p.alternate = WaylandAlternate{}
+			case "zone_origin", "zone_extent":
+				if !DualMonitorPreview || !zones.add(m) {
+					return ErrDisplayGeometryChanged
+				}
+				if zones.messages == 4 {
+					index, ok := control.DualMonitorEdge(zones.rects, p.edge)
+					if !ok {
+						return ErrUnsupportedInput
+					}
+					p.size = dualDisplayGeometry(zones.rects, index, [2]uint32{})
+					p.alternate = WaylandAlternate{}
+					if _, err := fmt.Fprintf(p.input, "select %d\n", index); err != nil {
+						return err
+					}
+				}
 			case "ready":
 				if m.x < 3 || m.x > 32767 || m.y < 3 || m.y > 32767 {
 					return ErrDisplayGeometryChanged
@@ -161,12 +185,24 @@ func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan
 						return ErrDisplayGeometryChanged
 					}
 				}
-				p.size = DisplayGeometry{Count: 1, Width: int32(m.x), Height: int32(m.y)}
+				switch zones.messages {
+				case 0:
+					p.size = DisplayGeometry{Count: 1, Width: int32(m.x), Height: int32(m.y)}
+				case 4:
+					if p.size.Width != int32(m.x) || p.size.Height != int32(m.y) {
+						return ErrDisplayGeometryChanged
+					}
+				default:
+					return ErrDisplayGeometryChanged
+				}
 				return nil
 			default:
 				return ErrDisplayGeometryChanged
 			}
 		case <-p.done:
+			if p.DisplayChanged() {
+				return ErrDisplayGeometryChanged
+			}
 			return errors.Join(errors.New("Wayland capture unavailable or permission denied"), p.err)
 		case <-ctx.Done():
 			return ctx.Err()
@@ -180,4 +216,29 @@ func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan
 			return errors.New("Wayland pointer preparation timed out")
 		}
 	}
+}
+
+type waylandMonitorZones struct {
+	rects    [2]control.MonitorRect
+	messages int
+}
+
+func (zones *waylandMonitorZones) add(m pointerMessage) bool {
+	if zones.messages >= 4 || m.x < math.MinInt32 || m.x > math.MaxInt32 || m.y < math.MinInt32 || m.y > math.MaxInt32 {
+		return false
+	}
+	r := &zones.rects[zones.messages/2]
+	switch {
+	case zones.messages%2 == 0 && m.kind == "zone_origin":
+		r.Left, r.Top = int32(m.x), int32(m.y)
+	case zones.messages%2 == 1 && m.kind == "zone_extent":
+		r.Width, r.Height = int32(m.x), int32(m.y)
+		if !r.Valid() || r.Width > 32767 || r.Height > 32767 {
+			return false
+		}
+	default:
+		return false
+	}
+	zones.messages++
+	return true
 }

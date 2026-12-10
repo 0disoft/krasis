@@ -62,6 +62,7 @@ type sourcePointerState struct {
 	position                 atomic.Uint64
 	top, height, left, width int32
 	known                    atomic.Bool
+	previewMonitor           control.MonitorRect
 }
 
 func newSourcePointerState(position point) *sourcePointerState {
@@ -242,7 +243,10 @@ func routeRawMouse(
 	if known {
 		position := state.position.Load()
 		x, y := int32(position>>32), int32(position)
-		if vertical {
+		if monitor := state.previewMonitor; monitor.Width != 0 {
+			known = monitor.Contains(x, y)
+			pointerX, height = monitorBoundaryPosition(monitor, vertical, x, y)
+		} else if vertical {
 			pointerX, height = y, control.NormalizeEdgeHeight(x, state.left, state.width)
 		} else {
 			pointerX, height = x, control.NormalizeEdgeHeight(y, state.top, state.height)

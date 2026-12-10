@@ -19,6 +19,7 @@ import (
 	"github.com/0disoft/krasis/frontend"
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/buildinfo"
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/launcherui"
 	"github.com/0disoft/krasis/internal/launchrecord"
 	"github.com/0disoft/krasis/internal/localapi"
@@ -75,6 +76,7 @@ func Run() {
 		}
 		return
 	}
+	previewCoordinates := wininput.DualMonitorPreview && wininput.InitializePhysicalCoordinates() == nil
 	paths, err := productidentity.ResolveWindowsPaths(os.Getenv("LOCALAPPDATA"))
 	if err != nil {
 		os.Exit(1)
@@ -189,13 +191,16 @@ func Run() {
 		}
 		var lastGeometry wininput.DisplayGeometry
 		var stableSince time.Time
-		displayReady := func() bool {
+		displayReady := func(ctx context.Context, alias, fingerprint string) bool {
 			geometry := wininput.CurrentDisplayGeometry()
+			if previewCoordinates && geometry.Count == 2 {
+				geometry = previewRecoveryGeometry(ctx, paths.Control, alias, fingerprint)
+			}
 			if !geometry.Valid() {
 				stableSince = time.Time{}
 				return false
 			}
-			if geometry != lastGeometry {
+			if geometry != lastGeometry || stableSince.IsZero() {
 				lastGeometry, stableSince = geometry, time.Now()
 				return false
 			}
@@ -469,4 +474,24 @@ func Run() {
 	if err != nil {
 		os.Exit(1)
 	}
+}
+
+func previewRecoveryGeometry(ctx context.Context, endpoint, alias, fingerprint string) wininput.DisplayGeometry {
+	ctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+	defer cancel()
+	client, err := localapi.OpenClient(endpoint)
+	if err != nil {
+		return wininput.DisplayGeometry{}
+	}
+	layout, err := client.Connection(ctx, localapi.ConnectionRequest{
+		Action: "SHOW_WORKSPACE_LAYOUT", PeerAlias: alias, Fingerprint: fingerprint,
+	})
+	if err != nil || layout.Profile == nil || layout.Profile.Fingerprint != fingerprint {
+		return wininput.DisplayGeometry{}
+	}
+	edge := layout.WorkspaceEdge
+	if edge == "" {
+		edge = layout.Profile.Edge
+	}
+	return wininput.PreviewDisplayGeometry(control.ScreenEdge(edge))
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/0disoft/krasis/internal/application"
@@ -47,7 +48,24 @@ func OpenWaylandReceiver(ctx context.Context, geometry DisplayGeometry, rearm in
 	}
 	defer image.Close()
 	root, stop := context.WithCancel(context.WithoutCancel(ctx))
-	cmd := exec.CommandContext(root, "/proc/self/fd/3")
+	var args []string
+	if geometry.Count == 2 {
+		if !DualMonitorPreview || !geometry.Valid() {
+			stop()
+			return nil, ErrDisplayGeometryChanged
+		}
+		selected, other := geometry.MonitorRect(), geometry.Monitors[0]
+		if selected == other {
+			other = geometry.Monitors[1]
+		}
+		args = append(args, "--dual-monitor")
+		for _, monitor := range []control.MonitorRect{selected, other} {
+			for _, value := range [...]int32{monitor.Left, monitor.Top, monitor.Width, monitor.Height} {
+				args = append(args, strconv.FormatInt(int64(value), 10))
+			}
+		}
+	}
+	cmd := exec.CommandContext(root, "/proc/self/fd/3", args...)
 	cmd.Args[0] = image.Name()
 	cmd.ExtraFiles = []*os.File{image}
 	cmd.Stderr = os.Stderr
@@ -269,7 +287,7 @@ func (r *WaylandReceiver) send(ctx context.Context, kind string, x, y int32) err
 type waylandDevice WaylandReceiver
 
 func (d *waylandDevice) displayGeometry(context.Context) (DisplayGeometry, error) {
-	return d.geometry, nil
+	return DisplayGeometry{Count: 1, Width: d.geometry.Width, Height: d.geometry.Height}, nil
 }
 func (d *waylandDevice) Move(ctx context.Context, x, y int32) error {
 	_, _, err := d.MoveWithPosition(ctx, x, y)

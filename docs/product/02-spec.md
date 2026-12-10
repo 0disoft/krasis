@@ -107,6 +107,12 @@ The Windows input owner checks foreground and pressed-input admission at the sec
 
 With g609, a Windows base using portable input can continue the same push to a prepared g609 Windows peer. The base uses recent authenticated device status to check that the peer is available and its saved edge and shared segment match. The previous input session still releases first. If the original push ends, the local pointer moves away from the edge, a key or button is used, or the next connection takes too long, move away from the edge and push again after connecting. The second push remains available on Wayland and Windows Protected Input bases, and when the target runs an older agent. The fast path is part of the existing opt-in preview and does not change pairing or desktop consent.
 
+## Dual-monitor base development preview
+
+g613 implements a dual-monitor base for development builds compiled with the `dual_monitor_preview` Go build tag. The regular Ubuntu and Windows packages keep the single-monitor requirement pending physical Windows and GNOME validation. The base uses two touching, non-overlapping displays, one paired single-display PC, and one saved exterior edge. If both displays share the furthest coordinate for that edge, the preview requires a different edge. A join between two local displays never acts as the remote boundary.
+
+The portable Windows agent uses per-monitor physical rectangles and tracks effective DPI. On GNOME Wayland, the agent selects the exterior boundary from the compositor's capture zones. For inbound control, the absolute EIS devices must provide matching regions with the same relative positions. The preview holds the selected rectangle for the life of the input session. A confirmed topology change retires the old capture or input lease before the desktop requests a fresh connection. Recovery requires the input owner to complete cleanup. The preview keeps the saved pair and the existing normalized edge coordinates. Single-monitor connections and their saved three-device layout continue to use the existing behavior.
+
 ## Input switch status and recovery
 
 Starting with g608, the workspace names the selected target and shows when Krasis is releasing the old connection, connecting to the target, waiting for desktop approval here or on the other PC, or releasing input after cancellation or timeout. The app reports a successful switch only after the new supervisor connects. It reports local input only after cleanup completes. If release cannot be confirmed, the app keeps the recovery action available.

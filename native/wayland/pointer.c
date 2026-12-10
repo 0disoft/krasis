@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "restore-token.h"
+#include "monitor-region.h"
 
 static struct {
     int (*version)(XdpPortal *, GCancellable *, GError **);
@@ -36,6 +37,8 @@ struct edge_config {
 
 static struct edge_config edges[2];
 static guint edge_count = 1, active_barrier;
+static gboolean allow_dual, awaiting_monitor_selection;
+static monitor_region monitor_zones[2];
 static gboolean enabled, granted, report_permission, configure_for_enable, pause_after_barrier;
 static gboolean alternate_dirty;
 static guint pointer_sequence, keyboard_sequence, keyboard_modifiers, dirty_sequence;
@@ -48,6 +51,7 @@ static double fraction_x, fraction_y, scroll_x, scroll_y;
 static guint lease_timer;
 static XdpInputCapturePointerBarrier *configured_barriers[2];
 static void configure_barrier(void);
+static void prepare_zone(const monitor_region *monitor);
 
 static void fail(const char *reason) {
     fprintf(stderr, "Krasis Wayland: %s\n", reason);
@@ -119,6 +123,12 @@ static void deactivated(XdpInputCaptureSession *s, guint id, GVariant *options, 
         fail("capture revoked by compositor");
 }
 static void invalidated(gpointer unused, ...) { fail("portal session or display zones changed"); }
+static void zones_changed(gpointer unused, ...) {
+    if (!allow_dual)
+        fail("portal display zones changed");
+    puts("geometry_changed 0 0");
+    exit(EXIT_SUCCESS); // Disconnecting the EIS and portal clients retires the old capture.
+}
 static void disabled(gpointer unused, ...) {
     if (enabled)
         fail("capture disabled by compositor");
@@ -253,14 +263,20 @@ static gboolean dispatch_ei(gint fd, GIOCondition condition, gpointer unused) {
     return G_SOURCE_CONTINUE;
 }
 static gboolean command(GIOChannel *channel, GIOCondition flags, gpointer unused) {
-    gchar *line = NULL;
+    g_autofree gchar *line = NULL;
     if (flags & (G_IO_HUP | G_IO_ERR))
         exit(0);
     if (g_io_channel_read_line(channel, &line, NULL, NULL, NULL) != G_IO_STATUS_NORMAL)
         exit(0);
     guint id;
     int y;
-    if (session && !enabled && !configured_barriers[0] && strcmp(line, "enable\n") == 0) {
+    char extra;
+    if (awaiting_monitor_selection) {
+        if (sscanf(line, "select %u %c", &id, &extra) != 1 || id > 1)
+            fail("invalid resident monitor selection");
+        awaiting_monitor_selection = FALSE;
+        prepare_zone(&monitor_zones[id]);
+    } else if (session && !enabled && !configured_barriers[0] && strcmp(line, "enable\n") == 0) {
         configure_for_enable = TRUE;
         configure_barrier();
     } else if (session && strcmp(line, "pause\n") == 0) {
@@ -287,7 +303,6 @@ static gboolean command(GIOChannel *channel, GIOCondition flags, gpointer unused
         release_at(id, &edges[0], y);
     } else
         fail("out-of-order resident command");
-    g_free(line);
     return G_SOURCE_CONTINUE;
 }
 static void barriers_ready(GObject *source, GAsyncResult *res, gpointer unused) {
@@ -354,31 +369,18 @@ static void configure_barrier(void) {
                                                   GINT_TO_POINTER(configure_for_enable));
 }
 
-static void session_ready(void) {
+static void prepare_zone(const monitor_region *monitor) {
     GError *error = NULL;
-    if (report_permission)
-        puts("permission_finished 0 0");
-    if (!session)
-        fail("input capture permission denied or unavailable");
-    GList *zones = xdp_input_capture_session_get_zones(session);
-    if (!zones || zones->next)
-        fail("one active display required");
-    g_object_get(zones->data, "width", &width, "height", &height, "x", &left, "y", &top, NULL);
+    width = monitor->width;
+    height = monitor->height;
+    left = monitor->x;
+    top = monitor->y;
     if ((edges[0].vertical ? height : width) <= (guint)edges[0].rearm)
         fail("unsupported display geometry");
     if (edge_count == 2 && (edges[1].vertical ? height : width) <= (guint)edges[1].rearm) {
         edge_count = 1;
         puts("alternate_unavailable 0 0");
     }
-    if (width < 3 || height < 3 || width > 32767 || height > 32767 ||
-        (gint64)left + width > G_MAXINT || (gint64)top + height > G_MAXINT)
-        fail("unsupported display geometry");
-    g_signal_connect(session, "activated", G_CALLBACK(activated), NULL);
-    g_signal_connect(session, "deactivated", G_CALLBACK(deactivated), NULL);
-    g_signal_connect_swapped(session, "disabled", G_CALLBACK(disabled), NULL);
-    g_signal_connect_swapped(session, "zones-changed", G_CALLBACK(invalidated), NULL);
-    g_signal_connect_swapped(xdp_input_capture_session_get_session(session), "closed",
-                             G_CALLBACK(invalidated), NULL);
     int fd = xdp_input_capture_session_connect_to_eis(session, &error);
     if (fd < 0)
         fail("cannot connect to portal EIS");
@@ -387,6 +389,41 @@ static void session_ready(void) {
         fail("EIS setup failed");
     g_unix_fd_add(ei_get_fd(receiver), G_IO_IN | G_IO_ERR | G_IO_HUP, dispatch_ei, NULL);
     configure_barrier();
+}
+
+static void session_ready(void) {
+    if (report_permission)
+        puts("permission_finished 0 0");
+    if (!session)
+        fail("input capture permission denied or unavailable");
+    GList *zones = xdp_input_capture_session_get_zones(session);
+    if (!zones || (zones->next && (!allow_dual || zones->next->next)))
+        fail("unsupported number of active displays");
+    for (guint i = 0; zones; zones = zones->next, i++) {
+        monitor_region *zone = &monitor_zones[i];
+        g_object_get(zones->data, "width", &zone->width, "height", &zone->height, "x", &zone->x, "y", &zone->y, NULL);
+        if (!monitor_region_valid(zone))
+            fail("unsupported display geometry");
+    }
+    g_signal_connect(session, "activated", G_CALLBACK(activated), NULL);
+    g_signal_connect(session, "deactivated", G_CALLBACK(deactivated), NULL);
+    g_signal_connect_swapped(session, "disabled", G_CALLBACK(disabled), NULL);
+    g_signal_connect_swapped(session, "zones-changed", G_CALLBACK(zones_changed), NULL);
+    g_signal_connect_swapped(xdp_input_capture_session_get_session(session), "closed",
+                             G_CALLBACK(invalidated), NULL);
+    if (monitor_zones[1].width != 0) {
+        if (edge_count == 2) {
+            edge_count = 1; // The preview owns one exposed edge only.
+            puts("alternate_unavailable 0 0");
+        }
+        awaiting_monitor_selection = TRUE;
+        for (guint i = 0; i < 2; i++) {
+            printf("zone_origin %d %d\n", monitor_zones[i].x, monitor_zones[i].y);
+            printf("zone_extent %u %u\n", monitor_zones[i].width, monitor_zones[i].height);
+        }
+        return;
+    }
+    prepare_zone(&monitor_zones[0]);
 }
 static void capture_v1_ready(GObject *source, GAsyncResult *result, gpointer unused) {
     session = xdp_portal_create_input_capture_session_finish(XDP_PORTAL(source), result, NULL);
@@ -452,6 +489,10 @@ static gboolean parse_edge(struct edge_config *edge, char **args, gboolean span,
 }
 
 int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[argc - 1], "--dual-monitor") == 0) {
+        allow_dual = TRUE;
+        argc--;
+    }
     if ((argc != 3 && argc != 5 && argc != 9) ||
         !parse_edge(&edges[0], &argv[1], argc >= 5, argc == 9))
         return 2;

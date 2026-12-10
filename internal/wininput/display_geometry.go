@@ -4,15 +4,36 @@ import (
 	"context"
 	"errors"
 
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/handoff"
 )
 
-type DisplayGeometry struct{ Count, Left, Top, Width, Height int32 }
+type DisplayGeometry struct {
+	Count, Left, Top, Width, Height int32
+	Monitors                        [2]control.MonitorRect
+	DPI                             [2]uint32
+}
+
+func dualDisplayGeometry(monitors [2]control.MonitorRect, index int, dpi [2]uint32) DisplayGeometry {
+	r := monitors[index]
+	return DisplayGeometry{Count: 2, Left: r.Left, Top: r.Top, Width: r.Width, Height: r.Height, Monitors: monitors, DPI: dpi}
+}
+
+func (g DisplayGeometry) MonitorRect() control.MonitorRect {
+	return control.MonitorRect{Left: g.Left, Top: g.Top, Width: g.Width, Height: g.Height}
+}
 
 var ErrDisplayGeometryChanged = errors.New("display geometry changed during input session")
 
 func (g DisplayGeometry) Valid() bool {
-	return g.Count == 1 && g.Width > 2*cursorEntryInset && g.Height > 2*cursorEntryInset
+	if g.Width <= 2*cursorEntryInset || g.Height <= 2*cursorEntryInset {
+		return false
+	}
+	if g.Count == 1 {
+		return true
+	}
+	return g.Count == 2 && (g.MonitorRect() == g.Monitors[0] || g.MonitorRect() == g.Monitors[1]) &&
+		g.Monitors[0].Valid() && g.Monitors[1].Valid()
 }
 
 // SetBoundaryGuard configures the immutable session geometry check before Run.
@@ -23,6 +44,7 @@ type guardedSourceActivation struct {
 	SourceActivation
 	check            func() error
 	beforeAuthorized func() bool // Live command scope only; never a retained proof.
+	monitor          control.MonitorRect
 }
 
 func (s *guardedSourceActivation) Activate() error {
@@ -57,7 +79,16 @@ func (s *guardedSourceActivation) ActivateProfile(ctx context.Context) error {
 	return nil
 }
 
+type returnMonitorKey struct{}
+
 func (s *guardedSourceActivation) DeactivateProfile(ctx context.Context) {
+	if s.monitor.Valid() && control.EdgeHeightFromContext(ctx) != 0 {
+		if s.check() != nil {
+			ctx = control.WithEdgeHeight(ctx, 0)
+		} else {
+			ctx = context.WithValue(ctx, returnMonitorKey{}, s.monitor)
+		}
+	}
 	if capture, ok := s.SourceActivation.(SourceProfiledDeactivation); ok {
 		capture.DeactivateProfile(ctx)
 	} else {

@@ -14,9 +14,10 @@ const ReturnIntentQueueCapacity = 1
 const defaultReturnRearmDistance int32 = 32
 
 type InputAdapter struct {
-	returns   *returnBoundaryState
-	entry     *cursorEntryState
-	injection application.InputPort
+	returns        *returnBoundaryState
+	entry          *cursorEntryState
+	injection      application.InputPort
+	previewMonitor control.MonitorRect
 }
 
 // NewInputAdapterWithInjection keeps entry transactions and return tracking
@@ -32,6 +33,11 @@ func NewInputAdapterWithInjection(distance, screenWidth int32, port application.
 	}
 	adapter.injection = port
 	return adapter, nil
+}
+
+// SetPreviewMonitor is called before the Windows input adapter starts.
+func (adapter *InputAdapter) SetPreviewMonitor(monitor control.MonitorRect) {
+	adapter.previewMonitor = monitor
 }
 
 type cursorEntryState struct {

@@ -23,6 +23,11 @@ type sessionOutcome struct {
 }
 
 func displayChangeOnly(err error) bool {
+	var transition *agentlifecycle.TransitionError
+	if wininput.DualMonitorPreview && errors.As(err, &transition) && transition.Event == agentlifecycle.EventDisplayChange {
+		seen, clean := recoveredLifecycleOnly(err, transition)
+		return seen && clean
+	}
 	return errors.Is(err, wininput.ErrDisplayGeometryChanged) && cancellationOnly(err, wininput.ErrDisplayGeometryChanged)
 }
 

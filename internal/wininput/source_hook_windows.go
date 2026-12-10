@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unsafe"
+
+	"github.com/0disoft/krasis/internal/control"
 )
 
 const wmSourceReady = 0x8002
@@ -19,6 +21,7 @@ type SourceHook struct {
 	interactiveSource  bool           // Fixed current interactive desktop, never follows with live owners.
 	contextMenu        atomic.Uintptr // Foreground owner of the most recent local right-click release.
 	boundaryGuard      func() error
+	previewMonitor     control.MonitorRect
 	timing             HookTimingObserver
 	observer           SourcePipelineObserver
 	presentationReport SourcePresentationReporter
@@ -54,6 +57,11 @@ func (hook *SourceHook) SetPresentationReporter(report SourcePresentationReporte
 	hook.returnCursor.report = report
 }
 
+// SetPreviewMonitor pins the local edge rectangle before installing hooks.
+func (hook *SourceHook) SetPreviewMonitor(monitor control.MonitorRect) {
+	hook.previewMonitor = monitor
+}
+
 // Configure before Run. Reports distinguish native-only from hook-observed
 // held state with fixed labels; no key/button identity or input content escapes.
 func (hook *SourceHook) SetAdmissionReporter(report func(string)) { hook.admissionReport = report }
@@ -70,7 +78,7 @@ func (hook *SourceHook) SourceCapture() SourceActivation {
 		capture = &guardedSourceActivation{SourceActivation: capture, check: hook.loginAuthorize, beforeAuthorized: hook.sourceCommandAuthorized}
 	}
 	if hook.boundaryGuard != nil {
-		capture = &guardedSourceActivation{SourceActivation: capture, check: hook.boundaryGuard}
+		capture = &guardedSourceActivation{SourceActivation: capture, check: hook.boundaryGuard, monitor: hook.previewMonitor}
 	}
 	return capture
 }
@@ -137,6 +145,7 @@ func (hook *SourceHook) runWithBoundary(ctx context.Context, session *SourceSess
 	}
 	hook.contextMenu.Store(0) // A gesture from an earlier connection is not popup evidence.
 	pointerState := newSourcePointerState(initialPosition)
+	pointerState.previewMonitor = hook.previewMonitor
 	timing := newHookTimingRelay(hook.timing)
 	defer timing.Close()
 	observations := newSourceObservationRelay(hook.observer, nil, hook.presentationReport)

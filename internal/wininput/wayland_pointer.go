@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/0disoft/krasis/internal/control"
@@ -24,22 +25,23 @@ type WaylandAlternate struct {
 // WaylandPointer owns a compositor-approved input source session.
 // The helper owns the EIS fd. Closing it also removes its pointer barrier.
 type WaylandPointer struct {
-	size      DisplayGeometry
-	edge      control.ScreenEdge
-	band      control.EdgeSpan
-	alternate WaylandAlternate
-	rearm     int32
-	input     io.WriteCloser
-	events    chan pointerMessage
-	done      chan struct{}
-	stop      context.CancelFunc
-	err       error // published by closing done
-	mu        sync.Mutex
-	id        int64
-	y         int32
-	granted   bool
-	buttons   uint32
-	emergency EmergencyReleaseDetector
+	size            DisplayGeometry
+	geometryChanged atomic.Bool
+	edge            control.ScreenEdge
+	band            control.EdgeSpan
+	alternate       WaylandAlternate
+	rearm           int32
+	input           io.WriteCloser
+	events          chan pointerMessage
+	done            chan struct{}
+	stop            context.CancelFunc
+	err             error // published by closing done
+	mu              sync.Mutex
+	id              int64
+	y               int32
+	granted         bool
+	buttons         uint32
+	emergency       EmergencyReleaseDetector
 }
 
 type pointerMessage struct {
@@ -70,6 +72,17 @@ func (p *WaylandPointer) Geometry() DisplayGeometry {
 		return p.size
 	}
 }
+
+// DisplayChanged is true only after a zone notification and clean helper exit.
+func (p *WaylandPointer) DisplayChanged() bool {
+	select {
+	case <-p.done:
+		return p.geometryChanged.Load() && p.err == nil
+	default:
+		return false
+	}
+}
+
 func (p *WaylandPointer) HasAlternate() bool              { return p.alternate.Edge.Valid() }
 func (p *WaylandPointer) SourceCapture() SourceActivation { return p }
 func (p *WaylandPointer) Activate() error {
@@ -114,6 +127,9 @@ func (p *WaylandPointer) RunWithBoundary(ctx context.Context, s *SourceSession, 
 	// The outer runner owns the approved portal. Each transport attempt only
 	// arms capture, then drains its events up to the pause fence on retirement.
 	if _, err = fmt.Fprintln(p.input, "enable"); err != nil {
+		if p.DisplayChanged() {
+			return p.captureEnded(ctx)
+		}
 		p.stop()
 		return err
 	}
@@ -138,7 +154,7 @@ enabled:
 				return ErrSourceSession
 			}
 		case <-p.done:
-			return errors.Join(errors.New("Wayland pointer capture ended"), p.err)
+			return p.captureEnded(ctx)
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-armed.C:
@@ -154,12 +170,28 @@ enabled:
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-p.done:
-			return errors.Join(errors.New("Wayland pointer capture ended"), p.err)
+			return p.captureEnded(ctx)
 		case m := <-p.events:
 			if err := p.observe(s, b, m); err != nil {
 				return err
 			}
 		}
+	}
+}
+
+func (p *WaylandPointer) captureEnded(ctx context.Context) error {
+	if !p.DisplayChanged() {
+		return errors.Join(errors.New("Wayland pointer capture ended"), p.err)
+	}
+	// The product runner observes the same helper exit and owns the
+	// display transition. Return its cancellation after it retires the lease.
+	wait := time.NewTimer(time.Second)
+	defer wait.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-wait.C:
+		return ErrDisplayGeometryChanged
 	}
 }
 
@@ -169,7 +201,8 @@ func (p *WaylandPointer) pauseCapture() error {
 	p.id, p.granted, p.buttons = 0, false, 0
 	p.emergency.reset()
 	p.mu.Unlock()
-	if err != nil {
+	// A zone notification may still be buffered when a preview pipe closes.
+	if err != nil && !DualMonitorPreview {
 		return err
 	}
 	timer := time.NewTimer(time.Second)
@@ -177,13 +210,16 @@ func (p *WaylandPointer) pauseCapture() error {
 	for {
 		select {
 		case m := <-p.events:
-			if m == (pointerMessage{kind: "paused"}) {
+			if err == nil && m == (pointerMessage{kind: "paused"}) {
 				return nil
 			}
 		case <-p.done:
-			return errors.Join(errors.New("Wayland capture closed before pause"), p.err)
+			if p.DisplayChanged() {
+				return nil
+			}
+			return errors.Join(errors.New("Wayland capture closed before pause"), err, p.err)
 		case <-timer.C:
-			return errors.New("Wayland capture pause timed out")
+			return errors.Join(errors.New("Wayland capture pause timed out"), err)
 		}
 	}
 }
@@ -221,9 +257,10 @@ func (p *WaylandPointer) observe(s *SourceSession, b BoundaryObserver, m pointer
 			return nil
 		}
 		p.id, p.y = m.x, along
-		normal, direction := int32(0), int32(-1)
+		origin, _ := p.edge.Axis(p.size.Left, p.size.Top)
+		normal, direction := origin, int32(-1)
 		if !p.edge.Low() {
-			normal, direction = extent-1, 1
+			normal, direction = origin+extent-1, 1
 		}
 		dx, dy := p.edge.Point(direction, 0)
 		// A new compositor activation follows a release inside the screen.
