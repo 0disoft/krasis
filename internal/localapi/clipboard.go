@@ -73,7 +73,7 @@ func (c *Client) Clipboard(ctx context.Context, r ClipboardRequest) (ClipboardRe
 	*client.http = *c.http
 	client.http.Timeout = clipboardRequestTimeout
 
-	if r.Action == "SYNC" && len(r.Data) != 0 && r.Text == nil && len(r.Data) <= clipboardBinaryLimit(r.Format) {
+	if r.Action == "SYNC" && len(r.Data) != 0 && r.Text == nil && len(r.Data) <= peerupdate.ClipboardMediaLimit(r.Format) {
 		metadata := r
 		metadata.Data = nil
 		header, err := encodeClipboardBinaryHeader(metadata)
@@ -195,12 +195,12 @@ func (h *handler) clipboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body == nil && acceptBinary &&
-		result.Value.Text == "" && len(result.Value.Data) != 0 && len(result.Value.Data) <= clipboardBinaryLimit(result.Value.Format) {
+		result.Value.Text == "" && len(result.Value.Data) != 0 && len(result.Value.Data) <= peerupdate.ClipboardMediaLimit(result.Value.Format) {
 		body = bytes.NewReader(result.Value.Data)
 		result.Value.Data = nil
 	}
 	if body != nil {
-		if result.Value.Text != "" || len(result.Value.Data) != 0 || body.Len() == 0 || body.Len() > clipboardBinaryLimit(result.Value.Format) {
+		if result.Value.Text != "" || len(result.Value.Data) != 0 || body.Len() == 0 || body.Len() > peerupdate.ClipboardMediaLimit(result.Value.Format) {
 			writeInternalFailure(w)
 			return
 		}

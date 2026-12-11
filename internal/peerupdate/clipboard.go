@@ -16,15 +16,24 @@ import (
 
 const MaxClipboardBytes = 64 << 10
 
-func clipboardPayloadLimit(format string) int {
+// ClipboardMediaLimit reports the maximum bytes for a binary clipboard format.
+// Text and unknown formats have no binary payload.
+func ClipboardMediaLimit(format string) int {
 	switch format {
 	case "files":
 		return MaxClipboardFileBytes
 	case "png", "dib":
 		return MaxClipboardImageBytes
 	default:
-		return MaxClipboardBytes
+		return 0
 	}
+}
+
+func clipboardPayloadLimit(format string) int {
+	if limit := ClipboardMediaLimit(format); limit != 0 {
+		return limit
+	}
+	return MaxClipboardBytes
 }
 
 type ClipboardValue struct {

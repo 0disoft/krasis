@@ -16,17 +16,6 @@ const clipboardBinaryType = "application/vnd.krasis.clipboard.v1"
 const clipboardAccept = clipboardBinaryType + ", application/json"
 const maxClipboardMetadataBytes = 4096
 
-func clipboardBinaryLimit(format string) int {
-	switch format {
-	case "files":
-		return peerupdate.MaxClipboardFileBytes
-	case "png", "dib":
-		return peerupdate.MaxClipboardImageBytes
-	default:
-		return 0
-	}
-}
-
 // A frame is a big-endian uint32 metadata length, a JSON object with the
 // existing clipboard fields, and the raw data. HTTP Content-Length bounds
 // the complete frame, so the receiver can allocate the payload exactly once.
@@ -67,7 +56,7 @@ func decodeClipboardBinary(body io.Reader, length int64, metadata any, format fu
 	if err := decoder.Decode(&extra); err != io.EOF || metadataBody.N != 0 {
 		return nil, errors.New("invalid end of clipboard metadata")
 	}
-	if payloadSize > int64(clipboardBinaryLimit(format())) {
+	if payloadSize > int64(peerupdate.ClipboardMediaLimit(format())) {
 		return nil, errors.New("invalid clipboard format or payload size")
 	}
 	data := make([]byte, int(payloadSize))
