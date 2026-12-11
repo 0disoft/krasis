@@ -458,11 +458,15 @@ func (p *portalClipboard) listen() {
 					}
 					p.mu.Unlock()
 					p.wg.Add(1)
-					go func() { defer p.wg.Done(); defer func() { <-p.slots }(); p.transfer(mime, serial, v) }()
+					go func() {
+						defer p.wg.Done()
+						defer func() { <-p.slots }()
+						ctx, cancel := context.WithTimeout(p.ctx, 12*time.Second)
+						defer cancel()
+						p.transfer(ctx, mime, serial, v)
+					}()
 				default:
-					c, cancel := context.WithTimeout(p.ctx, time.Second)
-					p.obj.CallWithContext(c, clip+"SelectionWriteDone", 0, p.session, serial, false)
-					cancel()
+					p.finishTransfer(serial, false)
 				}
 			}
 		}
@@ -589,16 +593,9 @@ func (p *portalClipboard) write(ctx context.Context, revision uint64, v peerupda
 	p.obs = observation{revision: revision + 1, owned: true}
 	return p.obs, nil
 }
-func (p *portalClipboard) transfer(mime string, serial uint32, v peerupdate.ClipboardValue) {
-	ctx, cancel := context.WithTimeout(p.ctx, 12*time.Second)
-	defer cancel()
+func (p *portalClipboard) transfer(ctx context.Context, mime string, serial uint32, v peerupdate.ClipboardValue) {
 	success := false
-	defer func() {
-		err := p.obj.CallWithContext(ctx, clip+"SelectionWriteDone", 0, p.session, serial, success).Err
-		if errors.Is(clipboardSessionCallError("SelectionWriteDone", err), errPortalSessionLost) {
-			p.cancel()
-		}
-	}()
+	defer func() { p.finishTransfer(serial, success) }()
 	if v.ID == "" || (v.Format == "png" && mime != "image/png") || (v.Format == "" && !slices.Contains([]string{textMime, "text/plain", "UTF8_STRING"}, mime)) {
 		return
 	}
@@ -618,4 +615,14 @@ func (p *portalClipboard) transfer(mime string, serial uint32, v peerupdate.Clip
 	}
 	closeErr := f.Close()
 	success = err == nil && closeErr == nil
+}
+
+// The portal still needs the outcome if the data write has timed out.
+func (p *portalClipboard) finishTransfer(serial uint32, success bool) {
+	ctx, cancel := context.WithTimeout(p.ctx, time.Second)
+	defer cancel()
+	err := p.obj.CallWithContext(ctx, clip+"SelectionWriteDone", 0, p.session, serial, success).Err
+	if errors.Is(clipboardSessionCallError("SelectionWriteDone", err), errPortalSessionLost) {
+		p.cancel()
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/godbus/dbus/v5"
@@ -42,6 +43,27 @@ func (f *portalFixture) SelectionWriteDone(path dbus.ObjectPath, serial uint32, 
 		return nil
 	default:
 		return dbus.NewError("org.test.UnexpectedCompletion", nil)
+	}
+}
+
+func TestPortalReportsFailedTransferAfterWriteDeadline(t *testing.T) {
+	f := &portalFixture{writeDone: make(chan bool, 1)}
+	ctx := newPortalFixture(t, 2, f)
+	p, err := openPortal(ctx, privateTokenRoot(t), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+
+	expired, cancel := context.WithDeadline(p.ctx, time.Now().Add(-time.Second))
+	defer cancel()
+	p.transfer(expired, textMime, 1, peerupdate.ClipboardValue{ID: testReceipt, Text: "timed out"})
+
+	if waitPortalWriteDone(t, ctx, f) {
+		t.Fatal("timed-out clipboard write was reported as successful")
+	}
+	if err := p.ctx.Err(); err != nil {
+		t.Fatalf("a timed-out paste closed the clipboard session: %v", err)
 	}
 }
 
