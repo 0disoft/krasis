@@ -229,6 +229,15 @@ func (j *fileJob) active() bool {
 	return false
 }
 
+func terminalFileState(state string) bool {
+	switch state {
+	case fileDone, fileDeclined, fileFailed, fileExpired, fileCanceled:
+		return true
+	default:
+		return false
+	}
+}
+
 func (j *fileJob) acceptedReceive() bool {
 	return j.State == fileAccepted || j.State == fileReading
 }

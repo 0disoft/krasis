@@ -78,13 +78,10 @@ func (r ReceivedFile) valid() bool {
 		r.Bytes < 0 || r.Bytes > MaxDeviceFileBytes || r.FinishedMillis <= 0 || r.FinishedMillis > 8_640_000_000_000_000 {
 		return false
 	}
-	switch r.State {
-	case fileDone:
+	if r.State == fileDone {
 		return len(r.Directory) <= 4096+len(receivedDirectory)+1 && filepath.IsAbs(r.Directory)
-	case fileDeclined, fileFailed, fileExpired, fileCanceled:
-		return r.Directory == ""
 	}
-	return false
+	return terminalFileState(r.State) && r.Directory == ""
 }
 
 func (h *receivedHistory) record(job FileTransferJob) {

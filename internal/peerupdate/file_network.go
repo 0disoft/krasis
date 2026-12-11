@@ -47,6 +47,10 @@ type fileReceipt struct {
 	Offset *int64 `json:"offset,omitempty"`
 }
 
+func fileReceiptStateAllowed(state string, resumable bool) bool {
+	return (state == fileAccepted || terminalFileState(state)) && (resumable || state != fileCanceled)
+}
+
 type fileFrame struct {
 	Offer        *FileOffer        `json:"offer,omitempty"`
 	Receipt      *fileReceipt      `json:"receipt,omitempty"`
@@ -84,13 +88,7 @@ func readFileFrameWire(body io.Reader, resumable, batch bool) (fileFrame, error)
 			(receipt.Offset != nil && (*receipt.Offset < 0 || *receipt.Offset > MaxDeviceFileBytes)) {
 			return fileFrame{}, ErrDenied
 		}
-		switch receipt.State {
-		case fileAccepted, fileDone, fileDeclined, fileFailed, fileExpired:
-		case fileCanceled:
-			if !resumable {
-				return fileFrame{}, ErrDenied
-			}
-		default:
+		if !fileReceiptStateAllowed(receipt.State, resumable) {
 			return fileFrame{}, ErrDenied
 		}
 	}
@@ -149,8 +147,10 @@ func (f *deviceFiles) updateFromPeerWire(peer string, received fileFrame, resuma
 				j.offset = j.Bytes
 				f.finishOutgoing(j, fileDone)
 			}
-		case fileDeclined, fileFailed, fileExpired, fileCanceled:
-			f.finishOutgoing(j, r.State)
+		default:
+			if terminalFileState(r.State) {
+				f.finishOutgoing(j, r.State)
+			}
 		}
 	}
 	if batch {
@@ -264,8 +264,8 @@ func (f *deviceFiles) fileFrameWire(peer string, resumable, batch bool, offeredI
 			} else if j.State == fileAccepted {
 				result.Receipt = &fileReceipt{ID: j.ID, State: j.State}
 			}
-		case fileDone, fileDeclined, fileFailed, fileExpired, fileCanceled:
-			if resumable || j.State != fileCanceled {
+		default:
+			if fileReceiptStateAllowed(j.State, resumable) {
 				result.Receipt = &fileReceipt{ID: j.ID, State: j.State}
 			}
 		}

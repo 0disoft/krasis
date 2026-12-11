@@ -103,9 +103,10 @@ func (q fileQueue) valid() bool {
 			default:
 				return false
 			}
-		case fileDone, fileDeclined, fileExpired, fileCanceled:
 		default:
-			return false
+			if !terminalFileState(item.State) {
+				return false
+			}
 		}
 	}
 	return true
