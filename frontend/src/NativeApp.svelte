@@ -43,6 +43,8 @@
   let snapshot = $state({state:'UNKNOWN', peerAlias:'', peers:[], code:'preparing', inputSetup:'UNKNOWN'});
   let selected = $state('');
   let busy = $state(false);
+  let linuxRecovering = $state(false);
+  let linuxRecoveryError = $state('');
   let windowRuntime = $state.raw();
   let windowVersion = $state('');
   let windowMaximised = $state(false);
@@ -481,12 +483,19 @@
     const peer = selectedPeer;
     await workspaceOperation(async () => {
       if (disposed) return;
+      const linuxRecovery = linux && action === 'restart';
+      if (linuxRecovery) {
+        linuxRecovering = true;
+        linuxRecoveryError = '';
+      }
       try {
         const value = await (action === 'input' ? bridge.inputRefresh() : action === 'connect' ? bridge.connect(peer) : action === 'disconnect' ? bridge.disconnect() : action === 'restart' ? bridge.restart() : action === 'recheck' ? bridge.refreshNow() : bridge.refresh());
         if (disposed) return;
         applyWorkspaceSnapshot(value, action);
       } catch {
         if (!disposed) workspaceUnavailable();
+      } finally {
+        if (!disposed && linuxRecovery) linuxRecovering = false;
       }
     }, background);
   }
@@ -501,7 +510,10 @@
     snapshot = value;
     selected = workspacePeerSelection(value, selected);
     applyProfileInput(value);
-    error = ['ok', 'desktop_recovery_waiting'].includes(value.code) || value.code.startsWith('input_refresh_') ? '' : value.code;
+    if (linux && action === 'restart' && value.code !== 'ok') linuxRecoveryError = value.code;
+    else if (value.state !== 'FAULTED' && value.state !== 'UNKNOWN') linuxRecoveryError = '';
+    const code = linux && value.code === 'recovery_required' ? 'linux_recovery_required' : value.code;
+    error = ['ok', 'desktop_recovery_waiting'].includes(code) || code.startsWith('input_refresh_') ? '' : code;
     if (action === 'input' && (value.code === value.inputRefreshCode || value.code === value.reconnectCode)) error = '';
   }
   async function refreshInput() {
@@ -702,8 +714,10 @@
     {/if}
     </div>
   </section>
-    {#if error}
-      <p class="fault-banner" role="alert">{t(error)}</p>
+    {#if linuxRecovering}
+      <p class="placement-hint" role="status">{t('linux_recovering')}</p>
+    {:else if linuxRecoveryError || error}
+      <p class="fault-banner" role="alert">{t(linuxRecoveryError || error)}</p>
     {/if}
 	{#if snapshot.resumeState === 'FAILED'}<p class="release-notice" role="status">{t('resume_save_failed')}</p>{/if}
     {#if !linux && maintenanceNotice}<p class="release-notice" role="status">{maintenanceNotice}</p>{/if}

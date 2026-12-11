@@ -4,6 +4,7 @@ package workspacehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -67,10 +68,34 @@ func (s *WorkspaceService) withPackageProgress(v productpanel.BridgeSnapshot) pr
 
 func (s *WorkspaceService) RefreshNow() productpanel.BridgeSnapshot { return s.Refresh() }
 func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
-	if err := launcher.EnsureAgent(s.ctx, s.base, s.self); err != nil {
-		return s.Refresh()
-	}
-	return s.Refresh()
+	return s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
+		ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+		defer cancel()
+		client, err := localapi.OpenClient(s.control)
+		var code string
+		if errors.Is(err, localapi.ErrUnavailable) {
+			if err := launcher.EnsureAgent(ctx, s.base, s.self); err != nil {
+				code = "linux_recovery_failed"
+			}
+		} else if err != nil {
+			code = "linux_recovery_failed"
+		} else {
+			code = recoverLinuxAgent(ctx, client, func(ctx context.Context, retiring string) error {
+				if retiring == "" {
+					return launcher.EnsureAgent(ctx, s.base, s.self)
+				}
+				return launcher.EnsureAgentAfterUpgrade(ctx, s.base, s.self, retiring)
+			})
+		}
+		value := s.Refresh()
+		if code == "" && value.State == "FAULTED" {
+			code = "linux_recovery_failed"
+		}
+		if code != "" {
+			value.Code = code
+		}
+		return value
+	})
 }
 func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot {
 	v := s.packageResume.Explicit(func() productpanel.BridgeSnapshot {

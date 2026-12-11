@@ -19,6 +19,8 @@ For Ubuntu on the left and Windows on the right, move the Ubuntu pointer across 
 
 Ubuntu may show separate prompts for input capture, remote keyboard and pointer access, and clipboard sharing. None of these approvals re-pairs the device. Declining incoming control does not cancel an independently approved outgoing input session. If an input approval times out, use **Request permission again** for the existing device. No agent restart is needed. A brief network reconnect can reuse an active portal session. Changing the display layout or revoking permission ends the affected session. New handoffs are disabled in the screen corners, but an already forwarded pointer can return across the boundary.
 
+If the workspace shows **Recovery needed**, choose **Recover agent** and wait for the workspace to return to its idle state. Choose the same paired device and connect again.
+
 ## Share the clipboard
 
 Enable clipboard sharing for the paired device on both computers, then approve the separate clipboard request on Ubuntu. Newly copied text and images can be shared. Existing clipboard content is not sent simply because sharing was enabled. Linux desktop builds do not share files or folders through the clipboard.

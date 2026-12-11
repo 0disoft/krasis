@@ -491,6 +491,9 @@ export const nativeCatalogs = {
 	maintenance_done:'완료', maintenance_cancelled:'취소됨', maintenance_pending:'결과 확인 필요', maintenance_failed:'실패', maintenance_busy:'보류됨',
 	maintenance_requested:'요청 처리됨', maintenance_not_attempted:'시도하지 않음', maintenance_unknown:'확인 필요', maintenance_peer_changed:'기기 다시 선택 필요',
     recovery_required:'입력 제어가 중단되었습니다. 진단을 자동 저장하고, 이전 연결은 최대 3회 복구합니다.',
+    linux_recovery_required:'입력 제어가 중단되었습니다. 에이전트를 복구한 뒤 등록된 기기에 다시 연결하세요.',
+    linux_recovering:'에이전트를 복구하고 있습니다.',
+    linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
     device_files: "File transfer",
@@ -984,6 +987,9 @@ export const nativeCatalogs = {
 	maintenance_done:'completed', maintenance_cancelled:'canceled', maintenance_pending:'result needs verification', maintenance_failed:'failed', maintenance_busy:'deferred',
 	maintenance_requested:'request processed', maintenance_not_attempted:'not attempted', maintenance_unknown:'needs verification', maintenance_peer_changed:'select the device again',
     recovery_required:'Input control stopped. Diagnostics are saved automatically; a previous connection gets up to three recovery attempts.',
+    linux_recovery_required:'Input control stopped. Recover the agent, then reconnect to your paired device.',
+    linux_recovering:'Recovering the agent.',
+    linux_recovery_failed:'Could not recover the agent. Try again shortly or check diagnostics.',
   },
 };
 export function nativeText(locale, key) { return nativeCatalogs[locale]?.[key] ?? nativeCatalogs.en[key] ?? nativeCatalogs.en.unavailable; }
