@@ -51,15 +51,26 @@ func BenchmarkPrepareIncomingDIB(b *testing.B) {
 	for _, size := range []struct {
 		name          string
 		width, height int
-	}{{"1080p", 1920, 1080}, {"2160p", 3840, 2160}} {
+		header        int
+	}{
+		{"1080p", 1920, 1080, 40},
+		{"2160p", 3840, 2160, 40},
+		{"2160p-V5-bitfields", 3840, 2160, 124},
+	} {
 		b.Run(size.name, func(b *testing.B) {
-			const header = 40
+			header := size.header
 			data := make([]byte, header+size.width*size.height*4)
-			binary.LittleEndian.PutUint32(data, header)
+			binary.LittleEndian.PutUint32(data, uint32(header))
 			binary.LittleEndian.PutUint32(data[4:], uint32(size.width))
 			binary.LittleEndian.PutUint32(data[8:], uint32(size.height))
 			binary.LittleEndian.PutUint16(data[12:], 1)
 			binary.LittleEndian.PutUint16(data[14:], 32)
+			if header == 124 {
+				binary.LittleEndian.PutUint32(data[16:], 3)
+				binary.LittleEndian.PutUint32(data[40:], 0x00ff0000)
+				binary.LittleEndian.PutUint32(data[44:], 0x0000ff00)
+				binary.LittleEndian.PutUint32(data[48:], 0x000000ff)
+			}
 			v := peerupdate.ClipboardValue{ID: testReceipt, Format: "dib", Data: data}
 			ctx := b.Context()
 			b.ReportAllocs()

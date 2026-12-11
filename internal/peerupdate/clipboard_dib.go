@@ -123,5 +123,8 @@ func (c dibChannel) byte(pixel uint32) byte {
 		return 255 // An absent alpha mask means opaque pixels.
 	}
 	sample := uint64((pixel & c.mask) >> c.shift)
+	if c.limit == 255 {
+		return byte(sample) // An eight-bit channel already spans the output range.
+	}
 	return byte((sample*255 + c.limit/2) / c.limit)
 }

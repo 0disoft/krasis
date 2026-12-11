@@ -31,6 +31,11 @@ func TestDecodeClipboardDIBPixels(t *testing.T) {
 		binary.LittleEndian.PutUint32(fields[40+i*4:], mask)
 	}
 	fields = binary.LittleEndian.AppendUint32(fields, 0x80000000|1023<<20|512<<10|3)
+	eightBitFields := dibHeader(124, 1, -1, 32, 3)
+	for i, mask := range []uint32{0x000000ff, 0x00ff0000, 0x0000ff00, 0xff000000} {
+		binary.LittleEndian.PutUint32(eightBitFields[40+i*4:], mask)
+	}
+	eightBitFields = append(eightBitFields, 17, 83, 129, 211)
 	for _, tc := range []struct {
 		name string
 		data []byte
@@ -40,6 +45,7 @@ func TestDecodeClipboardDIBPixels(t *testing.T) {
 		{"topDown32IgnoresReservedByte", reserved, []color.NRGBA{{R: 40, G: 50, B: 60, A: 255}, {R: 10, G: 20, B: 30, A: 255}}},
 		{"bottomUp32FlipsWithoutASecondFrame", upsideDown, []color.NRGBA{{R: 40, G: 50, B: 60, A: 255}, {R: 10, G: 20, B: 30, A: 255}}},
 		{"bitfieldsScaleAndPreserveAlpha", fields, []color.NRGBA{{R: 1, G: 128, B: 255, A: 170}}},
+		{"eightBitBitfieldsPreserveOrderAndAlpha", eightBitFields, []color.NRGBA{{R: 17, G: 129, B: 83, A: 211}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			copyOfDIB := bytes.Clone(tc.data)
