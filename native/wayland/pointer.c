@@ -99,7 +99,10 @@ static void capture_key(guint key, gboolean pressed) {
     if (!granted)
         return;
 
-    if (pressed || key == repeat_key)
+    // Shift and Ctrl change the meaning of a held arrow without ending its repeat.
+    const gboolean caret_modifier = key == KEY_LEFTSHIFT || key == KEY_RIGHTSHIFT ||
+        key == KEY_LEFTCTRL || key == KEY_RIGHTCTRL;
+    if (key == repeat_key || (pressed && !caret_modifier))
         stop_key_repeat();
     printf("key %u %d\n", key, pressed);
 
