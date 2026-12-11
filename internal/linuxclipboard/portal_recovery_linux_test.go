@@ -1,8 +1,11 @@
 package linuxclipboard
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -25,6 +28,15 @@ type clipboardRecoveryPeer struct {
 	synced      chan int32
 	sent        chan string
 	received    chan peerupdate.ClipboardValue
+	applied     chan clipboardRecoveryAck
+	reports     atomic.Int32
+	mu          sync.Mutex
+	pending     peerupdate.ClipboardValue
+}
+
+type clipboardRecoveryAck struct {
+	id         string
+	generation int32
 }
 
 func (p *clipboardRecoveryPeer) Update(context.Context, localapi.UpdateRequest) (localapi.UpdateResult, error) {
@@ -32,10 +44,17 @@ func (p *clipboardRecoveryPeer) Update(context.Context, localapi.UpdateRequest) 
 }
 
 func (p *clipboardRecoveryPeer) Clipboard(ctx context.Context, r localapi.ClipboardRequest) (localapi.ClipboardResult, error) {
-	if r.Peer != p.fingerprint || r.Action != "SYNC" {
+	if r.Peer != p.fingerprint {
 		return localapi.ClipboardResult{}, errors.New("clipboard recovery changed the selected peer")
 	}
 	result := localapi.ClipboardResult{Code: "ok"}
+	if r.Action == "REPORT" {
+		p.reports.Add(1)
+		return result, nil
+	}
+	if r.Action != "SYNC" {
+		return localapi.ClipboardResult{}, errors.New("unexpected clipboard action")
+	}
 	if r.Text != nil {
 		select {
 		case p.sent <- *r.Text:
@@ -47,10 +66,22 @@ func (p *clipboardRecoveryPeer) Clipboard(ctx context.Context, r localapi.Clipbo
 	case p.synced <- p.generation.Load():
 	default:
 	}
-	select {
-	case result.Value = <-p.received:
-	default:
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.pending.ID == "" {
+		select {
+		case p.pending = <-p.received:
+		default:
+		}
 	}
+	if r.Ack != "" {
+		if r.Ack != p.pending.ID {
+			return localapi.ClipboardResult{}, errors.New("unexpected clipboard receipt")
+		}
+		p.pending = peerupdate.ClipboardValue{}
+		p.applied <- clipboardRecoveryAck{id: r.Ack, generation: p.generation.Load()}
+	}
+	result.Value = p.pending
 	return result, nil
 }
 
@@ -66,15 +97,32 @@ func receiveRecoveryEvent[T any](t *testing.T, ctx context.Context, events <-cha
 	}
 }
 
+const (
+	clipboardClosedSignal = "Closed signal"
+	clipboardLostOnRead   = "Invalid session on SelectionRead"
+	clipboardLostOnApply  = "Invalid session on SetSelection"
+)
+
 func TestWaylandRecoversClipboardForSamePeerAfterSessionLoss(t *testing.T) {
-	t.Run("Closed signal", func(t *testing.T) { testWaylandClipboardRecovery(t, true) })
-	t.Run("Invalid session reply", func(t *testing.T) { testWaylandClipboardRecovery(t, false) })
+	for _, loss := range []string{clipboardClosedSignal, clipboardLostOnRead, clipboardLostOnApply} {
+		t.Run(loss, func(t *testing.T) { testWaylandClipboardRecovery(t, loss) })
+	}
 }
 
-func testWaylandClipboardRecovery(t *testing.T, signalClosed bool) {
+func testWaylandClipboardRecovery(t *testing.T, loss string) {
 	t.Helper()
 	const ubuntuText = "Ubuntu after recovery"
-	const windowsText = "Windows after recovery"
+	incoming := peerupdate.ClipboardValue{ID: testReceipt, Text: "Windows after recovery"}
+	incomingMIME := textMime
+	wantPaste := []byte(incoming.Text)
+	if loss == clipboardLostOnApply {
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 1))); err != nil {
+			t.Fatal(err)
+		}
+		incoming.Text, incoming.Format, incoming.Data = "", "png", encoded.Bytes()
+		incomingMIME, wantPaste = pngMIME, incoming.Data
+	}
 	localRead, localWrite, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -116,13 +164,20 @@ func testWaylandClipboardRecovery(t *testing.T, signalClosed bool) {
 		},
 	}
 	f.onSetSelection = func() *dbus.Error {
-		if err := f.ownerChange(true, textMime); err != nil {
+		if loss == clipboardLostOnApply && generation.Load() == 1 {
+			return dbus.NewError("org.freedesktop.DBus.Error.AccessDenied", []any{"Invalid session"})
+		}
+		if err := f.ownerChange(true, incomingMIME); err != nil {
 			return dbus.MakeFailedError(err)
 		}
-		claimed <- struct{}{}
-		return nil
+		select {
+		case claimed <- struct{}{}:
+			return nil
+		default:
+			return dbus.NewError("org.test.UnexpectedSetSelection", nil)
+		}
 	}
-	if !signalClosed {
+	if loss == clipboardLostOnRead {
 		f.onSelectionRead = func() *dbus.Error {
 			if generation.Load() == 1 {
 				return dbus.NewError("org.freedesktop.DBus.Error.AccessDenied", []any{"Invalid session"})
@@ -139,6 +194,7 @@ func testWaylandClipboardRecovery(t *testing.T, signalClosed bool) {
 		synced:      make(chan int32, 1),
 		sent:        make(chan string, 1),
 		received:    make(chan peerupdate.ClipboardValue, 1),
+		applied:     make(chan clipboardRecoveryAck, 1),
 	}
 	access, err := peerupdate.Open(root, localapi.AgentGeneration)
 	if err != nil {
@@ -161,7 +217,12 @@ func testWaylandClipboardRecovery(t *testing.T, signalClosed bool) {
 	failures := make(chan error, 3)
 	go func() {
 		defer close(done)
-		RunWayland(ctx, control, root, access, func(err error) { failures <- err })
+		RunWayland(ctx, control, root, access, func(err error) {
+			select {
+			case failures <- err:
+			case <-ctx.Done():
+			}
+		})
 	}()
 	defer func() {
 		stop()
@@ -179,12 +240,19 @@ func testWaylandClipboardRecovery(t *testing.T, signalClosed bool) {
 	if got := receiveRecoveryEvent(t, ctx, selected); got != "" {
 		t.Fatal("initial session unexpectedly restored an approval")
 	}
-	if signalClosed {
+	switch loss {
+	case clipboardClosedSignal:
 		if err := f.conn.Emit(fixtureSession, "org.freedesktop.portal.Session.Closed", options{}); err != nil {
 			t.Fatal(err)
 		}
-	} else if err := f.ownerChange(false, textMime); err != nil {
-		t.Fatal(err)
+	case clipboardLostOnRead:
+		if err := f.ownerChange(false, textMime); err != nil {
+			t.Fatal(err)
+		}
+	case clipboardLostOnApply:
+		// Queue once before the failure. The resident must see an ACK
+		// before it can retire this delivery.
+		peer.received <- incoming
 	}
 	if err := receiveRecoveryEvent(t, ctx, failures); !errors.Is(err, errPortalSessionLost) {
 		t.Fatal(err)
@@ -198,23 +266,39 @@ func testWaylandClipboardRecovery(t *testing.T, signalClosed bool) {
 		t.Fatal("replacement session did not reuse the prior portal grant")
 	}
 
-	if err := f.ownerChange(false, textMime); err != nil {
-		t.Fatal(err)
+	assertLocalCopy := func() {
+		t.Helper()
+		if err := f.ownerChange(false, textMime); err != nil {
+			t.Fatal(err)
+		}
+		if got := receiveRecoveryEvent(t, ctx, peer.sent); got != ubuntuText {
+			t.Fatalf("first local copy got %q", got)
+		}
 	}
-	if got := receiveRecoveryEvent(t, ctx, peer.sent); got != ubuntuText {
-		t.Fatalf("first local copy got %q", got)
+	if loss != clipboardLostOnApply {
+		assertLocalCopy()
+		peer.received <- incoming
 	}
-	peer.received <- peerupdate.ClipboardValue{ID: strings.Repeat("b", 32), Text: windowsText}
 	receiveRecoveryEvent(t, ctx, claimed)
-	if err := f.conn.Emit(portalPath, clip+"SelectionTransfer", fixtureSession, textMime, uint32(1)); err != nil {
+	if err := f.conn.Emit(portalPath, clip+"SelectionTransfer", fixtureSession, incomingMIME, uint32(1)); err != nil {
 		t.Fatal(err)
 	}
 	if !waitPortalWriteDone(t, ctx, f) {
 		t.Fatal("first paste of the peer's text failed")
 	}
 	pasteWrite.Close()
-	if got, err := io.ReadAll(pasteRead); err != nil || string(got) != windowsText {
-		t.Fatalf("first paste got %q: %v", got, err)
+	if got, err := io.ReadAll(pasteRead); err != nil || !bytes.Equal(got, wantPaste) {
+		t.Fatalf("first paste got %d bytes, want %d: %v", len(got), len(wantPaste), err)
+	}
+	wantAck := clipboardRecoveryAck{id: incoming.ID, generation: 2}
+	if got := receiveRecoveryEvent(t, ctx, peer.applied); got != wantAck {
+		t.Fatalf("application receipt = %+v, want %+v", got, wantAck)
+	}
+	if got := peer.reports.Load(); got != 0 {
+		t.Fatalf("recoverable session loss produced %d application failure reports", got)
+	}
+	if loss == clipboardLostOnApply {
+		assertLocalCopy()
 	}
 	if got := generation.Load(); got != 2 {
 		t.Fatalf("clipboard recovered with %d sessions", got)
