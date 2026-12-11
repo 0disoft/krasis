@@ -66,7 +66,13 @@ func receiveRecoveryEvent[T any](t *testing.T, ctx context.Context, events <-cha
 	}
 }
 
-func TestWaylandRecoversClipboardForSamePeerAfterSessionCloses(t *testing.T) {
+func TestWaylandRecoversClipboardForSamePeerAfterSessionLoss(t *testing.T) {
+	t.Run("Closed signal", func(t *testing.T) { testWaylandClipboardRecovery(t, true) })
+	t.Run("Invalid session reply", func(t *testing.T) { testWaylandClipboardRecovery(t, false) })
+}
+
+func testWaylandClipboardRecovery(t *testing.T, signalClosed bool) {
+	t.Helper()
 	const ubuntuText = "Ubuntu after recovery"
 	const windowsText = "Windows after recovery"
 	localRead, localWrite, err := os.Pipe()
@@ -115,6 +121,14 @@ func TestWaylandRecoversClipboardForSamePeerAfterSessionCloses(t *testing.T) {
 		}
 		claimed <- struct{}{}
 		return nil
+	}
+	if !signalClosed {
+		f.onSelectionRead = func() *dbus.Error {
+			if generation.Load() == 1 {
+				return dbus.NewError("org.freedesktop.DBus.Error.AccessDenied", []any{"Invalid session"})
+			}
+			return nil
+		}
 	}
 	ctx := newPortalFixture(t, 2, f)
 	ctx, stop := context.WithCancel(ctx)
@@ -165,7 +179,11 @@ func TestWaylandRecoversClipboardForSamePeerAfterSessionCloses(t *testing.T) {
 	if got := receiveRecoveryEvent(t, ctx, selected); got != "" {
 		t.Fatal("initial session unexpectedly restored an approval")
 	}
-	if err := f.conn.Emit(fixtureSession, "org.freedesktop.portal.Session.Closed", options{}); err != nil {
+	if signalClosed {
+		if err := f.conn.Emit(fixtureSession, "org.freedesktop.portal.Session.Closed", options{}); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := f.ownerChange(false, textMime); err != nil {
 		t.Fatal(err)
 	}
 	if err := receiveRecoveryEvent(t, ctx, failures); !errors.Is(err, errPortalSessionLost) {

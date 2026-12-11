@@ -15,12 +15,13 @@ import (
 )
 
 var (
-	errXClosed        = errors.New("X11 clipboard connection closed")
-	ErrAlreadyRunning = errors.New("an X11 clipboard bridge already owns this display")
-	ErrWayland        = errors.New("clipboard bridge requires an X11 session; native Wayland is unsupported")
-	ErrUnsupported    = errors.New("unsupported X11 clipboard format (text and PNG only)")
-	ErrTooLarge       = errors.New("X11 clipboard exceeds format limit")
-	ErrChanged        = errors.New("X11 clipboard changed during exchange")
+	errXClosed           = errors.New("X11 clipboard connection closed")
+	errPortalSessionLost = errors.New("clipboard portal session lost")
+	ErrAlreadyRunning    = errors.New("an X11 clipboard bridge already owns this display")
+	ErrWayland           = errors.New("clipboard bridge requires an X11 session; native Wayland is unsupported")
+	ErrUnsupported       = errors.New("unsupported X11 clipboard format (text and PNG only)")
+	ErrTooLarge          = errors.New("X11 clipboard exceeds format limit")
+	ErrChanged           = errors.New("X11 clipboard changed during exchange")
 )
 
 // Options configures Run. Run never enables clipboard sharing itself. OnError
@@ -202,7 +203,7 @@ func (p *pump) stepForPeer(ctx context.Context, client api, native clipboard, ex
 			return ackErr
 		}
 	}
-	if errors.Is(err, ErrChanged) {
+	if errors.Is(err, ErrChanged) || errors.Is(err, errPortalSessionLost) {
 		return err
 	}
 	p.failedID = result.Value.ID

@@ -23,6 +23,7 @@ type portalFixture struct {
 	files              map[string]dbus.UnixFD
 	onSelect           func(options) *dbus.Error
 	onClipboardRequest func() *dbus.Error
+	onSelectionRead    func() *dbus.Error
 	onRequest          func(options)
 	startResult        func() (uint32, options)
 	onSetSelection     func() *dbus.Error
@@ -79,6 +80,11 @@ func (f *portalFixture) RequestClipboard(path dbus.ObjectPath, opts options) *db
 	return nil
 }
 func (f *portalFixture) SelectionRead(path dbus.ObjectPath, mime string) (dbus.UnixFD, *dbus.Error) {
+	if f.onSelectionRead != nil {
+		if err := f.onSelectionRead(); err != nil {
+			return -1, err
+		}
+	}
 	fd, ok := f.files[mime]
 	if !ok {
 		return -1, dbus.NewError("org.test.Invalid", nil)

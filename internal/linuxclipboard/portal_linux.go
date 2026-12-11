@@ -33,7 +33,6 @@ const clip = "org.freedesktop.portal.Clipboard."
 type options = map[string]dbus.Variant
 
 var (
-	errPortalSessionLost         = errors.New("clipboard portal session lost")
 	errClipboardApprovalExpired  = errors.New("clipboard permission timed out; desktop may not support clipboard-only approval")
 	errClipboardApprovalRequired = errors.New("clipboard permission was cancelled, denied, or not available")
 )
@@ -158,6 +157,9 @@ func servePortal(ctx context.Context, dir, root, peer string, report func(error)
 			cancel()
 			if errors.Is(err, errPeerChanged) {
 				return nil
+			}
+			if errors.Is(err, errPortalSessionLost) {
+				return err
 			}
 		}
 		select {
@@ -485,10 +487,24 @@ func portalFormat(formats []string) string {
 	}
 	return ""
 }
+
+// An active clipboard session can disappear before its Closed signal arrives.
+func clipboardSessionCallError(method string, err error) error {
+	if portalTransportError(err) {
+		return fmt.Errorf("%w: %s transport interrupted", errPortalSessionLost, method)
+	}
+	if dbusErr, ok := errors.AsType[dbus.Error](err); ok &&
+		dbusErr.Name == "org.freedesktop.DBus.Error.AccessDenied" &&
+		len(dbusErr.Body) == 1 && dbusErr.Body[0] == "Invalid session" {
+		return fmt.Errorf("%w: %s rejected the session", errPortalSessionLost, method)
+	}
+	return err
+}
+
 func (p *portalClipboard) pipe(ctx context.Context, method string, arg any) (*os.File, error) {
 	var fd dbus.UnixFD
 	if err := p.obj.CallWithContext(ctx, clip+method, 0, p.session, arg).Store(&fd); err != nil {
-		return nil, err
+		return nil, clipboardSessionCallError(method, err)
 	}
 	if err := unix.SetNonblock(int(fd), true); err != nil {
 		unix.Close(int(fd))
@@ -562,7 +578,7 @@ func (p *portalClipboard) write(ctx context.Context, revision uint64, v peerupda
 		formats = []string{"image/png"}
 	}
 	if err := p.obj.CallWithContext(ctx, clip+"SetSelection", 0, p.session, options{"mime_types": dbus.MakeVariant(formats)}).Err; err != nil {
-		return observation{}, err
+		return observation{}, clipboardSessionCallError("SetSelection", err)
 	}
 	// Owner changes queued during SetSelection are consumed only after
 	// we release the mutex. Until the portal confirms our ownership, an
@@ -577,12 +593,20 @@ func (p *portalClipboard) transfer(mime string, serial uint32, v peerupdate.Clip
 	ctx, cancel := context.WithTimeout(p.ctx, 12*time.Second)
 	defer cancel()
 	success := false
-	defer func() { p.obj.CallWithContext(ctx, clip+"SelectionWriteDone", 0, p.session, serial, success) }()
+	defer func() {
+		err := p.obj.CallWithContext(ctx, clip+"SelectionWriteDone", 0, p.session, serial, success).Err
+		if errors.Is(clipboardSessionCallError("SelectionWriteDone", err), errPortalSessionLost) {
+			p.cancel()
+		}
+	}()
 	if v.ID == "" || (v.Format == "png" && mime != "image/png") || (v.Format == "" && !slices.Contains([]string{textMime, "text/plain", "UTF8_STRING"}, mime)) {
 		return
 	}
 	f, err := p.pipe(ctx, "SelectionWrite", serial)
 	if err != nil {
+		if errors.Is(err, errPortalSessionLost) {
+			p.cancel()
+		}
 		return
 	}
 	stop := context.AfterFunc(ctx, func() { f.Close() })
