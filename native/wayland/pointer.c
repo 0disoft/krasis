@@ -26,7 +26,8 @@ static struct {
     gboolean (*start_finish)(XdpInputCaptureSession *, GAsyncResult *, GError **);
 } capture_v2;
 static const XdpInputCapability capture_devices = XDP_INPUT_CAPABILITY_POINTER | XDP_INPUT_CAPABILITY_KEYBOARD;
-static char *token_path;
+static int token_directory = -1;
+static const char token_name[] = "wayland-capture.restore";
 static XdpInputCaptureSession *session;
 static struct ei *receiver;
 static guint width, height, activation;
@@ -477,7 +478,11 @@ static void capture_v1_ready(GObject *source, GAsyncResult *result, gpointer unu
 static void capture_v2_started(GObject *source, GAsyncResult *result, gpointer unused) {
     if (!capture_v2.start_finish(session, result, NULL))
         fail("input capture permission denied or unavailable");
-    save_restore_token(token_path, capture_v2.get_token(session));
+    save_restore_token(token_directory, token_name, capture_v2.get_token(session));
+    if (token_directory >= 0) {
+        close(token_directory);
+        token_directory = -1;
+    }
     session_ready();
 }
 
@@ -485,8 +490,8 @@ static void capture_v2_created(GObject *source, GAsyncResult *result, gpointer u
     session = capture_v2.create_finish(XDP_PORTAL(source), result, NULL);
     if (!session)
         fail("cannot create input capture session");
-    g_autofree char *previous = load_restore_token(token_path);
-    if (token_path)
+    g_autofree char *previous = load_restore_token(token_directory, token_name);
+    if (token_directory >= 0)
         capture_v2.set_persistence(session, 2); // persist until revoked in the portal
     if (previous)
         capture_v2.set_token(session, previous);
@@ -559,7 +564,7 @@ int main(int argc, char **argv) {
     XdpPortal *portal = xdp_portal_new();
     report_permission = g_strcmp0(g_getenv("KRASIS_WAYLAND_REPORT_PERMISSION"), "1") == 0;
     if (supports_capture_v2(portal)) {
-        token_path = restore_path("wayland-capture.restore");
+        token_directory = open_restore_directory();
         capture_v2.create(portal, NULL, capture_v2_created, NULL);
     } else {
         if (report_permission)

@@ -13,7 +13,8 @@
 #include "monitor-region.h"
 
 static XdpSession *session;
-static char *token_path;
+static int token_directory = -1;
+static const char token_name[] = "wayland-receiver.restore";
 static struct ei *sender;
 static struct ei_device *pointer, *buttons, *scroll, *keyboard;
 static unsigned width, height;
@@ -182,7 +183,11 @@ static void started(GObject *source, GAsyncResult *result, gpointer data) {
          (XDP_DEVICE_POINTER | XDP_DEVICE_KEYBOARD))
         failed("keyboard and pointer permission not granted");
     g_autofree char *token = xdp_session_get_restore_token(session);
-    save_restore_token(token_path, token);
+    save_restore_token(token_directory, token_name, token);
+    if (token_directory >= 0) {
+        close(token_directory);
+        token_directory = -1;
+    }
     int fd = xdp_session_connect_to_eis(session, &error);
     sender = ei_new_sender(NULL);
     if (fd < 0 || !sender || ei_setup_backend_fd(sender, fd) != 0)
@@ -227,11 +232,11 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     g_io_add_watch(g_io_channel_unix_new(0), G_IO_IN | G_IO_ERR | G_IO_HUP, input, NULL);
     XdpPortal *portal = xdp_portal_new();
-    token_path = restore_path("wayland-receiver.restore");
-    g_autofree char *previous = load_restore_token(token_path);
+    token_directory = open_restore_directory();
+    g_autofree char *previous = load_restore_token(token_directory, token_name);
     xdp_portal_create_remote_desktop_session_full(portal, XDP_DEVICE_POINTER | XDP_DEVICE_KEYBOARD,
         XDP_OUTPUT_NONE, XDP_REMOTE_DESKTOP_FLAG_NONE, XDP_CURSOR_MODE_HIDDEN,
-        token_path ? XDP_PERSIST_MODE_PERSISTENT : XDP_PERSIST_MODE_NONE, previous, NULL, created, NULL);
+        token_directory >= 0 ? XDP_PERSIST_MODE_PERSISTENT : XDP_PERSIST_MODE_NONE, previous, NULL, created, NULL);
     g_main_loop_run(g_main_loop_new(NULL, FALSE));
     return 0;
 }
