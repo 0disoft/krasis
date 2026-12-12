@@ -3,6 +3,7 @@
   import { onMount, tick } from 'svelte';
   import { inputMaintenanceNotice, inputSetupNotice } from './input-maintenance-notice.js';
   import UpdateSettings from './UpdateSettings.svelte';
+  import PackageUpdate from './PackageUpdate.svelte';
   import AppSettings from './AppSettings.svelte';
   import { emptyAppSettings } from './app-settings-bridge.js';
   import DeviceFiles from './DeviceFiles.svelte';
@@ -827,7 +828,6 @@
       {:else if selectedPeer && layoutPeer === selected && layout.code === 'unconfigured'}<p>{t('unconfigured')}</p>{/if}
     </section>
 {#if !linux}    <section class="settings-section"><KeyboardPanel peer={selected} {locale} active={settingsOpen} /></section>{/if}
-{#if !linux}    <section class="settings-section"><h3>{t('app_settings')}</h3><AppSettings {locale} active={settingsOpen} onStatus={(code, state, preferences, readyGeneration) => { appSettingsCode = code; releaseState = state; releasePreferences = preferences; readyReleaseGeneration = readyGeneration; }} /></section>{/if}
     {#if linux && selectedPeer}
       <section class="settings-section">
         <h3>{t('inbound_control')}</h3>
@@ -838,6 +838,14 @@
         {#if inboundFailed}<p role="alert">{t('inbound_failed')}</p>{/if}
       </section>
     {/if}
+    <section class="settings-section">
+      <h3>{t('app_settings')}</h3>
+      {#if linux}
+        {#if settingsOpen}<PackageUpdate {locale} settings />{/if}
+      {:else}
+        <AppSettings {locale} active={settingsOpen} onStatus={(code, state, preferences, readyGeneration) => { appSettingsCode = code; releaseState = state; releasePreferences = preferences; readyReleaseGeneration = readyGeneration; }} />
+      {/if}
+    </section>
     <section class="settings-section"><label class="language-setting">{t('language')}<select bind:value={locale}><option value="ko">한국어</option><option value="en">English</option></select></label>{#if trayLocaleFailed}<p role="status">{t('tray_locale_failed')}</p>{/if}</section>
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => settingsDlg.close()}>{t('close')}</button></div>

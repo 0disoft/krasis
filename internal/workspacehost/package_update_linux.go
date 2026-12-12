@@ -47,6 +47,15 @@ func (s *WorkspaceService) PackageUpdateStatus() PackageUpdateSnapshot {
 
 // The renderer supplies neither package IDs nor the version, path or flags.
 func (s *WorkspaceService) StartPackageUpdate() PackageUpdateSnapshot {
+	return s.requestPackageUpdate(true)
+}
+
+// CheckPackageUpdate refreshes metadata only. It cannot request an input pause.
+func (s *WorkspaceService) CheckPackageUpdate() PackageUpdateSnapshot {
+	return s.requestPackageUpdate(false)
+}
+
+func (s *WorkspaceService) requestPackageUpdate(install bool) PackageUpdateSnapshot {
 	s.packages.mu.Lock()
 	defer s.packages.mu.Unlock()
 	if s.self != packagedWorkspace || runtime.GOARCH != "amd64" {
@@ -56,9 +65,11 @@ func (s *WorkspaceService) StartPackageUpdate() PackageUpdateSnapshot {
 	case "CHECKING", "INSTALLING", "RESTARTING", "WAITING_SAFE":
 		return s.packages.status
 	}
-	s.packages.failedRestart = nil
+	if install {
+		s.packages.failedRestart = nil
+	}
 	s.packages.status = PackageUpdateSnapshot{State: "CHECKING"}
-	go s.updatePackage()
+	go s.updatePackage(install)
 	return s.packages.status
 }
 
@@ -68,27 +79,36 @@ func (s *WorkspaceService) setPackageUpdate(state string, generation int) {
 	s.packages.mu.Unlock()
 }
 
-func (s *WorkspaceService) updatePackage() {
-	generation := 0
-	fail := func() { s.setPackageUpdate("FAILED", generation) }
+func (s *WorkspaceService) updatePackage(install bool) {
 	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Minute)
 	defer cancel()
+	bus, err := dbus.ConnectSystemBus()
+	if err != nil {
+		s.setPackageUpdate("FAILED", 0)
+		return
+	}
+	defer bus.Close()
+	s.runPackageUpdate(ctx, install, func(method string, interactive bool, args ...any) ([]packageEvent, error) {
+		if interactive {
+			return observedPackageKitTransaction(ctx, bus, method, true, s.packages.approval.Store, args...)
+		}
+		return packageKitTransaction(ctx, bus, method, false, args...)
+	})
+}
+
+func (s *WorkspaceService) runPackageUpdate(ctx context.Context, install bool, transaction func(string, bool, ...any) ([]packageEvent, error)) {
+	generation := 0
+	fail := func() { s.setPackageUpdate("FAILED", generation) }
 	running, err := os.Stat("/proc/self/exe")
 	if err != nil {
 		fail()
 		return
 	}
-	bus, err := dbus.ConnectSystemBus()
-	if err != nil {
+	if _, err = transaction("RefreshCache", true, true); err != nil {
 		fail()
 		return
 	}
-	defer bus.Close()
-	if _, err = observedPackageKitTransaction(ctx, bus, "RefreshCache", true, s.packages.approval.Store, true); err != nil {
-		fail()
-		return
-	}
-	packages, err := packageKitTransaction(ctx, bus, "GetUpdates", false, uint64(0))
+	packages, err := transaction("GetUpdates", false, uint64(0))
 	if err != nil {
 		fail()
 		return
@@ -98,14 +118,35 @@ func (s *WorkspaceService) updatePackage() {
 		fail()
 		return
 	}
+	if !install {
+		disk, err := os.Stat(s.self)
+		switch {
+		case err != nil:
+			fail()
+		case !os.SameFile(running, disk):
+			// A check must not clear the failed-restart fence or promise a retry.
+			s.packages.mu.Lock()
+			if s.packages.failedRestart != nil && os.SameFile(s.packages.failedRestart, disk) {
+				s.packages.status = PackageUpdateSnapshot{State: "FAILED"}
+			} else {
+				s.packages.status = PackageUpdateSnapshot{State: "WAITING_SAFE_RESTART"}
+			}
+			s.packages.mu.Unlock()
+		case id != "":
+			s.setPackageUpdate("AVAILABLE", generation)
+		default:
+			s.setPackageUpdate("CURRENT", 0)
+		}
+		return
+	}
 	if id != "" {
-		simulated, err := packageKitTransaction(ctx, bus, "UpdatePackages", false, pkOnlyTrusted|pkSimulate, []string{id})
+		simulated, err := transaction("UpdatePackages", false, pkOnlyTrusted|pkSimulate, []string{id})
 		if err != nil || !krasisOnlyUpgrade(simulated, id) {
 			fail()
 			return
 		}
 		s.setPackageUpdate("INSTALLING", generation)
-		if _, err = observedPackageKitTransaction(ctx, bus, "UpdatePackages", true, s.packages.approval.Store, pkOnlyTrusted, []string{id}); err != nil {
+		if _, err = transaction("UpdatePackages", true, pkOnlyTrusted, []string{id}); err != nil {
 			// A lost final reply is ambiguous. Read dpkg once without requesting
 			// another install. The binary replacement check below still applies.
 			verify, stop := context.WithTimeout(s.ctx, 3*time.Second)

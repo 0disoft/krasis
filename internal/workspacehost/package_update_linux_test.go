@@ -216,3 +216,65 @@ func TestPackageProgressKeepsScheduledReplacementVisible(t *testing.T) {
 		t.Fatalf("failed replacement = %+v", got)
 	}
 }
+
+func TestPackageCheckStopsBeforeInstallAndHandoff(t *testing.T) {
+	for _, tc := range []struct {
+		state               string
+		candidate, replaced bool
+		generation          int
+	}{
+		{"CURRENT", false, false, 0}, {"AVAILABLE", true, false, 999999}, {"WAITING_SAFE_RESTART", false, true, 0},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			s := &WorkspaceService{self: "/proc/self/exe"}
+			if tc.replaced {
+				s.self = t.TempDir()
+			}
+			var calls []string
+			s.runPackageUpdate(t.Context(), false, func(method string, interactive bool, args ...any) ([]packageEvent, error) {
+				calls = append(calls, method)
+				if method == "GetUpdates" && tc.candidate {
+					return []packageEvent{{ID: "krasis-workspace;0.9.4~preview.g999999-1;amd64;" + krasisAPTOrigin}}, nil
+				}
+				if method != "GetUpdates" && method != "RefreshCache" {
+					t.Fatalf("unexpected transaction %s", method)
+				}
+				return nil, nil
+			})
+			if strings.Join(calls, ",") != "RefreshCache,GetUpdates" || s.packages.status != (PackageUpdateSnapshot{State: tc.state, Generation: tc.generation}) || s.scheduledPackagePending.Load() {
+				t.Fatalf("calls=%v status=%+v", calls, s.packages.status)
+			}
+		})
+	}
+}
+
+func TestPackageCheckPreservesDeferredInstall(t *testing.T) {
+	s := &WorkspaceService{self: packagedWorkspace}
+	if s.PackageUpdateStatus().State == "UNAVAILABLE" {
+		return
+	}
+	for _, state := range []string{"CHECKING", "INSTALLING", "RESTARTING", "WAITING_SAFE"} {
+		s.packages.status = PackageUpdateSnapshot{State: state, Generation: 999999}
+		if got := s.CheckPackageUpdate(); got.State != state || got.Generation != 999999 {
+			t.Fatalf("replaced pending transaction: %+v", got)
+		}
+	}
+}
+
+func TestPackageCheckDoesNotRearmFailedRestart(t *testing.T) {
+	s := &WorkspaceService{self: t.TempDir()}
+	disk, err := os.Stat(s.self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.packages.recordRestartFailure(disk)
+	s.runPackageUpdate(t.Context(), false, func(method string, _ bool, _ ...any) ([]packageEvent, error) {
+		if method != "GetUpdates" && method != "RefreshCache" {
+			t.Fatalf("unexpected transaction %s", method)
+		}
+		return nil, nil
+	})
+	if s.packages.status.State != "FAILED" || s.packages.failedRestart != disk {
+		t.Fatalf("lost restart failure: %+v", s.packages.status)
+	}
+}

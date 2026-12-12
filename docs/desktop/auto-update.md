@@ -58,6 +58,8 @@ The publisher uses the environment's `KRASIS_RELEASE_PUBLIC_KEY` variable and `K
 
 ## Ubuntu APT
 
+On both Windows and Ubuntu, open **More → Settings → App → Check for updates**. On Ubuntu this refreshes APT metadata through PackageKit and reports the result without installing packages or requesting a disconnect. Ubuntu may request authorization to refresh its index. Select **Update now** to install an available version explicitly. Scheduled updates remain independent.
+
 On the signed Ubuntu amd64 preview, **Device updates → Update now** refreshes APT metadata through PackageKit and installs `krasis-workspace`. The installation simulation must affect only that package. Rebuilds of a generation use a new Debian package revision. System authentication belongs to Ubuntu. The normal Ubuntu scheduled update mechanism can also install the package.
 
 The amd64 package includes a Krasis-only systemd timer. It starts checking about two minutes after activation and then every 15 minutes, with up to 30 seconds of jitter. It uses a private APT index, the existing signed preview source and a single-package upgrade simulation. The timer leaves Ubuntu's other repositories and daily schedule alone. It skips checks when APT periodic updates or unattended upgrades are explicitly disabled.

@@ -19,6 +19,7 @@ const linux=${linux};
 const second='b'.repeat(64);
 const edges={[peer]:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',[second]:'TOP'};
 let pair={}, keys={}, monitors={};
+let packageStatus={state:'IDLE',generation:0};
 const files=[{id:'1',folder:'Photos/Room',name:'sample.png',bytes:1048576},{id:'2',folder:'Photos',name:'demo.bin',bytes:1073741824}];
 const batch={id:'review',peer,files,bytes:1074790400,state:'WAITING'};
 const transfers={queue:{items:[]},batch:params.has('folder')?batch:null};
@@ -71,6 +72,7 @@ export const Call={ByName:async(name,...args)=>{
  case 'DeviceFileOpenFolder':return {code:'ok'};
  case 'ClipboardShelfShare':return args[1]===clipboardPeer && args[0]==='e'.repeat(32)?'ok':'rejected';
  case 'AppSettings':return {schema:'krasis.app-settings/v1',code:'ok',startAtLogin:true,autoUpdate:true};
+ case 'CheckRelease':
  case 'ReleaseStatus':return {state:'CURRENT',generation:631};
  case 'RefreshNow':
  case 'Refresh':return snapshot();
@@ -92,7 +94,9 @@ export const Call={ByName:async(name,...args)=>{
    appGeneration:631,localGeneration:631,localBuild:build,peerGeneration:631,peerBuild:build,comparison:'SAME_BUILD',peerUpdateChannel:linux?'':'APT',
    localDesktop:{app:631,installed:631,candidate:632,channel:linux?'APT':'PREVIEW',phase:'WAITING_SAFE_APPLY'},hold:'INPUT',
    peerDesktop:{app:631,installed:631,candidate:631,channel:linux?'PREVIEW':'APT',phase:'CURRENT'}};
- case 'PackageUpdateStatus':return {state:'IDLE',generation:0};
+ case 'CheckPackageUpdate':return packageStatus={state:'AVAILABLE',generation:632};
+ case 'StartPackageUpdate':return packageStatus={state:'INSTALLING',generation:632};
+ case 'PackageUpdateStatus':return packageStatus;
  case 'UpdateTransfer':return {schema:'krasis.update-transfer/v1',peer,state:params.get('job')==='SENDING'?'SENDING':'AGENT_CHANGED',id:'d'.repeat(32),bytes:42,total:100,generation:36,build};
  default:throw Error('Visual fixture does not execute this operation');
  }
