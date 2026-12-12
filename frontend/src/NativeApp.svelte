@@ -717,7 +717,16 @@
     {#if linuxRecovering}
       <p class="placement-hint" role="status">{t('linux_recovering')}</p>
     {:else if linuxRecoveryError || error}
-      <p class="fault-banner" role="alert">{t(linuxRecoveryError || error)}</p>
+      {#if linux && error.startsWith('linux_recovery_attempt_')}
+        <p class="placement-hint" role="status">{t(error)}</p>
+      {:else}
+        <p class="fault-banner" role="alert">
+          {t(linuxRecoveryError || error)}
+          {#if error === 'recovery_exhausted'}
+            <button onclick={() => openDialog(diagnosticsDlg)}>{t('diag_title')}</button>
+          {/if}
+        </p>
+      {/if}
     {/if}
 	{#if snapshot.resumeState === 'FAILED'}<p class="release-notice" role="status">{t('resume_save_failed')}</p>{/if}
     {#if !linux && maintenanceNotice}<p class="release-notice" role="status">{maintenanceNotice}</p>{/if}

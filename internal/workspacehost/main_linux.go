@@ -26,6 +26,7 @@ import (
 )
 
 type WorkspaceService struct {
+	faultWatch              faultWatch
 	fileBatchFolder         batchFolderSelection
 	diagnostics             *productpanel.DiagnosticsBridge
 	updates                 *productpanel.UpdateSettingsBridge
@@ -48,6 +49,14 @@ func (s *WorkspaceService) live() bool         { return s.raw != nil && s.pairs 
 func (s *WorkspaceService) WindowVersion() int { return localapi.AgentGeneration }
 func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot {
 	v := s.raw.Refresh()
+	if v.State == "FAULTED" && v.Code == "recovery_required" {
+		switch n := s.faultWatch.progress.Load(); {
+		case n < 0:
+			v.Code = "recovery_exhausted"
+		case n > 0:
+			v.Code = fmt.Sprintf("linux_recovery_attempt_%d", n)
+		}
+	}
 	if v.State == "UNKNOWN" && s.waitingForDesktop.Load() {
 		v.Code = "desktop_recovery_waiting"
 	}
@@ -69,6 +78,7 @@ func (s *WorkspaceService) withPackageProgress(v productpanel.BridgeSnapshot) pr
 func (s *WorkspaceService) RefreshNow() productpanel.BridgeSnapshot { return s.Refresh() }
 func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
 	return s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
+		s.faultWatch.reset()
 		ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
 		defer cancel()
 		client, err := localapi.OpenClient(s.control)
@@ -99,6 +109,7 @@ func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
 }
 func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot {
 	v := s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
+		s.faultWatch.reset()
 		s.updateObservation.Supersede()
 		return s.raw.Disconnect()
 	})
@@ -106,6 +117,7 @@ func (s *WorkspaceService) Disconnect() productpanel.BridgeSnapshot {
 }
 func (s *WorkspaceService) Connect(alias, fp string) productpanel.BridgeSnapshot {
 	v := s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
+		s.faultWatch.reset()
 		s.updateObservation.Supersede()
 		return s.raw.Connect(alias, fp)
 	})
@@ -116,6 +128,7 @@ func (s *WorkspaceService) Connect(alias, fp string) productpanel.BridgeSnapshot
 }
 func (s *WorkspaceService) SwitchInput(alias, fp string) productpanel.BridgeSnapshot {
 	v := s.packageResume.Explicit(func() productpanel.BridgeSnapshot {
+		s.faultWatch.reset()
 		s.updateObservation.Supersede()
 		return s.raw.SwitchInput(alias, fp)
 	})
@@ -226,13 +239,7 @@ func Run() error {
 	go func() {
 		s.preparePackagedAgent()
 		if s.self == packagedWorkspace {
-			err := launcher.WatchPackagedAgent(ctx, s.base, s.self, func() bool {
-				switch s.PackageUpdateStatus().State {
-				case "CHECKING", "INSTALLING", "RESTARTING":
-					return false
-				}
-				return true
-			}, s.waitingForDesktop.Store)
+			err := launcher.WatchPackagedAgent(ctx, s.base, s.self, s.mayRecoverAgent, s.waitingForDesktop.Store, s.recoverFault)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "Krasis desktop recovery watcher unavailable:", err)
 			}

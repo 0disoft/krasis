@@ -84,6 +84,8 @@ type Operations struct {
 	boundaryBlocked      string
 	boundaryBlockedAt    time.Time
 	sessionFaulted       bool
+	recoverablePeer      appsettings.Resume
+	linkDown             bool
 	sessionOutcome       *sessionOutcome
 	peerAlias            string
 	sessionFingerprint   string // Exact selected peer for this session; never inferred from a later alias lookup.
@@ -398,6 +400,7 @@ func (operations *Operations) startConnectionLocked(request localapi.OperationRe
 	operations.sessionStop = cancel
 	operations.sessionDone = done
 	operations.sessionState = "CONNECTING"
+	operations.linkDown = false
 	operations.inputBackend = "UNKNOWN"
 	operations.workspaceInput = sessionWorkspaceInput{}
 	operations.boundaryBlocked, operations.boundaryBlockedAt = "", time.Time{}
@@ -531,6 +534,14 @@ func (operations *Operations) Diagnostics(context.Context) (localapi.Diagnostics
 	if operations.x11LocalSamples != nil {
 		counters[x11LocalSamplesCode] = operations.x11LocalSamples()
 	}
+	if operations.linkDown && operations.stateLocked() == "RECONNECTING" {
+		counters["local_link_down"] = 1
+	}
+	if operations.sessionFaulted && !operations.manualStop && operations.sessionDone == nil && operations.recoverablePeer.Fingerprint != "" {
+		if saved, err := appsettings.LoadResume(operations.localAppData); err == nil && saved == operations.recoverablePeer {
+			counters["saved_fault_recoverable"] = 1
+		}
+	}
 	if operations.log.Failed() {
 		counters["log_incomplete"] = 1
 	}
@@ -642,6 +653,12 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 			operations.lastStopReason = "display_change"
 		} else {
 			operations.lastStopReason = ""
+		}
+		if outcome.failed && outcome.connected && !cancelled && !operations.manualStop &&
+			operations.resumeState == "SAVED" && operations.root.Err() == nil &&
+			!errors.Is(err, wininput.ErrEmergencyRelease) && !errors.Is(err, agent.ErrSessionTrustRevoked) &&
+			!errors.Is(err, agent.ErrSessionTrustMissing) && !errors.Is(err, truststore.ErrPeerRevoked) {
+			operations.recoverablePeer = appsettings.Resume{Alias: operations.peerAlias, Fingerprint: operations.sessionFingerprint}
 		}
 		operations.finishInputSwitchLocked(outcome, permissionExpired)
 		if operations.lastStopReason != localapi.StopReasonInputPermissionExpired {

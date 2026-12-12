@@ -72,6 +72,11 @@ export function workspaceConnectionNotice(snapshot, input, canRetryPermission, h
   if (snapshot.inputSwitchTimedOut) return 'input_switch_timeout';
   const updateNotice = workspaceUpdateNotice(snapshot);
   if (updateNotice) return updateNotice;
-  if (hasPeer && (snapshot.state === 'CONNECTING' || snapshot.state === 'RECONNECTING')) return 'workspace_peer_waiting';
+  if (snapshot.state === 'RECONNECTING') {
+    if (snapshot.linkDown) return 'workspace_network_wait';
+    if (snapshot.peerAlias) return 'workspace_reconnecting';
+    if (hasPeer) return 'workspace_peer_waiting';
+  }
+  if (hasPeer && snapshot.state === 'CONNECTING') return 'workspace_peer_waiting';
   return '';
 }

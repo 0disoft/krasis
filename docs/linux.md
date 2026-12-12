@@ -19,7 +19,9 @@ For Ubuntu on the left and Windows on the right, move the Ubuntu pointer across 
 
 Ubuntu may show separate prompts for input capture, remote keyboard and pointer access, and clipboard sharing. None of these approvals re-pairs the device. Declining incoming control does not cancel an independently approved outgoing input session. If an input approval times out, use **Request permission again** for the existing device. No agent restart is needed. A brief network reconnect can reuse an active portal session. Changing the display layout or revoking permission ends the affected session. New handoffs are disabled in the screen corners, but an already forwarded pointer can return across the boundary.
 
-If the workspace shows **Recovery needed**, choose **Recover agent** and wait for the workspace to return to its idle state. Choose the same paired device and connect again.
+Starting with g619, the packaged Ubuntu workspace distinguishes a down network link from a terminal input fault. Network retries stay with the running agent. After a previously connected input session faults, the workspace attempts to save local diagnostics and can replace the agent up to three times for the saved connection. It checks desktop readiness, transfer activity and the trusted device identity before resuming. A brief reconnection does not renew the retry budget.
+
+If **Recovery needed** persists, open **Diagnostics** or choose **Recover agent**, then reconnect to the saved device. A manual disconnect or an expired permission prompt requires an explicit action.
 
 ## Share the clipboard
 

@@ -242,3 +242,30 @@ func TestDesktopSwitchUsesDedicatedOperationWithExactPeerAndOlderAgentFallback(t
 		t.Fatal("switch did not use one exact-peer mutation", result)
 	}
 }
+
+type linkProbeClient struct {
+	*fakeClient
+	probes int
+	err    error
+}
+
+func (c *linkProbeClient) Diagnostics(ctx context.Context) (localapi.Diagnostics, error) {
+	c.probes++
+	return localapi.Diagnostics{Counters: map[string]uint64{"local_link_down": 1}}, c.err
+}
+
+func TestWorkspaceRefreshOnlyProbesLinkOnReconnect(t *testing.T) {
+	c := &linkProbeClient{fakeClient: &fakeClient{state: "CONNECTED"}}
+	b := NewDesktopBridge(t.Context(), func() (Client, error) { return c, nil })
+	if b.Refresh().LinkDown || c.probes != 0 {
+		t.Fatal("unexpected link probe")
+	}
+	c.state = "RECONNECTING"
+	if !b.Refresh().LinkDown || c.probes != 1 {
+		t.Fatal("link outage missing")
+	}
+	c.err = context.DeadlineExceeded
+	if b.Refresh().LinkDown || c.probes != 2 {
+		t.Fatal("failed query retained down link")
+	}
+}

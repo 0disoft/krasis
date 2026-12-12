@@ -237,7 +237,12 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				}
 			}()
 		}
-		network := netobserve.Start(ctx, log.Event, log.WiFi)
+		network := netobserve.Start(ctx, func(code string) {
+			log.Event(code)
+			if session, ok := observer.(*sessionObserver); ok {
+				session.observeLink(code)
+			}
+		}, log.WiFi)
 		defer network.Close()
 		dialMonitor := netobserve.StartDial(ctx, log.Dial)
 		defer dialMonitor.Close()

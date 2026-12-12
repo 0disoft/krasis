@@ -234,3 +234,13 @@ test('a delayed status cannot replace or mutate a newer input switch outcome', a
   finish({ ...snapshot('DISCONNECTING'), revision: 11, inputSwitch: { target, phase: 'RELEASING' } });
   assert.deepEqual((await pending).inputSwitch, { target, phase: 'LOCAL', reason: 'cancelled' });
 });
+
+test('only a current reconnect accepts explicit link-down evidence', async () => {
+  for (const [state, linkDown, expected] of [
+    ['RECONNECTING', true, true], ['RECONNECTING', 'true', undefined],
+    ['CONNECTED', true, undefined], ['FAULTED', true, undefined],
+  ]) {
+    const bridge = createBridge({Refresh: () => ({...snapshot(state), linkDown}), Connect() {}, Disconnect() {}});
+    assert.equal((await bridge.refresh()).linkDown, expected);
+  }
+});

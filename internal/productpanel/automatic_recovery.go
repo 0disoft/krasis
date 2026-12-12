@@ -20,6 +20,13 @@ type AutomaticRecovery struct {
 func (r *AutomaticRecovery) Reset() { *r = AutomaticRecovery{} }
 func (r *AutomaticRecovery) Stop()  { *r = AutomaticRecovery{blocked: true} }
 
+// NewFaultSource starts a diagnostic window for a replacement process while
+// preserving the connection's retry budget.
+func (r *AutomaticRecovery) NewFaultSource() {
+	r.diagnosed = false
+	r.next = time.Time{}
+}
+
 func (r *AutomaticRecovery) Next(now time.Time, view View) string {
 	if r.blocked {
 		return ""
@@ -28,8 +35,7 @@ func (r *AutomaticRecovery) Next(now time.Time, view View) string {
 		if view.PeerAlias != "" && len(view.Fingerprints[view.PeerAlias]) == 64 {
 			r.Alias, r.Fingerprint = view.PeerAlias, view.Fingerprints[view.PeerAlias]
 		}
-		r.diagnosed = false
-		r.next = time.Time{}
+		r.NewFaultSource()
 		r.displaySince = time.Time{}
 		r.displayReadySince = time.Time{}
 		r.displayNext = time.Time{}

@@ -440,3 +440,74 @@ func watchTestDependencies(base string, client watchClient, available func(conte
 		wait:           waitContext,
 	}
 }
+
+func TestFaultRecoveryRechecksSavedIdentityAndDesktopBeforeResume(t *testing.T) {
+	for _, change := range []string{"none", "manual", "revoked", "locked", "paused", "maintenance", "different", "reconnecting", "expired", "untrusted"} {
+		t.Run(change, func(t *testing.T) {
+			base := t.TempDir()
+			peer := appsettings.Resume{Alias: "B", Fingerprint: strings.Repeat("a", 64)}
+			if err := appsettings.SaveResume(base, peer); err != nil {
+				t.Fatal(err)
+			}
+			client := &fakeWatchClient{status: localapi.Status{State: "FAULTED"}, trust: localapi.Trust{Peers: []localapi.TrustedPeer{{Alias: "B", Fingerprint: peer.Fingerprint}}}}
+			if change == "reconnecting" {
+				client.status.State = "RECONNECTING"
+			}
+			if change == "expired" {
+				client.status = localapi.Status{State: "LOCAL", StopReason: localapi.StopReasonInputPermissionExpired}
+			}
+			if change == "untrusted" {
+				client.trust.Peers[0].Revoked = true
+			}
+			ready, allowed := true, true
+			deps := watchTestDependencies(base, client, func(context.Context) (bool, error) { return ready, nil })
+			deps.restartOnly = true
+			deps.mayRecover = func() bool { return allowed }
+			calls := 0
+			deps.recoverFault = func(ctx context.Context, target appsettings.Resume) bool {
+				calls++
+				if target != peer {
+					t.Fatal("wrong target")
+				}
+				client.status.State = "LOCAL"
+				switch change {
+				case "manual":
+					if err := appsettings.SaveResume(base, appsettings.Resume{ManualStop: true}); err != nil {
+						t.Fatal(err)
+					}
+				case "revoked":
+					client.trust.Peers[0].Revoked = true
+				case "locked":
+					ready = false
+				case "maintenance":
+					allowed = false
+				case "paused":
+					if err := appsettings.PauseRecovery(base, true); err != nil {
+						t.Fatal(err)
+					}
+				case "different":
+					if err := appsettings.SaveResume(base, appsettings.Resume{Alias: "C", Fingerprint: strings.Repeat("b", 64)}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return true
+			}
+			restarted := false
+			_, resumed, err := reconcileWatch(t.Context(), base, "/opt/krasis", true, deps, &restarted)
+			wantCalls := 1
+			if change == "reconnecting" || change == "expired" || change == "untrusted" {
+				wantCalls = 0
+			}
+			wantResumes := 0
+			if change == "none" {
+				wantResumes = 1
+			}
+			if err != nil || calls != wantCalls || resumed != (change == "none") || client.resumeCalls != wantResumes || restarted {
+				t.Fatalf("calls=%d resume=%v count=%d err=%v", calls, resumed, client.resumeCalls, err)
+			}
+			if resumed && client.fingerprint != peer.Fingerprint {
+				t.Fatal("missing fingerprint")
+			}
+		})
+	}
+}

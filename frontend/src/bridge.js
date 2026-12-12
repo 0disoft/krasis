@@ -42,6 +42,7 @@ export function createBridge(binding) {
       if (latest && value.revision > 0 && value.revision < latest.revision) return copy(latest);
       const inputSwitch = readInputSwitchStatus(value.inputSwitch);
       const result = { schema: value.schema, state: value.state, peerAlias: value.peerAlias,
+        ...(value.state === 'RECONNECTING' && value.linkDown === true ? {linkDown:true} : {}),
         code: value.code, notice: value.notice,
         updateStage: ['INSTALLING','RESTARTING','WAITING_SAFE_APPLY','WAITING_SAFE_RESTART'].includes(value.updateStage) ? value.updateStage : '',
         updateOutcome: updateOutcomes.has(value.updateOutcome) ? value.updateOutcome : '',

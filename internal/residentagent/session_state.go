@@ -150,6 +150,19 @@ func (observer *sessionObserver) observeX11LocalSamples(read func() uint64) {
 	}
 }
 
+// Link observations explain a wait, never authorize a retry or clear a fault.
+func (observer *sessionObserver) observeLink(code string) {
+	switch code {
+	case "network_link_down", "network_link_unknown", "network_link_usable":
+		o := observer.operations
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if o.sessionDone == observer.done {
+			o.linkDown = code == "network_link_down"
+		}
+	}
+}
+
 func (observer *sessionObserver) ObserveInputBackend(protected bool) {
 	operations := observer.operations
 	operations.mu.Lock()

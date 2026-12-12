@@ -137,3 +137,12 @@ test('an unreachable switch target has a local-input notice after timeout', () =
   assert.equal(workspaceConnectionNotice(snapshot, {}, false, true), 'input_switch_timeout');
   assert.equal(workspaceConnectionBadge(snapshot, {}, false), 'LOCAL');
 });
+
+test('reconnect distinguishes a down link from an available peer and preserves approval notices', () => {
+  const retry = {state:'RECONNECTING', peerAlias:'B', linkDown:true};
+  assert.equal(workspaceConnectionNotice(retry, {}, false, true), 'workspace_network_wait');
+  assert.equal(workspaceConnectionNotice({...retry, linkDown:false}, {}, false, true), 'workspace_reconnecting');
+  assert.equal(workspaceConnectionNotice(retry, {permission:'local'}, false, true), 'input_permission_local');
+  assert.equal(workspaceConnectionNotice(retry, {permission:'peer-expired'}, false, true), 'input_permission_peer_retry_help');
+  assert.equal(workspaceConnectionNotice({...retry, state:'CONNECTED'}, {}, false, true), '');
+});

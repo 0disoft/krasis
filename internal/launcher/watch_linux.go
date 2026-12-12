@@ -30,7 +30,10 @@ type watchClient interface {
 	ResumeConnection(context.Context, string) (localapi.OperationResult, error)
 }
 
+type FaultRecovery func(context.Context, appsettings.Resume) bool
+
 type watchDependencies struct {
+	recoverFault   FaultRecovery
 	restartOnly    bool
 	mayRecover     func() bool
 	available      func(context.Context) (bool, error)
@@ -72,9 +75,9 @@ func runLinuxWatch(ctx context.Context, localData string, _ bool, ensure func(co
 	return runWatchLoop(watchContext, localData, executable, defaultWatchDependencies(ensure))
 }
 
-// WatchPackagedAgent repairs a missing graphical agent. An existing agent owns
-// transport retries and explicit peer disconnects, including maintenance.
-func WatchPackagedAgent(ctx context.Context, localData, executable string, mayRecover func() bool, waitingForDesktop func(bool)) error {
+// WatchPackagedAgent handles missing agents and eligible terminal faults.
+// A running session owns its transport retries and explicit disconnects.
+func WatchPackagedAgent(ctx context.Context, localData, executable string, mayRecover func() bool, waitingForDesktop func(bool), recoverFault FaultRecovery) error {
 	lease, err := agentinstance.AcquireWatch()
 	if err != nil {
 		return err
@@ -82,6 +85,7 @@ func WatchPackagedAgent(ctx context.Context, localData, executable string, mayRe
 	defer lease.Close()
 	dependencies := defaultWatchDependencies(EnsureAgent)
 	dependencies.restartOnly = true
+	dependencies.recoverFault = recoverFault
 	dependencies.mayRecover = mayRecover
 	dependencies.available = func(ctx context.Context) (bool, error) {
 		ready, err := winlifecycle.LinuxSessionReady(ctx)
@@ -188,7 +192,25 @@ func reconcileWatch(ctx context.Context, localData, executable string, allowResu
 	if err != nil || client == nil {
 		return status.State, false, err
 	}
-	if status.State != "LOCAL" || (dependencies.restartOnly && !*restarted) {
+	replacedFault := false
+	if status.State == "FAULTED" && dependencies.recoverFault != nil {
+		trust, err := client.Trust(actionContext)
+		if err != nil || !watchPeerTrusted(trust, peer.Alias, peer.Fingerprint) {
+			return status.State, false, err
+		}
+		if !dependencies.recoverFault(actionContext, peer) {
+			return status.State, false, nil
+		}
+		// The replacement may resume only this exact peer in this observation.
+		// Never carry its authority over to a different saved target next tick.
+		*restarted = false
+		replacedFault = true
+		client, status, err = openWatchClient(actionContext, control, dependencies.open)
+		if err != nil {
+			return "", false, err
+		}
+	}
+	if status.State != "LOCAL" || (dependencies.restartOnly && !*restarted && !replacedFault) {
 		return status.State, false, nil
 	}
 	trust, err := client.Trust(actionContext)
@@ -200,6 +222,14 @@ func reconcileWatch(ctx context.Context, localData, executable string, allowResu
 	}
 	if !allowResume || (dependencies.mayRecover != nil && !dependencies.mayRecover()) {
 		return status.State, false, nil
+	}
+	saved, err := dependencies.loadResume(localData)
+	if err != nil || saved != peer {
+		return status.State, false, err
+	}
+	paused, err = dependencies.recoveryPaused(localData)
+	if err != nil || paused {
+		return status.State, false, err
 	}
 	resumeContext := localapi.WithPeerFingerprint(actionContext, peer.Fingerprint)
 	_, err = client.ResumeConnection(resumeContext, peer.Alias)
