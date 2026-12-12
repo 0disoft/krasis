@@ -166,7 +166,7 @@ func (s *WorkspaceService) stageUIReplacement(source, revision string, generatio
 	s.uiReplacement.gate.Unlock()
 	s.log.Event("ui_replacement_requested")
 	if window := s.visibleWindow.Load(); window != nil {
-		window.SetTitle("Krasis · g" + strconv.Itoa(localapi.AgentGeneration) + " · 새 버전 대기")
+		window.SetTitle("Krasis · g" + strconv.Itoa(localapi.AgentGeneration) + " · " + s.currentLabels().pending)
 	}
 }
 

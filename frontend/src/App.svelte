@@ -2,7 +2,8 @@
   import Icon from './Icon.svelte';
   import logo from '../../assets/windows/krasis.ico';
   import monitorArtwork from './assets/monitor.png';
-  import { resolveLocale, translate } from './i18n.js';
+  import { languageNames, resolveLocale } from './locales.js';
+  import { translate } from './i18n.js';
   let saved;
   try { saved = localStorage.getItem('krasis.preview.locale'); } catch {}
   let locale = $state(resolveLocale(saved, navigator.languages));
@@ -58,7 +59,7 @@
   {:else}
     <section class="heading"><h1>{t('settings')}</h1><p>{t('settingsHelp')}</p></section>
     <section class="panel settings-panel">
-      <div class="setting"><div><h2>{t('language')}</h2></div><select aria-label={t('language')} bind:value={locale}><option value="ko">한국어</option><option value="en">English</option></select></div>
+      <div class="setting"><div><h2>{t('language')}</h2></div><select aria-label={t('language')} bind:value={locale}>{#each Object.entries(languageNames) as [code, label]}<option value={code} lang={code}>{label}</option>{/each}</select></div>
       <div class="setting"><div><h2>{t('rearm')}</h2><p>{t('rearmHelp')}</p></div><select disabled={state !== 'LOCAL'} aria-label={t('rearm')} bind:value={rearm}>{#each [32,64,128] as value}<option {value}>{t('rearmValue', {value: new Intl.NumberFormat(locale).format(value)})}</option>{/each}</select></div>
       <div class="setting"><div><h2>{t('automatic')}</h2><p>{t('automaticHelp')}</p></div><Icon name="shield-check" size={28} /></div>
       <div class="setting"><div><h2>{t('version')}</h2><p>{t('versionHelp')}</p></div><span class="tag">{t('notConnected')}</span></div>
@@ -66,7 +67,7 @@
   {/if}
   <p class="feedback" role="status">{feedback ? t('previewAction') : ''}</p>
 </main>
-<footer><span class="permission"><Icon name="shield-check" size={18} />{t('permission')}</span><label><Icon name="globe" size={20} /><select aria-label={t('language')} bind:value={locale}><option value="ko">한국어</option><option value="en">English</option></select></label></footer>
+<footer><span class="permission"><Icon name="shield-check" size={18} />{t('permission')}</span><label><Icon name="globe" size={20} /><select aria-label={t('language')} bind:value={locale}>{#each Object.entries(languageNames) as [code, label]}<option value={code} lang={code}>{label}</option>{/each}</select></label></footer>
 <aside class="preview-tools"><span>{t('previewHelp')}</span><label>{t('scenario')}<select bind:value={state}><option value="CONNECTED">{t('connectedScenario')}</option><option value="LOCAL">{t('localScenario')}</option><option value="FAULTED">{t('faultScenario')}</option></select></label></aside>
 
 <dialog bind:this={pairing} aria-labelledby="pair-title"><form method="dialog"><h2 id="pair-title">{t('pairingTitle')}</h2><p>{t('pairingHelp')}</p><div class="pair-actions"><button type="button" disabled>{t('createPIN')}</button><button type="button" disabled>{t('findDevice')}</button></div><p class="muted">{t('pairingPreview')}</p><button class="primary">{t('close')}</button></form></dialog>

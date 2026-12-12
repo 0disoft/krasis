@@ -1,3 +1,4 @@
+import { nativeText, nativeCatalogs } from './native-i18n.js';
 import contract from '../../internal/appsettings/status-contract.json' with { type: 'json' };
 
 const schema = contract.schema;
@@ -6,24 +7,21 @@ export const emptyAppSettings = () => ({schema,code:contract.codes.Unavailable,s
 export function appSettingsNoticeCode(settings, busy) {
   return busy ? 'checking' : settings.code;
 }
-const releaseNotices = {
-  ko: {IDLE:'',CHECKING:'업데이트 확인 중',UNCONFIGURED:'공개 배포 준비 중',FAILED:'업데이트 확인 실패',CANCELLED:'자동 업데이트 중지됨',CURRENT:'최신 버전',AVAILABLE:'새 버전 있음',DOWNLOADING:'업데이트 다운로드 중',APPLYING:'업데이트 설치 중',INSTALL_FAILED:'업데이트를 시작하지 못했습니다'},
-  en: {IDLE:'',CHECKING:'Checking for updates',UNCONFIGURED:'Public releases not configured',FAILED:'Update check failed',CANCELLED:'Automatic updating stopped',CURRENT:'Up to date',AVAILABLE:'Update available',DOWNLOADING:'Downloading update',APPLYING:'Installing update',INSTALL_FAILED:'Could not start the update'}
-};
 export function appReleaseNotice(state, settings, locale = 'ko', readyGeneration = 0) {
-  const ko = locale === 'ko';
+  const t = key => nativeText(locale, key);
+  const status = Object.hasOwn(nativeCatalogs.en, 'release_' + state) ? t('release_' + state) : '';
   if (!['READY','APPLYING'].includes(state) && readyGeneration > 0) {
-    const retained = ko ? '다운로드한 업데이트 보관 중' : 'Downloaded update retained';
-    return `${releaseNotices[ko ? 'ko' : 'en'][state] ?? ''} · ${retained}`;
+    const retained = t('release_retained');
+    return `${status} · ${retained}`;
   }
-  if (state !== 'READY') return releaseNotices[ko ? 'ko' : 'en'][state] ?? '';
+  if (state !== 'READY') return status;
   if (!settings || !settings.preferencesKnown || settings.code === contract.codes.Unavailable || typeof settings.autoUpdate !== 'boolean') {
-    return ko ? '다운로드 완료 · 자동 업데이트 설정 확인 필요' : 'Downloaded · Verify automatic update settings';
+    return t('release_verify');
   }
   if (!settings.autoUpdate) {
-    return ko ? '다운로드 완료 · 자동 업데이트를 켜면 적용' : 'Downloaded · Enable automatic updates to apply';
+    return t('release_enable');
   }
-  return ko ? '입력을 쉬거나 연결이 해제되면 자동 적용' : 'Applies automatically when input is idle or disconnected';
+  return t('release_idle');
 }
 export function createAppSettingsBridge(binding) {
   let busy = false;

@@ -1,4 +1,13 @@
+import zhHans from './locales/preview-zh-Hans.json' with { type: 'json' };
+import hi from './locales/preview-hi.json' with { type: 'json' };
+import es from './locales/preview-es.json' with { type: 'json' };
+import fr from './locales/preview-fr.json' with { type: 'json' };
+
 export const messages = {
+  'zh-Hans': zhHans,
+  'hi': hi,
+  'es': es,
+  'fr': fr,
   ko: {
     workspace: '작업 공간', devices: '기기', settings: '설정', preview: '디자인 미리보기', previewHelp: '실제 기기 연결이나 설정은 변경되지 않습니다.',
     placement: '기기 배치', placementHelp: '책상 위 순서대로 화면을 배치하세요.', connected: '연결됨', local: '연결 대기', faulted: '복구 필요',
@@ -35,14 +44,7 @@ export const messages = {
   },
 };
 
-export function resolveLocale(saved, languages = []) {
-  if (Object.hasOwn(messages, saved)) return saved;
-  for (const language of languages) {
-    const base = language.toLowerCase().split('-')[0];
-    if (Object.hasOwn(messages, base)) return base;
-  }
-  return 'en';
-}
+export { resolveLocale } from './locales.js';
 
 export function translate(locale, key, values = {}) {
   const message = messages[locale]?.[key] ?? messages.en[key];

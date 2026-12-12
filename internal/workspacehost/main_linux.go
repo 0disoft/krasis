@@ -44,7 +44,7 @@ type WorkspaceService struct {
 	clipEpoch               atomic.Uint64
 	shelfRequested          atomic.Bool
 	waitingForDesktop       atomic.Bool
-	labels                  func(string)
+	updateTrayLabels        func(desktopLabels)
 }
 
 func (s *WorkspaceService) live() bool         { return s.raw != nil && s.pairs != nil }
@@ -162,13 +162,6 @@ func (s *WorkspaceService) requestPeerConnection(fp string) {
 		_, _ = c.OpenApp(ctx, localapi.AppOpenRequest{Action: "CONNECT", Peer: fp})
 	}
 }
-func (s *WorkspaceService) SetTrayLocale(locale string) bool {
-	if locale != "ko" && locale != "en" {
-		return false
-	}
-	application.InvokeSync(func() { s.labels(locale) })
-	return true
-}
 func Run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -221,23 +214,17 @@ func Run() error {
 	tray.SetLabel("Krasis")
 	tray.SetTooltip("Krasis")
 	menu := app.NewMenu()
-	open := menu.Add("열기").OnClick(func(*application.Context) { show() })
-	shelf := menu.Add("빠른 실행 · 보관함").OnClick(func(*application.Context) { show(); s.openClipboardShelf(app) })
-	disconnect := menu.Add("연결 해제").OnClick(func(*application.Context) { go s.Disconnect() })
+	labels := desktopLocales["en"]
+	open := menu.Add(labels.open).OnClick(func(*application.Context) { show() })
+	shelf := menu.Add(labels.shelf).OnClick(func(*application.Context) { show(); s.openClipboardShelf(app) })
+	disconnect := menu.Add(labels.disconnect).OnClick(func(*application.Context) { go s.Disconnect() })
 	menu.AddSeparator()
-	quit := menu.Add("관리 앱 종료 · 에이전트 유지").OnClick(func(*application.Context) { app.Quit() })
-	s.labels = func(locale string) {
-		if locale == "en" {
-			open.SetLabel("Open")
-			shelf.SetLabel("Quick actions · Shelf")
-			disconnect.SetLabel("Disconnect")
-			quit.SetLabel("Quit UI · Keep agent running")
-		} else {
-			open.SetLabel("열기")
-			shelf.SetLabel("빠른 실행 · 보관함")
-			disconnect.SetLabel("연결 해제")
-			quit.SetLabel("관리 앱 종료 · 에이전트 유지")
-		}
+	quit := menu.Add(labels.quit).OnClick(func(*application.Context) { app.Quit() })
+	s.updateTrayLabels = func(labels desktopLabels) {
+		open.SetLabel(labels.open)
+		shelf.SetLabel(labels.shelf)
+		disconnect.SetLabel(labels.disconnect)
+		quit.SetLabel(labels.quit)
 	}
 	tray.SetMenu(menu)
 	tray.OnClick(show)

@@ -45,9 +45,9 @@ func launchCredentialProbe(control string) error {
 	return windows.ShellExecute(0, verb, path, args, nil, windows.SW_SHOWNORMAL)
 }
 
-func showCredentialProbeLaunchError() {
-	message, _ := syscall.UTF16PtrFromString("PIN 창 입력 시험을 시작하지 못했습니다. g60 파일과 관리자 권한 확인을 살펴보세요.")
-	title, _ := syscall.UTF16PtrFromString("Krasis PIN 창 입력 시험")
+func showCredentialProbeLaunchError(labels desktopLabels) {
+	message, _ := syscall.UTF16PtrFromString(labels.probeError)
+	title, _ := syscall.UTF16PtrFromString("Krasis · " + labels.probe)
 	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(
 		0, uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(title)), 0x10,
 	)

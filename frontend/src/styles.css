@@ -9,6 +9,8 @@
   --accent: #ad82fb;
   --panel: #1d2027;
 }
+:root:lang(zh-Hans) { font-family: 'Geist Variable', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'Noto Sans KR Variable', sans-serif; }
+:root:lang(hi) { font-family: 'Geist Variable', 'Nirmala UI', 'Noto Sans Devanagari', sans-serif; }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 360px; }
 button, select { font: inherit; color: inherit; }

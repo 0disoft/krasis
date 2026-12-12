@@ -42,6 +42,10 @@ Choose a paired PC directly from the connection or file destination list. Open *
 | Screen layout | One active display per computer, with left/right handoff. The development-only above/below preview is [off by default](docs/desktop/product-control.md#preview-an-abovebelow-arrangement). The input connection is limited to two computers at a time. |
 | Protected Windows input | Separate Windows-only installation path. Pre-login input is experimental. |
 
+### Display language
+
+On Windows and Linux, open **More → Settings → Language** to select English, Korean, Simplified Chinese, Hindi, Spanish, or French. The desktop app remembers the choice on this computer and updates the tray menu without a restart. Before you choose a language, Krasis uses the first supported language in the webview’s preferences and falls back to English.
+
 ## Development
 
 The Go resident agent owns input, networking, pairing, and recovery. The Wails/Svelte desktop app and the CLI use the same authenticated local API. See [Architecture](ARCHITECTURE.md), [Development](DEVELOPMENT.md), and the [documentation index](docs/README.md).

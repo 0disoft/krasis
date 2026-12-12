@@ -15,11 +15,19 @@ import (
 	"time"
 )
 
+func (s *WorkspaceService) currentLabels() desktopLabels {
+	if labels := s.labels.Load(); labels != nil {
+		return *labels
+	}
+	return desktopLocales["en"]
+}
+
 type WorkspaceService struct {
 	shortcuts         inputShortcuts
 	reporter          updateReporter
 	fileBatchFolder   batchFolderSelection
 	uiReplacement     uiReplacement
+	labels            atomic.Pointer[desktopLabels]
 	visibleWindow     atomic.Pointer[application.WebviewWindow]
 	uiReadyEpoch      atomic.Uint64
 	clipboardWindow   atomic.Uintptr
@@ -29,7 +37,7 @@ type WorkspaceService struct {
 	startupOps        *startupSettingsOps
 	startAtLogin      bool
 	resumeAfterUpdate bool
-	updateTrayLabels  func([5]string)
+	updateTrayLabels  func(desktopLabels)
 	shelfRequested    atomic.Bool
 	base              string
 

@@ -385,36 +385,37 @@ func Run() {
 		tray.SetTooltip("Krasis")
 		tray.SetLabel("Krasis")
 		menu := app.NewMenu()
-		labels, _ := trayMenuLabels("ko")
-		openItem := menu.Add(labels[0]).OnClick(func(*application.Context) {
+		labels := desktopLocales["en"]
+		openItem := menu.Add(labels.open).OnClick(func(*application.Context) {
 			window.Restore()
 			fitWorkspaceWindow(window, false)
 			window.Show()
 			window.Focus()
 		})
-		shelfItem := menu.Add(labels[4]).OnClick(func(*application.Context) {
+		shelfItem := menu.Add(labels.shelf).OnClick(func(*application.Context) {
 			window.Restore()
 			fitWorkspaceWindow(window, false)
 			window.Show()
 			window.Focus()
 			service.openClipboardShelf(app)
 		})
-		disconnectItem := menu.Add(labels[1]).OnClick(func(*application.Context) {
+		disconnectItem := menu.Add(labels.disconnect).OnClick(func(*application.Context) {
 			service.disconnectAsync()
 		})
-		probeItem := menu.Add(labels[2]).OnClick(func(*application.Context) {
+		probeItem := menu.Add(labels.probe).OnClick(func(*application.Context) {
 			if err := launchCredentialProbe(paths.Control); err != nil {
-				showCredentialProbeLaunchError()
+				showCredentialProbeLaunchError(service.currentLabels())
 			}
 		})
 		menu.AddSeparator()
-		quitItem := menu.Add(labels[3]).OnClick(func(*application.Context) { app.Quit() })
-		service.updateTrayLabels = func(labels [5]string) {
-			openItem.SetLabel(labels[0])
-			disconnectItem.SetLabel(labels[1])
-			probeItem.SetLabel(labels[2])
-			quitItem.SetLabel(labels[3])
-			shelfItem.SetLabel(labels[4])
+		quitItem := menu.Add(labels.quit).OnClick(func(*application.Context) { app.Quit() })
+		service.updateTrayLabels = func(labels desktopLabels) {
+			service.labels.Store(&labels)
+			openItem.SetLabel(labels.open)
+			disconnectItem.SetLabel(labels.disconnect)
+			probeItem.SetLabel(labels.probe)
+			quitItem.SetLabel(labels.quit)
+			shelfItem.SetLabel(labels.shelf)
 		}
 		tray.SetMenu(menu)
 		window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) { window.Hide(); e.Cancel() })

@@ -1,5 +1,6 @@
 // Local visual QA only. This server is not packaged, talks to no agent, and
 // substitutes the Wails module with deterministic, in-memory display fixtures.
+import { languageNames } from '../src/locales.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
@@ -41,6 +42,7 @@ let offers=params.has('inbox')?[{peer,id:'f'.repeat(32),kind:'text',size:21}]:[]
 export const Call={ByName:async(name,...args)=>{
  const method=name.split('.').at(-1);
  switch(method){
+ case 'SetTrayLocale':return ${JSON.stringify(Object.keys(languageNames))}.includes(args[0]);
  case 'InputShortcuts':return {code:'ok',keys};
  case 'SetInputShortcuts':keys=args[0];return {code:linux?'portal':'ok',keys};
  case 'ThreeDeviceLayout':return {code:'ok',layout:pair};

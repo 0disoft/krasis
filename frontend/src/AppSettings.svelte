@@ -10,7 +10,7 @@
   let release = $state({state:'IDLE',generation:0});
   let checking = $state(false);
   let releaseEpoch = 0;
-  const ko = $derived(locale === 'ko');
+  const t = key => nativeText(locale, key);
   $effect(() => { onStatus?.(appSettingsNoticeCode(value, busy), release.state, busy ? null : value, release.readyGeneration ?? 0); });
   $effect(() => { if (active && bridge) void untrack(refreshSettings); });
   async function refreshSettings() {
@@ -62,17 +62,17 @@
   });
 </script>
 <div class="app-settings">
-  <label><input type="checkbox" checked={value.startAtLogin} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(e.currentTarget.checked,value.autoUpdate)} />{ko?'Windows 시작 시 실행':'Start with Windows'}</label>
-  <label><input type="checkbox" checked={value.autoUpdate} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(value.startAtLogin,e.currentTarget.checked)} />{ko?'자동 업데이트':'Automatic updates'}</label>
-  {#if !busy && !value.preferencesKnown}<span role="status">{ko?'설정값 확인 불가':'Preferences unavailable'}</span>{/if}
-  <button disabled={!bridge || checking || ['CHECKING','DOWNLOADING','APPLYING'].includes(release.state)} onclick={checkRelease}>{nativeText(locale, 'app_check_updates')}</button>
-  {#if release.state === 'READY' && value.autoUpdate}<button disabled={checking} onclick={installRelease}>{ko?'연결을 잠시 끊고 지금 업데이트':'Disconnect briefly and update now'}</button>{/if}
+  <label><input type="checkbox" checked={value.startAtLogin} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(e.currentTarget.checked,value.autoUpdate)} />{t('prefs_start')}</label>
+  <label><input type="checkbox" checked={value.autoUpdate} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(value.startAtLogin,e.currentTarget.checked)} />{t('prefs_auto')}</label>
+  {#if !busy && !value.preferencesKnown}<span role="status">{t('prefs_unavailable')}</span>{/if}
+  <button disabled={!bridge || checking || ['CHECKING','DOWNLOADING','APPLYING'].includes(release.state)} onclick={checkRelease}>{t('app_check_updates')}</button>
+  {#if release.state === 'READY' && value.autoUpdate}<button disabled={checking} onclick={installRelease}>{t('prefs_install')}</button>{/if}
   {#if release.state !== 'IDLE'}<span role="status">{appReleaseNotice(release.state, busy ? null : value, locale, release.readyGeneration)}</span>{/if}
   {#if !busy}
-  {#if value.code === 'start_menu_failed'}<span role="status">{ko?'시작 메뉴 등록 실패':'Start menu registration failed'}</span>
-  {:else if value.code === 'recovery_failed'}<span role="status">{ko?'앱 자동 복구 등록 실패':'App recovery registration failed'}</span>
-  {:else if value.code === 'rollback_failed'}<span role="alert">{ko?'자동 시작 설정 복원을 확인하지 못했습니다. 진단을 저장해 주세요.':'Could not verify startup settings restoration. Save diagnostics.'}</span>
-  {:else if value.code !== 'ok'}<span role="status">{ko?'설정을 확인하지 못했습니다.':'Could not verify settings.'}</span>{/if}
+  {#if value.code === 'start_menu_failed'}<span role="status">{t('prefs_start_failed')}</span>
+  {:else if value.code === 'recovery_failed'}<span role="status">{t('prefs_recovery_failed')}</span>
+  {:else if value.code === 'rollback_failed'}<span role="alert">{t('prefs_rollback_failed')}</span>
+  {:else if value.code !== 'ok'}<span role="status">{t('prefs_failed')}</span>{/if}
   {/if}
 </div>
 <style>.app-settings{display:flex;flex-wrap:wrap;gap:16px}.app-settings label{display:flex;align-items:center;gap:8px;font-size:14px}.app-settings input{accent-color:var(--purple,#8751cd);width:16px;height:16px}.app-settings span{font-size:13px}</style>

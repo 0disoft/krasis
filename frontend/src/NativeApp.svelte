@@ -32,7 +32,7 @@
   import { overlapNotice, validOverlap } from './edge-overlap.js';
   import { createLayoutController, hasSavedLayout } from './layout-controller.js';
   import { createDiagnosticsBridge } from './diagnostics-bridge.js';
-  import { resolveLocale } from './i18n.js';
+  import { languageNames, resolveLocale } from './locales.js';
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
   import { createPairingController } from './pairing-controller.js';
@@ -846,7 +846,7 @@
         <AppSettings {locale} active={settingsOpen} onStatus={(code, state, preferences, readyGeneration) => { appSettingsCode = code; releaseState = state; releasePreferences = preferences; readyReleaseGeneration = readyGeneration; }} />
       {/if}
     </section>
-    <section class="settings-section"><label class="language-setting">{t('language')}<select bind:value={locale}><option value="ko">한국어</option><option value="en">English</option></select></label>{#if trayLocaleFailed}<p role="status">{t('tray_locale_failed')}</p>{/if}</section>
+    <section class="settings-section"><label class="language-setting">{t('language')}<select bind:value={locale}>{#each Object.entries(languageNames) as [code, label]}<option value={code} lang={code}>{label}</option>{/each}</select></label>{#if trayLocaleFailed}<p role="status">{t('tray_locale_failed')}</p>{/if}</section>
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => settingsDlg.close()}>{t('close')}</button></div>
 </dialog>
@@ -890,7 +890,7 @@
 <dialog bind:this={consent} aria-labelledby="clipboard-consent-title" onclose={restoreDialogFocus}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head"><h2 id="clipboard-consent-title">{t('clipboard')}</h2></div>
-  <div class="dlg-body"><p>{linux ? (locale === 'ko' ? '선택한 기기와 이후 복사하는 텍스트·PNG 이미지를 공유할까요?' : 'Share newly copied text and PNG images with the selected device?') : t('clipboard_consent')}</p></div>
+  <div class="dlg-body"><p>{linux ? (t('clipboard_linux_consent')) : t('clipboard_consent')}</p></div>
   <div class="dlg-foot"><button onclick={()=>consent.close()}>{t('cancel')}</button><button onclick={()=>{consent.close();void setClipboard(consentPeer,true);}}>{t('clipboard_enable')}</button></div>
 </dialog>
 <dialog bind:this={pairingDlg} aria-labelledby="pair-title" onclose={restoreDialogFocus}>

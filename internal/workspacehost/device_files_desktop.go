@@ -90,10 +90,7 @@ func (s *WorkspaceService) DeviceFileSend(peer, locale string) localapi.DeviceFi
 		return s.pickQueuedFiles(peer, locale, status.Transfers)
 	}
 
-	title := "Choose a file to send"
-	if locale == "ko" {
-		title = "보낼 파일 선택"
-	}
+	title := dialogLabels(locale).file
 	return s.pickDeviceFilePath(localapi.DeviceFilesRequest{Action: "SEND", Peer: peer}, title, false)
 }
 
@@ -102,10 +99,7 @@ func (s *WorkspaceService) pickQueuedFiles(peer, locale string, current peerupda
 	if !s.live() || app == nil {
 		return localapi.DeviceFilesResult{Code: "unavailable", Transfers: current}
 	}
-	title := "Choose files to send"
-	if locale == "ko" {
-		title = "보낼 파일 선택"
-	}
+	title := dialogLabels(locale).files
 	dialog := app.Dialog.OpenFile().CanChooseFiles(true).CanChooseDirectories(false).SetTitle(title)
 	if win := app.Window.Current(); win != nil {
 		dialog.AttachToWindow(win)
@@ -143,10 +137,7 @@ func (s *WorkspaceService) DeviceFileQueueRemove(id string) localapi.DeviceFiles
 }
 
 func (s *WorkspaceService) DeviceFileAccept(peer, id, locale string) localapi.DeviceFilesResult {
-	title := "Choose where to create the Krasis Received folder"
-	if locale == "ko" {
-		title = "Krasis Received 폴더를 만들 위치 선택"
-	}
+	title := dialogLabels(locale).received
 	return s.pickDeviceFilePath(localapi.DeviceFilesRequest{Action: "ACCEPT", Peer: peer, ID: id}, title, true)
 }
 
@@ -204,10 +195,7 @@ func (s *WorkspaceService) DeviceFileBatchFolder(peer, id, locale string) BatchF
 	if batch == nil || batch.Peer != peer || batch.ID != id || batch.State != "WAITING" {
 		return BatchFolderResult{Code: "stale_offer"}
 	}
-	title := "Choose where to save these files"
-	if locale == "ko" {
-		title = "받을 파일을 저장할 위치 선택"
-	}
+	title := dialogLabels(locale).destination
 	path, code := s.pickFilePath(title, true)
 	if code != "ok" {
 		return BatchFolderResult{Code: code}
@@ -293,10 +281,7 @@ func (s *WorkspaceService) DeviceFolderPreview(peer, retryID, locale string) pee
 			return peerupdate.FolderSelection{Code: "stale_offer"}
 		}
 	}
-	title := "Select the source folder"
-	if locale == "ko" {
-		title = "보낼 원본 폴더 선택"
-	}
+	title := dialogLabels(locale).folder
 	path, code := s.pickFilePath(title, true)
 	if code != "ok" {
 		return peerupdate.FolderSelection{Code: code}

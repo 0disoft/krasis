@@ -111,7 +111,7 @@
     {#if progress && !ubuntu}<p role="status">{progress}</p>{/if}
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     {#if ubuntu}
-      {#if !current.localDesktop}<p>{locale === 'ko' ? 'Ubuntu 앱은 APT 자동 업데이트로, Windows 앱은 Windows의 Krasis 업데이트로 받습니다.' : 'Ubuntu updates through APT. Windows updates through its Krasis app.'}</p>{/if}
+      {#if !current.localDesktop}<p>{t('upd_platform_routes')}</p>{/if}
       <PackageUpdate {locale} {progress} />
     {:else if peerUsesAPT}
       <p role="status">{t('upd_peer_apt')}</p>
