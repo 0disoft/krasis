@@ -69,3 +69,75 @@ func TestLinuxAgentDoesNotQueueMarkerlessShelfReplays(t *testing.T) {
 		t.Fatal("ordinary clipboard sharing was not queued", result.Code, status, err)
 	}
 }
+
+func TestShelfShareIsExplicitAndDoesNotDisableReplayGuard(t *testing.T) {
+	base := t.TempDir()
+	dir, err := productidentity.PrepareLaunch(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir.Close()
+	paths, _ := productidentity.ResolveWindowsPaths(base)
+	manager, err := peerupdate.Open(paths.Root, localapi.AgentGeneration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	peer, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	trust := &stubTrustStore{document: truststore.Document{Peers: []truststore.PeerRecord{{Alias: "B", Fingerprint: peer}, {Alias: "C", Fingerprint: other}}}}
+	o := &Operations{root: t.Context(), localAppData: base, trust: trust, updates: manager}
+	if err := manager.SetClipboardPeer(peer); err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 5, 4))); err != nil {
+		t.Fatal(err)
+	}
+	for _, draft := range []clipboardshelf.Draft{{Title: "test", Text: "ordinary"}, {Title: "test", PNG: data.Bytes()}} {
+		if err := clipboardshelf.Add(base, draft); err != nil {
+			t.Fatal(err)
+		}
+		list, err := clipboardshelf.List(base, "")
+		if err != nil || len(list.Items) != 1 {
+			t.Fatal(err)
+		}
+		id := list.Items[0].ID
+		if err := clipboardshelf.PublishLocalCopy(base, draft, func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		request := localapi.ClipboardRequest{Action: "SHARE_SHELF", Peer: other, ShelfID: id}
+		check := func(code string) {
+			t.Helper()
+			r, err := o.Clipboard(t.Context(), request)
+			if err != nil || r.Code != code {
+				t.Fatal(r.Code, err)
+			}
+		}
+		check("rejected")
+		request.Peer = peer
+		check("ok")
+		_, first, _ := manager.ClipboardInfo(peer)
+		check("ok")
+		_, second, _ := manager.ClipboardInfo(peer)
+		if first == "" || second == "" || first == second {
+			t.Fatal("repeated explicit send did not create distinct transfers")
+		}
+		replay := localapi.ClipboardRequest{Action: "SYNC", Peer: peer, LocalChanged: true}
+		if draft.Text != "" {
+			replay.Text = &draft.Text
+		} else {
+			replay.Format = "png"
+			replay.Data = draft.PNG
+		}
+		if result, err := o.Clipboard(t.Context(), replay); err != nil || result.Code != "ok" {
+			t.Fatal(err)
+		}
+		if _, out, _ := manager.ClipboardInfo(peer); out != "" {
+			t.Fatal("native replay escaped after explicit send")
+		}
+		if err := clipboardshelf.Delete(base, id); err != nil {
+			t.Fatal(err)
+		}
+		check("missing")
+	}
+}

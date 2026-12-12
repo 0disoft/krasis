@@ -29,7 +29,7 @@ func prepareIncomingValue(ctx context.Context, v peerupdate.ClipboardValue) (pee
 		if err != nil {
 			return v, err
 		}
-		out := boundedSelectionPNG{ctx: ctx}
+		out := boundedSelectionPNG{ctx: ctx, rawSize: len(pixels.Pix)}
 		if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&out, pixels); err != nil {
 			return v, err
 		}
@@ -39,8 +39,9 @@ func prepareIncomingValue(ctx context.Context, v peerupdate.ClipboardValue) (pee
 }
 
 type boundedSelectionPNG struct {
-	ctx  context.Context
-	data bytes.Buffer
+	ctx     context.Context
+	data    bytes.Buffer
+	rawSize int
 }
 
 func (w *boundedSelectionPNG) Write(p []byte) (int, error) {
@@ -49,6 +50,14 @@ func (w *boundedSelectionPNG) Write(p []byte) (int, error) {
 	}
 	if len(p) > peerupdate.MaxClipboardImageBytes-w.data.Len() {
 		return 0, ErrTooLarge
+	}
+	// Avoid repeated full-buffer growth for large, low-compression images.
+	// Wait for evidence from the encoder before reserving pixel-sized space.
+	if len(p) > w.data.Available() && w.data.Cap() >= max(1<<20, w.rawSize/4) {
+		target := min(peerupdate.MaxClipboardImageBytes, w.rawSize+w.rawSize/50)
+		if target > w.data.Cap() {
+			w.data.Grow(target - w.data.Len())
+		}
 	}
 	return w.data.Write(p)
 }

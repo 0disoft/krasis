@@ -10,36 +10,39 @@ export function clipboardAccessNeedsApproval(state) {
 export function projectClipboardTransfer(value) {
  if (!value) return null;
  const format=value.format===undefined?'':value.format;
- if (!['','png','dib','files'].includes(format) || !['PREPARING','QUEUED','SENDING','SENT','RECEIVING','READY','APPLIED','FAILED'].includes(value.state)) return null;
+ if (['PEER_RECEIVED','PEER_READY'].includes(value.state) && (!['png','dib'].includes(format)||value.direction!=='SEND')) return null;
+ if (!['','png','dib','files'].includes(format) || !['PREPARING','QUEUED','SENDING','SENT','PEER_RECEIVED','PEER_READY','RECEIVING','READY','APPLIED','FAILED'].includes(value.state)) return null;
  if (format==='' && value.state!=='FAILED') return null;
  const bytes=value.bytes??0,total=value.total??0;
  const limit=format==='files'?64*1024*1024:format===''?64*1024:40*1024*1024;
  if (![bytes,total].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=limit) || total>0&&bytes>total) return null;
- const code=['size_limit','item_limit','clipboard_changed','prepare_failed','apply_failed','receive_failed','expired','apply_expired'].includes(value.code)?value.code:'';
+ const peerFailure = value.code==='peer_apply_failed' && value.direction==='SEND' && ['png','dib'].includes(format);
+ const knownFailure = ['size_limit','item_limit','clipboard_changed','prepare_failed','apply_failed','receive_failed','expired','apply_expired'].includes(value.code);
+ const code = peerFailure || knownFailure ? value.code : '';
  return {format,state:value.state,code,bytes,total};
 }
 export function clipboardTransferLabelKey(value) {
  if (value.format==='files') return 'clipboard_files_'+(value.state==='FAILED'&&value.code?value.code:value.state.toLowerCase());
  if (value.state!=='FAILED') return 'clipboard_image_'+value.state.toLowerCase();
+ if (value.code==='peer_apply_failed') return 'clipboard_image_peer_failed';
  if (value.code==='size_limit') return value.format===''?'clipboard_text_size_limit':'clipboard_image_size_limit';
  if (['apply_failed','clipboard_changed','expired','apply_expired'].includes(value.code)) return 'clipboard_files_'+value.code;
  return 'clipboard_content_failed';
 }
-const imageSendStates = ['PREPARING','QUEUED','SENDING','SENT'];
+const imageSendStates = ['PREPARING','QUEUED','SENDING','SENT','PEER_READY','PEER_RECEIVED'];
 const imageProgressSize = 1024 * 1024;
 const imageProgressDelay = 1000;
 const imageReceiptDuration = 5000;
 
 function observedImageNotice(transfer, observation) {
  const {elapsedMillis, stateAgeMillis} = observation;
- const terminal = transfer.state==='SENT' || transfer.state==='APPLIED';
+ const terminal = ['SENT','APPLIED','PEER_RECEIVED','PEER_READY'].includes(transfer.state);
  if (terminal && stateAgeMillis>=imageReceiptDuration) return null;
  const elapsed = terminal ? elapsedMillis : elapsedMillis+stateAgeMillis;
  return Math.max(transfer.bytes,transfer.total)>=imageProgressSize || elapsed>=imageProgressDelay ? transfer : null;
 }
 
-// Sample the existing state rather than adding a new payload ID or a remote
-// native-clipboard acknowledgement. Fast copies that finish between polls
+// Sample the existing state without exposing a payload ID to the UI. Fast copies that finish between polls
 // stay quiet. Only the receiver's APPLIED status means ready to paste here.
 function createClipboardNotice(now) {
  let previous;
@@ -54,7 +57,7 @@ function createClipboardNotice(now) {
   }
   const time=now();
   const key=peer+':'+transfer.format+':'+(imageSendStates.includes(transfer.state)?'send':'receive');
-  const terminal=transfer.state==='SENT' || transfer.state==='APPLIED';
+  const terminal=['SENT','APPLIED','PEER_RECEIVED','PEER_READY'].includes(transfer.state);
   if (terminal) {
    if (previous?.key!==key || !previous.shown) {
     previous=undefined;

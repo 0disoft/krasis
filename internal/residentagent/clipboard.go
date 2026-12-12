@@ -59,6 +59,10 @@ func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest,
 	if !o.updateAuthorized(ctx, "", r.Peer) {
 		return v, nil, nil
 	}
+	if r.Action == "SHARE_SHELF" {
+		v.Code = o.shareShelfItem(ctx, r.Peer, r.ShelfID)
+		return v, nil, nil
+	}
 	if r.Action == "SYNC" && o.privateShelfClipboard(r) {
 		// A local selection change must still cancel any superseded transfer.
 		r.Text, r.Format, r.Data = nil, "", nil

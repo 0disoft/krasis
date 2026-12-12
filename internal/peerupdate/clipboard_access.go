@@ -94,8 +94,19 @@ func (m *Manager) clipboardAccessForPeer(peer string, now time.Time) ClipboardAc
 }
 
 func (m *Manager) DesktopClipboardStatus(now time.Time) (string, ClipboardAccess, ClipboardTransfer, *ClipboardTransferObservation) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.clipboard.mu.Lock()
 	defer m.clipboard.mu.Unlock()
 	transfer := m.clipboardTransferLocked()
-	return m.clipboard.peer, m.clipboard.observedAccessLocked(now), transfer, m.clipboard.transferObservationLocked(now)
+	remote := m.peers[m.clipboard.peer]
+	projected := m.clipboard.projectReceipt(transfer, remote, now)
+	observation := m.clipboard.transferObservationLocked(now)
+	// Start the notice lifetime at the first receipt of this phase. Repeated
+	// heartbeats must not extend it or hide a slow remote installation.
+	if projected.State != transfer.State && observation != nil && remote.receiptAt.After(m.clipboard.transferStep) && !remote.receiptAt.After(now) {
+		observation.ElapsedMillis = remote.receiptAt.Sub(m.clipboard.transferAt).Milliseconds()
+		observation.StateAgeMillis = now.Sub(remote.receiptAt).Milliseconds()
+	}
+	return m.clipboard.peer, m.clipboard.observedAccessLocked(now), projected, observation
 }

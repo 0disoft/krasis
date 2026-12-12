@@ -3,10 +3,13 @@
 package workspacehost
 
 import (
+	"context"
 	"errors"
 	"os"
+	"time"
 
 	"github.com/0disoft/krasis/internal/clipboardshelf"
+	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -70,4 +73,33 @@ func shelfCode(err error) string {
 	default:
 		return "unavailable"
 	}
+}
+
+// ClipboardShelfShare sends only the selected local ID to the current agent.
+// No shelf bytes are read by the webview or installed on the local clipboard.
+func (s *WorkspaceService) ClipboardShelfShare(id, peer string) string {
+	request := localapi.ClipboardRequest{Action: "SHARE_SHELF", Peer: peer, ShelfID: id}
+	if !s.live() || !request.Valid() {
+		return "invalid"
+	}
+	s.clipGate.Lock()
+	defer s.clipGate.Unlock()
+	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
+	defer cancel()
+	client, err := localapi.OpenClient(s.control)
+	if err != nil {
+		return "unavailable"
+	}
+	info, err := client.Runtime(ctx)
+	if err != nil {
+		return "unavailable"
+	}
+	if info.Generation < 622 {
+		return "share_update"
+	}
+	result, err := client.Clipboard(ctx, request)
+	if err != nil {
+		return "unavailable"
+	}
+	return result.Code
 }

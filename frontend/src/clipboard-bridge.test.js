@@ -119,3 +119,20 @@ test('desktop timing preserves a fresh receipt even if polling missed progress',
  status.observation.stateAgeMillis=-1;
  assert.equal((await bridge.status()).transfer,undefined);
 });
+
+test('only a matching sender projection describes the remote clipboard, without exposing IDs',async()=>{
+ const peer='a'.repeat(64);
+ const transfer={state:'PEER_RECEIVED',direction:'SEND',format:'png',id:'private',bytes:123,total:123};
+ const observation={elapsedMillis:1400,stateAgeMillis:300};
+ const bridge=createClipboardBridge({ClipboardStatus:async()=>({code:'ok',peer,transfer,observation})});
+ for(const [state,key] of [['PEER_RECEIVED','clipboard_image_peer_received'],['PEER_READY','clipboard_image_peer_ready'],['FAILED','clipboard_image_peer_failed']]){
+  transfer.state=state;
+  if(state==='FAILED') transfer.code='peer_apply_failed';
+  const result=(await bridge.status()).transfer;
+  assert.equal(result.id,undefined);
+  assert.equal(clipboardTransferLabelKey(result),key);
+  for(const lang of ['ko','en']) assert.ok(nativeCatalogs[lang][key]);
+ }
+ assert.equal(projectClipboardTransfer({...transfer,state:'PEER_READY',direction:'RECEIVE'}),null);
+ assert.equal(projectClipboardTransfer({...transfer,state:'PEER_READY',format:'files'}),null);
+});

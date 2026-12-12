@@ -20,6 +20,7 @@ const clipboardPath = "/v1/clipboard"
 const clipboardBinaryPath = "/v1/clipboard/binary"
 
 type ClipboardRequest struct {
+	ShelfID      string  `json:"shelfId,omitempty"`
 	LocalChanged bool    `json:"localChanged,omitempty"`
 	Report       string  `json:"report,omitempty"`
 	Action       string  `json:"action"`
@@ -39,6 +40,12 @@ func (r ClipboardRequest) Valid() bool {
 		return false
 	}
 	if !validFingerprint(r.Peer) {
+		return false
+	}
+	if r.Action == "SHARE_SHELF" {
+		return validPairingID(r.ShelfID) && r.Text == nil && r.Data == nil && r.Format == "" && r.Ack == "" && r.Report == ""
+	}
+	if r.ShelfID != "" {
 		return false
 	}
 	if r.Action == "REPORT" {

@@ -15,6 +15,7 @@ var PackageUpdateChannel string
 
 // PeerInfo is exchanged only inside the pinned mutually authenticated channel.
 type PeerInfo struct {
+	ClipboardReceipt     string               `json:"clipboardReceipt,omitempty"`
 	Features             PeerCapabilities     `json:"features,omitzero"`
 	Keyboard             *keyboardstate.State `json:"keyboard,omitempty"`
 	KeyboardAgeMillis    int64                `json:"keyboardAgeMillis,omitempty"`
@@ -36,6 +37,7 @@ type PeerInfo struct {
 	Allowed              bool                 `json:"allowed"`
 }
 type peerObservation struct {
+	receiptAt         time.Time
 	info              PeerInfo
 	at                time.Time
 	idleAt            time.Time
@@ -90,6 +92,9 @@ func (m *Manager) info(peer string) PeerInfo {
 		info.Keyboard, info.KeyboardAgeMillis = &state, age.Milliseconds()
 	}
 	peerGeneration := m.peers[peer].info.Generation
+	if allowed && m.generation >= clipboardReceiptGeneration && peerGeneration >= clipboardReceiptGeneration {
+		info.ClipboardReceipt = m.imageReceipt(peer, time.Now())
+	}
 	if format != "" && (peerGeneration < 69 || format == "files" &&
 		(peerGeneration < 70 || peerGeneration < 72 && !legacyFiles)) {
 		info.ClipboardID, info.ClipboardSize, info.ClipboardFormat = "", 0, ""
@@ -159,6 +164,9 @@ func (m *Manager) observePeerExchange(peer string, info PeerInfo, checked time.T
 func (directory peerDirectory) record(peer string, info PeerInfo, checked time.Time, request bool, now time.Time) PeerInfo {
 	old := directory[peer]
 	previous := old.info
+	if previous.ClipboardReceipt != info.ClipboardReceipt {
+		old.receiptAt = now
+	}
 
 	idleAt := old.idleAt
 	// The connector requires a prompt answer to its own request. The listener

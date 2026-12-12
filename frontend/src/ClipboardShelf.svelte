@@ -1,7 +1,19 @@
 <script>
   import { onMount } from 'svelte';
 
-  let { bridge, t } = $props();
+  let { bridge, t, peer = '', alias = '' } = $props();
+  let pendingShare = $state(null);
+
+  $effect(() => {
+    if (pendingShare && (pendingShare.peer !== peer || pendingShare.alias !== alias)) pendingShare = null;
+  });
+
+  function confirmShare() {
+    const target = pendingShare;
+    pendingShare = null;
+    if (!target || !peer || target.peer !== peer || target.alias !== alias) return;
+    return act(() => bridge.share(target.id, target.peer), 'shelf_queued');
+  }
   let query = $state('');
   let favoritesOnly = $state(false);
   let favoritesUnavailable = $state(false);
@@ -23,6 +35,7 @@
   const maxPNG = 8 * 1024 * 1024;
 
   async function refresh() {
+    pendingShare = null;
     const read = ++revision;
     const search = query;
     loading = true;
@@ -67,7 +80,7 @@
         notice = success;
         return true;
       }
-      notice = ['invalid', 'full', 'missing', 'update_agent'].includes(code)
+      notice = ['invalid', 'full', 'missing', 'update_agent', 'share_update', 'rejected'].includes(code)
         ? 'shelf_error_' + code : 'shelf_error_unavailable';
     } catch {
       if (active) notice = 'shelf_error_unavailable';
@@ -191,7 +204,18 @@
             </div>
             <button type="button" class="shelf-star" aria-pressed={!!item.favorite} title={t('shelf_favorite')} aria-label={t('shelf_favorite') + ' · ' + name} disabled={busy || favoritesUnavailable} onclick={() => favorite(item)}>{item.favorite ? '★' : '☆'}</button>
             <button type="button" data-shelf-copy={item.id} aria-disabled={busy} aria-label={t('shelf_copy') + ' · ' + name} onkeydown={resultKeys} onclick={() => copyResult(item.id)}>{t('shelf_copy')}</button>
+            {#if peer && alias}
+              <button type="button" disabled={busy} aria-label={t('shelf_share') + ' · ' + name}
+                onclick={() => pendingShare = { id:item.id, peer, alias }}>{t('shelf_share')}</button>
+            {/if}
             <button type="button" disabled={busy} aria-label={t('shelf_delete') + ' · ' + name} onclick={() => remove(item.id)}>{t('shelf_delete')}</button>
+            {#if peer && pendingShare?.id === item.id && pendingShare.peer === peer && pendingShare.alias === alias}
+              <div class="confirm-share">
+                <span>{t('shelf_confirm_share').replace('{device}', () => alias)}</span>
+                <button type="button" disabled={busy} onclick={() => pendingShare = null}>{t('shelf_cancel_share')}</button>
+                <button type="button" disabled={busy} class="primary" onclick={confirmShare}>{t('shelf_send_once')}</button>
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -244,7 +268,10 @@
   .shelf-star { min-width: 36px; font-size: 1.15em; }
   [aria-pressed="true"] { border-color: var(--accent, #a997d9); color: var(--accent, #cdb7ff); }
   .shelf-items { margin: 0; padding: 0; list-style: none; }
-  li { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line, #454a55); }
+  .confirm-share { flex-basis:100%; display:flex; flex-wrap:wrap; gap:6px; align-items:center; color:#d1b6ff; font-size:13px; }
+  .confirm-share span { flex:1 1 150px; overflow-wrap:anywhere; }
+  li button { padding:7px 10px; }
+  li { display: flex; flex-wrap:wrap; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line, #454a55); }
   .shelf-item-summary { flex: 1; min-width: 0; }
   .shelf-item-summary :is(strong, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .shelf-item-summary span { opacity: .75; font-size: .88em; }

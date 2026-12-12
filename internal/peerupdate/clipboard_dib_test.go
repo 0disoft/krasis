@@ -138,3 +138,27 @@ func TestDecodeWindowsSynthesizedClipboardDIBV5(t *testing.T) {
 		})
 	}
 }
+
+func TestStandardBGRAOwnedAndBorrowedPixels(t *testing.T) {
+	for _, alpha := range []uint32{0, 0xff000000} {
+		for _, owned := range []bool{true, false} {
+			data := dibHeader(124, 1, 2, 32, 3)
+			for i, v := range []uint32{0xff0000, 0xff00, 0xff, alpha} {
+				binary.LittleEndian.PutUint32(data[40+4*i:], v)
+			}
+			data = append(data, 3, 2, 1, 4, 30, 20, 10, 40)
+			original := bytes.Clone(data)
+			got, err := decodeClipboardDIB(t.Context(), data, owned)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []byte{10, 20, 30, 40, 1, 2, 3, 4}
+			if alpha == 0 {
+				want[3], want[7] = 255, 255
+			}
+			if !bytes.Equal(got.Pix, want) || !owned && !bytes.Equal(original, data) {
+				t.Fatal(owned, alpha, got.Pix)
+			}
+		}
+	}
+}

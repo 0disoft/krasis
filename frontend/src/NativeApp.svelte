@@ -596,6 +596,7 @@
           save: draft => Call.ByName(name+'ClipboardShelfSave', draft),
           remove: id => Call.ByName(name+'ClipboardShelfDelete', id),
           copy: id => Call.ByName(name+'ClipboardShelfCopy', id),
+          share: (id, peer) => Call.ByName(name+'ClipboardShelfShare', id, peer),
           setFavorite: (id, favorite) => Call.ByName(name+'ClipboardShelfSetFavorite', id, favorite),
           copyPlain: text => Call.ByName(name+'ClipboardShelfCopyPlainText', text),
         };
@@ -781,7 +782,7 @@
 </dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { shelfOpen = false; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if shelfOpen}<ClipboardShelf bridge={shelfBridge} {t} />{/if}
+  {#if shelfOpen}<ClipboardShelf bridge={shelfBridge} {t} peer={clipboardEnabled ? clipboard.peer : ''} alias={clipboardAlias} />{/if}
   <div class="dlg-foot"><button onclick={() => shelfDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog bind:this={consent} aria-labelledby="clipboard-consent-title" onclose={restoreDialogFocus}>

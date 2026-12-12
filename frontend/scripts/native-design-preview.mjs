@@ -24,14 +24,18 @@ export const Call={ByName:async(name,...args)=>{
  const method=name.split('.').at(-1);
  switch(method){
  case 'DeviceFilesStatus':return {code:'ok',transfers:{incoming:params.has('files')?[{state:'WAITING',peer}]:[]}};
- case 'WindowVersion':return 621;
+ case 'WindowVersion':return 622;
+ case 'ClipboardShelfList':return {code:'ok',items:[{id:'e'.repeat(32),title:'QA sample',kind:'text',preview:'Example'}]};
+ case 'ClipboardShelfShare':return args[1]===clipboardPeer && args[0]==='e'.repeat(32)?'ok':'rejected';
  case 'AppSettings':return {schema:'krasis.app-settings/v1',code:'ok',startAtLogin:true,autoUpdate:true};
- case 'ReleaseStatus':return {state:'CURRENT',generation:621};
+ case 'ReleaseStatus':return {state:'CURRENT',generation:622};
  case 'RefreshNow':
  case 'Refresh':return snapshot();
  case 'Disconnect':state='LOCAL';return snapshot();
  case 'Connect':state='CONNECTED';return snapshot();
- case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,code:'ok',access:'READY',peerAccess:'READY'}:{peer:'',code:'unavailable'};
+ case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,code:'ok',access:'READY',peerAccess:'READY',
+   ...(params.has('receipt')?{transfer:{format:'png',direction:'SEND',state:params.get('receipt'),bytes:2097152,total:2097152},
+   observation:{elapsedMillis:1300,stateAgeMillis:200}}:{})}:{peer:'',code:'unavailable'};
  case 'ClipboardSet':
   if(!clipboardAvailable)return {peer:'',code:'unavailable'};
   if(params.get('clipboard')==='reject')return {peer:'',code:'rejected'};

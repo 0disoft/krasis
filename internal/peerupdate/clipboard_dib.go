@@ -71,6 +71,10 @@ func decodeClipboardDIB(ctx context.Context, data []byte, owned bool) (*image.NR
 	} else {
 		out = image.NewNRGBA(bounds)
 	}
+	// Common Windows V4/V5 bitfields already use byte-aligned BGRA.
+	// Keep custom masks on the scaling path below.
+	bgra := layout.bitfields && masks[0].mask == 0x00ff0000 && masks[1].mask == 0xff00 &&
+		masks[2].mask == 0xff && (masks[3].mask == 0 || masks[3].mask == 0xff000000)
 	for y := 0; y < layout.height; y++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -82,6 +86,16 @@ func decodeClipboardDIB(ctx context.Context, data []byte, owned bool) (*image.NR
 		start := layout.offset + row*layout.stride
 		src := data[start : start+layout.stride]
 		dst := out.Pix[y*out.Stride : (y+1)*out.Stride]
+		if bgra {
+			for i := 0; i < len(dst); i += 4 {
+				alpha := byte(255)
+				if masks[3].mask != 0 {
+					alpha = src[i+3]
+				}
+				dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], alpha
+			}
+			continue
+		}
 		for x := 0; x < layout.width; x++ {
 			i, o := x*(layout.bits/8), x*4
 			if !layout.bitfields {

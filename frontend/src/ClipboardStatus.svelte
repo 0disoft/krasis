@@ -28,7 +28,7 @@
     </div>
   {/if}
   {#if clipboardTransfer && (clipboardTransfer.format!=='files' || ['PREPARING','QUEUED','SENDING','RECEIVING','READY','FAILED'].includes(clipboardTransfer.state))}
-    <p class="transfer-notice" role="status"><strong>{t('clipboard_transfer_label')}</strong> · {clipboardTransferLabel}{#if ['SENDING', 'RECEIVING'].includes(clipboardTransfer.state) && clipboardTransfer.total > 0} · {Math.floor(clipboardTransfer.bytes * 100 / clipboardTransfer.total)}%{/if}</p>
+    <p class="transfer-notice" class:failed={clipboardTransfer.state==='FAILED'} role="status"><strong>{t('clipboard_transfer_label')}</strong> · {clipboardTransferLabel}{#if ['SENDING', 'RECEIVING'].includes(clipboardTransfer.state) && clipboardTransfer.total > 0} · {Math.floor(clipboardTransfer.bytes * 100 / clipboardTransfer.total)}%{/if}</p>
   {/if}
   {#if clipNotice}<p class="transfer-notice" role="alert" tabindex="-1" bind:this={clipError}>{t(clipNotice)}</p>{/if}
 </section>
@@ -51,5 +51,6 @@
   .clipboard-access [role=status] { align-items:center; }
   .both-ready::before { content:''; display:inline-block; width:7px; height:7px; background:#6de4b6; border-radius:50%; margin-right:7px; }
   .transfer-notice { flex-basis:100%; margin:0; font-size:12px; overflow-wrap:anywhere; }
+  .transfer-notice.failed { color:#ffb7b7; font-weight:600; }
   .switch:focus-visible {outline-offset:-2px;}
 </style>

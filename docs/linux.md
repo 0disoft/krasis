@@ -31,6 +31,10 @@ The workspace shows clipboard access for each computer under the sharing control
 
 Starting with g598, a recent receipt for a large or slow image can appear even when the app did not poll during the transfer. The image notice expires after five seconds. A fresh local copy or loss of the Ubuntu clipboard session clears the superseded local paste-readiness receipt. See the [clipboard acceptance procedure](validation/clipboard-acceptance.md) for testing the first paste and input response on a paired Windows and Ubuntu desktop.
 
+With g622 on both PCs, a large or slow image transfer can show **Image received by peer** and then **Image ready to paste on the other PC**. The sender only shows the latter after a matching native clipboard acknowledgment. Older peers or missing receipts leave remote readiness unconfirmed. Fast small copies remain quiet.
+
+The shelf’s **Copy** action is local. Ubuntu may re-offer a selection without its private marker. Krasis checks ownership and selection changes, then withholds ambiguous matches with either of the two most recent shelf copies. To send the same content deliberately, choose **Share**, verify the clipboard peer and select **Send once**. This queues the saved item without changing the replay filter.
+
 The Ubuntu receiver can read PNG or supported Windows DIB clipboard images. A portal can advertise an image before a receiving application asks for its bytes. A transfer marked applied is not proof that a particular application can insert the image. Use an image-capable editor to check a paste.
 
 Permission restoration is conditional. When the desktop portal grants a persistent clipboard-only permission, Krasis stores the opaque restore token in the user's private data directory and uses the replacement token returned by the portal. If the portal does not return a token, rejects it, or has had its permission revoked, approve the desktop prompt again. Clipboard sharing does not request screen sharing or remote input. The Krasis package does not patch the system portal. Input capture restoration likewise depends on the portal and libportal version.

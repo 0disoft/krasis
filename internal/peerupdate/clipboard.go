@@ -240,6 +240,9 @@ func (m *Manager) clipboardIncomingSnapshot(peer, ack string, changed bool) (Cli
 	if in := m.clipboard.in; in != nil && in.ID == ack {
 		if m.clipboard.transferID == in.ID {
 			m.clipboard.finishTransferLocked("APPLIED", "")
+			if in.Format == "png" || in.Format == "dib" {
+				m.clipboardChanged()
+			}
 		}
 		m.clipboard.in = nil
 	} else {

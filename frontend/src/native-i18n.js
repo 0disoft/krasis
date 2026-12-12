@@ -1,5 +1,8 @@
 export const nativeCatalogs = {
   ko: {
+    shelf_share:'공유', shelf_queued:'공유 대기열에 추가했습니다.', shelf_confirm_share:'이 항목을 {device}의 클립보드로 보낼까요?',
+    shelf_send_once:'한 번 보내기', shelf_cancel_share:'취소', shelf_error_share_update:'이 PC의 에이전트를 g622 이상으로 업데이트하세요.',
+    shelf_error_rejected:'공유하지 못했습니다. 클립보드 공유 대상과 권한을 확인하세요.',
     more_actions:'더보기', shelf_short:'보관함', update_short:'업데이트', update_pending_hint:'업데이트 대기 중',
     both_access_ready:'두 PC 모두 클립보드 접근 가능', about_app:'프로그램 정보',
     about_description:'연결한 기기끼리 마우스와 키보드, 클립보드, 파일을 공유합니다.',
@@ -439,7 +442,8 @@ export const nativeCatalogs = {
     clipboard_retry_on_peer:'상대 PC의 Krasis에서 클립보드 권한을 다시 요청하세요.',
     clipboard_retry_failed:'클립보드 권한을 다시 요청하지 못했습니다. 현재 상태를 확인하고 다시 시도하세요.',
 		clipboard_content_failed:'클립보드 내용을 공유하지 못했습니다', clipboard_text_size_limit:'텍스트가 64KiB를 초과했습니다', clipboard_image_size_limit:'이미지가 40MiB를 초과했습니다',
-		clipboard_image_preparing:'이미지 준비 중', clipboard_image_queued:'이미지 전송 대기', clipboard_image_sending:'이미지 전송 중', clipboard_image_sent:'이미지 전송 완료 · 상대 기기의 붙여넣기 준비는 미확인', clipboard_image_receiving:'이미지 수신 중', clipboard_image_ready:'이미지를 이 PC의 클립보드에 적용 중', clipboard_image_applied:'이 PC에서 이미지 붙여넣기 준비됨',
+		clipboard_image_peer_received:'상대 PC에서 이미지 수신 · 클립보드에 적용 중', clipboard_image_peer_ready:'상대 PC에서 이미지 붙여넣기 준비됨', clipboard_image_peer_failed:'상대 PC에서 이미지를 클립보드에 적용하지 못했습니다',
+    clipboard_image_preparing:'이미지 복사 감지 · 준비 중', clipboard_image_queued:'이미지 전송 대기', clipboard_image_sending:'이미지 전송 중', clipboard_image_sent:'이미지 전송 완료 · 상대 기기의 붙여넣기 준비는 미확인', clipboard_image_receiving:'이미지 수신 중', clipboard_image_ready:'이미지를 이 PC의 클립보드에 적용 중', clipboard_image_applied:'이 PC에서 이미지 붙여넣기 준비됨',
 		clipboard_files_preparing:'파일 준비 중', clipboard_files_queued:'파일 전송 대기', clipboard_files_sending:'파일 전송 중', clipboard_files_sent:'파일 전송 완료', clipboard_files_receiving:'파일 수신 중', clipboard_files_ready:'파일 적용 중', clipboard_files_applied:'붙여넣기 준비됨', clipboard_files_failed:'파일 공유 실패',
 		clipboard_files_size_limit:'64MB를 초과했습니다', clipboard_files_item_limit:'항목 수 제한을 초과했습니다', clipboard_files_clipboard_changed:'복사 내용이 바뀌었습니다', clipboard_files_prepare_failed:'파일을 준비하지 못했습니다', clipboard_files_apply_failed:'클립보드에 적용하지 못했습니다', clipboard_files_receive_failed:'파일을 받지 못했습니다', clipboard_files_expired:'전송 시간이 만료됐습니다', clipboard_files_apply_expired:'클립보드 적용 시간이 만료됐습니다',
     clipboard_consent:'선택한 기기와 이후 복사하는 텍스트·이미지·파일·폴더를 자동 공유할까요? 비밀번호 등 민감한 내용도 포함될 수 있습니다. 파일·폴더는 최대 64MiB이며 받는 PC에 24시간 임시 저장됩니다. 기존 클립보드 내용은 보내지 않습니다.',
@@ -504,6 +508,9 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    shelf_share:'Share', shelf_queued:'Queued for sharing.', shelf_confirm_share:'Send this item to the clipboard on {device}?',
+    shelf_send_once:'Send once', shelf_cancel_share:'Cancel', shelf_error_share_update:'Update this PC’s agent to g622 or later.',
+    shelf_error_rejected:'Could not share. Check the selected clipboard peer and permissions.',
     more_actions:'More', shelf_short:'Shelf', update_short:'Updates', update_pending_hint:'Update pending',
     both_access_ready:'Clipboard access ready on both PCs', about_app:'About Krasis',
     about_description:'Share a mouse, keyboard, clipboard and files across paired devices.',
@@ -943,7 +950,8 @@ export const nativeCatalogs = {
     clipboard_retry_on_peer:'Request clipboard permission again in Krasis on the other PC.',
     clipboard_retry_failed:'Could not request clipboard permission. Check the current state and try again.',
 		clipboard_content_failed:'Could not share clipboard content', clipboard_text_size_limit:'Text exceeds 64KiB', clipboard_image_size_limit:'Image exceeds 40MiB',
-		clipboard_image_preparing:'Preparing image', clipboard_image_queued:'Image queued', clipboard_image_sending:'Sending image', clipboard_image_sent:'Image transferred · Paste readiness on the other device is unconfirmed', clipboard_image_receiving:'Receiving image', clipboard_image_ready:'Applying image to this PC’s clipboard', clipboard_image_applied:'Image ready to paste on this PC',
+		clipboard_image_peer_received:'Image received by peer · Updating clipboard', clipboard_image_peer_ready:'Image ready to paste on the other PC', clipboard_image_peer_failed:'The other PC could not apply the image to its clipboard',
+    clipboard_image_preparing:'Image copy detected · Preparing', clipboard_image_queued:'Image queued', clipboard_image_sending:'Sending image', clipboard_image_sent:'Image transferred · Paste readiness on the other device is unconfirmed', clipboard_image_receiving:'Receiving image', clipboard_image_ready:'Applying image to this PC’s clipboard', clipboard_image_applied:'Image ready to paste on this PC',
 		clipboard_files_preparing:'Preparing files', clipboard_files_queued:'Files queued', clipboard_files_sending:'Sending files', clipboard_files_sent:'Files sent', clipboard_files_receiving:'Receiving files', clipboard_files_ready:'Applying files', clipboard_files_applied:'Ready to paste', clipboard_files_failed:'File sharing failed',
 		clipboard_files_size_limit:'Exceeds 64MB', clipboard_files_item_limit:'Too many items', clipboard_files_clipboard_changed:'Clipboard changed', clipboard_files_prepare_failed:'Could not prepare files', clipboard_files_apply_failed:'Could not apply clipboard', clipboard_files_receive_failed:'Could not receive files', clipboard_files_expired:'Transfer expired', clipboard_files_apply_expired:'Clipboard application expired',
     clipboard_consent:'Automatically share text, images, files and folders copied from now on with the selected device? This may include sensitive content. Files and folders are limited to 64 MiB and stored temporarily on the receiving PC for 24 hours. Existing clipboard contents are not sent.',

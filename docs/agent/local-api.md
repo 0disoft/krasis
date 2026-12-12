@@ -253,3 +253,18 @@ Zero indicates that the implementation lacks the requested projection.
 Clients only try the next lower version on zero or a legacy headerless
 success containing standard status alone. Authentication, transport, decode
 and schema errors stop negotiation. An ordinary status read needs no header.
+
+## Clipboard delivery and one-time sharing (g622)
+
+The authenticated clipboard endpoint accepts `SHARE_SHELF` with a selected
+peer fingerprint and a 32-character lowercase hexadecimal `shelfId`.
+The resident agent reads the saved item, checks trust and clipboard selection,
+and queues it through the ordinary text or PNG path. This action accepts no
+inline content or ACK. Success indicates queue admission only.
+
+For g622 peers, the authenticated management status may carry a short-lived
+`clipboardReceipt` for an incoming image. The sender matches this receipt to
+its current transfer before projecting `PEER_RECEIVED`, `PEER_READY`, or
+`FAILED` with `peer_apply_failed` in desktop clipboard status. No transfer ID
+is returned in that projection. The existing transport status remains `SENT`.
+The native ACK confirms clipboard installation, not a paste into an application.

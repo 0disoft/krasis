@@ -16,7 +16,9 @@ On one computer, create a pairing PIN. On the other, find the nearby computer an
 
 Open **Clipboard shelf** in the app or its tray menu on Ubuntu or Windows. Search by name or text, use **↓** to browse the results, and press **Enter** to copy. Mark items as favorites to put them first or show them by themselves. Under **Save a new item**, paste text or a PNG, or choose a PNG file, and select **Save to shelf**. **Copy as plain text** copies the draft without saving it. The shelf works on a single PC without pairing. It keeps up to 100 manually saved items, using a 16 MiB payload budget. Individual items support up to 64 KiB of text or an 8 MiB PNG with at most 8,388,608 pixels.
 
-Shelf copies stay on the local clipboard. On Ubuntu, the g599 or newer agent also skips desktop clipboard replays matching either of the last two shelf copies. These matches are checked by content, so a regular copy of the same text or PNG can also be skipped.
+**Copy** keeps the item on this PC. Starting with g622, **Share → Send once** queues one saved text or PNG item for the named clipboard peer. Both PCs must have clipboard sharing enabled. Sharing does not replace your local clipboard or enable automatic shelf synchronization.
+
+Ordinary shelf copies stay on the local clipboard. On Ubuntu, the g599 or newer agent also skips desktop clipboard replays matching either of the last two shelf copies. These matches are checked by content, so a regular copy of the same text or PNG can also be skipped.
 
 ### Send a file to a paired PC
 
