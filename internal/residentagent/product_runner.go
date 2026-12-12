@@ -13,6 +13,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/agentlifecycle"
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/crashguard"
 	"github.com/0disoft/krasis/internal/handoff"
@@ -141,16 +142,21 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			permission = func(waiting bool) { reporter.ObserveInputPermission(fingerprint, waiting) }
 		}
 		var alternate layoutPeer
+		var slot control.ScreenEdge
 		if route, ok := observer.(*sessionObserver); ok {
 			alternate, _ = route.alternatePeer(prepared)
+			if wininput.DualMonitorPreview && route.operations.localAppData != "" {
+				slot, err = appsettings.MonitorSlot(route.operations.localAppData, prepared.edge)
+				if err != nil {
+					return err
+				}
+			}
 		}
-		var pointer *wininput.WaylandPointer
+		var alt wininput.WaylandAlternate
 		if alternate.edge.Valid() {
-			pointer, err = wininput.OpenWaylandPointerWithAlternate(parent, prepared.edge, prepared.profile.Rearm(), prepared.overlap.Local, permission,
-				wininput.WaylandAlternate{Edge: alternate.edge, Rearm: alternate.rearm, Band: alternate.overlap.Local})
-		} else {
-			pointer, err = wininput.OpenWaylandPointer(parent, prepared.edge, prepared.profile.Rearm(), permission, prepared.overlap.Local)
+			alt = wininput.WaylandAlternate{Edge: alternate.edge, Rearm: alternate.rearm, Band: alternate.overlap.Local}
 		}
+		pointer, err := wininput.OpenWaylandMonitor(parent, prepared.edge, prepared.profile.Rearm(), prepared.overlap.Local, permission, alt, slot)
 		if err != nil {
 			return err
 		}
@@ -199,7 +205,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			display := diagnostics.Display
 			geometry = wininput.DisplayGeometry{Count: display.MonitorCount, Left: display.Left, Top: display.Top, Width: display.Width, Height: display.Height}
 			if wininput.DualMonitorPreview && runtime.GOOS == "windows" && geometry.Count == 2 {
-				readGeometry = func() wininput.DisplayGeometry { return wininput.PreviewDisplayGeometry(prepared.edge) }
+				readGeometry = func() wininput.DisplayGeometry { return wininput.MonitorGeometry(prepared.edge, slot) }
 				geometry = readGeometry()
 			}
 		}
@@ -446,6 +452,16 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			PhysicalWidth: physicalWidth, PhysicalHeight: physicalHeight, DPIAwareness: awareness,
 			Edge: string(config.Boundary.Edge), Gap: config.Boundary.ActivationGap, Rearm: config.Boundary.RearmDistance,
 		}}
+		if dualMonitor {
+			boundary.summary.MonitorPosition, boundary.summary.MonitorDPI = geometry.SelectedPosition()
+			// Windows reports primary display dimensions even if another screen owns the edge.
+			if pointer == nil {
+				boundary.summary.PhysicalWidth, boundary.summary.PhysicalHeight = uint32(geometry.Width), uint32(geometry.Height)
+			} else {
+				// Portal zones describe logical units only.
+				boundary.summary.PhysicalWidth, boundary.summary.PhysicalHeight = 0, 0
+			}
+		}
 		log.Boundary(boundary.snapshot(false))
 		defer func() { log.Boundary(boundary.snapshot(true)) }()
 		config.SourceObserver = boundary

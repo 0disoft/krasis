@@ -26,6 +26,7 @@
   import { createClipboardBridge, clipboardAccessNeedsApproval, clipboardTransferLabelKey } from './clipboard-bridge.js';
   import { createPairingBridge } from './pairing-bridge.js';
   import { createLayoutBridge } from './layout-bridge.js';
+  import MonitorBoundary from './MonitorBoundary.svelte';
   import EdgeOverlap from './EdgeOverlap.svelte';
   import { overlapNotice, validOverlap } from './edge-overlap.js';
   import { createLayoutController, hasSavedLayout } from './layout-controller.js';
@@ -74,6 +75,7 @@
   let appOpenBridge = $state.raw();
   let updatesDlg;
   let settingsDlg;
+  let monitorBridge = $state.raw();
   let deviceDirectoryDlg;
   let deviceDirectoryOpen = $state(false);
   let switchingInput = $state('');
@@ -655,6 +657,10 @@
           queueResume: (_peer, id) => Call.ByName(name+'DeviceFileQueueResume', id),
           queueRemove: (_peer, id) => Call.ByName(name+'DeviceFileQueueRemove', id),
         };
+        monitorBridge = {
+          load: edge => Call.ByName(name+'MonitorSlot', edge),
+          save: (edge, slot) => Call.ByName(name+'SetMonitorSlot', edge, slot),
+        };
         shelfBridge = {
           labels: (id, labels) => Call.ByName(name+'ClipboardShelfLabels', id, labels),
           thumbnail: id => Call.ByName(name+'ClipboardShelfThumbnail', id),
@@ -803,6 +809,11 @@
         {/if}
         <label class="rearm-field">{t('rearm')}<select disabled={!canPlace} value={layoutPeer === selected ? layout.rearm ?? '' : ''} onchange={e => setRearm(Number(e.currentTarget.value))}><option value="" disabled>—</option>{#each [32,64,128] as value}<option {value}>{value}px</option>{/each}</select></label>
       </div>
+      {#if settingsOpen && monitorBridge && shownEdge}
+        {#key shownEdge}
+          <MonitorBoundary bridge={monitorBridge} edge={shownEdge} disabled={!canPlace} {t} />
+        {/key}
+      {/if}
       {#if layoutPeer === selected && shownEdge && (layout.overlapAvailable || savedOverlap)}
         {#key selected + ':' + shownEdge + ':' + JSON.stringify(savedOverlap)}
           <EdgeOverlap edge={shownEdge} peer={snapshot.code === 'ok' ? selectedPeer : undefined} saved={savedOverlap} disabled={!canPlace}

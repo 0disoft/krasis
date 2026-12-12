@@ -25,6 +25,7 @@ type WaylandAlternate struct {
 // WaylandPointer owns a compositor-approved input source session.
 // The helper owns the EIS fd. Closing it also removes its pointer barrier.
 type WaylandPointer struct {
+	slot            control.ScreenEdge
 	size            DisplayGeometry
 	geometryChanged atomic.Bool
 	edge            control.ScreenEdge

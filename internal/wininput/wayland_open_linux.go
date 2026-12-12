@@ -30,6 +30,9 @@ func OpenWaylandPointer(ctx context.Context, edge control.ScreenEdge, rearm int3
 }
 
 func OpenWaylandPointerWithAlternate(ctx context.Context, edge control.ScreenEdge, rearm int32, band control.EdgeSpan, permission func(bool), alternate WaylandAlternate) (*WaylandPointer, error) {
+	return OpenWaylandMonitor(ctx, edge, rearm, band, permission, alternate, "")
+}
+func OpenWaylandMonitor(ctx context.Context, edge control.ScreenEdge, rearm int32, band control.EdgeSpan, permission func(bool), alternate WaylandAlternate, slot control.ScreenEdge) (*WaylandPointer, error) {
 	if !IsWaylandSession() {
 		return nil, nil
 	}
@@ -45,7 +48,7 @@ func OpenWaylandPointerWithAlternate(ctx context.Context, edge control.ScreenEdg
 		return nil, fmt.Errorf("open Wayland pointer helper: %w", err)
 	}
 	defer image.Close()
-	return openWaylandPointerConfigured(ctx, image, edge, rearm, permission, band, alternate)
+	return openWaylandPointerConfigured(ctx, image, edge, rearm, permission, band, alternate, slot)
 }
 
 func openWaylandPointer(ctx context.Context, image *os.File, edge control.ScreenEdge, rearm int32, permission func(bool), bands ...control.EdgeSpan) (*WaylandPointer, error) {
@@ -53,10 +56,10 @@ func openWaylandPointer(ctx context.Context, image *os.File, edge control.Screen
 	if len(bands) != 0 {
 		band = bands[0]
 	}
-	return openWaylandPointerConfigured(ctx, image, edge, rearm, permission, band, WaylandAlternate{})
+	return openWaylandPointerConfigured(ctx, image, edge, rearm, permission, band, WaylandAlternate{}, "")
 }
 
-func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge control.ScreenEdge, rearm int32, permission func(bool), band control.EdgeSpan, alternate WaylandAlternate) (*WaylandPointer, error) {
+func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge control.ScreenEdge, rearm int32, permission func(bool), band control.EdgeSpan, alternate WaylandAlternate, slot control.ScreenEdge) (*WaylandPointer, error) {
 	// The session cancels first and waits for its input workers to release the
 	// lease and pause the barrier. Close retires the helper after that cleanup.
 	// Killing the helper on parent cancellation races the pause acknowledgement.
@@ -102,7 +105,7 @@ func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge cont
 		out.Close()
 		return nil, fmt.Errorf("start Wayland pointer helper: %w", err)
 	}
-	p := &WaylandPointer{edge: edge, band: band, alternate: alternate, rearm: rearm, input: in, events: make(chan pointerMessage), done: make(chan struct{}), stop: stop}
+	p := &WaylandPointer{slot: slot, edge: edge, band: band, alternate: alternate, rearm: rearm, input: in, events: make(chan pointerMessage), done: make(chan struct{}), stop: stop}
 	go func() {
 		defer close(p.done)
 		defer in.Close()
@@ -161,7 +164,7 @@ func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan
 					return ErrDisplayGeometryChanged
 				}
 				if zones.messages == 4 {
-					index, ok := control.DualMonitorEdge(zones.rects, p.edge)
+					index, ok := control.SelectMonitorEdge(zones.rects, p.edge, p.slot)
 					if !ok {
 						return ErrUnsupportedInput
 					}

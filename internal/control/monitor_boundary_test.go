@@ -42,3 +42,61 @@ func TestDualMonitorEdgeSelectsOnlyUniqueExterior(t *testing.T) {
 		t.Fatal("monitor containment included the adjoining display or gap")
 	}
 }
+
+func TestMonitorPositionIsIndependentOfEnumerationAndNeverSelectsSeam(t *testing.T) {
+	left := MonitorRect{-1920, -100, 1920, 1080}
+	right := MonitorRect{0, -100, 1080, 1920}
+	bottom := MonitorRect{-500, 980, 2560, 1440}
+	for _, tc := range []struct {
+		b          MonitorRect
+		edge, slot ScreenEdge
+		want       MonitorRect
+	}{
+		{right, ScreenEdgeTop, ScreenEdgeRight, right},
+		{right, ScreenEdgeBottom, ScreenEdgeLeft, left},
+		{right, ScreenEdgeRight, ScreenEdgeRight, right},
+		{right, ScreenEdgeRight, ScreenEdgeLeft, MonitorRect{}},
+		{right, ScreenEdgeTop, ScreenEdgeTop, MonitorRect{}},
+		{bottom, ScreenEdgeRight, ScreenEdgeTop, left},
+		{bottom, ScreenEdgeLeft, ScreenEdgeBottom, bottom},
+		{bottom, ScreenEdgeTop, ScreenEdgeBottom, MonitorRect{}},
+		{bottom, ScreenEdgeLeft, "invalid", MonitorRect{}},
+	} {
+		for _, pair := range [][2]MonitorRect{{left, tc.b}, {tc.b, left}} {
+			i, ok := SelectMonitorEdge(pair, tc.edge, tc.slot)
+			if ok != tc.want.Valid() || ok && pair[i] != tc.want {
+				t.Fatal(tc, pair, i, ok)
+			}
+		}
+	}
+}
+
+func TestMixedScaleCrossingRoundTrip(t *testing.T) {
+	// Logical GNOME coordinates and physical Windows pixels. No second DPI conversion.
+	for _, extent := range []int32{1080, 1920, 2160} {
+		for _, dpi := range []int32{96, 120, 144} {
+			remote := extent * dpi / 96
+			overlap := EdgeOverlap{EdgeSpan{15, 85}, EdgeSpan{20, 90}}
+			lo, hi, ok := overlap.Local.PixelBounds(extent)
+			if !ok {
+				t.Fatal(extent)
+			}
+			prev := int32(-1)
+			for y := lo; y <= hi; y++ {
+				h, ok := overlap.Local.Capture(NormalizeEdgeHeight(y-extent, -extent, extent), extent)
+				dest, allowed := overlap.Reversed().FromRemote(h)
+				pixel, err := dest.Coordinate(0, remote)
+				if !ok || !allowed || err != nil || pixel < prev {
+					t.Fatal(dpi, y, pixel)
+				}
+				prev = pixel
+				back, ok := overlap.Remote.Capture(NormalizeEdgeHeight(pixel, 0, remote), remote)
+				local, allowed := overlap.FromRemote(back)
+				actual, err := local.Coordinate(-extent, extent)
+				if !ok || !allowed || err != nil || actual+extent < y-1 || actual+extent > y+1 {
+					t.Fatal(dpi, y, actual)
+				}
+			}
+		}
+	}
+}

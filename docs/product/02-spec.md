@@ -141,9 +141,30 @@ In **Device list → Input shortcuts**, assign up to three paired devices to dis
 
 The desktop stores only digits and paired fingerprints in input-shortcuts.json. It uses Wails global shortcut registration while running. Windows may reject a reserved key. Wayland requires the GlobalShortcuts portal and user approval. The compositor may choose different keys. A saved assignment does not confirm that the compositor has delivered a shortcut. Use the device list if the portal is unavailable or the OS does not deliver shortcuts during input capture.
 
-## Dual-monitor base development preview
+## Dual-monitor development preview
 
-g613 implements a dual-monitor base for development builds compiled with the `dual_monitor_preview` Go build tag. The regular Ubuntu and Windows packages keep the single-monitor requirement pending physical Windows and GNOME validation. The base uses two touching, non-overlapping displays, one paired single-display PC, and one saved exterior edge. If both displays share the furthest coordinate for that edge, the preview requires a different edge. A join between two local displays never acts as the remote boundary.
+In g628, build both the desktop and agent with the additional
+`dual_monitor_preview` tag. While disconnected, open Settings → Screen layout.
+Choose the remote edge first, then the local display position. Use Left or Right
+for two adjacent screens, Above or Below for a vertical stack. The position
+identifies a desktop region, not a hardware serial number. It follows the layout
+if devices are swapped. The optional local `monitor-boundaries.json` file stores
+one position per edge, shared by all peers on that edge. Selecting Automatic
+clears the override. Ordinary builds ignore this preference.
+
+At connection time the agent resolves the position against the current layout,
+including negative origins. A shared top or bottom can be assigned to either
+side-by-side display, and a shared left or right to either stacked display.
+An incompatible position or internal join cannot start dual capture. Disconnect
+and select Automatic or use one screen to recover. One active display ignores
+the position. Only coordinates normalized to the selected span cross the wire.
+Boundary diagnostics report position and, where available, effective DPI.
+Unknown physical dimensions on Wayland are recorded as zero.
+
+See [monitor validation](../validation/g628-monitors.md) for the test matrix.
+
+
+g613 implements a dual-monitor base for development builds compiled with the `dual_monitor_preview` Go build tag. The regular Ubuntu and Windows packages keep the single-monitor requirement pending physical Windows and GNOME validation. The base uses two touching, non-overlapping displays, one paired single-display PC, and one saved exterior edge. If both displays share the furthest coordinate for that edge, automatic selection requires a different edge or an explicit position. A join between two local displays never acts as the remote boundary.
 
 The portable Windows agent uses per-monitor physical rectangles and tracks effective DPI. On GNOME Wayland, the agent selects the exterior boundary from the compositor's capture zones. For inbound control, the absolute EIS devices must provide matching regions with the same relative positions. The preview holds the selected rectangle for the life of the input session. A confirmed topology change retires the old capture or input lease before the desktop requests a fresh connection. Recovery requires the input owner to complete cleanup. The preview keeps the saved pair and the existing normalized edge coordinates. Single-monitor connections and their saved three-device layout continue to use the existing behavior.
 

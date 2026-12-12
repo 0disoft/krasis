@@ -53,6 +53,8 @@ func TestBoundaryExportValidationAndPrivacy(t *testing.T) {
 	}
 	for _, mutate := range []func(*BoundarySummary){
 		func(s *BoundarySummary) { s.Edge = "private-path" },
+		func(s *BoundarySummary) { s.MonitorPosition = "private-path" },
+		func(s *BoundarySummary) { s.MonitorDPI = 120 },
 		func(s *BoundarySummary) { s.Width = -1 },
 		func(s *BoundarySummary) { s.DPIAwareness = 3 },
 		func(s *BoundarySummary) { s.Rearm = s.Width },

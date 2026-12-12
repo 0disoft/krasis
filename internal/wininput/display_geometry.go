@@ -95,3 +95,16 @@ func (s *guardedSourceActivation) DeactivateProfile(ctx context.Context) {
 		s.SourceActivation.Deactivate()
 	}
 }
+
+// SelectedPosition reports a session-local position, never an OS identifier.
+func (g DisplayGeometry) SelectedPosition() (string, uint32) {
+	if g.Count != 2 || !g.Valid() {
+		return "", 0
+	}
+	for _, slot := range []control.ScreenEdge{"LEFT", "RIGHT", "TOP", "BOTTOM"} {
+		if i, ok := control.SelectMonitorEdge(g.Monitors, slot, slot); ok && g.Monitors[i] == g.MonitorRect() {
+			return string(slot), g.DPI[i]
+		}
+	}
+	return "", 0
+}

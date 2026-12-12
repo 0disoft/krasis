@@ -22,6 +22,12 @@ func (r MonitorRect) Contains(x, y int32) bool {
 // unambiguous exterior edge. Ties need an explicit monitor selector and are
 // excluded from this preview.
 func DualMonitorEdge(monitors [2]MonitorRect, edge ScreenEdge) (int, bool) {
+	return SelectMonitorEdge(monitors, edge, "")
+}
+
+// SelectMonitorEdge resolves a physical position independently of enumeration
+// order. An explicit selection may use a recessed exterior, never a local seam.
+func SelectMonitorEdge(monitors [2]MonitorRect, edge, slot ScreenEdge) (int, bool) {
 	a, b := monitors[0], monitors[1]
 	if !edge.Valid() || !a.Valid() || !b.Valid() {
 		return 0, false
@@ -32,6 +38,23 @@ func DualMonitorEdge(monitors [2]MonitorRect, edge ScreenEdge) (int, bool) {
 	verticalJoin := (ab == b.Top || bb == a.Top) && max(a.Left, b.Left) < min(ar, br)
 	if !horizontalJoin && !verticalJoin {
 		return 0, false
+	}
+	if slot != "" {
+		if !slot.Valid() || slot.Vertical() != verticalJoin {
+			return 0, false
+		}
+		first := a.Left < b.Left
+		if verticalJoin {
+			first = a.Top < b.Top
+		}
+		// On the join axis, only the outside monitor can own this edge.
+		if edge.Vertical() == verticalJoin && edge != slot {
+			return 0, false
+		}
+		if first == slot.Low() {
+			return 0, true
+		}
+		return 1, true
 	}
 	an, bn := a.Left, b.Left
 	switch edge {

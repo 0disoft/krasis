@@ -19,6 +19,9 @@ func TestDisplayWatchRetiresPreviewOnDPIChangeAndCannotRearmOldGeometry(t *testi
 	synctest.Test(t, func(t *testing.T) {
 		expected := wininput.DisplayGeometry{Count: 2, Left: -1280, Width: 1280, Height: 800,
 			Monitors: [2]control.MonitorRect{{Left: -1280, Width: 1280, Height: 800}, {Width: 1920, Height: 1080}}, DPI: [2]uint32{120, 96}}
+		if slot, dpi := expected.SelectedPosition(); slot != "LEFT" || dpi != 120 {
+			t.Fatal(slot, dpi)
+		}
 		var layout atomic.Pointer[wininput.DisplayGeometry]
 		layout.Store(&expected)
 		retired := make(chan struct{})

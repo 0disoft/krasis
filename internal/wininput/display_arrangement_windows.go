@@ -40,6 +40,9 @@ func collectDisplayMonitor(monitor, _ uintptr, rect *nativeMonitorRect, found *m
 }
 
 func PreviewDisplayGeometry(edge control.ScreenEdge) DisplayGeometry {
+	return MonitorGeometry(edge, "")
+}
+func MonitorGeometry(edge, slot control.ScreenEdge) DisplayGeometry {
 	if systemMetric(smCMONITORS) != 2 || getDPIForMonitor.Find() != nil || enumDisplayMonitors.Find() != nil {
 		return DisplayGeometry{}
 	}
@@ -53,7 +56,7 @@ func PreviewDisplayGeometry(edge control.ScreenEdge) DisplayGeometry {
 		found.rects[0], found.rects[1] = b, a
 		found.dpi[0], found.dpi[1] = found.dpi[1], found.dpi[0]
 	}
-	index, valid := control.DualMonitorEdge(found.rects, edge)
+	index, valid := control.SelectMonitorEdge(found.rects, edge, slot)
 	if !valid {
 		return DisplayGeometry{}
 	}

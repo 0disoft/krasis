@@ -74,3 +74,14 @@ func TestWaylandPreviewDistinguishesCleanZoneRetirementFromProcessFailure(t *tes
 		t.Fatal("helper failure was treated as a successful retirement")
 	}
 }
+
+func TestWaylandMonitorChoosesSharedTopByPosition(t *testing.T) {
+	input := &pointerCommands{}
+	p := &WaylandPointer{slot: control.ScreenEdgeLeft, input: input, edge: control.ScreenEdgeTop, rearm: 32, events: make(chan pointerMessage, 5), done: make(chan struct{})}
+	for _, m := range []pointerMessage{{"zone_origin", 0, -40}, {"zone_extent", 1920, 1080}, {"zone_origin", -1536, -40}, {"zone_extent", 1536, 864}, {"ready", 1536, 864}} {
+		p.events <- m
+	}
+	if err := p.waitForWaylandReady(t.Context(), nil, nil); err != nil || input.String() != "select 1\n" || p.size.Left != -1536 {
+		t.Fatal(err, input.String(), p.size)
+	}
+}

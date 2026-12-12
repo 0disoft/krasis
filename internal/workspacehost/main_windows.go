@@ -493,5 +493,9 @@ func previewRecoveryGeometry(ctx context.Context, endpoint, alias, fingerprint s
 	if edge == "" {
 		edge = layout.Profile.Edge
 	}
-	return wininput.PreviewDisplayGeometry(control.ScreenEdge(edge))
+	slot, err := appsettings.MonitorSlot(os.Getenv("LOCALAPPDATA"), control.ScreenEdge(edge))
+	if err != nil {
+		return wininput.DisplayGeometry{}
+	}
+	return wininput.MonitorGeometry(control.ScreenEdge(edge), slot)
 }
