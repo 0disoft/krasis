@@ -209,3 +209,30 @@ bundle includes agent generation 39. Building the bundle does not replace the
 running agent. UI 0.9.1 is a responsive/scrolling modal and numeric rearm-selection
 fix; existing g35 receivers can accept this revised UI (same-generation
 different-build stays intentionally blocked). After a remote update, Krasis shows the new window once it is ready. The title includes the bundled generation, such as `Krasis · g39`.
+
+## g621 native workspace layout checks
+
+The shared workspace keeps the connection toolbar, monitor canvas, clipboard
+status and five actions in the same window. Diagnostics, Settings and About
+are under More. A terminal fault also links directly to Diagnostics. The
+update badge uses known release and safe-install states without running an
+extra update check.
+
+From this directory, build both native variants and run each preview in its
+own terminal. The loopback servers serve only in-memory fixtures and stop
+after ten minutes.
+
+```sh
+VITE_KRASIS_PLATFORM=windows npm run build -- --mode native
+VITE_KRASIS_PLATFORM=linux npm run build -- --mode native
+node scripts/native-design-preview.mjs
+node scripts/native-design-preview.mjs --linux
+```
+
+Use ports 4181 (Windows) and 4182 (Ubuntu). Try `/?clipboard=on&long=1` with
+`&state=permission`, `&state=fault`, `&vertical=1` or `&files=1&update=1`.
+The optional browser check below uses a separate Playwright installation.
+Copy `scripts/check-native-layout.mjs` next to that installation's
+`node_modules` and run it with Node. It checks both languages, 720×480,
+1000×640 and 1280×800 CSS pixels at device scale factors 1, 1.25 and 1.5.
+Use a native WebKitGTK and WebView2 smoke test for OS-specific scaling.

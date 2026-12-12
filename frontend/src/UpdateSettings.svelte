@@ -10,8 +10,8 @@
   let busy = $state(false);
   let notice = $state('');
   let sendTrigger = $state.raw();
-  let allowTrigger;
-  let refreshTrigger;
+  let allowTrigger = $state.raw();
+  let refreshTrigger = $state.raw();
   let detailsTrigger;
   let peerSelect = $state.raw();
   let initialFocusPending = true;

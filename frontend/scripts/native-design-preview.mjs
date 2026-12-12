@@ -3,30 +3,42 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
-const root = resolve('dist-native');
+const linux = process.argv.includes('--linux');
+const root = resolve(linux ? 'dist-linux' : 'dist-native');
 const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
 const fixture = `
 const peer='a'.repeat(64), build='b'.repeat(40);
 const params=new URLSearchParams(location.search);
-let state=params.get('state')==='LOCAL'?'LOCAL':'CONNECTED';
+export const Events={On:()=>()=>{}};
+export const Window={IsMaximised:async()=>false,IsFocused:async()=>true};
+const linux=${linux};
+const waiting=params.get('state')==='permission';
+let state=waiting?'CONNECTING':params.get('state')==='LOCAL'?'LOCAL':params.get('state')==='fault'?'FAULTED':'CONNECTED';
 let clipboardPeer=params.get('clipboard')==='on'?peer:'';
 const clipboardAvailable=params.get('clipboard')!=='unknown';
 const alias=params.get('long')==='1'?'오른쪽 노트북 · 아주 긴 기기 이름 테스트':'B';
-const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:state==='CONNECTED'?alias:'',peers:[{alias,fingerprint:peer}],code:'ok',notice:''});
+const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:state==='CONNECTED'?alias:'',inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',
+ peers:[{alias,fingerprint:peer,platform:linux?'windows':'ubuntu',inputState:waiting&&!linux?'WAITING_PERMISSION':'SEND_RECEIVE'}],
+ updatePhase:params.has('update')?'WAITING_SAFE_APPLY':'',code:state==='FAULTED'?'recovery_exhausted':'ok',notice:''});
 export const Call={ByName:async(name,...args)=>{
  const method=name.split('.').at(-1);
  switch(method){
+ case 'DeviceFilesStatus':return {code:'ok',transfers:{incoming:params.has('files')?[{state:'WAITING',peer}]:[]}};
+ case 'WindowVersion':return 621;
+ case 'AppSettings':return {schema:'krasis.app-settings/v1',code:'ok',startAtLogin:true,autoUpdate:true};
+ case 'ReleaseStatus':return {state:'CURRENT',generation:621};
+ case 'RefreshNow':
  case 'Refresh':return snapshot();
  case 'Disconnect':state='LOCAL';return snapshot();
  case 'Connect':state='CONNECTED';return snapshot();
- case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,code:'ok'}:{peer:'',code:'unavailable'};
+ case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,code:'ok',access:'READY',peerAccess:'READY'}:{peer:'',code:'unavailable'};
  case 'ClipboardSet':
   if(!clipboardAvailable)return {peer:'',code:'unavailable'};
   if(params.get('clipboard')==='reject')return {peer:'',code:'rejected'};
   clipboardPeer=args[1]?args[0]:'';
-  return {peer:clipboardPeer,code:'ok'};
+  return {peer:clipboardPeer,code:'ok',access:'READY',peerAccess:'READY'};
  case 'PairStatus':return {schema:'krasis.pairing/v1',code:'ok',pin:'',job:'',alias:'',candidates:[]};
- case 'LayoutStatus':return {edge:'RIGHT',rearm:32,code:'ok'};
+ case 'LayoutStatus':return {edge:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',rearm:32,verticalAvailable:true,code:'ok'};
  case 'DiagnosticsStatus':return {schema:'krasis.diagnostics/v1',code:'ok',saved:true,received:false,transfer:'NONE'};
  case 'UpdateSettings':return {schema:'krasis.update-settings/v1',code:'ok',peer,permission:'ALLOWED',remotePermission:'ALLOWED',peerState:'ONLINE',localGeneration:36,localBuild:build,peerGeneration:35,peerBuild:'c'.repeat(40),comparison:'LOCAL_NEWER'};
  case 'UpdateTransfer':return {schema:'krasis.update-transfer/v1',peer,state:params.get('job')==='SENDING'?'SENDING':'AGENT_CHANGED',id:'d'.repeat(32),bytes:42,total:100,generation:36,build};
@@ -49,6 +61,7 @@ const server = createServer(async(req,res)=>{
   res.writeHead(200,{'Content-Type':mime[extname(file)]??'application/octet-stream','Cache-Control':'no-store'}).end(content);
  }catch{res.writeHead(404).end();}
 });
-server.listen(4181,'127.0.0.1',()=>console.log('Native layout fixtures: http://127.0.0.1:4181 (no live agent; 10 minute limit)'));
+const port=linux?4182:4181;
+server.listen(port,'127.0.0.1',()=>console.log('Native layout fixtures: http://127.0.0.1:'+port+' (no live agent; 10 minute limit)'));
 const timer=setTimeout(()=>{server.close();server.closeAllConnections();},600000);
 server.on('close',()=>clearTimeout(timer));

@@ -1,5 +1,8 @@
 export const nativeCatalogs = {
   ko: {
+    more_actions:'더보기', shelf_short:'보관함', update_short:'업데이트', update_pending_hint:'업데이트 대기 중',
+    both_access_ready:'두 PC 모두 클립보드 접근 가능', about_app:'프로그램 정보',
+    about_description:'연결한 기기끼리 마우스와 키보드, 클립보드, 파일을 공유합니다.',
     device_files: "파일 전송",
     device_file_send_title: "파일 보내기",
     device_file_destination: "받는 기기",
@@ -501,6 +504,9 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    more_actions:'More', shelf_short:'Shelf', update_short:'Updates', update_pending_hint:'Update pending',
+    both_access_ready:'Clipboard access ready on both PCs', about_app:'About Krasis',
+    about_description:'Share a mouse, keyboard, clipboard and files across paired devices.',
     device_files: "File transfer",
     device_file_send_title: "Send a file",
     device_file_destination: "Destination",

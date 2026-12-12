@@ -3,27 +3,30 @@
   import { inputMaintenanceNotice, inputSetupNotice } from './input-maintenance-notice.js';
   import UpdateSettings from './UpdateSettings.svelte';
   import AppSettings from './AppSettings.svelte';
-  import { appReleaseNotice, emptyAppSettings } from './app-settings-bridge.js';
+  import { emptyAppSettings } from './app-settings-bridge.js';
   import DeviceFiles from './DeviceFiles.svelte';
   import DeviceDirectory from './DeviceDirectory.svelte';
   import { workspaceInputDefault, workspaceModes, workspaceTargets } from './workspace-profiles.js';
-  import GroupedPeerOptions from './GroupedPeerOptions.svelte';
   import ClipboardShelf from './ClipboardShelf.svelte';
   import KeyboardPanel from './KeyboardPanel.svelte';
-  import PeerAppButton from './PeerAppButton.svelte';
   import { createAppOpenBridge } from './app-open-bridge.js';
   import { createUIReplacementBridge, emptyUIReplacement } from './ui-replacement-bridge.js';
   import { createUpdateSettingsBridge } from './update-settings-bridge.js';
   import Icon from './Icon.svelte';
+  import ConnectionToolbar from './ConnectionToolbar.svelte';
+  import DeviceCanvas from './DeviceCanvas.svelte';
+  import RecoveryBanner from './RecoveryBanner.svelte';
+  import WorkspaceActions from './WorkspaceActions.svelte';
+  import ClipboardStatus from './ClipboardStatus.svelte';
+
   import WindowTitlebar from './WindowTitlebar.svelte';
-  import monitor from './assets/monitor.png';
   import { createBridge } from './bridge.js';
   import { workspaceUpdateNotice, workspaceUpdatePhase } from './update-progress.js';
   import { createClipboardBridge, clipboardAccessNeedsApproval, clipboardTransferLabelKey } from './clipboard-bridge.js';
   import { createPairingBridge } from './pairing-bridge.js';
   import { createLayoutBridge } from './layout-bridge.js';
   import EdgeOverlap from './EdgeOverlap.svelte';
-  import { overlapNotice, oppositeEdge, validOverlap } from './edge-overlap.js';
+  import { overlapNotice, validOverlap } from './edge-overlap.js';
   import { createLayoutController, hasSavedLayout } from './layout-controller.js';
   import { createDiagnosticsBridge } from './diagnostics-bridge.js';
   import { resolveLocale } from './i18n.js';
@@ -332,6 +335,7 @@
   let pairBusy = $state(false);
   let pairNotice = $state('');
   let clipNotice = $state('');
+  let aboutDlg = $state.raw();
   let clipError = $state.raw();
   let consent;
   let pairingDlg;
@@ -382,10 +386,6 @@
 	const clipboardTransferLabel = $derived(clipboardTransfer ? t(clipboardTransferLabelKey(clipboardTransfer)) : '');
   const canDisconnect = $derived(['CONNECTING','CONNECTED','RECONNECTING'].includes(snapshot.state));
   const shownEdge = $derived(layoutPeer && layoutPeer === selected ? layout.edge : null);
-  const verticalPlacement = $derived(shownEdge === 'TOP' || shownEdge === 'BOTTOM');
-  const peerFirst = $derived(shownEdge === 'LEFT' || shownEdge === 'TOP');
-  const firstPosition = $derived(verticalPlacement ? 'above' : 'left');
-  const secondPosition = $derived(verticalPlacement ? 'below' : 'right');
   const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
   const switchBusy = $derived(inputSwitchInProgress(snapshot.inputSwitch));
   const switchNotice = $derived(inputSwitchNotice(snapshot.inputSwitch));
@@ -402,7 +402,6 @@
     (!progressNotice || progressNotice === 'workspace_peer_waiting') ? placementNotice : progressNotice);
   const localPlatform = linux ? 'Ubuntu' : 'Windows';
   const peerName = $derived(snapshot.peerAlias || selectedPeer?.alias || '—');
-  const indicatorIcons = { both: 'arrows-horizontal', left: 'arrow-left', right: 'arrow-right', waiting: 'wait' };
   const canPlace = $derived(snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !busy && !switchBusy);
   const canSwitchInput = $derived(!!bridge && !busy && !switchBusy && !inputBusy && !pairBusy && !pairing.job &&
     ['LOCAL', 'CONNECTING', 'CONNECTED', 'RECONNECTING'].includes(snapshot.state) &&
@@ -676,144 +675,30 @@
   });
 </script>
 
-{#snippet deviceScreen(name, isLocal, side, alias)}
-  <div class="screen" class:peer={!isLocal} title={alias || undefined}>
-    <img class="monitor-art" src={monitor} alt="" />
-    {#if savedOverlap}
-      {@const range = isLocal ? savedOverlap.local : savedOverlap.remote}
-      <div class="monitor-overlap" aria-hidden="true" class:confirmed={snapshot.state === 'CONNECTED'}>
-        <span data-edge={isLocal ? shownEdge : oppositeEdge[shownEdge]}
-          style:--band-start={range.start + '%'} style:--band-size={(range.end - range.start) + '%'}></span>
-      </div>
-    {/if}
-    <div class="screen-content">
-      <strong class="peer-name" dir="auto">{name}</strong>
-      <span>{t(isLocal ? 'local' : 'peer')}{#if side} · {t(side)}{/if}</span>
-    </div>
-  </div>
-{/snippet}
-
 <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
 <main class="workspace">
   <h1 class="sr-only">{t('workspace')}</h1>
-  <section class="workspace-toolbar" aria-label={t('devices')}>
-    <div class="device-controls">
-      <label class="device-select">{t('peer')}<select bind:value={selected} onchange={() => { pendingInputDefault = false; }} disabled={busy || switchBusy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option><GroupedPeerOptions peers={snapshot.peers} groups={deviceGroups} {locale} {t} /></select></label>
-{#if !linux}      {#key selectedPeer?.fingerprint}<PeerAppButton bridge={appOpenBridge} peer={selectedPeer} {locale} compact />{/key}{/if}
-      {#if snapshot.peers.length}<button class="add-device" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('addDevice')}</button>{/if}
-    </div>
-    <div class="connection-controls">
-    <span class="connection" class:fault={connectionBadge !== 'CONNECTED'} role="status" aria-atomic="true"><span class="status-dot"></span>{t(connectionBadge)}</span>
-    <button class="icon-button" aria-label={t('refresh')} title={t('refresh')} disabled={busy || !bridge} onclick={() => run('recheck')}><Icon name="arrows-clockwise" size={18} /></button>
-    {#if snapshot.state === 'LOCAL'}
-      <button class="primary" disabled={busy || switchBusy || !selectedPeer || !!pairing.job || !!placementNotice} onclick={() => run('connect')}>{t(canRetryPermission ? 'input_permission_retry' : 'connect')}</button>
-    {:else if snapshot.state === 'FAULTED' || snapshot.state === 'UNKNOWN'}
-      <button disabled={busy || !bridge} onclick={() => run('restart')}>{t('restart')}</button>
-    {:else}
-      <button disabled={busy || !canDisconnect} onclick={() => run('disconnect')}>{t(snapshot.state === 'CONNECTING' || snapshot.state === 'RECONNECTING' ? 'cancelConnection' : 'disconnect')}</button>
-    {/if}
-    </div>
-  </section>
-    {#if linuxRecovering}
-      <p class="placement-hint" role="status">{t('linux_recovering')}</p>
-    {:else if linuxRecoveryError || error}
-      {#if linux && error.startsWith('linux_recovery_attempt_')}
-        <p class="placement-hint" role="status">{t(error)}</p>
-      {:else}
-        <p class="fault-banner" role="alert">
-          {t(linuxRecoveryError || error)}
-          {#if error === 'recovery_exhausted'}
-            <button onclick={() => openDialog(diagnosticsDlg)}>{t('diag_title')}</button>
-          {/if}
-        </p>
-      {/if}
-    {/if}
-	{#if snapshot.resumeState === 'FAILED'}<p class="release-notice" role="status">{t('resume_save_failed')}</p>{/if}
-    {#if !linux && maintenanceNotice}<p class="release-notice" role="status">{maintenanceNotice}</p>{/if}
-  {#if ['PREPARING','PENDING','APPLYING','APPLIED','FAILED'].includes(uiReplacement.state)}
-    <p class="release-notice" role="status">{#if !uiReplacement.fresh}{t('ui_replacement_stale')} · {/if}{t('ui_replacement_' + uiReplacement.state)} · g{uiReplacement.generation}
-      {#if uiReplacement.canRetry}<button disabled={uiReplacementBusy} onclick={retryUIReplacement}>{t('ui_replacement_retry')}</button>{/if}
-    </p>
-  {/if}
-  {#if !linux && setupNotice.key}
-    <p class="fault-banner" role="status">{t(setupNotice.key)} {#if !linux && setupNotice.action}<button disabled={busy || !bridge} onclick={refreshInput}>{t(setupNotice.action)}</button>{/if}</p>
-  {/if}
-  {#if snapshot.boundaryBlocked}<p class="placement-hint" role="status">{t(`boundary_${snapshot.boundaryBlocked}`)}</p>{/if}
-  {#if !['ok','checking'].includes(appSettingsCode)}<p class="fault-banner" role="alert">{t(['startup_failed','start_menu_failed','recovery_failed','save_failed','rollback_failed'].includes(appSettingsCode) ? `settings_${appSettingsCode}` : 'settings_failed')} <button onclick={() => openDialog(settingsDlg)}>{t('settings')}</button></p>{/if}
-  {#if releaseState === 'AVAILABLE' ||
-    (releaseState === 'READY' && (updatePhase !== 'WAITING_SAFE_APPLY' || releasePreferences.autoUpdate !== true)) ||
-    ((!snapshot.updatePhase || readyReleaseGeneration > 0) && ['CHECKING','DOWNLOADING','FAILED','INSTALL_FAILED','CANCELLED'].includes(releaseState))}<p class="release-notice" role="status">{appReleaseNotice(releaseState, releasePreferences, locale, readyReleaseGeneration)}</p>{/if}
-  <section class="canvas workspace-canvas" aria-label={t('devices')}>
-    {#if connectionNotice}
-      <p class="input-permission" class:connection-progress={!inputDisplay.permission && !canRetryPermission} role="status">
-        <Icon name="info" size={19} />
-        {t(connectionNotice).replace('{device}', () => switchNotice ? switchTarget || t('switch_progress_selected_device') : inputDisplay.platform || peerName)}
-      </p>
-    {/if}
-    {#if snapshot.state === 'LOCAL' && snapshot.peers.length === 0}
-      <div class="empty-workspace"><Icon name="laptop" size={40} /><h2>{t('welcome_title')}</h2>
-        <ol><li>{t('welcome_network')}</li><li>{t('welcome_pair')}</li><li>{t('welcome_move')}</li></ol>
-        <button class="primary" aria-haspopup="dialog" onclick={() => openDialog(pairingDlg)}><Icon name="plus" size={18} />{t('welcome_start')}</button>
-      </div>
-    {:else}
-    <div class="screens" class:vertical={verticalPlacement}>
-      {#if peerFirst}
-        {@render deviceScreen(inputDisplay.platform || peerName, false, firstPosition, peerName)}
-      {:else}
-        {@render deviceScreen(localPlatform, true, shownEdge && firstPosition, '')}
-      {/if}
-      {#if inputDisplay.indicator}
-        <div class="input-indicator" class:active={['both', 'left', 'right', 'up', 'down'].includes(inputDisplay.indicator)} role="status">
-          {#if inputDisplay.indicator === 'up' || inputDisplay.indicator === 'down' || (verticalPlacement && inputDisplay.indicator === 'both')}
-            <span class="vertical-direction" aria-hidden="true">{inputDisplay.indicator === 'up' ? '↑' : inputDisplay.indicator === 'down' ? '↓' : '↕'}</span>
-          {:else if indicatorIcons[inputDisplay.indicator]}<Icon name={indicatorIcons[inputDisplay.indicator]} size={27} />{/if}
-          <span>{t('input_direction_' + inputDisplay.indicator)}</span>
-        </div>
-      {/if}
-      {#if peerFirst}
-        {@render deviceScreen(localPlatform, true, secondPosition, '')}
-      {:else}
-        {@render deviceScreen(inputDisplay.platform || peerName, false, shownEdge && secondPosition, peerName)}
-      {/if}
-    </div>
-    {/if}
-  </section>
-  <section class="workspace-actions" aria-label={t('workspace_actions')}>
-    <div class="clipboard-control">
-      <Icon name="clipboard" size={20} />
-      <span class="clipboard-label">{t('clipboard')}</span>
-      <button type="button" class="switch" role="switch" aria-checked={clipboardEnabled} aria-label={t('clipboard')} aria-describedby="clipboard-state" disabled={clipBusy || !clipboardKnown || (!clipboardEnabled && !selectedPeer)} onclick={toggleClipboard}><span></span></button>
-      <span id="clipboard-state" class="utility-state" aria-live="polite">{t(!clipboardKnown ? 'clipboard_unknown' : clipboardEnabled ? 'clipboard_enabled' : 'clipboard_disabled')}{#if clipboardEnabled && clipboardAlias} · {clipboardAlias}{/if}</span>
-    </div>
-    <div class="utility-actions">
-      <button aria-haspopup="dialog" disabled={!deviceGroupsBridge || deviceGroupsLoading} onclick={openDeviceDirectory}><Icon name="monitor" size={18} />{t('device_directory')}{#if profileNameKey}{' · '}{t(profileNameKey)}{/if}</button>
-      <button aria-haspopup="dialog" disabled={!fileBridge} onclick={openDeviceFiles}><Icon name="paper-plane-tilt" size={18} />{t('device_files')}{#if incomingFileCount}<span class="file-request-count">{incomingFileCount}</span>{/if}</button>
-      <button aria-haspopup="dialog" disabled={!shelfBridge} onclick={openShelf}><Icon name="file-text" size={18} />{t('shelf_title')}</button>
-      <button aria-haspopup="dialog" onclick={openUpdates}><Icon name="arrows-clockwise" size={18} />{t('update')}</button>
-      <button aria-haspopup="dialog" onclick={() => openDialog(diagnosticsDlg)}><Icon name="info" size={18} />{t('diag_title')}</button>
-      <button aria-haspopup="dialog" onclick={() => openDialog(settingsDlg)}><Icon name="gear-six" size={18} />{t('settings')}</button>
-    </div>
-  </section>
-  {#if clipboardEnabled}
-    <div class="clipboard-access" aria-label={t('clipboard_access_label')} role="group">
-      <div role="status">
-        <span>{t('clipboard_access_local')} · {t('clipboard_access_' + (clipboard.access ?? 'UNKNOWN'))}</span>
-        <span>{t('clipboard_access_peer')} · {t('clipboard_access_' + (clipboard.peerAccess ?? 'UNKNOWN'))}</span>
-        {#if clipboardAccessNeedsApproval(clipboard.peerAccess)}<p>{t('clipboard_retry_on_peer')}</p>{/if}
-      </div>
-      {#if canRetryClipboard}
-        <button type="button" disabled={clipBusy} onclick={retryClipboardPermission}>{t('clipboard_retry_permission')}</button>
-      {/if}
-    </div>
-  {/if}
-  {#if clipboardTransfer && (clipboardTransfer.format!=='files' || ['PREPARING','QUEUED','SENDING','RECEIVING','READY','FAILED'].includes(clipboardTransfer.state))}
-    <p class="transfer-notice" role="status"><strong>{t('clipboard_transfer_label')}</strong> · {clipboardTransferLabel}{#if ['SENDING', 'RECEIVING'].includes(clipboardTransfer.state) && clipboardTransfer.total > 0} · {Math.floor(clipboardTransfer.bytes * 100 / clipboardTransfer.total)}%{/if}</p>
-  {/if}
-  {#if clipNotice}<p class="transfer-notice" role="alert" tabindex="-1" bind:this={clipError}>{t(clipNotice)}</p>{/if}
-  {#if selectedPeer && layoutPeer === selected && layout.code !== 'ok' && layout.code !== 'unconfigured'}
-    <p role="status">{t(layout.code)}</p>
-  {/if}
+  <ConnectionToolbar {t} {locale} {linux} {snapshot} {busy} {switchBusy} bind:selected {selectedPeer} {deviceGroups} {appOpenBridge}
+    onSelection={() => { pendingInputDefault = false; }} addDevice={() => openDialog(pairingDlg)} {connectionBadge} available={!!bridge}
+    {run} pairingBusy={!!pairing.job} {placementNotice} {canRetryPermission} {canDisconnect} />
+  <RecoveryBanner layoutError={selectedPeer && layoutPeer === selected && !['ok','unconfigured'].includes(layout.code) ? layout.code : ''} {t} {locale} {linux} {linuxRecovering} {linuxRecoveryError} {error} {snapshot}
+    diagnose={() => openDialog(diagnosticsDlg)} settings={() => openDialog(settingsDlg)} {maintenanceNotice}
+    {uiReplacement} {uiReplacementBusy} {retryUIReplacement} {setupNotice} {busy} available={!!bridge} {refreshInput}
+    {appSettingsCode} {releaseState} {updatePhase} {releasePreferences} {readyReleaseGeneration} />
+  <DeviceCanvas {t} {snapshot} {connectionNotice} {inputDisplay} {canRetryPermission} {switchNotice} {switchTarget}
+    {peerName} {localPlatform} {savedOverlap} {shownEdge} addDevice={() => openDialog(pairingDlg)} />
+  <ClipboardStatus {t} {clipboardEnabled} {clipboardKnown} {clipboardAlias} {clipboard} {clipBusy} {selectedPeer} {toggleClipboard}
+    {canRetryClipboard} {retryClipboardPermission} {clipboardTransfer} {clipboardTransferLabel} {clipNotice} bind:clipError />
+  <WorkspaceActions {t} {profileNameKey} {incomingFileCount} devicesReady={!!deviceGroupsBridge && !deviceGroupsLoading}
+    filesReady={!!fileBridge} shelfReady={!!shelfBridge} {openDeviceDirectory} {openDeviceFiles} {openShelf} {openUpdates}
+    updatePending={readyReleaseGeneration > 0 || ['AVAILABLE','READY'].includes(releaseState) || ['WAITING_SAFE_APPLY','WAITING_SAFE_RESTART'].includes(updatePhase)}
+    diagnose={() => openDialog(diagnosticsDlg)} settings={() => openDialog(settingsDlg)} about={() => openDialog(aboutDlg)} />
 </main>
+<dialog bind:this={aboutDlg} aria-labelledby="about-title" onclose={restoreDialogFocus}>
+  <div class="dlg-head"><h2 id="about-title">{t('about_app')}</h2></div>
+  <div class="dlg-body"><strong>Krasis {windowVersion}</strong> · {localPlatform}<p>{t('about_description')}</p></div>
+  <div class="dlg-foot"><button class="primary" onclick={() => aboutDlg.close()}>{t('close')}</button></div>
+</dialog>
 <dialog class="workspace-settings" bind:this={settingsDlg} aria-labelledby="workspace-settings-title" onclose={() => { settingsOpen = false; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head settings-heading"><h2 id="workspace-settings-title">{t('settings')}</h2><span>Krasis {windowVersion}</span></div>
@@ -928,66 +813,12 @@
 <style>
   :global(body) { padding-top:48px; }
   .sr-only { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-  .workspace { max-width:1120px; padding:24px 28px; }
-  .workspace-toolbar { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:20px; }
-  .device-controls, .connection-controls { display:flex; align-items:center; gap:8px; min-width:0; }
-  .device-controls { flex-wrap:wrap; }
-  .connection-controls { flex-shrink:0; }
-  .device-select { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:13px; }
-  .device-select select { width:160px; font-size:14px; min-width:0; }
-  .workspace button { font-size:14px; min-height:36px; padding:8px 12px; }
-  .workspace .icon-button { width:36px; padding:0; flex-shrink:0; }
-  .add-device { white-space:nowrap; }
-  .connection { gap:7px; font-size:13px; margin-inline-end:8px; }
-  .status-dot { width:8px; height:8px; }
-  .workspace-canvas { padding:16px 24px; min-height:0; background:#1d2027; border-color:#30343e; border-radius:16px; }
-  .workspace-canvas::before { display:none; }
-  .screens { gap:clamp(8px, 1.7vw, 20px); padding-block:42px; }
-  .input-permission + .screens { padding-block-start:24px; }
-  .screens.vertical { flex-direction:column; gap:8px; padding-block:12px; }
-  .screens.vertical .screen { width: min(85%, 285px); }
-  .screens.vertical .input-indicator { flex:0 0 auto; flex-direction:row; gap:8px; }
-  .vertical-direction { font-size:24px; line-height:1; }
-  .screen { width:42%; max-width:365px; }
-  .screen-content { gap:8px; }
-  .monitor-overlap { position:absolute; inset:7% 4% 23%; pointer-events:none; opacity:.65; }
-  .monitor-overlap.confirmed { opacity:1; }
-  .monitor-overlap span { position:absolute; background:#bda2ff; border-radius:8px; box-shadow:0 0 6px #a77cff88; }
-  .monitor-overlap [data-edge=LEFT], .monitor-overlap [data-edge=RIGHT] { top:var(--band-start); height:var(--band-size); width:4px; }
-  .monitor-overlap [data-edge=TOP], .monitor-overlap [data-edge=BOTTOM] { left:var(--band-start); width:var(--band-size); height:4px; }
-  .monitor-overlap [data-edge=LEFT] { left:0; }
-  .monitor-overlap [data-edge=RIGHT] { right:0; }
-  .monitor-overlap [data-edge=TOP] { top:0; }
-  .monitor-overlap [data-edge=BOTTOM] { bottom:0; }
-  .screen-content strong { font-size:32px; font-weight:600; }
-  .screen-content span { font-size:13px; color:var(--muted); }
-  .input-permission { display:flex; align-items:center; gap:10px; margin:0; padding:10px 14px; background:#382e21; border:1px solid #88673b; color:#ffe3b5; border-radius:8px; font-size:14px; }
-  .connection-progress { background:#212731; border-color:#4a5567; color:#e3e9f5; }
-  .input-permission :global(.icon) { flex-shrink:0; }
-  .input-indicator { flex:0 0 90px; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; text-align:center; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
-  .input-indicator.active { color:#d1b6ff; }
-  .input-indicator.active :global(.icon) { filter:brightness(0) saturate(100%) invert(70%) sepia(42%) saturate(624%) hue-rotate(213deg) brightness(107%); }
-  .workspace-actions { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:16px; padding:8px 0; }
-  .clipboard-control { display:flex; align-items:center; gap:10px; min-width:0; }
-  .clipboard-label { font-size:14px; font-weight:600; white-space:nowrap; }
-  .utility-state { font-size:12px; }
-  .clipboard-control .switch { flex:0 0 50px; width:50px; margin:0; padding:0; min-height:36px; height:36px; }
-  .switch::before { width:42px; height:26px; top:5px; }
-  .switch span { width:20px; height:20px; top:8px; }
-  .switch[aria-checked=true] span { transform:translateX(16px); }
-  .utility-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-  .file-request-count { min-width: 18px; padding: 1px 3px; color: #24113c; background: #d1b6ff; border-radius: 10px; font-size: 11px; }
+  .workspace {
+    height:calc(100dvh - 48px); max-width:1240px; padding:clamp(8px,2.5vh,20px) clamp(12px,2.4vw,28px) 8px;
+    display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(110px,1fr) auto auto;
+    gap:clamp(4px,1vh,10px);
+  }
   .device-files-dialog, .shelf-dialog { width:min(560px, calc(100vw - 32px)); }
-  .utility-actions button { border-color:transparent; background:transparent; color:#c5c8d4; }
-  .utility-actions button:hover { background:#292d36; }
-  .transfer-notice, .release-notice { font-size:13px; margin-top:8px; }
-  .clipboard-access { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:8px; font-size:13px; color:var(--muted); }
-  .clipboard-access [role="status"] { display:flex; flex-wrap:wrap; gap:4px 14px; }
-  .clipboard-access p { flex-basis:100%; margin:0; }
-  .clipboard-access button { min-height:30px; padding:3px 8px; font-size:inherit; }
-  .empty-workspace { display:flex; align-items:center; justify-content:center; flex-direction:column; gap:12px; min-height:200px; text-align:center; }
-  .empty-workspace h2 { font-size:20px; margin:0; }
-  .empty-workspace ol { margin:0; padding-left:20px; font-size:14px; line-height:1.8; text-align:left; max-width:440px; }
   .workspace-settings { width:min(560px,calc(100vw - 32px)); max-height:calc(100dvh - 80px); }
   .settings-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
   .settings-heading span { font-size:12px; color:var(--muted); }
@@ -1001,27 +832,7 @@
   .placement-settings button { padding:8px 12px; font-size:13px; }
   .language-setting { display:flex; align-items:center; justify-content:space-between; gap:16px; font-size:14px; }
   .language-setting select { min-width:150px; }
-  @media (max-width:820px) {
-    .workspace { padding:16px; }
-    .workspace-toolbar { gap:10px; margin-bottom:16px; }
-    .device-select { gap:6px; font-size:12px; }
-    .device-select select { width:125px; }
-    .connection { margin-inline-end:0; }
-    .workspace-canvas { padding:14px 16px; }
-    .screens { padding-block:28px; }
-    .input-permission + .screens { padding-block-start:18px; }
-    .input-indicator { flex-basis:74px; }
-    .screen-content strong { font-size:24px; }
-    .utility-actions { gap:2px; }
-    .workspace-actions { gap:8px; }
-  }
-  @media (max-width:650px) {
-    .workspace-toolbar, .workspace-actions { flex-wrap:wrap; }
-    .connection-controls, .utility-actions { margin-inline-start:auto; }
-  }
   .peer-select { display:flex; align-items:center; gap:20px; margin:20px 0; flex-wrap:wrap; }
   .peer-select select, .peer-select input { min-width:min(220px,100%); max-width:100%; }
-  .peer-name { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .fault-banner { font-size:14px; }
   .pin-display { font: 600 clamp(28px, 6vw, 42px)/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.3em; text-indent: 0.3em; text-align:center; margin: 12px 0 4px; max-width: 100%; overflow-wrap: anywhere; }
 </style>
