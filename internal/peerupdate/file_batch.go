@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/0disoft/krasis/internal/securefs"
 )
 
 const (
@@ -104,6 +106,7 @@ func (m *Manager) DecideFileBatch(peer, id, action, folder string, authorized fu
 	if b.Peer != peer || b.ReviewID != id || b.state(time.Now()) != fileWaiting {
 		return "stale_offer"
 	}
+	var created *securefs.Directory
 	switch action {
 	case "BATCH_ACCEPT", "BATCH_COPY":
 		dir, path, err := openReceivedDirectory(folder)
@@ -114,8 +117,13 @@ func (m *Manager) DecideFileBatch(peer, id, action, folder string, authorized fu
 		if !authorized() {
 			return "unavailable"
 		}
-		if code := b.prepareDestination(dir, action == "BATCH_COPY"); code != "ok" {
+		var code string
+		created, code = b.prepareDestination(dir, action == "BATCH_COPY")
+		if code != "ok" {
 			return code
+		}
+		if created != nil {
+			defer created.Close()
 		}
 		b.Directory, b.State = path, fileAccepted
 		if b.Manifest.extended() {
@@ -127,6 +135,10 @@ func (m *Manager) DecideFileBatch(peer, id, action, folder string, authorized fu
 		return "invalid_request"
 	}
 	if !f.saveReceiveBatch(b) {
+		// Only roll back the empty directory created for this review.
+		if created != nil {
+			_ = created.RemoveSelf()
+		}
 		return "resume_unavailable"
 	}
 	return "ok"

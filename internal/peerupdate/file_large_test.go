@@ -274,3 +274,53 @@ func TestLargeNegotiationAndHistory(t *testing.T) {
 		t.Fatal(err, len(history))
 	}
 }
+
+func TestFolderApprovalRollsBackOnBatchWriteFailure(t *testing.T) {
+	for _, action := range []string{"BATCH_ACCEPT", "BATCH_COPY"} {
+		t.Run(action, func(t *testing.T) {
+			m := openFileAgentGeneration(t, t.TempDir(), 626)
+			peer := strings.Repeat("a", 64)
+			save := t.TempDir()
+			b := receiveFileBatch{Peer: peer, ReviewID: randomID(), State: fileWaiting, Until: time.Now().Add(fileBatchLifetime),
+				Manifest: fileManifest{ID: randomID(), Files: []FileOffer{{Folder: "Photos", Name: "a.png", ID: randomID(), SHA256: peer, Bytes: 42}}}}
+			if !m.files.saveReceiveBatch(b) {
+				t.Fatal("initial review")
+			}
+			// A directory in place of the state file forces atomic replacement to fail.
+			dir := m.files.history.directory
+			if err := dir.Remove(fileBatchReceiveName); err != nil {
+				t.Fatal(err)
+			}
+			block, err := dir.CreateDirectory(fileBatchReceiveName, 0700)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer block.Close()
+			root := "Photos"
+			if action == "BATCH_COPY" {
+				root = "Krasis-" + b.ReviewID[:12]
+			}
+			path := filepath.Join(save, receivedDirectory, root)
+			decide := func() string { return m.DecideFileBatch(peer, b.ReviewID, action, save, func() bool { return true }) }
+			if got := decide(); got != "resume_unavailable" {
+				t.Fatal(got)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("destination left behind: %v", err)
+			}
+			if m.files.batchIn.State != fileWaiting {
+				t.Fatal("review consumed")
+			}
+			if err := block.RemoveSelf(); err != nil {
+				t.Fatal(err)
+			}
+			block.Close()
+			if got := decide(); got != "ok" {
+				t.Fatal(got)
+			}
+			if info, err := os.Stat(path); err != nil || !info.IsDir() {
+				t.Fatal("committed destination missing", err)
+			}
+		})
+	}
+}

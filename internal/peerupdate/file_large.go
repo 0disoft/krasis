@@ -167,20 +167,20 @@ func ReceivedPath(path string) bool {
 	return false
 }
 
-func (b *receiveFileBatch) prepareDestination(dir *securefs.Directory, copyFolder bool) string {
+func (b *receiveFileBatch) prepareDestination(dir *securefs.Directory, copyFolder bool) (*securefs.Directory, string) {
 	var total int64
 	for _, file := range b.Manifest.Files {
 		total += file.Bytes
 	}
 	if b.Manifest.extended() && !hasFileSpace(dir.Handle(), total) {
-		return "disk_space"
+		return nil, "disk_space"
 	}
 	first := b.Manifest.Files[0]
 	if first.Folder == "" {
 		if copyFolder {
-			return "invalid_request"
+			return nil, "invalid_request"
 		}
-		return "ok"
+		return nil, "ok"
 	}
 	root, _, _ := strings.Cut(first.Folder, "/")
 	if copyFolder {
@@ -188,18 +188,18 @@ func (b *receiveFileBatch) prepareDestination(dir *securefs.Directory, copyFolde
 	}
 	child, err := dir.CreateDirectory(root, 0700)
 	if errors.Is(err, os.ErrExist) {
-		return "folder_exists"
+		return nil, "folder_exists"
 	}
 	if err != nil {
-		return "unsafe_folder"
+		return nil, "unsafe_folder"
 	}
-	defer child.Close()
 	if peercredentials.ProtectSecurityDirectoryHandle(child.Handle()) != nil {
-		child.RemoveSelf()
-		return "unsafe_folder"
+		_ = child.RemoveSelf()
+		child.Close()
+		return nil, "unsafe_folder"
 	}
 	b.Root = root
-	return "ok"
+	return child, "ok"
 }
 func (b receiveFileBatch) openDestination(o FileOffer) (*securefs.Directory, error) {
 	if o.Folder == "" {
