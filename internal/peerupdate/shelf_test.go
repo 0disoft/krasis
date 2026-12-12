@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -260,4 +261,84 @@ func TestShelfCanceledReadCannotCompleteNewAcceptance(t *testing.T) {
 			t.Fatal("completed offer still pending")
 		}
 	})
+}
+
+func TestShelfUploadRetryAndLateAcknowledgment(t *testing.T) {
+	sender := openFileAgentGeneration(t, t.TempDir(), ShelfGeneration)
+	peer := strings.Repeat("a", 64)
+	want := func(id string) { sender.observePeer(peer, PeerInfo{Generation: ShelfGeneration, ShelfWant: id}) }
+	want("")
+	if !sender.QueueShelf(peer, "text", []byte("original")) {
+		t.Fatal("queue original")
+	}
+	original := sender.info(peer).Shelf.ID
+	want(original)
+
+	var requests atomic.Int32
+	replacement := make(chan string, 1)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempt := requests.Add(1)
+		data, err := io.ReadAll(r.Body)
+		if err != nil || r.Method != http.MethodPost || r.URL.Path != shelfPath || r.Header.Get("Content-Type") != "application/octet-stream" {
+			t.Errorf("unexpected upload %s %s: %v", r.Method, r.URL, err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		id := r.Header.Get(shelfHeader)
+		if attempt <= 2 && (id != original || string(data) != "original") {
+			t.Errorf("attempt %d changed the offer", attempt)
+		}
+		switch attempt {
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case 2:
+			// The old acknowledgment arrives after the user has selected another item.
+			want(original)
+			if !sender.QueueShelf(peer, "text", []byte("replacement")) {
+				t.Error("queue replacement")
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			replacement <- sender.info(peer).Shelf.ID
+			w.WriteHeader(http.StatusNoContent)
+		case 3:
+			current := sender.info(peer).Shelf
+			if current == nil || current.ID != id || id == original || string(data) != "replacement" {
+				t.Error("wrong replacement payload or ID")
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Error("unexpected duplicate upload")
+			w.WriteHeader(http.StatusConflict)
+		}
+	}))
+	defer server.Close()
+	push := func(expected int32) {
+		t.Helper()
+		sender.exchangeShelf(t.Context(), server.Client(), strings.TrimPrefix(server.URL, "https://"), peer, func() bool { return true })
+		if n := requests.Load(); n != expected {
+			t.Fatalf("uploads = %d, want %d", n, expected)
+		}
+	}
+	push(1)
+	if current := sender.info(peer).Shelf; current == nil || current.ID != original {
+		t.Fatal("failed upload consumed offer")
+	}
+	push(2)
+	var next string
+	select {
+	case next = <-replacement:
+	default:
+		t.Fatal("missing replacement")
+	}
+	if current := sender.info(peer).Shelf; current == nil || current.ID != next || next == original {
+		t.Fatal("late acknowledgment consumed replacement")
+	}
+	push(2) // Still requesting the old offer.
+	want(next)
+	push(3)
+	if sender.info(peer).Shelf != nil {
+		t.Fatal("successful upload still pending")
+	}
+	push(3)
 }
