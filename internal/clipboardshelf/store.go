@@ -110,26 +110,47 @@ func Delete(base, id string) error {
 		if index < 0 {
 			return os.ErrNotExist
 		}
-		// Remove any user labels with the deleted content. Corrupt sidecars
-		// are left untouched and cannot block removal of the underlying item.
-		if labels, err := readLabels(dir); err == nil {
-			if _, exists := labels[id]; exists {
-				delete(labels, id)
-				if err := writeLabels(dir, labelDocument{Version: 1, Entries: labels}); err != nil {
+		return deleteWithLabels(dir, id, func() error {
+			doc.Items = slices.Delete(doc.Items, index, index+1)
+			if len(doc.Items) == 0 {
+				if err := dir.Remove(fileName); err != nil {
 					return err
 				}
+				searchCache = shelfSearchCache{}
+				return nil
 			}
-		}
-		doc.Items = slices.Delete(doc.Items, index, index+1)
-		if len(doc.Items) == 0 {
-			if err := dir.Remove(fileName); err != nil {
-				return err
-			}
-			searchCache = shelfSearchCache{}
-			return nil
-		}
-		return write(dir, doc)
+			return write(dir, doc)
+		})
 	})
+}
+
+func deleteWithLabels(dir *securefs.Directory, id string, commit func() error) error {
+	// A missing or unreadable sidecar must not block content removal.
+	labels, err := readLabels(dir)
+	if _, exists := labels[id]; err != nil || !exists {
+		return commit()
+	}
+
+	// Reserve rollback data before changing either file. A failed content
+	// write may leave no space to create a replacement labels file.
+	doc := labelDocument{Version: 1, Entries: labels}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	backup, err := stagePrivate(dir, data)
+	if err != nil {
+		return err
+	}
+	defer dir.Remove(backup)
+	delete(labels, id)
+	if err := writeLabels(dir, doc); err != nil {
+		return err
+	}
+	if err := commit(); err != nil {
+		return errors.Join(err, dir.Replace(backup, labelsFile))
+	}
+	return nil
 }
 
 func validID(id string) bool {
@@ -253,11 +274,19 @@ func write(dir *securefs.Directory, doc *document) error {
 }
 
 func writePrivate(dir *securefs.Directory, dest string, data []byte) error {
-	file, name, err := dir.CreateTemporary(".clipboard-shelf-", 0600)
+	name, err := stagePrivate(dir, data)
 	if err != nil {
 		return err
 	}
 	defer dir.Remove(name)
+	return dir.Replace(name, dest)
+}
+
+func stagePrivate(dir *securefs.Directory, data []byte) (string, error) {
+	file, name, err := dir.CreateTemporary(".clipboard-shelf-", 0600)
+	if err != nil {
+		return "", err
+	}
 	err = peercredentials.ProtectSecurityFileHandle(file)
 	if err == nil {
 		_, err = file.Write(data)
@@ -266,7 +295,8 @@ func writePrivate(dir *securefs.Directory, dest string, data []byte) error {
 		err = file.Sync()
 	}
 	if err := errors.Join(err, file.Close()); err != nil {
-		return err
+		_ = dir.Remove(name)
+		return "", err
 	}
-	return dir.Replace(name, dest)
+	return name, nil
 }

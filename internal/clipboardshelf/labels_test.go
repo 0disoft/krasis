@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/0disoft/krasis/internal/productidentity"
+	"github.com/0disoft/krasis/internal/securefs"
 )
 
 func TestShelfOrganizationAndPreview(t *testing.T) {
@@ -87,5 +88,37 @@ func TestShelfOrganizationAndPreview(t *testing.T) {
 	result, err := List(base, "")
 	if err != nil || !result.LabelsUnavailable || len(result.Items) != 1 || SetLabels(base, imageID, Labels{}) == nil {
 		t.Fatal(result, err)
+	}
+}
+
+func TestFailedShelfDeletionPreservesLabels(t *testing.T) {
+	base := t.TempDir()
+	for index, text := range []string{"first", "second"} {
+		if err := Add(base, Draft{Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		list, err := List(base, text)
+		if err != nil || len(list.Items) != 1 {
+			t.Fatal(list, err)
+		}
+		id := list.Items[0].ID
+		if err := SetLabels(base, id, Labels{Name: "Name " + text, Folder: "Tools", Tags: []string{"work"}, Category: "code"}); err != nil {
+			t.Fatal(err)
+		}
+		err = withDocument(base, func(dir *securefs.Directory, _ *document) error {
+			return deleteWithLabels(dir, id, func() error { return os.ErrPermission })
+		})
+		if !errors.Is(err, os.ErrPermission) {
+			t.Fatal("lost deletion error", err)
+		}
+		got, err := List(base, "work")
+		if err != nil || len(got.Items) != index+1 {
+			t.Fatal("labels lost", got, err)
+		}
+		for _, item := range got.Items {
+			if item.Title != "Name "+item.Preview || item.Folder != "Tools" || item.Category != "code" {
+				t.Fatal(item)
+			}
+		}
 	}
 }
