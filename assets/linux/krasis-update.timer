@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for Krasis preview updates
+
+[Timer]
+OnActiveSec=2min
+OnUnitActiveSec=15min
+AccuracySec=15s
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

@@ -199,6 +199,9 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			updates.MaintenanceIdle = operations.advertiseMaintenanceIdle
 			updates.FileInputIdle = operations.fileInputIdle
 			operations.peerMaintenanceIdle = updates.PeerMaintenanceIdle
+			if peerupdate.PackageUpdateChannel == "APT" {
+				go operations.watchAPT(operations.Context(), "/run/krasis-update/idle")
+			}
 			updates.UIReady = operations.uiReadySince
 			defer updates.Close()
 			queueCtx, stopQueue := context.WithCancel(operations.Context())

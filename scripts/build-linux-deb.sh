@@ -23,7 +23,16 @@ ln -s ../lib/krasis/krasis-cli "$root/usr/bin/krasis-cli"
 desktop=io.github.krasis.Workspace
 install -Dm644 "assets/linux/$desktop.desktop" "$root/usr/share/applications/$desktop.desktop"
 install -Dm644 assets/windows/krasis-source.png "$root/usr/share/pixmaps/$desktop.png"
+update_deps=
 if [ "$arch" = amd64 ]; then
+  update_deps=", python3, init-system-helpers"
+  for unit in krasis-update.timer krasis-update.service; do
+    install -Dm644 "assets/linux/$unit" "$root/usr/lib/systemd/system/$unit"
+  done
+  for hook in postinst prerm postrm; do
+    install -m755 "assets/linux/$hook" "$root/DEBIAN/$hook"
+  done
+  install -m644 assets/linux/update.py assets/linux/update.conf "$bin/"
   CGO_ENABLED=0 go build -trimpath \
     -ldflags="-X github.com/0disoft/krasis/internal/peerupdate.PackageUpdateChannel=APT" \
     -o "$bin/krasis-agent" ./cmd/krasis-agent
@@ -41,7 +50,7 @@ Section: utils
 Priority: optional
 Installed-Size: $(du -sk "$root" | cut -f1)
 Maintainer: Krasis <noreply@github.com>
-Depends: libgtk-4-1, libwebkitgtk-6.0-4, libportal1 (>= 0.8), libei1, libx11-6, libglib2.0-0t64
+Depends: libgtk-4-1, libwebkitgtk-6.0-4, libportal1 (>= 0.8), libei1, libx11-6, libglib2.0-0t64$update_deps
 Recommends: packagekit
 Description: Krasis desktop workspace and tray for Linux
  Manage paired computers and share input and clipboard with your selected peer.

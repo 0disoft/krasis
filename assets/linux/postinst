@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    if deb-systemd-helper was-enabled krasis-update.timer; then
+        deb-systemd-helper enable krasis-update.timer >/dev/null || true
+    else
+        deb-systemd-helper update-state krasis-update.timer || true
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        deb-systemd-invoke start krasis-update.timer >/dev/null || true
+    fi
+fi

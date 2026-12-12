@@ -68,6 +68,9 @@ func TestIdleMaintenanceRequiresCurrentPairBothIdleAndNoLease(t *testing.T) {
 			if !tc.samePeer {
 				peer = strings.Repeat("c", 64)
 			}
+			if tc.samePeer && o.aptIdle() != tc.allow {
+				t.Fatal("APT readiness disagrees with input lease or idle samples")
+			}
 			r, err = o.Disconnect(ctx, localapi.OperationRequest{IdleMaintenancePeer: peer, MaintenanceStop: true})
 			if err != nil || (r.Code == "disconnected") != tc.allow {
 				t.Fatalf("idle pause: %+v, %v", r, err)

@@ -162,3 +162,20 @@ func (o *Operations) maintenanceHold(peer string) string {
 	}
 	return ""
 }
+
+// This preflight never pauses input. The workspace separately verifies
+// readiness again before handing over to a newly installed executable.
+func (o *Operations) aptIdle() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.sessionDone == nil {
+		if p, ok := o.pairing.(interface{ Active() bool }); ok && p.Active() {
+			return false
+		}
+		return o.root.Err() == nil && !o.sessionFaulted && !o.desktopChanging && !o.updateApplying &&
+			o.desktopIdle.fresh(time.Now()) && (o.updates == nil || o.updates.FilesReadyForMaintenance())
+	}
+	peer := o.sessionFingerprint
+	return o.maintenanceSessionLocked(peer) && o.maintenanceLeaseIdle != nil && o.maintenanceLeaseIdle() &&
+		o.peerMaintenanceIdle != nil && o.peerMaintenanceIdle(peer, time.Now())
+}

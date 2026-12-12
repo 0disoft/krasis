@@ -1,0 +1,11 @@
+[Unit]
+Description=Install a signed Krasis preview when the desktop is idle
+After=network.target
+ConditionPathExists=/etc/apt/sources.list.d/krasis-preview.sources
+
+[Service]
+Type=oneshot
+RuntimeDirectory=krasis-update
+CacheDirectory=krasis-update
+Environment=DEBIAN_FRONTEND=noninteractive LC_ALL=C
+ExecStart=/usr/bin/python3 -I /usr/lib/krasis/update.py

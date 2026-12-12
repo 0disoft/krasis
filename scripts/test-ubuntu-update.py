@@ -1,0 +1,71 @@
+import os
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets/linux"))
+import update
+
+TARGET = "krasis-workspace=0.9.4~preview.g630-1"
+VERSION = "(0.9.4~preview.g630-1 KrasisUbuntuPreview:ubuntu-preview [amd64])"
+PLAN = f"Inst krasis-workspace [0.9.4~preview.g629-1] {VERSION}\nConf krasis-workspace {VERSION}"
+
+
+class UpdateTest(unittest.TestCase):
+    def test_simulation(self):
+        with patch.object(update, "output", return_value=PLAN):
+            self.assertEqual(update.plan(), TARGET)
+        for bad in (PLAN + "\nRemv other", PLAN + "\nInst other",
+                    PLAN.replace("KrasisUbuntuPreview", "Other"),
+                    PLAN.replace("amd64", "arm64"), PLAN.splitlines()[0]):
+            with patch.object(update, "output", return_value=bad):
+                with self.assertRaises(ValueError):
+                    update.plan()
+
+    def test_idle_socket(self):
+        with tempfile.TemporaryDirectory() as temp, \
+             patch.object(update, "SOCKET", temp + "/idle"), \
+             patch.object(update, "active_uid", return_value=os.getuid()):
+            self.assertFalse(update.wait_idle(0.02))
+            def connect():
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    with socket.socket(socket.AF_UNIX) as client:
+                        try:
+                            client.connect(update.SOCKET)
+                            return
+                        except (FileNotFoundError, ConnectionRefusedError):
+                            time.sleep(0.01)
+            thread = threading.Thread(target=connect)
+            thread.start()
+            self.assertTrue(update.wait_idle(2))
+            thread.join()
+            self.assertFalse(os.path.exists(update.SOCKET))
+
+    def test_apply_only_after_idle_and_unchanged_plan(self):
+        for idle, second, expected in (([False], TARGET, False),
+                                       ([True], None, False),
+                                       ([True, False], TARGET, False),
+                                       ([True, True], TARGET, True)):
+            with patch.object(update, "active_uid", return_value=1000), \
+                 patch.object(update, "output", return_value="upgrade='1'"), \
+                 patch.object(update.os, "makedirs"), \
+                 patch.object(update, "plan", side_effect=[TARGET, second]), \
+                 patch.object(update, "wait_idle", side_effect=idle), \
+                 patch.object(update.subprocess, "run") as run:
+                update.main()
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertIn("--download-only", commands[1])
+                self.assertEqual(len(commands), 3 if expected else 2)
+                if expected:
+                    self.assertIn("--no-download", commands[-1])
+                    self.assertIn(TARGET, commands[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()
