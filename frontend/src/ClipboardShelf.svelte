@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
 
   import ShelfOrganizer from './ShelfOrganizer.svelte';
 
@@ -10,7 +11,9 @@
   let labelsUnavailable = $state(false);
   let folder = $state('');
   let category = $state('');
-  let folders = $state([]);
+  // A filtered search omits other folders and may omit the renamed item itself.
+  const folderByID = new SvelteMap();
+  const folders = $derived([...new Set(folderByID.values())].sort());
   let preview = $state('');
   let thumbnail = $state('');
   let previewRead = 0;
@@ -64,6 +67,8 @@
 
   async function organize(id, labels) {
     if (await act(() => bridge.labels(id, labels), 'shelf_saved')) {
+      if (labels.folder) folderByID.set(id, labels.folder);
+      else folderByID.delete(id);
       folder = category = '';
       await refresh();
     }
@@ -114,7 +119,10 @@
       }
       items = result.items ?? [];
       labelsUnavailable = !!result.labelsUnavailable;
-      if (!search.trim()) folders = [...new Set(items.map(i => i.folder).filter(Boolean))].sort();
+      if (!search.trim()) {
+        folderByID.clear();
+        for (const item of items) if (item.folder) folderByID.set(item.id, item.folder);
+      }
       if (labelsUnavailable || !folders.includes(folder)) folder = '';
       if (labelsUnavailable && category !== 'png') category = '';
       favoritesUnavailable = result.favoritesUnavailable === true;
@@ -245,7 +253,10 @@
   }
 
   async function remove(id) {
-    if (await act(() => bridge.remove(id), 'shelf_deleted')) await refresh();
+    if (await act(() => bridge.remove(id), 'shelf_deleted')) {
+      folderByID.delete(id);
+      await refresh();
+    }
   }
 </script>
 
