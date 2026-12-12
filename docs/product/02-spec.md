@@ -63,6 +63,18 @@ The receiving agent keeps the latest 30 terminal results on this PC, including c
 
 Starting with g612, open **Device list** and choose **Home**, **Study café**, or **All devices**. Each named profile keeps one default input device and one default file destination on the current PC. For example, select the laptop beside you for input and a wired desktop in another room for files. The defaults apply when input is local and when opening a new file send. You can still choose any eligible paired device. Switching profiles leaves an active input session, clipboard grant, and queued or active transfers with their current peers. **All devices** has no profile defaults.
 
+### Custom workspaces (g624)
+
+Open **Device list → Add workspace**. Select paired devices and optionally give them local labels. Pick separate input and file defaults from those members. Labels appear alongside the paired name in the directory and selectors. Identity, trust and permissions stay with the original fingerprint. A device can belong to multiple workspaces. Existing groups remain independent. Editing a workspace does not change an active connection or redirect a transfer. Deleting the active custom workspace returns to **All devices**. Home and Study café can be edited but cannot be deleted.
+
+A suggestion appears only when one other workspace has a unique highest positive count of online members observed by the authenticated management channel. Ties and stale observations do not trigger a switch. Select the suggestion to apply it. The recommendation does not use Wi-Fi names or grant input permissions.
+
+The directory shows the last management observation available to the running agent. Expand **Device details** to inspect the running agent generation, input connection, local clipboard sharing selection and advertised capabilities. An offline indication means a previous management observation has expired. Missing information remains unknown. A clipboard selection or advertised file capability does not guarantee successful delivery.
+
+The desktop reads the previous workspace-profiles.json when no v2 document exists. Home and Study café retain their defaults and those devices become initial members. The first successful preference change writes workspace-profiles-v2.json separately. Older versions still see their original settings. Edits are not synchronized between formats. Each PC supports up to 16 custom workspaces, 64 members per workspace, 48 characters per label and a 64 KiB total document budget.
+
+### LAN recovery
+
 If the saved private IPv4 management endpoint becomes unreachable, g612 can discover a paired listener on the same subnet. A LAN reply includes only the requested port and a reply nonce. Before using the new address, the existing management client checks the paired key and role with mutual TLS, a valid status response, and current trust. The recovered route is held in memory. File jobs retain their original peer, ID and verified checkpoint. With an older listener, the saved endpoint continues to work as before. Discovery requires UDP 45875 and device-to-device traffic on the same subnet. If a private address changes while the agent is running, the listener may follow its original interface when that interface has a unique private IPv4 address. After the agent starts with a stale bind and cannot identify the original interface, restore the listener address locally.
 
 ## Restartable file transfers

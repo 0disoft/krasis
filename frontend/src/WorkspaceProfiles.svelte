@@ -1,66 +1,120 @@
 <script>
-  import { workspaceModes, workspaceTargets } from './workspace-profiles.js';
-
+  import { workspaceModes, workspaceName, recommendWorkspace, deviceName } from './workspace-profiles.js';
   let { profiles, peers, change, busy, status, t } = $props();
-  let inputPeer = $state('');
-  let filePeer = $state('');
+  let draft = $state(null);
+  let removing = $state(false);
+  const active = $derived(profiles?.active);
+  const space = $derived(profiles?.spaces?.[active]);
+  const custom = $derived(Object.keys(profiles?.spaces ?? {}).filter(id => !workspaceModes.some(([key]) => id === key)));
+  const suggestion = $derived(recommendWorkspace(profiles, peers));
+  const name = id => workspaceName(profiles,id,t);
+  const available = $derived(peers.filter(p => draft && draft.members[p.fingerprint] !== undefined));
 
-  const targets = $derived(workspaceTargets(profiles));
-  $effect(() => {
-    inputPeer = targets?.inputPeer ?? '';
-    filePeer = targets?.filePeer ?? '';
+  const invalidName = $derived.by(() => {
+    if (!draft) return false;
+    const label = draft.name.trim().toLowerCase();
+    if (!label) return !['HOME','STUDY'].includes(draft.id);
+    return [...workspaceModes.map(([id]) => id),...custom].some(id =>
+      id !== draft.id && name(id).toLowerCase() === label);
   });
-
-  function save(event) {
+  function edit(existing) {
+    removing = false;
+    const source = existing ? space : null;
+    draft = { id:existing ? active : '', name:source?.name ?? '',
+      members:{...source?.members}, targets:{inputPeer:'',filePeer:'', ...source?.targets} };
+  }
+  function toggle(id, enabled) {
+    if (enabled) draft.members[id] = '';
+    else {
+      delete draft.members[id];
+      for (const key of ['inputPeer','filePeer']) if (draft.targets[key] === id) draft.targets[key] = '';
+    }
+  }
+  async function save(event) {
     event.preventDefault();
-    void change('targets', profiles.active, inputPeer, filePeer);
+    if (invalidName || busy) return;
+    const {id,name,members,targets} = $state.snapshot(draft);
+    for (const key of Object.keys(members)) members[key] = members[key].trim();
+    if (await change('save',id,{name:name.trim(),members,targets})) draft = null;
   }
 </script>
 
 <section aria-labelledby="workspace-profile-title">
   <h3 id="workspace-profile-title">{t('workspace_profile')}</h3>
   {#if profiles}
-    <label>{t('workspace_profile_active')}
-      <select value={profiles.active} disabled={busy} onchange={event => {
-        const mode = event.currentTarget.value;
-        event.currentTarget.value = profiles.active;
-        void change('select', mode);
-      }}>
-        {#each workspaceModes as [mode, key] (mode)}<option value={mode}>{t(key)}</option>{/each}
-      </select>
-    </label>
-    {#if targets}
+    {#if !draft}
+      <div class="row">
+        <select aria-label={t('workspace_profile_active')} value={active} disabled={busy} onchange={event => {
+          const mode = event.currentTarget.value;
+          event.currentTarget.value = active;
+          removing = false;
+          void change('select',mode);
+        }}>
+          {#each [...workspaceModes.map(([id]) => id), ...custom] as id}
+            <option value={id}>{name(id)}</option>
+          {/each}
+        </select>
+        <button disabled={busy || custom.length >= 16} onclick={() => edit(false)}>＋ {t('ws_add')}</button>
+        {#if space}<button disabled={busy} onclick={() => edit(true)}>{t('ws_edit')}</button>{/if}
+        {#if custom.includes(active)}
+          <button disabled={busy} onclick={() => removing = !removing}>{t('ws_delete')}</button>
+        {/if}
+      </div>
+      {#if removing}
+        <p>{t('ws_confirm')}</p>
+        <button disabled={busy} onclick={async () => { if (await change('remove',active)) removing=false; }}>{t('ws_delete')}</button>
+        <button disabled={busy} onclick={() => removing=false}>{t('cancel')}</button>
+      {:else if suggestion}
+        <button class="suggest" disabled={busy} onclick={() => change('select',suggestion)}>{t('ws_suggest')} · {name(suggestion)} →</button>
+      {/if}
+      {#if space}
+        {#each ['inputPeer','filePeer'] as key}
+          {@const target = peers.find(p => p.fingerprint === space.targets[key])}
+          <p>{t(key === 'inputPeer' ? 'workspace_input_target' : 'workspace_file_target')} ·
+            {target ? deviceName(target,profiles) : t(space.targets[key] ? 'workspace_unavailable_peer' : 'workspace_no_default')}</p>
+        {/each}
+      {/if}
+    {:else}
       <form onsubmit={save}>
-        <label>{t('workspace_input_target')}
-          <select bind:value={inputPeer} disabled={busy}>
-            <option value="">{t('workspace_no_default')}</option>
-            {#if inputPeer && !peers.some(peer => peer.fingerprint === inputPeer)}
-              <option value={inputPeer}>{t('workspace_unavailable_peer')}</option>
-            {/if}
-            {#each peers as peer (peer.fingerprint)}<option value={peer.fingerprint}>{peer.alias}</option>{/each}
-          </select>
-        </label>
-        <label>{t('workspace_file_target')}
-          <select bind:value={filePeer} disabled={busy}>
-            <option value="">{t('workspace_no_default')}</option>
-            {#if filePeer && !peers.some(peer => peer.fingerprint === filePeer)}
-              <option value={filePeer}>{t('workspace_unavailable_peer')}</option>
-            {/if}
-            {#each peers as peer (peer.fingerprint)}<option value={peer.fingerprint}>{peer.alias}</option>{/each}
-          </select>
-        </label>
-        <button class="primary" disabled={busy || (inputPeer === targets.inputPeer && filePeer === targets.filePeer)}>{t('device_group_save')}</button>
+        <label>{t('ws_name')}<input bind:value={draft.name} maxlength="48" required={!['HOME','STUDY'].includes(draft.id)} placeholder={name(draft.id)} disabled={busy}/></label>
+        {#if invalidName && draft.name.trim()}<p role="status">{t('workspace_profile_invalid')}</p>{/if}
+        <p>{t('ws_members')}</p>
+        {#each peers as peer (peer.fingerprint)}
+          {@const id = peer.fingerprint}
+          {@const checked = draft.members[id] !== undefined}
+          <div class="row">
+            <label><input type="checkbox" {checked} disabled={busy} onchange={e => toggle(id,e.currentTarget.checked)}/>{peer.alias}</label>
+            {#if checked}<input aria-label={t('ws_alias')+' · '+peer.alias} placeholder={t('ws_alias')} maxlength="48" bind:value={draft.members[id]} disabled={busy}/>{/if}
+          </div>
+        {/each}
+        {#each Object.keys(draft.members).filter(id => !peers.some(p => p.fingerprint===id)) as id}
+          <label><input type="checkbox" checked disabled={busy} onchange={() => toggle(id,false)}/>{t('workspace_unavailable_peer')} · {id.slice(0,8)}</label>
+        {/each}
+        {#each ['inputPeer','filePeer'] as key}
+          <label>{t(key === 'inputPeer' ? 'workspace_input_target' : 'workspace_file_target')}
+            <select bind:value={draft.targets[key]} disabled={busy}>
+              <option value="">{t('workspace_no_default')}</option>
+              {#if draft.targets[key] && !available.some(p=>p.fingerprint===draft.targets[key])}<option value={draft.targets[key]}>{t('workspace_unavailable_peer')}</option>{/if}
+              {#each available as p}<option value={p.fingerprint}>{draft.members[p.fingerprint] ? draft.members[p.fingerprint]+' · ' : ''}{p.alias}</option>{/each}
+            </select>
+          </label>
+        {/each}
+        <div class="row">
+          <button class="primary" disabled={busy || invalidName}>{t('device_group_save')}</button>
+          <button type="button" disabled={busy} onclick={() => draft=null}>{t('cancel')}</button>
+        </div>
       </form>
     {/if}
   {/if}
-  {#if status}<p role="status">{t('workspace_profile_' + status)}</p>{/if}
+  {#if status && !(draft && status==='saved')}<p role="status">{t('workspace_profile_' + status)}</p>{/if}
 </section>
 
 <style>
-  section { margin: 0 0 14px; padding: 10px; border: 1px solid #454a55; border-radius: 8px; }
-  h3 { margin: 0 0 6px; font-size: 14px; }
-  label { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-  select { max-width: 230px; }
-  p { margin: 7px 0 0; }
+  section { margin-bottom:14px; padding:12px; border:1px solid var(--line); border-radius:10px; overflow-wrap:anywhere; }
+  h3 { margin:0 0 8px; font-size:15px; }
+  .row,label { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  form { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+  select,input,button { max-width:min(100%,245px); min-width:0; }
+  .suggest { color:#cdb4ff; margin-top:8px; white-space:normal; max-width:100%; }
+  p { margin:6px 0 0; color:var(--muted); font-size:13px; }
 </style>

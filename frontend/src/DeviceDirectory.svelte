@@ -1,10 +1,15 @@
 <script>
   import { groupDevices } from './device-groups.js';
   import ThreeDeviceLayout from './ThreeDeviceLayout.svelte';
+  import DeviceStatus from './DeviceStatus.svelte';
+  import { deviceName } from './workspace-profiles.js';
   import WorkspaceProfiles from './WorkspaceProfiles.svelte';
 
-  let { peers, groups, groupsUnavailable, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
-  const grouped = $derived(groupDevices(peers, groups, locale));
+  let { clipboard, inspect, peers, groups, groupsUnavailable, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
+  const members = $derived(profileModel.profiles?.spaces?.[profileModel.profiles.active]?.members);
+  const local = $derived(peers.filter(p => members && Object.hasOwn(members,p.fingerprint)));
+  const grouped = $derived(groupDevices(peers.filter(p => !local.includes(p)), groups, locale));
+  const sections = $derived(local.length ? [[null,local], ...grouped] : grouped);
   const names = $derived([...new Set([t('device_home'), t('device_study_cafe'), ...grouped.map(([name]) => name).filter(Boolean)])]);
   const dateFormat = $derived(new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }));
   let editing = $state('');
@@ -29,23 +34,23 @@
   {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
   <WorkspaceProfiles {...profileModel} {peers} {t} />
   {#if previewBridge}<ThreeDeviceLayout {peers} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
-  {#each grouped as [name, items] (name)}
+  {#each sections as [name, items] (name)}
     <section>
-      <h3><bdi>{name || t('device_ungrouped')}</bdi></h3>
+      <h3><bdi>{name === null ? t('ws_here') : name || t('device_ungrouped')}</bdi></h3>
       <ul>
         {#each items as peer (peer.fingerprint)}
           <li>
             <div class="device-row">
               <div class="device-details">
-                <strong><bdi>{peer.alias}</bdi></strong>
+                <strong><bdi>{deviceName(peer,profileModel.profiles)}</bdi></strong>
                 <div class="device-state">
                   {#if peer.inputConnected}<span class="input-connected">{t('device_input_connected')}</span>{/if}
                   {#if peer.online}
                     <span>{t('device_online')}</span>
-                  {:else if peer.lastSeenMillis}
+                  {:else if peer.lastSeenMillis}<span>{t('ws_offline')}</span>
+                  {:else}<span>{t('device_presence_unknown')}</span>{/if}
+                  {#if peer.lastSeenMillis}
                     <span>{t('device_last_seen').replace('{time}', () => dateFormat.format(peer.lastSeenMillis))}</span>
-                  {:else}
-                    <span>{t('device_presence_unknown')}</span>
                   {/if}
                   {#if peer.online}
                     <span>{t(peer.deviceFiles ? 'device_files_supported' : 'device_files_not_advertised')}</span>
@@ -61,12 +66,13 @@
                 {#if editing !== peer.fingerprint}
                   <button type="button" disabled={saving || groupsUnavailable} onclick={() => {
                     editing = peer.fingerprint;
-                    draft = name;
+                    draft = groups?.[peer.fingerprint] ?? '';
                     status = '';
                   }}>{t('device_group_edit')}</button>
                 {/if}
               </div>
             </div>
+            <DeviceStatus {peer} {clipboard} {inspect} {t} profiles={profileModel.profiles}/>
             {#if editing === peer.fingerprint}
               <form onsubmit={submit}>
                 <label>{t('device_group_name')}

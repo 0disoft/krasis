@@ -30,31 +30,14 @@ func (s *WorkspaceService) SelectWorkspaceProfile(mode string) WorkspaceProfiles
 }
 
 func (s *WorkspaceService) SetWorkspaceTargets(mode, inputPeer, filePeer string) WorkspaceProfilesResult {
-	unavailable := WorkspaceProfilesResult{Code: "unavailable"}
-	if !s.live() {
-		return unavailable
+	members := map[string]string{}
+	for _, id := range []string{inputPeer, filePeer} {
+		if id != "" {
+			members[id] = ""
+		}
 	}
-	if inputPeer != "" || filePeer != "" {
-		ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
-		defer cancel()
-		client, err := localapi.OpenClient(s.control)
-		if err != nil {
-			return unavailable
-		}
-		trust, err := client.Trust(ctx)
-		if err != nil {
-			return unavailable
-		}
-		inputPaired, filePaired := inputPeer == "", filePeer == ""
-		for _, peer := range trust.Peers {
-			if !peer.Revoked {
-				inputPaired = inputPaired || peer.Fingerprint == inputPeer
-				filePaired = filePaired || peer.Fingerprint == filePeer
-			}
-		}
-		if !inputPaired || !filePaired {
-			return WorkspaceProfilesResult{Code: "stale_peer"}
-		}
+	if code := s.checkWorkspaceMembers(members); code != "" {
+		return WorkspaceProfilesResult{Code: code}
 	}
 	profiles, err := appsettings.SetWorkspaceTargets(s.base, appsettings.WorkspaceMode(mode), appsettings.WorkspaceTargets{InputPeer: inputPeer, FilePeer: filePeer})
 	return workspaceProfilesResult(profiles, err)
@@ -69,4 +52,51 @@ func workspaceProfilesResult(profiles appsettings.WorkspaceProfiles, err error) 
 	default:
 		return WorkspaceProfilesResult{Code: "ok", Profiles: &profiles}
 	}
+}
+
+func (s *WorkspaceService) checkWorkspaceMembers(members map[string]string) string {
+	if !s.live() {
+		return "unavailable"
+	}
+	if len(members) == 0 {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
+	defer cancel()
+	client, err := localapi.OpenClient(s.control)
+	if err != nil {
+		return "unavailable"
+	}
+	trust, err := client.Trust(ctx)
+	if err != nil {
+		return "unavailable"
+	}
+	paired := map[string]bool{}
+	for _, peer := range trust.Peers {
+		if !peer.Revoked {
+			paired[peer.Fingerprint] = true
+		}
+	}
+	for id := range members {
+		if !paired[id] {
+			return "stale_peer"
+		}
+	}
+	return ""
+}
+
+func (s *WorkspaceService) SaveWorkspace(mode string, space appsettings.WorkspaceSpace) WorkspaceProfilesResult {
+	if code := s.checkWorkspaceMembers(space.Members); code != "" {
+		return WorkspaceProfilesResult{Code: code}
+	}
+	p, err := appsettings.SaveWorkspace(s.base, appsettings.WorkspaceMode(mode), space)
+	return workspaceProfilesResult(p, err)
+}
+
+func (s *WorkspaceService) DeleteWorkspace(mode string) WorkspaceProfilesResult {
+	if !s.live() {
+		return WorkspaceProfilesResult{Code: "unavailable"}
+	}
+	p, err := appsettings.DeleteWorkspace(s.base, appsettings.WorkspaceMode(mode))
+	return workspaceProfilesResult(p, err)
 }

@@ -5,6 +5,7 @@ export const workspaceModes = [
 ];
 
 export function workspaceTargets(profiles) {
+  if (profiles?.spaces) return profiles.spaces[profiles.active]?.targets;
   if (profiles?.active === 'HOME') return profiles.home;
   if (profiles?.active === 'STUDY') return profiles.study;
   return undefined;
@@ -14,4 +15,26 @@ export function workspaceInputDefault(snapshot, profiles) {
   if (snapshot.code !== 'ok' || snapshot.state !== 'LOCAL') return undefined;
   const preferred = workspaceTargets(profiles)?.inputPeer;
   return snapshot.peers.find(peer => peer.fingerprint === preferred)?.fingerprint ?? '';
+}
+
+export function workspaceName(profiles, mode, t) {
+  const key = workspaceModes.find(([id]) => id === mode)?.[1];
+  return profiles?.spaces?.[mode]?.name || (key ? t(key) : '');
+}
+
+export function deviceName(peer, profiles) {
+  const label = profiles?.spaces?.[profiles.active]?.members?.[peer.fingerprint];
+  return label && label !== peer.alias ? label + ' · ' + peer.alias : peer.alias;
+}
+
+// Only authenticated management observations count. Never choose on a tie.
+export function recommendWorkspace(profiles, peers) {
+  const online = new Set(peers.filter(p => p.online === true).map(p => p.fingerprint));
+  let best = 0, winner = '';
+  for (const [id, space] of Object.entries(profiles?.spaces ?? {})) {
+    const count = Object.keys(space.members).filter(fp => online.has(fp)).length;
+    if (count > best) { best = count; winner = id; }
+    else if (count === best) winner = '';
+  }
+  return winner === profiles?.active ? '' : winner;
 }

@@ -1,0 +1,47 @@
+<script>
+  import { deviceName } from './workspace-profiles.js';
+  let { peer, profiles, clipboard, inspect, t } = $props();
+  let open = $state(false);
+  let version = $state(0);
+  const id = $derived(peer.fingerprint);
+  const online = $derived(peer.online === true);
+  const unknown = $derived(t('ws_unknown'));
+  const features = $derived(online ? [
+    peer.imageClipboard && t('ws_image'), peer.verticalLayout && t('ws_vertical'),
+    peer.overlapAvailable && t('ws_overlap'), peer.deviceFiles && t('device_files_supported'),
+    peer.releaseUpdates === 'APT' && 'APT'
+  ].filter(Boolean) : []);
+  $effect(() => {
+    const fp = id;
+    version = 0;
+    if (!open || !online || !inspect) return;
+    let stopped = false, timer;
+    async function poll() {
+      const v = await inspect(fp);
+      if (stopped) return;
+      version = v.peer === fp && v.peerState === 'ONLINE' ? v.peerGeneration : 0;
+      timer = setTimeout(poll,6000);
+    }
+    void poll();
+    return () => { stopped = true; clearTimeout(timer); };
+  });
+</script>
+
+<details bind:open>
+  <summary>{t('ws_details')} · {deviceName(peer,profiles)}</summary>
+  {#each [
+    [t('overview_agent'), version && online ? 'g'+version : unknown],
+    [t('ws_input'), peer.inputConnected ? t('device_input_connected') : peer.lastSeenMillis ? t('ws_disconnected') : unknown],
+    [t('clipboard'), clipboard?.code === 'ok' ? t(clipboard.peer === id ? 'clipboard_enabled' : 'clipboard_disabled') : unknown],
+    [t('device_files'), online && peer.deviceFiles ? t('device_files_supported') : unknown],
+    [t('ws_features'), features.join(' · ') || unknown],
+  ] as row}
+    <div><span>{row[0]}</span><bdi>{row[1]}</bdi></div>
+  {/each}
+</details>
+<style>
+  details { margin-top:8px; font-size:13px; overflow-wrap:anywhere; }
+  summary { cursor:pointer; color:#cdb4ff; }
+  div { display:grid; grid-template-columns:36% 1fr; gap:6px; margin-top:5px; }
+  span { color:var(--muted); }
+</style>

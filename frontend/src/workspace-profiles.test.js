@@ -20,3 +20,31 @@ test('a workspace profile defaults only to a paired local input target', () => {
     assert.equal(workspaceInputDefault({...local, state}, profiles), undefined);
   }
 });
+
+import { workspaceName, recommendWorkspace, deviceName } from './workspace-profiles.js';
+
+test('only a unique highest count of authenticated online members suggests a change', () => {
+  const profiles = {active:'ALL', spaces:{
+    HOME:{members:{a:'',b:''}}, STUDY:{members:{a:'',c:''}}, custom:{members:{d:''}}
+  }};
+  const online = fingerprint => ({fingerprint, online:true});
+  assert.equal(recommendWorkspace(profiles,[online('a'),{fingerprint:'b',lastSeenMillis:11}]),'');
+  assert.equal(recommendWorkspace(profiles,[online('d'),online('d'),online('a')]),'');
+  assert.equal(recommendWorkspace(profiles,[online('a'),online('b'),online('d')]),'HOME');
+  assert.equal(recommendWorkspace(profiles,[online('d')]),'custom');
+  assert.equal(recommendWorkspace(profiles,[{fingerprint:'d',inputConnected:true}]),'');
+  assert.equal(profiles.active,'ALL');
+  assert.equal(recommendWorkspace({...profiles,active:'HOME'},[online('b')]),'');
+});
+
+test('workspace labels stay local and targets follow the fingerprint only',()=>{
+  const p={active:'abc',spaces:{abc:{name:'작업실',members:{a:'Left'},targets:{inputPeer:'a',filePeer:'b'}}}};
+  const peer={alias:'Host',fingerprint:'a'};
+  assert.equal(workspaceName(p,p.active,String),'작업실');
+  assert.equal(deviceName(peer,p),'Left · Host');
+  assert.equal(deviceName(peer,{...p,active:'ALL'}),'Host');
+  assert.equal(workspaceInputDefault({code:'ok',state:'LOCAL',peers:[peer]},p),'a');
+  assert.equal(workspaceInputDefault({code:'ok',state:'CONNECTED',peers:[peer]},p),undefined);
+  assert.equal(workspaceTargets(p).filePeer,'b');
+  assert.equal(peer.alias,'Host');
+});

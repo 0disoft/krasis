@@ -1,6 +1,6 @@
 <script>
   import Icon from './Icon.svelte';
-  let { t, profileNameKey, incomingFileCount, devicesReady, filesReady, shelfReady, openDeviceDirectory,
+  let { t, profileName, incomingFileCount, devicesReady, filesReady, shelfReady, openDeviceDirectory,
     openDeviceFiles, openShelf, openUpdates, updatePending, diagnose, settings, about } = $props();
   let expanded = $state(false);
   let trigger, group;
@@ -22,7 +22,7 @@
 }} />
 <section class="workspace-actions" aria-label={t('workspace_actions')}>
   <button aria-haspopup="dialog" disabled={!devicesReady} onclick={openDeviceDirectory}>
-    <Icon name="monitor" size={19} /><span>{t('device_directory')}{#if profileNameKey} · {t(profileNameKey)}{/if}</span>
+    <Icon name="monitor" size={19} /><span>{t('device_directory')}{#if profileName} · {profileName}{/if}</span>
   </button>
   <button aria-haspopup="dialog" disabled={!filesReady} onclick={openDeviceFiles}>
     <Icon name="paper-plane-tilt" size={19} />{t('device_files')}

@@ -198,11 +198,15 @@ func read(base, name string, value any) error {
 	if err = peercredentials.ValidateSecurityFileHandle(file); err != nil {
 		return err
 	}
-	data, err := io.ReadAll(io.LimitReader(file, settingsMaxBytes+1))
+	limit := settingsMaxBytes
+	if name == workspaceV2Name {
+		limit = workspaceMaxBytes
+	}
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil {
 		return err
 	}
-	if len(data) > settingsMaxBytes {
+	if len(data) > limit {
 		return fmt.Errorf("%w: settings too large", errInvalidDocument)
 	}
 	return decodeSettings(data, value)
