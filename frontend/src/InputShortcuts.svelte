@@ -1,0 +1,52 @@
+<script>
+  let { peers, model, t } = $props();
+  let rows = $state(null);
+  let saving = $state(false);
+  const duplicate = $derived(rows?.some((r,i) => r.peer && rows.some((x,j) => i!==j && x.peer && (x.peer===r.peer || x.key===r.key))));
+  function edit() {
+    const next = Object.entries(model.keys ?? {}).map(([key,peer]) => ({key,peer}));
+    for (let i=1; next.length<3; i++) if (!next.some(x=>x.key===String(i))) next.push({key:String(i),peer:''});
+    rows = next;
+  }
+  async function save() {
+    if (saving || duplicate) return;
+    saving = true;
+    try {
+      if (await model.save(Object.fromEntries(rows.filter(x=>x.peer).map(x=>[x.key,x.peer])))) rows=null;
+    } finally { saving=false; }
+  }
+</script>
+<details>
+  <summary>{t('keys_title')}</summary>
+  <p>{t('keys_help')}</p>
+  {#if rows}
+    {#each rows as row}
+      <div>Ctrl + Alt +
+        <select aria-label={t('keys_digit')} bind:value={row.key} disabled={saving}>
+          {#each '123456789'.split('') as digit}<option value={digit}>{digit}</option>{/each}
+        </select>
+        <select aria-label={t('peer')} bind:value={row.peer} disabled={saving}>
+          <option value="">{t('keys_off')}</option>
+          {#if row.peer && !peers.some(p=>p.fingerprint===row.peer)}<option value={row.peer}>{t('workspace_unavailable_peer')}</option>{/if}
+          {#each peers as p}<option value={p.fingerprint}>{p.alias}</option>{/each}
+        </select>
+      </div>
+    {/each}
+    {#if duplicate}<p>{t('keys_duplicate')}</p>{/if}
+    <button class="primary" disabled={saving || duplicate} onclick={save}>{t('device_group_save')}</button>
+    <button disabled={saving} onclick={() => rows=null}>{t('cancel')}</button>
+  {:else}
+    {#each Object.entries(model.keys ?? {}) as [key,id]}
+      <p>Ctrl + Alt + {key} → <bdi>{peers.find(p=>p.fingerprint===id)?.alias ?? t('workspace_unavailable_peer')}</bdi></p>
+    {/each}
+    <button disabled={!model.code} onclick={edit}>{t('ws_edit')}</button>
+  {/if}
+  {#if model.code && model.code!=='ok'}<p role="status">{t(model.code==='portal' ? 'keys_portal' : 'keys_failed')}</p>{/if}
+</details>
+<style>
+  details { margin-bottom:14px; padding:12px; border:1px solid var(--line); border-radius:10px; }
+  summary { cursor:pointer; font-weight:600; }
+  p { color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
+  div { display:flex; gap:6px; align-items:center; margin-bottom:8px; }
+  select:last-child { flex:1; min-width:0; }
+</style>

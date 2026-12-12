@@ -1,0 +1,21 @@
+export const edges = { LEFT:'left', RIGHT:'right', TOP:'above', BOTTOM:'below' };
+
+export function canMove(layout, other, edge) {
+  return layout?.code === 'ok' && Object.hasOwn(edges,edge) &&
+    layout.edge !== edge && other?.edge !== edge &&
+    (!['TOP','BOTTOM'].includes(edge) || layout.verticalAvailable === true);
+}
+
+export function validPair(ids, layouts, peers) {
+  return ids.length === 2 && ids[0] !== ids[1] &&
+    ids.every(id => id && peers.some(p => p.fingerprint === id) &&
+      layouts[id]?.code === 'ok' && Object.hasOwn(edges, layouts[id].edge)) &&
+    layouts[ids[0]].edge !== layouts[ids[1]].edge;
+}
+
+export function shortcutTarget(target, peers, bindings) {
+  if (!bindings || !Object.keys(bindings).length) return null;
+  if (target === 'LOCAL') return target;
+  if (!Object.values(bindings).includes(target)) return null;
+  return peers.find(p => p.fingerprint === target && p.online && !p.inputConnected) ?? null;
+}

@@ -166,7 +166,8 @@ func (o *Operations) boundarySwitchTargetCurrent(trigger *boundarySwitch) bool {
 		return false
 	}
 	next, ok := pair.alternate(trigger.source.fingerprint, trigger.source.edge)
-	return ok && next == trigger.target
+	return ok && next == trigger.target && (o.updates == nil ||
+		boundaryAvailable(o.updates.InspectWorkspace(next.fingerprint, time.Now()), next))
 }
 
 // The management cache is advisory. Trust, exact layout, the old session's
@@ -177,4 +178,20 @@ func preparedBoundaryTarget(observation peerupdate.WorkspaceInspection, target l
 	return observation.Online && observation.Platform == "windows" && observation.State == "" && hints.InputSwitchReady &&
 		remote.Valid() && hints.InputEdge == remote &&
 		hints.EdgeProfile == target.overlap.Reversed().Profile(remote)
+}
+
+// A boundary is an implicit request. Keep the current session if the target
+// is stale, busy or advertises an incompatible return path. Older peers may
+// lack edge hints, so retain their explicit second push after connection.
+func boundaryAvailable(v peerupdate.WorkspaceInspection, target layoutPeer) bool {
+	if !v.Online || v.State != "" {
+		return false
+	}
+	hints := v.Capabilities
+	if hints.InputEdge.Valid() {
+		if hints.InputEdge != target.edge.Opposite() || (v.Platform == "windows" && !hints.InputSwitchReady) {
+			return false
+		}
+	}
+	return hints.EdgeProfile == target.overlap.Reversed().Profile(target.edge.Opposite())
 }

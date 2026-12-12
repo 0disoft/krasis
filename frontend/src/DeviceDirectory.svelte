@@ -1,11 +1,12 @@
 <script>
   import { groupDevices } from './device-groups.js';
+  import InputShortcuts from './InputShortcuts.svelte';
   import ThreeDeviceLayout from './ThreeDeviceLayout.svelte';
   import DeviceStatus from './DeviceStatus.svelte';
   import { deviceName } from './workspace-profiles.js';
   import WorkspaceProfiles from './WorkspaceProfiles.svelte';
 
-  let { clipboard, inspect, peers, groups, groupsUnavailable, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
+  let { displayPeers, shortcutModel, clipboard, inspect, peers, groups, groupsUnavailable, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
   const members = $derived(profileModel.profiles?.spaces?.[profileModel.profiles.active]?.members);
   const local = $derived(peers.filter(p => members && Object.hasOwn(members,p.fingerprint)));
   const grouped = $derived(groupDevices(peers.filter(p => !local.includes(p)), groups, locale));
@@ -33,7 +34,8 @@
   {#if groupsUnavailable}<p role="status">{t('device_groups_unavailable')}</p>{/if}
   {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
   <WorkspaceProfiles {...profileModel} {peers} {t} />
-  {#if previewBridge}<ThreeDeviceLayout {peers} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
+  {#if previewBridge}<ThreeDeviceLayout peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
+  <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
   {#each sections as [name, items] (name)}
     <section>
       <h3><bdi>{name === null ? t('ws_here') : name || t('device_ungrouped')}</bdi></h3>

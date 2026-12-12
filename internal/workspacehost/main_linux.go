@@ -26,6 +26,7 @@ import (
 )
 
 type WorkspaceService struct {
+	shortcuts               inputShortcuts
 	reporter                updateReporter
 	faultWatch              faultWatch
 	fileBatchFolder         batchFolderSelection

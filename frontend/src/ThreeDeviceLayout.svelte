@@ -1,17 +1,20 @@
 <script>
   import { onMount } from 'svelte';
+  import { edges, canMove, validPair } from './switch-layout.js';
 
-  let { peers, canEdit, read, save, t } = $props();
-  let loaded = $state(false);
-  let saving = $state(false);
-  let status = $state('');
-  let saved = $state({});
-  let first = $state('');
-  let second = $state('');
-  const editable = $derived(canEdit && loaded && !saving);
-  const edges = { LEFT: 'left', RIGHT: 'right', TOP: 'above', BOTTOM: 'below' };
-  const codes = new Set(['preview_unsupported', 'preview_upgrade', 'preview_missing_layout', 'preview_same_edge',
-    'preview_disconnect_first', 'unavailable']);
+  let { peers, canEdit, read, save, inspect, move, t } = $props();
+  let loaded = $state(false), saving = $state(false), open = $state(false);
+  let status = $state(''), saved = $state({}), layouts = $state.raw({});
+  let first = $state(''), second = $state(''), moving = $state('');
+  let revision = $state(0);
+  let dragging = '';
+  const ids = $derived([first,second]);
+  const enabled = $derived(!!saved.layout?.first);
+  const editable = $derived(canEdit && loaded && saved.code === 'ok' && !saving && !enabled);
+  const valid = $derived(validPair(ids,layouts,peers));
+  const byId = id => peers.find(p => p.fingerprint === id);
+  const allowed = (id,edge) => editable && !!byId(id) && canMove(layouts[id],layouts[id===first ? second : first],edge);
+  const codes = ['preview_unsupported','preview_upgrade','preview_missing_layout','preview_same_edge','preview_disconnect_first','unavailable','preview_enabled','preview_disabled','edge_saved'];
 
   function apply(result) {
     saved = result;
@@ -32,72 +35,123 @@
     return () => { current = false; };
   });
 
-  async function change(event, disable = false) {
-    event.preventDefault();
-    if (!editable || (!disable && (!first || !second || first === second))) return;
+  $effect(() => {
+    if (!open || !loaded) return;
+    const selected = ids.filter(Boolean);
+    void revision;
+    moving = '';
+    layouts = {};
+    let current = true;
+    Promise.all(selected.map(async id => [id,await inspect(id)])).then(rows => {
+      if (current) layouts = Object.fromEntries(rows);
+    }).catch(() => { if (current) status = 'unavailable'; });
+    return () => { current = false; };
+  });
+
+  async function place(edge) {
+    const id = moving;
+    if (!allowed(id,edge)) return;
     saving = true;
+    try {
+      const result = await move(id,edge);
+      status = result?.code === 'ok' && result.edge === edge ? 'edge_saved' : 'unavailable';
+    } catch { status = 'unavailable'; }
+    finally { saving = false; revision++; }
+  }
+
+  async function change() {
+    if (!loaded || !canEdit || saving || (!enabled && (!editable || !valid))) return;
+    saving = true;
+    const disable = enabled;
     try {
       const result = await save(disable ? '' : first, disable ? '' : second);
       if (result.code === 'ok') {
         apply(result);
         status = disable ? 'preview_disabled' : 'preview_enabled';
-      } else status = result.code;
-    } catch {
-      status = 'unavailable';
-    } finally {
-      saving = false;
-    }
+      } else status = codes.includes(result.code) ? result.code : 'unavailable';
+    } catch { status = 'unavailable'; }
+    finally { saving = false; revision++; }
   }
 </script>
 
-{#if peers.length >= 2 || saved.layout?.first}
-  <details>
-    <summary>{t('preview_title')}</summary>
-    {#if ['preview_unsupported', 'preview_upgrade'].includes(status)}
-      <p role="status">{t(status)}</p>
-    {:else}
+{#if peers.length >= 2 || enabled}
+  <details bind:open>
+    <summary>{t('preview_title')} {enabled ? ' · '+t('clipboard_enabled') : ''}</summary>
+    {#if !['preview_unsupported','preview_upgrade'].includes(status)}
       <p>{t('preview_help')}</p>
-      {#if saved.firstEdge && saved.secondEdge}
-        <p class="layout-edges">
-          <bdi>{peers.find(p => p.fingerprint === saved.layout?.first)?.alias ?? '—'}</bdi> · {t(edges[saved.firstEdge])}
-          <span aria-hidden="true"> / </span>
-          <bdi>{peers.find(p => p.fingerprint === saved.layout?.second)?.alias ?? '—'}</bdi> · {t(edges[saved.secondEdge])}
-        </p>
-      {/if}
       {#if !canEdit}<p>{t('preview_disconnect_first')}</p>{/if}
-      <form onsubmit={change}>
-        <label>{t('preview_first')}
-          <select bind:value={first} disabled={!editable}>
-            <option value="">{t('choose')}</option>
-            {#each peers as peer (peer.fingerprint)}
-              <option value={peer.fingerprint} disabled={peer.fingerprint === second}>{peer.alias}</option>
-            {/each}
-          </select>
-        </label>
-        <label>{t('preview_second')}
-          <select bind:value={second} disabled={!editable}>
-            <option value="">{t('choose')}</option>
-            {#each peers as peer (peer.fingerprint)}
-              <option value={peer.fingerprint} disabled={peer.fingerprint === first}>{peer.alias}</option>
-            {/each}
-          </select>
-        </label>
-        <button class="primary" type="submit" disabled={!editable || !first || !second || first === second}>{t('preview_enable')}</button>
-        {#if saved.layout?.first}
-          <button type="button" disabled={!editable} onclick={event => change(event, true)}>{t('preview_disable')}</button>
-        {/if}
-      </form>
-      {#if codes.has(status) || status === 'preview_enabled' || status === 'preview_disabled'}<p role="status">{t(status)}</p>{/if}
+      <div class="pair">
+        {#each ids as id,i}
+          <label>{t(i ? 'preview_second' : 'preview_first')}
+            <select value={id} disabled={!editable} onchange={event => {
+              if (i) second = event.currentTarget.value; else first = event.currentTarget.value;
+              status = '';
+            }}>
+              <option value="">{t('choose')}</option>
+              {#each peers as peer (peer.fingerprint)}
+                <option value={peer.fingerprint} disabled={peer.fingerprint === ids[1-i]}>{peer.alias}</option>
+              {/each}
+            </select>
+          </label>
+        {/each}
+      </div>
+      {#if first || second}
+        {#if editable}<p>{t('edge_edit')}</p>{/if}
+        <div class="board">
+          <div class="center">{t('local')}</div>
+          {#each Object.keys(edges) as edge}
+            {@const occupied = ids.filter(id => layouts[id]?.edge === edge)}
+            <div class="slot" data-edge={edge} class:available={allowed(moving,edge)}
+              role="group" aria-label={t(edges[edge])}
+              ondragover={e => { if (dragging && dragging===moving && allowed(moving,edge)) e.preventDefault(); }}
+              ondrop={e => { e.preventDefault(); if (dragging && dragging===moving) void place(edge); }}>
+              {#if !occupied.length}
+                <button disabled={!allowed(moving,edge)} onclick={() => place(edge)}>{t(edges[edge])}</button>
+              {:else}
+                {#each occupied as id}
+                  {@const info = layouts[id]}
+                  {@const peer = byId(id)}
+                  {@const band = info.overlap?.local}
+                  <button class="screen" class:chosen={moving===id} disabled={!editable}
+                    draggable={editable} aria-pressed={moving===id}
+                    ondragend={() => dragging=''}
+                    ondragstart={e => {dragging=id; moving=id; e.dataTransfer.setData('text/plain','Krasis');}}
+                    onclick={() => moving = moving===id ? '' : id}>
+                    <bdi>{peer?.alias ?? '—'}</bdi>
+                    <small class:online={peer?.online}>{t(peer?.online ? 'device_online' : peer?.lastSeenMillis ? 'ws_offline' : 'ws_unknown')}</small>
+                    <span class="band"><i style:left={(band?.start ?? 0)+'%'} style:width={band ? (band.end-band.start)+'%' : '100%'}></i></span>
+                    {#if band}<small>{band.start}–{band.end}%</small>{/if}
+                  </button>
+                {/each}
+              {/if}
+            </div>
+          {/each}
+        </div>
+        {#if ids.some(id=>layouts[id] && layouts[id].code!=='ok')}<p>{t('preview_missing_layout')}</p>
+        {:else if first && second && layouts[first]?.edge && layouts[first].edge === layouts[second]?.edge}<p>{t('preview_same_edge')}</p>{/if}
+      {/if}
+      <button class="primary" disabled={!canEdit || !loaded || saving || (!enabled && (!editable || !valid))} onclick={change}>{t(enabled ? 'preview_disable' : 'preview_enable')}</button>
     {/if}
+    {#if codes.includes(status)}<p role="status">{t(status)}</p>{/if}
   </details>
 {/if}
 
 <style>
-  details { border: 1px solid #454a55; border-radius: 8px; padding: 10px; margin-bottom: 14px; }
-  summary { cursor: pointer; font-weight: 600; }
-  p { margin: 8px 0; color: var(--muted); font-size: .9em; }
-  .layout-edges { overflow-wrap: anywhere; }
-  form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
-  label { flex: 1 1 120px; margin: 0; min-width: 0; }
-  select { display: block; width: 100%; }
+  details { border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:14px; }
+  summary { cursor:pointer; font-weight:600; }
+  p { margin:8px 0; color:var(--muted); font-size:13px; }
+  .pair { display:flex; gap:8px; margin:10px 0; }
+  label { flex:1; min-width:0; }
+  select { display:block; width:100%; }
+  .board { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-bottom:10px; }
+  .center { grid-area:2/2; display:grid; place-items:center; background:#303341; border-radius:8px; }
+  [data-edge=TOP] { grid-area:1/2; } [data-edge=BOTTOM] { grid-area:3/2; }
+  [data-edge=LEFT] { grid-area:2/1; } [data-edge=RIGHT] { grid-area:2/3; }
+  .slot button { width:100%; font-size:13px; min-height:52px; padding:5px; }
+  .available button,.chosen { border-color:#ae89ff; background:#423357; }
+  button.screen { display:grid; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; white-space:normal; gap:3px; opacity:1; }
+  .screen[draggable=true] { cursor:grab; }
+  .online { color:#71e5ac; }
+  .band { background:#464855; height:4px; position:relative; }
+  i { position:absolute; height:100%; background:#bb9aff; }
 </style>

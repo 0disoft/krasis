@@ -1,4 +1,5 @@
 <script>
+  import { shortcutTarget } from './switch-layout.js';
   import { onMount, tick } from 'svelte';
   import { inputMaintenanceNotice, inputSetupNotice } from './input-maintenance-notice.js';
   import UpdateSettings from './UpdateSettings.svelte';
@@ -92,6 +93,25 @@
   let deviceGroupsUnavailable = $state(false);
   let deviceGroupsLoading = $state(true);
   let deviceGroupsBridge = $state.raw();
+  let shortcuts = $state.raw({keys:{}, code:''});
+  let shortcutSave = $state.raw();
+  let shortcutNotice = $state('');
+  let noticeTimer;
+  function shortcutMessage(key) {
+    shortcutNotice = key;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => shortcutNotice = '',4500);
+  }
+  function activateShortcut(target) {
+    if (disposed || !canSwitchInput) return;
+    const peer = shortcutTarget(target,snapshot.peers,shortcuts.keys);
+    if (peer === 'LOCAL') {
+      if (canDisconnect) void run('disconnect');
+    } else if (!peer) shortcutMessage('keys_unavailable');
+    else if (!document.querySelector('dialog[open]') || deviceDirectoryOpen) {
+      void switchInput(peer).then(() => { if (!disposed && directorySwitchNotice) shortcutMessage('keys_failed_switch'); });
+    }
+  }
   let previewBridge = $state.raw();
   let profiles = $state.raw();
   let profileBusy = $state(false);
@@ -570,6 +590,16 @@
         };
         previewBridge = {
           read: () => Call.ByName(name+'ThreeDeviceLayout'),
+          inspect: id => layoutBridge.status(id),
+          move: async (id,edge) => {
+            if (!canSwitchInput || snapshot.state !== 'LOCAL') return;
+            const result = await workspaceOperation(async () => {
+              if (disposed || snapshot.state !== 'LOCAL' || pairing.job) return;
+              return layoutBridge.set(id,edge);
+            });
+            if (!disposed && selected === id) await layoutController.status(id);
+            return result;
+          },
           save: (first, second) => Call.ByName(name+'SetThreeDeviceLayout', first, second),
         };
         void loadDeviceGroups();
@@ -667,10 +697,22 @@
         });
         appOpenBridge=createAppOpenBridge({PeerAppOpen:(peer,id)=>Call.ByName(name+'PeerAppOpen',peer,id)});
         if (!linux) uiReplacementBridge=createUIReplacementBridge({UIReplacementStatus:()=>Call.ByName(name+'UIReplacementStatus'),RetryUIReplacement:()=>Call.ByName(name+'RetryUIReplacement')});
+        shortcutSave = async keys => {
+          try {
+            const result = await Call.ByName(name+'SetInputShortcuts',keys);
+            if (['ok','portal'].includes(result.code)) { shortcuts = result; return true; }
+          } catch { /* keep previous bindings */ }
+          shortcuts = {...shortcuts,code:'unavailable'};
+          return false;
+        };
+        windowEvents.push(Events.On('krasis:input-shortcut', event => activateShortcut(event.data)));
+        void Call.ByName(name+'InputShortcuts').then(v => {
+          if (!disposed && v?.code) shortcuts=v;
+        }).catch(() => { if (!disposed) shortcuts={keys:{},code:'unavailable'}; });
         await poll();
       } catch { if (!disposed) error = 'unavailable'; }
     })();
-    return () => { disposed = true; clearTimeout(timer); windowEvents.forEach(off => off()); };
+    return () => { disposed = true; clearTimeout(noticeTimer); clearTimeout(timer); windowEvents.forEach(off => off()); };
   });
   $effect(() => {
     document.documentElement.lang = locale;
@@ -689,6 +731,7 @@
     diagnose={() => openDialog(diagnosticsDlg)} settings={() => openDialog(settingsDlg)} {maintenanceNotice}
     {uiReplacement} {uiReplacementBusy} {retryUIReplacement} {setupNotice} {busy} available={!!bridge} {refreshInput}
     {appSettingsCode} {releaseState} {updatePhase} {releasePreferences} {readyReleaseGeneration} />
+  {#if shortcutNotice}<div role="status">{t(shortcutNotice)}</div>{/if}
   <DeviceCanvas {t} {snapshot} {connectionNotice} {inputDisplay} {canRetryPermission} {switchNotice} {switchTarget}
     {peerName} {localPlatform} {savedOverlap} {shownEdge} addDevice={() => openDialog(pairingDlg)} />
   <ClipboardStatus {t} {clipboardEnabled} {clipboardKnown} {clipboardAlias} {clipboard} {clipBusy} {selectedPeer} {toggleClipboard}
@@ -771,7 +814,7 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { if (!deviceDirectoryDlg?.open) { deviceDirectoryOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceDirectoryOpen}<DeviceDirectory {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} save={saveDeviceGroup}
+  {#if deviceDirectoryOpen}<DeviceDirectory {displayPeers} shortcutModel={{...shortcuts,save:shortcutSave}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} save={saveDeviceGroup}
     switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activeDirectoryPeer}
     switching={switchingInput} {requestReleasing} switchNotice={directorySwitchNotice} {previewBridge}
     profileModel={{ profiles, change: changeProfile, busy: profileBusy, status: profileStatus }}

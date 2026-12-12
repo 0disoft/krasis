@@ -75,6 +75,13 @@ func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
 		if !ok || target.fingerprint != step.id {
 			t.Fatal("wrong saved peer", target)
 		}
+		// An empty authenticated directory must not reach the release gate.
+		offline := &Operations{root: ctx, localAppData: o.localAppData, trust: base.pairing.trust, runner: o.runner, updates: &peerupdate.Manager{}, sessionDone: current.done, sessionState: "CONNECTED"}
+		trigger := &boundarySwitch{done: current.done, source: layoutPeer{fingerprint: prepared.peer.CertificateSHA256, edge: prepared.edge}, target: target,
+			pause: func(func()) bool { t.Fatal("offline target reached release gate"); return false }}
+		if got, err := offline.switchInput(ctx, localapi.OperationRequest{PeerAlias: target.alias, Fingerprint: target.fingerprint}, trigger); err != nil || got.Code != "input_switch_busy" || offline.sessionState != "CONNECTED" || offline.sessionDone != current.done {
+			t.Fatal(got, err)
+		}
 		// The runtime refusal must leave the same supervisor and recovery intent.
 		got, err := o.switchInput(ctx, localapi.OperationRequest{PeerAlias: target.alias, Fingerprint: target.fingerprint},
 			&boundarySwitch{done: current.done, source: layoutPeer{fingerprint: prepared.peer.CertificateSHA256, edge: prepared.edge},
@@ -154,5 +161,37 @@ func TestPreparedBoundaryTargetRequiresMatchingRecentWindowsHints(t *testing.T) 
 				t.Fatal("non-matching peer was prepared")
 			}
 		})
+	}
+}
+
+func TestBoundaryAvailability(t *testing.T) {
+	target := layoutPeer{edge: control.ScreenEdgeLeft}
+	v := peerupdate.WorkspaceInspection{Online: true, Platform: "ubuntu"}
+	if !boundaryAvailable(v, target) {
+		t.Fatal("older online peer needs second push")
+	}
+	v.Capabilities.InputEdge = control.ScreenEdgeRight
+	if !boundaryAvailable(v, target) {
+		t.Fatal("reciprocal Ubuntu placement")
+	}
+	v.Platform = "windows"
+	if boundaryAvailable(v, target) {
+		t.Fatal("busy Windows peer")
+	}
+	v.Capabilities.InputSwitchReady = true
+	if !boundaryAvailable(v, target) {
+		t.Fatal("ready Windows peer")
+	}
+	for _, change := range []func(*peerupdate.WorkspaceInspection){
+		func(x *peerupdate.WorkspaceInspection) { x.Online = false },
+		func(x *peerupdate.WorkspaceInspection) { x.State = peerupdate.InputSendReceive },
+		func(x *peerupdate.WorkspaceInspection) { x.Capabilities.InputEdge = control.ScreenEdgeTop },
+		func(x *peerupdate.WorkspaceInspection) { x.Capabilities.EdgeProfile = "RIGHT:5:85:10:90" },
+	} {
+		bad := v
+		change(&bad)
+		if boundaryAvailable(bad, target) {
+			t.Fatal(bad)
+		}
 	}
 }
