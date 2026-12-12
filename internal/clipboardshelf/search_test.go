@@ -199,3 +199,37 @@ func BenchmarkImageShelfSearch(b *testing.B) {
 		})
 	}
 }
+
+func TestIndexedActionsRespectLegacyReplacement(t *testing.T) {
+	base := t.TempDir()
+	if err := Add(base, Draft{Text: "Original"}); err != nil {
+		t.Fatal(err)
+	}
+	id := listItems(t, base, "")[0].ID
+	dir, err := productidentity.PrepareLaunch(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	old, err := read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Items[0].Text = "Replaced"
+	data, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivate(dir, fileName, data); err != nil {
+		t.Fatal(err)
+	}
+	if draft, err := Read(base, id); err != nil || draft.Text != "Replaced" {
+		t.Fatal(draft, err)
+	}
+	if err := writePrivate(dir, fileName, []byte(`{"version":1,"items":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetLabels(base, id, Labels{Name: "Gone"}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale label edit: %v", err)
+	}
+}

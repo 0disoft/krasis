@@ -15,6 +15,7 @@ import (
 type searchEntry struct {
 	summary           Summary
 	titleKey, textKey string
+	originalText      string
 }
 
 type shelfSearchCache struct {
@@ -107,7 +108,7 @@ func searchEntries(base string, dir *securefs.Directory) ([]searchEntry, error) 
 				offset += size
 			}
 		}
-		entries = append(entries, searchEntry{summary: summary, titleKey: strings.ToLower(item.Title), textKey: strings.ToLower(item.Text)})
+		entries = append(entries, searchEntry{summary: summary, originalText: item.Text, titleKey: strings.ToLower(item.Title), textKey: strings.ToLower(item.Text)})
 	}
 	if after, err := file.Stat(); err == nil && sameShelfFile(info, after) {
 		searchCache = shelfSearchCache{base: base, file: info, entries: entries}

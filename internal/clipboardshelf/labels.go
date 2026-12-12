@@ -84,15 +84,20 @@ func SetLabels(base, id string, l Labels) error {
 	if !validID(id) || !l.valid() {
 		return ErrInvalid
 	}
-	return withDocument(base, func(dir *securefs.Directory, doc *document) error {
+	return withShelf(base, func(dir *securefs.Directory) error {
+		entries, err := searchEntries(base, dir)
+		if err != nil {
+			return err
+		}
 		labels, err := readLabels(dir)
 		if err != nil {
 			return err
 		}
 		next := labelDocument{Version: 1, Entries: map[string]Labels{}}
-		for _, v := range doc.Items {
+		for _, entry := range entries {
+			v := entry.summary
 			if v.ID == id {
-				if len(v.PNG) > 0 && l.Category != "" {
+				if v.Kind == "png" && l.Category != "" {
 					return ErrInvalid
 				}
 				next.Entries[id] = l

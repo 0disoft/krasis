@@ -92,7 +92,28 @@ func Add(base string, draft Draft) error {
 
 func Read(base, id string) (Draft, error) {
 	var draft Draft
-	err := withDocument(base, func(_ *securefs.Directory, doc *document) error {
+	err := withShelf(base, func(dir *securefs.Directory) error {
+		file, info, err := openDocument(dir)
+		if err != nil {
+			return err
+		}
+		if file == nil {
+			return os.ErrNotExist
+		}
+		defer file.Close()
+		// Only text is indexed. Read PNGs and cold selections from this same handle.
+		if searchCache.base == base && sameShelfFile(searchCache.file, info) {
+			for _, entry := range searchCache.entries {
+				if entry.summary.ID == id && entry.summary.Kind == "text" {
+					draft = Draft{Title: entry.summary.Title, Text: entry.originalText}
+					return nil
+				}
+			}
+		}
+		doc, err := decodeDocument(file)
+		if err != nil {
+			return err
+		}
 		for _, item := range doc.Items {
 			if item.ID == id {
 				draft = item.Draft
@@ -196,6 +217,16 @@ func payloadSize(items []item) int {
 }
 
 func withDocument(base string, use func(*securefs.Directory, *document) error) error {
+	return withShelf(base, func(dir *securefs.Directory) error {
+		doc, err := read(dir)
+		if err != nil {
+			return err
+		}
+		return use(dir, &doc)
+	})
+}
+
+func withShelf(base string, use func(*securefs.Directory) error) error {
 	gate.Lock()
 	defer gate.Unlock()
 	dir, err := productidentity.PrepareLaunch(base)
@@ -203,11 +234,7 @@ func withDocument(base string, use func(*securefs.Directory, *document) error) e
 		return err
 	}
 	defer dir.Close()
-	doc, err := read(dir)
-	if err != nil {
-		return err
-	}
-	return use(dir, &doc)
+	return use(dir)
 }
 
 func read(dir *securefs.Directory) (document, error) {
