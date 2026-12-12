@@ -30,6 +30,11 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 	if !r.Valid() || o.updates == nil {
 		return result, nil
 	}
+	if r.Action == "REPORT_DESKTOP" {
+		o.updates.ReportDesktopUpdate(*r.Desktop, time.Now())
+		result.Code = "ok"
+		return result, nil
+	}
 	if r.Action == "STATUS" {
 		result.Code = "ok"
 		result.Status = projectUpdateStatus(o.updates.Status())
@@ -39,11 +44,20 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 	if !ok {
 		return result, nil
 	}
-	if r.Action == "INSPECT" || r.Action == "INSPECT_CHANNEL" {
+	if r.Action == "INSPECT" || r.Action == "INSPECT_CHANNEL" || r.Action == "INSPECT_PROGRESS" {
 		info := o.updates.InspectPeer(r.Peer, time.Now())
 		// Legacy CLI clients reject extra JSON fields in the update response.
 		if r.Action == "INSPECT" {
 			info.UpdateChannel = ""
+		}
+		if r.Action == "INSPECT_PROGRESS" {
+			result.LocalDesktop, result.PeerDesktop = o.updates.InspectDesktopUpdates(r.Peer, time.Now())
+			if info.State != "ONLINE" {
+				result.PeerDesktop = nil
+			}
+			if d := result.LocalDesktop; d != nil && (d.Phase == "WAITING_SAFE_APPLY" || d.Phase == "WAITING_SAFE_RESTART") {
+				result.Hold = o.maintenanceHold(r.Peer)
+			}
 		}
 		result.Code, result.PeerInfo = "peer_status", &info
 		return result, nil

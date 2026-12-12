@@ -20,6 +20,7 @@ type ReleaseSnapshot struct {
 	ReadyGeneration int    `json:"readyGeneration"`
 }
 type releaseState struct {
+	feedGeneration      int
 	gate                sync.Mutex
 	value               ReleaseSnapshot
 	directory, revision string
@@ -172,6 +173,9 @@ func (s *WorkspaceService) checkRelease() bool {
 		}
 		return fail(err, 0)
 	}
+	s.release.gate.Lock()
+	s.release.feedGeneration = m.Generation
+	s.release.gate.Unlock()
 	_, _, readyGeneration := s.readyRelease()
 	if readyGeneration > 0 && m.Generation <= readyGeneration {
 		s.setRelease("READY", readyGeneration)

@@ -15,6 +15,7 @@ var PackageUpdateChannel string
 
 // PeerInfo is exchanged only inside the pinned mutually authenticated channel.
 type PeerInfo struct {
+	Desktop              *DesktopUpdate       `json:"desktop,omitempty"`
 	ClipboardReceipt     string               `json:"clipboardReceipt,omitempty"`
 	Features             PeerCapabilities     `json:"features,omitzero"`
 	Keyboard             *keyboardstate.State `json:"keyboard,omitempty"`
@@ -92,6 +93,9 @@ func (m *Manager) info(peer string) PeerInfo {
 		info.Keyboard, info.KeyboardAgeMillis = &state, age.Milliseconds()
 	}
 	peerGeneration := m.peers[peer].info.Generation
+	if m.generation >= DesktopUpdateGeneration && peerGeneration >= DesktopUpdateGeneration {
+		info.Desktop = m.desktopUpdate.fresh(time.Now())
+	}
 	if allowed && m.generation >= clipboardReceiptGeneration && peerGeneration >= clipboardReceiptGeneration {
 		info.ClipboardReceipt = m.imageReceipt(peer, time.Now())
 	}

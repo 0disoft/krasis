@@ -24,19 +24,22 @@ const (
 )
 
 type UpdateSettingsSnapshot struct {
-	Schema            string `json:"schema"`
-	Code              string `json:"code"`
-	Peer              string `json:"peer"`
-	Permission        string `json:"permission"`
-	RemotePermission  string `json:"remotePermission"`
-	PeerState         string `json:"peerState"`
-	AppGeneration     int    `json:"appGeneration"`
-	LocalGeneration   int    `json:"localGeneration"`
-	LocalBuild        string `json:"localBuild"`
-	PeerGeneration    int    `json:"peerGeneration"`
-	PeerBuild         string `json:"peerBuild"`
-	PeerUpdateChannel string `json:"peerUpdateChannel,omitempty"`
-	Comparison        string `json:"comparison"`
+	LocalDesktop      *peerupdate.DesktopUpdate `json:"localDesktop,omitempty"`
+	PeerDesktop       *peerupdate.DesktopUpdate `json:"peerDesktop,omitempty"`
+	Hold              string                    `json:"hold,omitempty"`
+	Schema            string                    `json:"schema"`
+	Code              string                    `json:"code"`
+	Peer              string                    `json:"peer"`
+	Permission        string                    `json:"permission"`
+	RemotePermission  string                    `json:"remotePermission"`
+	PeerState         string                    `json:"peerState"`
+	AppGeneration     int                       `json:"appGeneration"`
+	LocalGeneration   int                       `json:"localGeneration"`
+	LocalBuild        string                    `json:"localBuild"`
+	PeerGeneration    int                       `json:"peerGeneration"`
+	PeerBuild         string                    `json:"peerBuild"`
+	PeerUpdateChannel string                    `json:"peerUpdateChannel,omitempty"`
+	Comparison        string                    `json:"comparison"`
 }
 
 type UpdateSettingsClient interface {
@@ -196,13 +199,29 @@ func inspectUpdateSettings(ctx context.Context, c UpdateSettingsClient, v Update
 	action := "INSPECT"
 	if runtimeErr == nil && before.Generation >= localapi.UpdateChannelInspectionGeneration {
 		action = "INSPECT_CHANNEL"
+		if before.Generation >= peerupdate.DesktopUpdateGeneration {
+			action = "INSPECT_PROGRESS"
+		}
 	}
 	inspection, err := c.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: action, Peer: v.Peer})
 	if err != nil || inspection.Code != "peer_status" || inspection.PeerInfo == nil || inspection.PeerInfo.Peer != v.Peer {
 		v.Code = "peer_status_unavailable"
 		return v
 	}
-	return projectUpdateInspection(v, *inspection.PeerInfo)
+	v = projectUpdateInspection(v, *inspection.PeerInfo)
+	if action == "INSPECT_PROGRESS" {
+		if after, err := c.Runtime(ctx); err != nil || before.Instance == "" || after.Instance != before.Instance {
+			return updateSettingsFailure(v.Peer, "agent_changed")
+		}
+		if d := inspection.LocalDesktop; d != nil && d.Valid() && d.App == v.AppGeneration {
+			v.LocalDesktop = d
+			v.Hold = inspection.Hold
+		}
+		if d := inspection.PeerDesktop; d != nil && d.Valid() && v.PeerState == "ONLINE" && v.PeerGeneration >= peerupdate.DesktopUpdateGeneration {
+			v.PeerDesktop = d
+		}
+	}
+	return v
 }
 
 func updatePermission(allowed []string, peer string) string {

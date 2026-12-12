@@ -121,3 +121,18 @@ func TestPackageKitDoesNotCancelFinishedTransaction(t *testing.T) {
 		})
 	}
 }
+
+func TestPackageKitApprovalFollowsOnlyTransactionStatus(t *testing.T) {
+	tx := packageKitTransactionStub{call: func(context.Context, string) error { return nil }}
+	signals := make(chan *dbus.Signal, 4)
+	for _, sender := range []string{":1.2", tx.Destination()} {
+		signals <- &dbus.Signal{Sender: sender, Path: tx.Path(), Name: "org.freedesktop.DBus.Properties.PropertiesChanged", Body: []any{packageTransaction, map[string]dbus.Variant{"Status": dbus.MakeVariant(uint32(31))}, []string{}}}
+	}
+	signals <- &dbus.Signal{Sender: tx.Destination(), Path: tx.Path(), Name: packageTransaction + ".Finished", Body: []any{uint32(1), uint32(2)}}
+	close(signals)
+	var events []bool
+	_, err := runObservedPackageKitTransaction(t.Context(), tx, signals, "RefreshCache", func(wait bool) { events = append(events, wait) }, true)
+	if err != nil || len(events) != 2 || !events[0] || events[1] {
+		t.Fatalf("approval %v, err %v", events, err)
+	}
+}

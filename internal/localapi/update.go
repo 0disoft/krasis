@@ -13,19 +13,23 @@ const UpdateInspectionGeneration = 33
 const UpdateChannelInspectionGeneration = 580
 
 type UpdateRequest struct {
-	Schema    string `json:"schema"`
-	Action    string `json:"action"`
-	Peer      string `json:"peer,omitempty"`
-	Directory string `json:"directory,omitempty"`
-	ID        string `json:"id,omitempty"`
+	Desktop   *peerupdate.DesktopUpdate `json:"desktop,omitempty"`
+	Schema    string                    `json:"schema"`
+	Action    string                    `json:"action"`
+	Peer      string                    `json:"peer,omitempty"`
+	Directory string                    `json:"directory,omitempty"`
+	ID        string                    `json:"id,omitempty"`
 }
 type UpdateResult struct {
-	PeerInfo  *peerupdate.PeerInspection `json:"peerInfo,omitempty"`
-	Schema    string                     `json:"schema"`
-	Code      string                     `json:"code"`
-	Status    UpdateStatus               `json:"status"`
-	Directory string                     `json:"directory,omitempty"`
-	Alias     string                     `json:"alias,omitempty"`
+	LocalDesktop *peerupdate.DesktopUpdate  `json:"localDesktop,omitempty"`
+	PeerDesktop  *peerupdate.DesktopUpdate  `json:"peerDesktop,omitempty"`
+	Hold         string                     `json:"hold,omitempty"`
+	PeerInfo     *peerupdate.PeerInspection `json:"peerInfo,omitempty"`
+	Schema       string                     `json:"schema"`
+	Code         string                     `json:"code"`
+	Status       UpdateStatus               `json:"status"`
+	Directory    string                     `json:"directory,omitempty"`
+	Alias        string                     `json:"alias,omitempty"`
 }
 
 // UpdateStatus is the /v1/update response contract for update, clipboard and
@@ -60,10 +64,16 @@ func (r UpdateRequest) Valid() bool {
 	if r.Schema != UpdateSchema {
 		return false
 	}
+	if r.Action == "REPORT_DESKTOP" {
+		return r.Desktop != nil && r.Desktop.Valid() && r.Peer == "" && r.Directory == "" && r.ID == ""
+	}
+	if r.Desktop != nil {
+		return false
+	}
 	switch r.Action {
 	case "STATUS":
 		return r.Peer == "" && r.Directory == "" && r.ID == ""
-	case "ALLOW", "DENY", "INSPECT", "INSPECT_CHANNEL":
+	case "ALLOW", "DENY", "INSPECT", "INSPECT_CHANNEL", "INSPECT_PROGRESS":
 		return validFingerprint(r.Peer) && r.Directory == "" && r.ID == ""
 	case "SEND":
 		return validFingerprint(r.Peer) && r.Directory != "" && len(r.Directory) < 32768 && !strings.ContainsRune(r.Directory, 0) && r.ID == ""

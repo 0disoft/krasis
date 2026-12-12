@@ -29,6 +29,10 @@ type packageEvent struct {
 }
 
 func packageKitTransaction(ctx context.Context, bus *dbus.Conn, method string, interactive bool, args ...any) ([]packageEvent, error) {
+	return observedPackageKitTransaction(ctx, bus, method, interactive, nil, args...)
+}
+
+func observedPackageKitTransaction(ctx context.Context, bus *dbus.Conn, method string, interactive bool, approval func(bool), args ...any) ([]packageEvent, error) {
 	var owner string
 	if err := bus.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.StartServiceByName", 0, packageKit, uint32(0)).Err; err != nil {
 		return nil, err
@@ -41,7 +45,10 @@ func packageKitTransaction(ctx context.Context, bus *dbus.Conn, method string, i
 		return nil, err
 	}
 	transaction := bus.Object(owner, path)
-	match := []dbus.MatchOption{dbus.WithMatchSender(owner), dbus.WithMatchObjectPath(path), dbus.WithMatchInterface(packageTransaction)}
+	match := []dbus.MatchOption{dbus.WithMatchSender(owner), dbus.WithMatchObjectPath(path)}
+	if approval == nil {
+		match = append(match, dbus.WithMatchInterface(packageTransaction))
+	}
 	signals := make(chan *dbus.Signal, 64)
 	bus.Signal(signals)
 	defer bus.RemoveSignal(signals)
@@ -56,10 +63,17 @@ func packageKitTransaction(ctx context.Context, bus *dbus.Conn, method string, i
 	if err := transaction.CallWithContext(ctx, packageTransaction+".SetHints", 0, []string{"interactive=" + strconv.FormatBool(interactive)}).Err; err != nil {
 		return nil, err
 	}
-	return runPackageKitTransaction(ctx, transaction, signals, method, args...)
+	return runObservedPackageKitTransaction(ctx, transaction, signals, method, approval, args...)
 }
 
 func runPackageKitTransaction(ctx context.Context, transaction dbus.BusObject, signals <-chan *dbus.Signal, method string, args ...any) ([]packageEvent, error) {
+	return runObservedPackageKitTransaction(ctx, transaction, signals, method, nil, args...)
+}
+
+func runObservedPackageKitTransaction(ctx context.Context, transaction dbus.BusObject, signals <-chan *dbus.Signal, method string, approval func(bool), args ...any) ([]packageEvent, error) {
+	if approval != nil {
+		defer approval(false)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -90,6 +104,14 @@ func runPackageKitTransaction(ctx context.Context, transaction dbus.BusObject, s
 				continue
 			}
 			switch event.Name {
+			case "org.freedesktop.DBus.Properties.PropertiesChanged":
+				if approval != nil && len(event.Body) == 3 && event.Body[0] == packageTransaction {
+					properties, _ := event.Body[1].(map[string]dbus.Variant)
+					if status, ok := properties["Status"].Value().(uint32); ok {
+						const waitingForAuth uint32 = 31 // PK_STATUS_ENUM_WAITING_FOR_AUTH
+						approval(status == waitingForAuth)
+					}
+				}
 			case packageTransaction + ".Package":
 				var p packageEvent
 				if dbus.Store(event.Body, &p.Info, &p.ID, &p.Summary) != nil {

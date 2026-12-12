@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nativeCatalogs } from './native-i18n.js';
+import { desktopUpdate, updateState } from './update-overview.js';
+import { createUpdateSettingsBridge, emptyUpdateSettings } from './update-settings-bridge.js';
+
+const peer='a'.repeat(64);
+const current={app:623,installed:623,candidate:623,channel:'APT',phase:'CURRENT'};
+test('update results are based on separate observations for each generation',()=>{
+ assert.equal(updateState(current,623),'CURRENT');
+ assert.equal(updateState(desktopUpdate({...current,phase:'APPROVAL'}),623),'APPROVAL');
+ assert.equal(updateState({...current,candidate:622},623),'AHEAD');
+ assert.equal(updateState({...current,candidate:624},623),'AVAILABLE');
+ assert.equal(updateState({...current,installed:624},623),'MISMATCH');
+ assert.equal(updateState(current,622),'MISMATCH');
+ assert.equal(updateState({...current,installed:0},623),'UNKNOWN');
+ assert.equal(updateState(null,623),'UNKNOWN');
+ for(const phase of ['WAITING_SAFE_APPLY','WAITING_SAFE_RESTART']){
+  for(const hold of ['FILES','INPUT','PEER','WAITING']){
+   assert.equal(updateState({...current,phase},623,hold),hold);
+   for(const lang of ['ko','en'])assert.ok(nativeCatalogs[lang]['overview_'+hold]);
+  }
+ }
+ assert.equal(updateState({...current,phase:'FAILED'},623),'UNCONFIRMED');
+ assert.equal(updateState({...current,phase:'RECONNECTING'},623),'RECONNECTING');
+});
+test('legacy, stale or malformed desktop hints cannot claim an update',async()=>{
+ const v={...emptyUpdateSettings(peer),code:'ok',appGeneration:623,localGeneration:623,peerGeneration:623,
+   localDesktop:current,peerDesktop:{...current,secret:'not projected'},peerState:'ONLINE',hold:'private'};
+ const bridge=createUpdateSettingsBridge({UpdateSettings:async()=>v});
+ assert.deepEqual((await bridge.status(peer)).peerDesktop,current);
+ assert.equal((await bridge.status(peer)).hold,undefined);
+ v.peerState='STALE';
+ assert.equal((await bridge.status(peer)).peerDesktop,undefined);
+ v.peerState='ONLINE';v.peerGeneration=622;
+ assert.equal((await bridge.status(peer)).peerDesktop,undefined);
+ for(const bad of [{app:0},{installed:-1},{candidate:'other'},{channel:'bogus'},{phase:'private'}]){
+  assert.equal(desktopUpdate({...current,...bad}),null);
+ }
+});

@@ -134,3 +134,28 @@ func TestFileAccelerationNeedsFreshDesktopAndNoRemoteLease(t *testing.T) {
 		t.Fatal("a connected peer with local input idle could not accelerate")
 	}
 }
+
+func TestProgressHoldRequiresCurrentEvidence(t *testing.T) {
+	now := time.Now()
+	o := &Operations{sessionState: "CONNECTED", sessionFingerprint: "peer", maintenanceLeaseIdle: func() bool { return true }, peerMaintenanceIdle: func(string, time.Time) bool { return false }}
+	if o.maintenanceHold("peer") != "" {
+		t.Fatal("missing measurement reported as activity")
+	}
+	o.desktopIdle.active.Store(&now)
+	if o.maintenanceHold("peer") != "INPUT" || o.maintenanceHold("other") != "" {
+		t.Fatal("hold scope")
+	}
+	old := now.Add(-time.Minute)
+	o.desktopIdle.active.Store(&old)
+	if o.maintenanceHold("peer") != "" {
+		t.Fatal("stale evidence")
+	}
+	o.desktopIdle.sample.Store(&now)
+	if o.maintenanceHold("peer") != "PEER" {
+		t.Fatal("peer not ready")
+	}
+	o.maintenanceLeaseIdle = func() bool { return false }
+	if o.maintenanceHold("peer") != "INPUT" {
+		t.Fatal("active input lease")
+	}
+}

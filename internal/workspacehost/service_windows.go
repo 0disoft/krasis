@@ -16,6 +16,7 @@ import (
 )
 
 type WorkspaceService struct {
+	reporter          updateReporter
 	fileBatchFolder   batchFolderSelection
 	uiReplacement     uiReplacement
 	visibleWindow     atomic.Pointer[application.WebviewWindow]
@@ -179,7 +180,7 @@ func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot {
 	if s.managed != nil {
 		return s.withReleaseProgress(s.managed.Refresh())
 	}
-	return s.withInputSetup(s.raw.Refresh())
+	return s.reportProgress(s.withInputSetup(s.raw.Refresh()), "IDLE")
 }
 
 func (s *WorkspaceService) withReleaseProgress(value productpanel.BridgeSnapshot) productpanel.BridgeSnapshot {
@@ -192,7 +193,7 @@ func (s *WorkspaceService) withReleaseProgress(value productpanel.BridgeSnapshot
 		(value.State == "CONNECTED" || value.State == "CONNECTING" || value.State == "RECONNECTING"):
 		value.UpdateStage = "WAITING_SAFE_APPLY"
 	}
-	return value.WithUpdatePhase(release.State)
+	return s.reportProgress(value.WithUpdatePhase(release.State), release.State)
 }
 
 // The manual button requests fresh installation health; ordinary renderer
@@ -254,7 +255,7 @@ func (s *WorkspaceService) Restart() productpanel.BridgeSnapshot {
 	if s.managed != nil {
 		return s.withReleaseProgress(s.managed.Restart())
 	}
-	return s.withInputSetup(s.raw.Refresh())
+	return s.reportProgress(s.withInputSetup(s.raw.Refresh()), "IDLE")
 }
 
 // Export locally before replacement when available. The lifecycle bounds this

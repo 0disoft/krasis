@@ -61,6 +61,7 @@ type stagedBundle interface {
 	Close() error
 }
 type Manager struct {
+	desktopUpdate desktopReport
 	// BindManagement optionally supplies a pre-bound TCP socket. Configure before
 	// Start. The manager always applies admission limits and mutual TLS itself.
 	BindManagement func(string) (net.Listener, error)

@@ -13,5 +13,5 @@ archive=dist/windows/krasis-wifi-windows-x64.zip
 digest=$(sha256sum "$archive" | cut -d ' ' -f 1)
 gh release create "wifi-g$generation" -R "$repo" --prerelease --target "$public_head" \
   --title "Krasis Windows Wi-Fi g$generation" \
-  --notes "Portable Windows preview built from local revision $revision. Download the ZIP asset to bootstrap automatic updates." "$archive"
+  --notes "Portable Windows preview built from local revision $revision. Manual ZIP. The automatic Windows channel advances separately after signature and publication checks." "$archive"
 gh workflow run wifi-preview.yml -R "$repo" --ref main -f generation="$generation" -f revision="$revision" -f sha256="$digest"

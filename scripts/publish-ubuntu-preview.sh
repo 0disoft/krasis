@@ -2,6 +2,7 @@
 # Publish a flat APT repository signed by the Ubuntu preview archive key.
 set -eu
 cd "$(dirname "$0")/.."
+publisher=$PWD/scripts/publish-channel.sh
 repo=0disoft/krasis
 tag=ubuntu-preview-apt
 generation=$(sed -n 's/^const AgentGeneration = //p' internal/localapi/runtime.go)
@@ -53,5 +54,8 @@ if grep -Fxq "$name" current; then
 else
  gh release upload "$tag" "$name" -R "$repo"
 fi
-gh release upload "$tag" Packages Packages.gz -R "$repo" --clobber
-gh release upload "$tag" InRelease -R "$repo" --clobber
+# Re-read the immutable package before switching the APT indexes.
+mkdir -p verified
+gh release download "$tag" -R "$repo" -p "$name" -D verified
+cmp "$name" "verified/$name"
+sh "$publisher" "$tag"

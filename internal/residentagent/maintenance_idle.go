@@ -14,6 +14,7 @@ const maintenanceSampleAge = 1500 * time.Millisecond
 const fileInputIdleMinimum = 3 * time.Second
 
 type desktopIdleEvidence struct {
+	active     atomic.Pointer[time.Time]
 	sample     atomic.Pointer[time.Time]
 	fileSample atomic.Pointer[time.Time]
 }
@@ -21,12 +22,18 @@ type desktopIdleEvidence struct {
 func (e *desktopIdleEvidence) run(ctx context.Context, measure func(context.Context) (time.Duration, bool)) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	defer e.active.Store(nil)
 	defer e.sample.Store(nil)
 	defer e.fileSample.Store(nil)
 	for ctx.Err() == nil {
 		// Bound age from the start of measurement, not from a late response.
 		at := time.Now()
 		idle, known := measure(ctx)
+		if known && idle < maintenanceIdleMinimum {
+			e.active.Store(&at)
+		} else {
+			e.active.Store(nil)
+		}
 		if known && idle >= maintenanceIdleMinimum {
 			e.sample.Store(&at)
 		} else {
@@ -128,4 +135,30 @@ func (observer *sessionObserver) observeMaintenanceLease(idle func() bool, pause
 	if o.sessionDone == observer.done {
 		o.maintenanceLeaseIdle, o.maintenanceLeasePause = idle, pause
 	}
+}
+
+// Report a reason only to this desktop. Unknown evidence is not proof of input.
+func (o *Operations) maintenanceHold(peer string) string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.updates != nil && !o.updates.FilesReadyForMaintenance() {
+		return "FILES"
+	}
+	if o.sessionFingerprint != peer || o.sessionState != "CONNECTED" {
+		return ""
+	}
+	now := time.Now()
+	if at := o.desktopIdle.active.Load(); at != nil && now.Sub(*at) >= 0 && now.Sub(*at) <= maintenanceSampleAge {
+		return "INPUT"
+	}
+	if !o.desktopIdle.fresh(now) || o.maintenanceLeaseIdle == nil {
+		return ""
+	}
+	if !o.maintenanceLeaseIdle() {
+		return "INPUT"
+	}
+	if o.peerMaintenanceIdle != nil && !o.peerMaintenanceIdle(peer, now) {
+		return "PEER"
+	}
+	return ""
 }

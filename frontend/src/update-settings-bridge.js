@@ -1,3 +1,4 @@
+import { desktopUpdate } from './update-overview.js';
 const schema = 'krasis.update-settings/v1';
 const codes = new Set(['ok','permission_saved','peer_status_unavailable','busy','cancelled','unavailable','invalid_peer','stale_peer','rejected','outcome_unknown','agent_changed','unsupported']);
 const permissions = new Set(['UNKNOWN','ALLOWED','DENIED']);
@@ -43,6 +44,13 @@ export function createUpdateSettingsBridge(binding) {
           !validBuild(v.localBuild) || !validBuild(v.peerBuild)) return emptyUpdateSettings(peer);
       const result = Object.fromEntries(Object.keys(emptyUpdateSettings()).map(key => [key, v[key]]));
       result.peerUpdateChannel = result.peerState === 'ONLINE' && v.peerUpdateChannel === 'APT' ? 'APT' : '';
+      const local = desktopUpdate(v.localDesktop);
+      const remote = desktopUpdate(v.peerDesktop);
+      if (local && local.app === result.appGeneration) {
+        result.localDesktop = local;
+        if (['FILES','INPUT','PEER'].includes(v.hold)) result.hold = v.hold;
+      }
+      if (remote && result.peerState === 'ONLINE' && result.peerGeneration >= 623) result.peerDesktop = remote;
       if (result.peerState !== 'ONLINE') {
         result.peerGeneration = 0; result.peerBuild = ''; result.remotePermission = 'UNKNOWN'; result.comparison = 'UNKNOWN';
       }

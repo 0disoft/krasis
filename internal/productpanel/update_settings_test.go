@@ -39,7 +39,7 @@ func (c *settingsClient) Update(_ context.Context, r localapi.UpdateRequest) (lo
 	c.actions = append(c.actions, r)
 	v := localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "ok", Status: localapi.UpdateStatus{Allowed: c.allowed, Peer: "other", PeerRevision: "private", ReceivedDiagnostic: "private/path"}}
 	switch r.Action {
-	case "INSPECT", "INSPECT_CHANNEL":
+	case "INSPECT", "INSPECT_CHANNEL", "INSPECT_PROGRESS":
 		v.Code = "peer_status"
 		v.PeerInfo = c.info
 		if c.legacy {
@@ -183,5 +183,22 @@ func TestUpdateSettingsReportsAPTOnlyForCurrentPeer(t *testing.T) {
 	client.info.State = "STALE"
 	if got := bridge.Status(peer); got.PeerUpdateChannel != "" {
 		t.Fatalf("stale APT metadata exposed: %+v", got)
+	}
+}
+
+func TestUpdateProgressNegotiatesAndRejectsChangedInstance(t *testing.T) {
+	for generation, action := range map[int]string{622: "INSPECT_CHANNEL", 623: "INSPECT_PROGRESS"} {
+		c, peer := newSettingsTestClient()
+		c.runtime.Generation = generation
+		v := settingsBridge(c).Status(peer)
+		if v.Code != "ok" || len(c.actions) != 2 || c.actions[1].Action != action {
+			t.Fatalf("g%d: %+v %v", generation, c.actions, v.Code)
+		}
+	}
+	c, peer := newSettingsTestClient()
+	c.changed = true
+	c.runtime.Generation = 623
+	if v := settingsBridge(c).Status(peer); v.Code != "agent_changed" || v.PeerGeneration != 0 {
+		t.Fatalf("mixed instances: %+v", v)
 	}
 }

@@ -1,4 +1,5 @@
 <script>
+  import UpdateOverview from './UpdateOverview.svelte';
   import { onMount, tick } from 'svelte';
   import PackageUpdate from './PackageUpdate.svelte';
   import { emptyUpdateSettings, emptyUpdateTransfer, transferActive } from './update-settings-bridge.js';
@@ -106,14 +107,11 @@
     </select>
   </label>
   <section class="upd-send" aria-label={t('upd_send')}>
-    <div class="upd-cards">
-      <div class="upd-card"><strong>{t('upd_local_version')}</strong>{current.localGeneration ? `g${current.localGeneration}` : t('upd_version_unknown')}{#if current.appGeneration && current.appGeneration !== current.localGeneration}<small>{t('upd_app_version')} g{current.appGeneration}</small>{/if}</div>
-      <div class="upd-card"><strong>{t('upd_peer_version')}</strong>{current.peerGeneration ? `g${current.peerGeneration}` : t('upd_version_unknown')}</div>
-    </div>
+    <UpdateOverview {current} {selectedName} {t} />
     {#if progress && !ubuntu}<p role="status">{progress}</p>{/if}
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     {#if ubuntu}
-      <p>{locale === 'ko' ? 'Ubuntu 앱은 APT 자동 업데이트로, Windows 앱은 Windows의 Krasis 업데이트로 받습니다.' : 'Ubuntu updates through APT. Windows updates through its Krasis app.'}</p>
+      {#if !current.localDesktop}<p>{locale === 'ko' ? 'Ubuntu 앱은 APT 자동 업데이트로, Windows 앱은 Windows의 Krasis 업데이트로 받습니다.' : 'Ubuntu updates through APT. Windows updates through its Krasis app.'}</p>{/if}
       <PackageUpdate {locale} {progress} />
     {:else if peerUsesAPT}
       <p role="status">{t('upd_peer_apt')}</p>
@@ -174,7 +172,4 @@
   .upd-permission-head span { color:var(--muted); font-size:12px; }
   .upd-blocked { color:var(--warning, #f4bd70); }
   .upd-confirm { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-  @media (max-width: 420px) {
-    .upd-cards { grid-template-columns: 1fr; }
-  }
 </style>

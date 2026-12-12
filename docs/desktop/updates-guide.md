@@ -12,3 +12,9 @@ Use the **Device updates** panel to check the versions reported by both running 
 Ubuntu does not receive its packages through the Windows peer transfer controls. A Windows peer does not need to enable inbound updates on Ubuntu. The Ubuntu device gets its update through APT.
 
 For maintainers, build against the exact committed release source and use the existing signed preview workflow or APT publisher for the respective channel. Keep public release titles, notes, and user instructions in English. The [update contract](auto-update.md) records the engineering details.
+
+## Reading Device updates (g623 and later)
+
+Compare the installed copy, running app, running agent and automatic channel side by side. A newer installed copy can be waiting for a restart. A GitHub release may be for manual installation only. The automatic channel shows the last signed Windows offer or the Ubuntu preview version visible in local package metadata. These can lag behind GitHub. A dash means no observation is available, including when a peer is offline or running an older version.
+
+During a safe update pause, check the local status for recent input, file activity or a wait for the other PC. Leave both desktops idle for a minute and let transfers finish. Ubuntu can also ask for system authorization. Approve the prompt on Ubuntu. After restart, check the running generations and reconnection status before assuming the update completed.

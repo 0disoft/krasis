@@ -80,3 +80,11 @@ This is a process-local result, not update history, and completion is shown brie
 A verified update completing does not establish that input sharing has resumed. If Ubuntu asks for input permission, approve it in the system dialog on Ubuntu. A permission timeout leaves the pairing saved and does not keep opening the system dialog. Use **Request permission again** on Ubuntu when ready.
 
 An authenticated approval timeout on the saved peer is shown even if the local agent is still reconnecting. An active local approval prompt takes precedence. Neither outcome sends another reconnect request.
+
+## Update reporting and preview publication (g623)
+
+The desktop samples its launch record on Windows or the installed dpkg version and local preview index on Ubuntu. Disk checks run asynchronously on phase changes and at most once per minute during steady state. A failed PackageKit install reply triggers one bounded check of the exact installed package version, including its Debian revision. The running executable replacement check still applies.
+
+For each preview channel, verify the immutable artifact before replacing metadata. Run scripts/publish-channel.sh only from the prepared staging directory through the respective publisher. It saves existing metadata, checks the previous Windows feed against the verified input, publishes the entry point last and downloads each asset for byte comparison. On ordinary failure it attempts to restore and verify touched assets. Run sh scripts/test-publish-channel.sh for offline fault injection.
+
+GitHub asset replacement is not atomic. A hard runner stop, lost write access or network outage can interrupt rollback. If restoration is unconfirmed, stop publication, recover the previous signed metadata from the backup while the runner is available, verify the remote assets against it and recheck the signed channel before retrying. Windows and Ubuntu are independent publications.

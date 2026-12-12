@@ -26,6 +26,7 @@ import (
 )
 
 type WorkspaceService struct {
+	reporter                updateReporter
 	faultWatch              faultWatch
 	fileBatchFolder         batchFolderSelection
 	diagnostics             *productpanel.DiagnosticsBridge
@@ -72,7 +73,11 @@ func (s *WorkspaceService) withPackageProgress(v productpanel.BridgeSnapshot) pr
 	case packageState == "WAITING_SAFE" || s.scheduledPackagePending.Load():
 		v.UpdateStage = "WAITING_SAFE_RESTART"
 	}
-	return v.WithUpdatePhase(packageState)
+	v = v.WithUpdatePhase(packageState)
+	if s.packages.approval.Load() {
+		packageState = "APPROVAL"
+	}
+	return s.reportProgress(v, packageState)
 }
 
 func (s *WorkspaceService) RefreshNow() productpanel.BridgeSnapshot { return s.Refresh() }

@@ -268,3 +268,9 @@ its current transfer before projecting `PEER_RECEIVED`, `PEER_READY`, or
 `FAILED` with `peer_apply_failed` in desktop clipboard status. No transfer ID
 is returned in that projection. The existing transport status remains `SENT`.
 The native ACK confirms clipboard installation, not a paste into an application.
+
+### Desktop update observations (g623)
+
+The existing update schema accepts two opt-in actions. REPORT_DESKTOP submits a validated desktop object (app generation, optional installed and candidate generations, channel and phase) to the local agent. INSPECT_PROGRESS requires a trusted, non-revoked peer fingerprint. It extends INSPECT_CHANNEL with optional localDesktop, peerDesktop and a local hold reason (INPUT, FILES or PEER). Legacy inspections retain their response shapes.
+
+The workspace checks the agent instance again after inspection. A local report expires after 15 seconds. Peer metadata is exchanged only between g623+ agents over the authenticated management channel and expires after six seconds without a fresh peer observation. Neither input timings nor local hold reasons are sent to peers. No report grants permission, authorizes maintenance or triggers installation.

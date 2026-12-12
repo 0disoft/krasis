@@ -34,6 +34,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - name: Check out publication tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Verify immutable version inputs and fetch bounded artifact
         shell: bash
         run: |
@@ -45,6 +49,7 @@ jobs:
           gh release view wifi-preview-feed --json assets --jq '.assets[].name' > assets.txt
           if grep -Fxq latest.json assets.txt; then
             gh release download wifi-preview-feed -p latest.json
+            cp latest.json previous.json
           fi
       - name: Sign channel-specific manifest
         env:
@@ -65,4 +70,4 @@ jobs:
           fs.writeFileSync('latest.json',JSON.stringify({payload:payload.toString('base64'),signature:sign(null,payload,key).toString('base64')})+'\n');
           JS
       - name: Publish verified manifest
-        run: gh release upload wifi-preview-feed latest.json --clobber
+        run: sh scripts/publish-channel.sh wifi-preview-feed

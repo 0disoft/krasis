@@ -2,7 +2,10 @@ package residentagent
 
 import (
 	"context"
+	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/truststore"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,5 +39,26 @@ func TestManagementAuthorizationIndependentOfInputState(t *testing.T) {
 	cancel()
 	if o.updateAuthorized(root, "B", "paired") {
 		t.Fatal("shutdown ignored")
+	}
+}
+
+func TestUpdateProgressTrustedInspectionOnly(t *testing.T) {
+	peer := strings.Repeat("a", 64)
+	trust := &stubTrustStore{document: truststore.Document{Peers: []truststore.PeerRecord{{Alias: "B", Fingerprint: peer}}}}
+	o := &Operations{root: t.Context(), trust: trust, updates: &peerupdate.Manager{}}
+	report := peerupdate.DesktopUpdate{App: 623, Phase: "APPROVAL", Channel: "APT"}
+	if v, err := o.Update(t.Context(), localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "REPORT_DESKTOP", Desktop: &report}); err != nil || v.Code != "ok" {
+		t.Fatalf("report %s %v", v.Code, err)
+	}
+	for _, action := range []string{"INSPECT_CHANNEL", "INSPECT_PROGRESS"} {
+		r := localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: action, Peer: peer}
+		v, err := o.Update(t.Context(), r)
+		if err != nil || v.Code != "peer_status" || (v.LocalDesktop != nil) != (action == "INSPECT_PROGRESS") || v.PeerDesktop != nil {
+			t.Fatalf("%s %+v %v", action, v, err)
+		}
+		r.Peer = strings.Repeat("b", 64)
+		if v, _ := o.Update(t.Context(), r); v.Code != "rejected" || v.LocalDesktop != nil {
+			t.Fatal("untrusted inspection")
+		}
 	}
 }

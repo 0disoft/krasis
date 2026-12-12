@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,6 +27,7 @@ type PackageUpdateSnapshot struct {
 }
 
 type packageUpdate struct {
+	approval      atomic.Bool
 	mu            sync.Mutex
 	status        PackageUpdateSnapshot
 	failedRestart os.FileInfo
@@ -82,7 +84,7 @@ func (s *WorkspaceService) updatePackage() {
 		return
 	}
 	defer bus.Close()
-	if _, err = packageKitTransaction(ctx, bus, "RefreshCache", true, true); err != nil {
+	if _, err = observedPackageKitTransaction(ctx, bus, "RefreshCache", true, s.packages.approval.Store, true); err != nil {
 		fail()
 		return
 	}
@@ -103,9 +105,16 @@ func (s *WorkspaceService) updatePackage() {
 			return
 		}
 		s.setPackageUpdate("INSTALLING", generation)
-		if _, err = packageKitTransaction(ctx, bus, "UpdatePackages", true, pkOnlyTrusted, []string{id}); err != nil {
-			fail()
-			return
+		if _, err = observedPackageKitTransaction(ctx, bus, "UpdatePackages", true, s.packages.approval.Store, pkOnlyTrusted, []string{id}); err != nil {
+			// A lost final reply is ambiguous. Read dpkg once without requesting
+			// another install. The binary replacement check below still applies.
+			verify, stop := context.WithTimeout(s.ctx, 3*time.Second)
+			version := installedPackageVersion(verify)
+			stop()
+			if !packageInstalled(id, version) || s.ctx.Err() != nil {
+				fail()
+				return
+			}
 		}
 	}
 	installed, err := os.Stat(packagedWorkspace)
