@@ -19,8 +19,17 @@ type fileManifest struct {
 	Files []FileOffer `json:"files"`
 }
 
+// A folder needs batch consent even when only one file survives preparation.
+func requiresBatchReview(count int, folder string) bool {
+	return count > 1 || count == 1 && folder != ""
+}
+
+func (m fileManifest) requiresReview() bool {
+	return len(m.Files) != 0 && requiresBatchReview(len(m.Files), m.Files[0].Folder)
+}
+
 func (m fileManifest) valid() bool {
-	if !validID(m.ID, 32) || (len(m.Files) == 0 || len(m.Files) == 1 && m.Files[0].Folder == "") || len(m.Files) > MaxQueuedFiles {
+	if !validID(m.ID, 32) || !m.requiresReview() || len(m.Files) > MaxQueuedFiles {
 		return false
 	}
 	seen := make(map[string]bool, len(m.Files))
@@ -314,23 +323,25 @@ func (m *Manager) prepareSendBatch(ctx context.Context, q fileQueue, authorized 
 			return
 		}
 	}
-	if (len(manifest.Files) >= 2 || len(manifest.Files) == 1 && manifest.Files[0].Folder != "") && !f.saveSendBatch(sendFileBatch{Manifest: manifest, Peer: q.Peer}) {
+	if manifest.requiresReview() && !f.saveSendBatch(sendFileBatch{Manifest: manifest, Peer: q.Peer}) {
 		f.queue.blocked = true
 	}
 }
 
 func eligibleFileBatch(q fileQueue) bool {
 	count := 0
+	var folder string
 	for _, item := range q.Items {
 		switch item.State {
 		case fileQueued:
 			count++
+			folder = item.Folder
 		case fileFailed, fileCanceled:
 		default:
 			return false
 		}
 	}
-	return count >= 2 || count == 1 && q.Items[q.next()].Folder != ""
+	return requiresBatchReview(count, folder)
 }
 
 func (f *deviceFiles) rejectQueuedBatchLocked(q fileQueue, state string) {
