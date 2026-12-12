@@ -3,12 +3,12 @@ package peerupdate
 import (
 	"bytes"
 	"context"
-	"image/png"
 	"io"
 	"net/http"
 	"strconv"
 	"time"
-	"unicode/utf8"
+
+	"github.com/0disoft/krasis/internal/clipboardshelf/payload"
 )
 
 const ShelfGeneration = 627
@@ -27,21 +27,16 @@ type ShelfPending struct {
 }
 
 func (o ShelfOffer) valid() bool {
-	return validID(o.ID, 32) && o.Size > 0 && (o.Kind == "text" && o.Size <= MaxClipboardBytes || o.Kind == "png" && o.Size <= 8<<20)
+	return validID(o.ID, 32) && o.Size > 0 && (o.Kind == "text" && o.Size <= payload.MaxTextBytes || o.Kind == "png" && o.Size <= payload.MaxPNGBytes)
 }
 func (o ShelfOffer) check(data []byte) bool {
 	if !o.valid() || len(data) != o.Size {
 		return false
 	}
 	if o.Kind == "text" {
-		return utf8.Valid(data) && bytes.IndexByte(data, 0) < 0 && len(bytes.TrimSpace(data)) > 0
+		return payload.ValidText(string(data))
 	}
-	config, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || config.Height <= 0 || config.Width <= 0 || config.Width > (8<<20)/config.Height {
-		return false
-	}
-	_, err = png.Decode(bytes.NewReader(data))
-	return err == nil
+	return payload.ValidPNG(data)
 }
 
 type shelfSend struct {

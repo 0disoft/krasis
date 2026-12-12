@@ -4,12 +4,10 @@
 package clipboardshelf
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"image/png"
 	"io"
 	"os"
 	"slices"
@@ -17,6 +15,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/0disoft/krasis/internal/clipboardshelf/payload"
 	"github.com/0disoft/krasis/internal/peercredentials"
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/securefs"
@@ -25,11 +24,9 @@ import (
 const (
 	fileName   = "clipboard-shelf.json"
 	maxItems   = 100
-	maxText    = 64 << 10
-	maxPNG     = 8 << 20
+	maxText    = payload.MaxTextBytes
 	maxPayload = 16 << 20
 	maxFile    = 24 << 20
-	maxPixels  = 8 << 20
 )
 
 var (
@@ -69,13 +66,8 @@ var gate sync.Mutex
 
 func Add(base string, draft Draft) error {
 	draft.Title = strings.TrimSpace(draft.Title)
-	if err := validate(draft); err != nil {
+	if err := validate(draft, payload.ValidPNG); err != nil {
 		return err
-	}
-	if len(draft.PNG) > 0 {
-		if _, err := png.Decode(bytes.NewReader(draft.PNG)); err != nil {
-			return ErrInvalid
-		}
 	}
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
@@ -184,13 +176,13 @@ func validID(id string) bool {
 }
 
 func ValidateText(text string) error {
-	if strings.TrimSpace(text) == "" || len(text) > maxText || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+	if !payload.ValidText(text) {
 		return ErrInvalid
 	}
 	return nil
 }
 
-func validate(draft Draft) error {
+func validate(draft Draft, validPNG func([]byte) bool) error {
 	if !utf8.ValidString(draft.Title) || utf8.RuneCountInString(draft.Title) > 80 ||
 		strings.ContainsAny(draft.Title, "\x00\r\n") {
 		return ErrInvalid
@@ -198,11 +190,7 @@ func validate(draft Draft) error {
 	if len(draft.PNG) == 0 {
 		return ValidateText(draft.Text)
 	}
-	if draft.Text != "" || len(draft.PNG) > maxPNG {
-		return ErrInvalid
-	}
-	cfg, err := png.DecodeConfig(bytes.NewReader(draft.PNG))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxPixels/cfg.Height {
+	if draft.Text != "" || !validPNG(draft.PNG) {
 		return ErrInvalid
 	}
 	return nil
@@ -277,7 +265,7 @@ func decodeDocument(file *os.File) (document, error) {
 	}
 	seen := make(map[string]bool, len(doc.Items))
 	for _, item := range doc.Items {
-		if !validID(item.ID) || seen[item.ID] || validate(item.Draft) != nil {
+		if !validID(item.ID) || seen[item.ID] || validate(item.Draft, payload.ValidPNGHeader) != nil {
 			return doc, ErrInvalid
 		}
 		seen[item.ID] = true
