@@ -124,7 +124,12 @@ func PreviewFolder(root string, retry *FileQueueView) FolderSelection {
 			return fail(code)
 		}
 	}
-	if len(s.Files) == 0 {
+	// Apply the same path rules as queue admission before issuing a review token.
+	tree := make([]FileOffer, len(s.Files))
+	for i, f := range s.Files {
+		tree[i] = FileOffer{Folder: f.Folder, Name: f.Name}
+	}
+	if !validTree(tree) {
 		return fail("invalid_file")
 	}
 	return s
