@@ -532,3 +532,112 @@ func TestFileBatchDeclineStopsQueue(t *testing.T) {
 		t.Fatalf("decline did not stop the whole queue: %+v", view)
 	}
 }
+
+func TestFolderBatchKeepsDistinctPathsAcrossRestart(t *testing.T) {
+	ctx := t.Context()
+	baseA, baseB, save := t.TempDir(), t.TempDir(), t.TempDir()
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	allow := func() bool { return true }
+	allowed := func(_ context.Context, peer string) bool { return peer == b }
+	sender := openFileAgentGeneration(t, baseA, LargeFileGeneration)
+	receiver := openFileAgentGeneration(t, baseB, LargeFileGeneration)
+	root := filepath.Join(t.TempDir(), "Album")
+	const name = "same.bin"
+	subdirs := []string{"left", "right"}
+	payloads := []string{"first", "other"}
+	for i, sub := range subdirs {
+		dir := filepath.Join(root, "shared", sub)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(payloads[i]), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	selection := PreviewFolder(root, nil)
+	folder, paths, ok := selection.Confirm()
+	if !ok || len(paths) != 2 {
+		t.Fatal(selection.Code, paths)
+	}
+	observeLarge(sender, b)
+	if code := sender.QueueSelection(ctx, b, folder, paths, allow); code != "ok" {
+		t.Fatal(code)
+	}
+	sender.runNextQueuedFile(ctx, allowed)
+	var reviewID string
+	var ids [2]string
+	for i, sub := range subdirs {
+		if i == 1 {
+			if err := sender.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := receiver.Close(); err != nil {
+				t.Fatal(err)
+			}
+			sender = openFileAgentGeneration(t, baseA, LargeFileGeneration)
+			receiver = openFileAgentGeneration(t, baseB, LargeFileGeneration)
+		}
+		server := httptest.NewTLSServer(receiver.handler(a, allow))
+		t.Cleanup(server.Close)
+		client := server.Client()
+		client.Timeout = 5 * time.Second
+		var pacing filePacing
+		poll := func() {
+			waitForChunkPacing(sender, receiver)
+			observeLarge(sender, b)
+			observeLarge(receiver, a)
+			sender.pollDeviceFiles(ctx, client, client, server.URL, b, sender.files.fileFrameWire(b, true, true, "", ""), true, &pacing, allow)
+			sender.workers.Wait()
+		}
+		poll()
+		batch := receiver.FileTransfersWithBatch(true).Batch
+		if batch == nil || len(batch.Files) != 2 {
+			t.Fatal("missing batch", batch)
+		}
+		if i == 0 {
+			reviewID = batch.ID
+			for k, file := range batch.Files {
+				if file.Name != name || file.Folder != "Album/shared/"+subdirs[k] {
+					t.Fatal(file)
+				}
+				ids[k] = file.ID
+			}
+			if code := receiver.DecideFileBatch(a, reviewID, "BATCH_ACCEPT", save, allow); code != "ok" {
+				t.Fatal(code)
+			}
+			poll()
+		} else if batch.ID != reviewID || batch.State != fileAccepted || batch.Files[i].ID != ids[i] {
+			t.Fatal("lost approved manifest", batch)
+		}
+		sender.runNextQueuedFile(ctx, allowed)
+		poll()
+		poll()
+		if out := sender.FileTransfers().Outgoing; out == nil || out.ID != ids[i] || out.State != fileDone {
+			t.Fatal(sub, out)
+		}
+		if i == 1 {
+			poll()
+		}
+		server.Close()
+	}
+	result := receiver.FileTransfersWithBatch(true)
+	if result.Batch != nil || len(result.History) != 2 {
+		t.Fatal("unexpected final state", result)
+	}
+	for i, sub := range subdirs {
+		dir := filepath.Join(save, receivedDirectory, "Album", "shared", sub)
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(data) != payloads[i] {
+			t.Fatalf("%s: %q (%v)", sub, data, err)
+		}
+		found := false
+		for _, r := range result.History {
+			if r.ID == ids[i] && r.Peer == a && r.State == fileDone && r.Directory == dir && r.Name == name {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("receipt does not match destination", sub, result.History)
+		}
+	}
+}
