@@ -14,7 +14,7 @@ import (
 
 const (
 	receivedHistoryName  = "received-files.json"
-	receivedHistoryLimit = 30
+	receivedHistoryLimit = 100
 	ReceivedHistoryBytes = 1 << 20
 )
 
@@ -79,7 +79,7 @@ func (r ReceivedFile) valid() bool {
 		return false
 	}
 	if r.State == fileDone {
-		return len(r.Directory) <= 4096+len(receivedDirectory)+1 && filepath.IsAbs(r.Directory)
+		return len(r.Directory) <= 8192 && filepath.IsAbs(r.Directory)
 	}
 	return terminalFileState(r.State) && r.Directory == ""
 }

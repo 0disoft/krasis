@@ -22,7 +22,9 @@ import (
 const (
 	FileTransferGeneration    = 600
 	receivedHistoryGeneration = 601
-	MaxDeviceFileBytes        = 64 << 20
+	LegacyFileBytes           = 64 << 20
+	MaxDeviceFileBytes        = 1 << 30
+	LargeFileGeneration       = 626
 	fileOfferLifetime         = 4 * time.Minute
 	maxIncomingFileOffers     = 16
 
@@ -38,6 +40,7 @@ const (
 )
 
 type FileOffer struct {
+	Folder string `json:"folder,omitempty"`
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Bytes  int64  `json:"bytes"`
@@ -45,7 +48,7 @@ type FileOffer struct {
 }
 
 func (o FileOffer) valid() bool {
-	return validID(o.ID, 32) && validDeviceFileName(o.Name) &&
+	return validFolderName(o.Folder, o.Name) && validID(o.ID, 32) && validDeviceFileName(o.Name) &&
 		o.Bytes >= 0 && o.Bytes <= MaxDeviceFileBytes && validID(o.SHA256, 64)
 }
 
@@ -255,7 +258,7 @@ func (f *deviceFiles) newJob(peer, state string, offer FileOffer, incoming, resu
 	if deadline.IsZero() {
 		deadline = time.Now().Add(fileOfferLifetime)
 		if resumable {
-			deadline = time.Now().Add(fileResumeLifetime)
+			deadline = time.Now().Add(offer.lifetime())
 		}
 	}
 	j := &fileJob{
@@ -398,7 +401,7 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 			return "resume_unavailable"
 		}
 	}
-	file, offer, code := prepareDeviceFile(ctx, source, id, spool, queued)
+	file, offer, code := prepareLimitedFile(ctx, source, id, spool, queued, m.largeFiles(caps))
 	if code == "ok" && batchFile != nil && offer != *batchFile {
 		code = "source_changed"
 	}
@@ -454,6 +457,9 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 }
 
 func prepareDeviceFile(ctx context.Context, path, id string, spool *os.File, queued *queuedFile) (*os.File, FileOffer, string) {
+	return prepareLimitedFile(ctx, path, id, spool, queued, true)
+}
+func prepareLimitedFile(ctx context.Context, path, id string, spool *os.File, queued *queuedFile, large bool) (*os.File, FileOffer, string) {
 	file, before, code := openDeviceFile(path)
 	if code != "ok" {
 		return nil, FileOffer{}, code
@@ -461,6 +467,12 @@ func prepareDeviceFile(ctx context.Context, path, id string, spool *os.File, que
 	fail := func(code string) (*os.File, FileOffer, string) {
 		_ = file.Close()
 		return nil, FileOffer{}, code
+	}
+	if !large && before.Size() > LegacyFileBytes {
+		return fail("file_too_large")
+	}
+	if spool != nil && before.Size() > LegacyFileBytes && !hasFileSpace(spool.Fd(), before.Size()) {
+		return fail("disk_space")
 	}
 	if queued != nil && !queued.Source.matches(file, before, queued.Bytes) {
 		return fail("source_changed")
@@ -479,6 +491,9 @@ func prepareDeviceFile(ctx context.Context, path, id string, spool *os.File, que
 		return fail("invalid_file")
 	}
 	offer := FileOffer{ID: id, Name: filepath.Base(path), Bytes: before.Size(), SHA256: hex.EncodeToString(hash.Sum(nil))}
+	if queued != nil {
+		offer.Folder = queued.Folder
+	}
 	return file, offer, "ok"
 }
 
@@ -579,6 +594,10 @@ func (f *deviceFiles) acceptFileLocked(j *fileJob, dir *securefs.Directory, path
 	if !authorized() {
 		_ = dir.Close()
 		return "unavailable"
+	}
+	if j.Bytes > LegacyFileBytes && !hasFileSpace(dir.Handle(), j.Bytes) {
+		dir.Close()
+		return "disk_space"
 	}
 	if j.resumable {
 		part, err := createPrivateFile(dir, receivePartName(j.ID))

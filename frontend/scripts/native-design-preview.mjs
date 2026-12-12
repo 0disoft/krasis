@@ -19,6 +19,9 @@ const linux=${linux};
 const second='b'.repeat(64);
 const edges={[peer]:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',[second]:'TOP'};
 let pair={}, keys={};
+const files=[{id:'1',folder:'Photos/Room',name:'sample.png',bytes:1048576},{id:'2',folder:'Photos',name:'demo.bin',bytes:1073741824}];
+const batch={id:'review',peer,files,bytes:1074790400,state:'WAITING'};
+const transfers={queue:{items:[]},batch:params.has('folder')?batch:null};
 const waiting=params.get('state')==='permission';
 let state=waiting?'CONNECTING':params.get('state')==='LOCAL'?'LOCAL':params.get('state')==='fault'?'FAULTED':'CONNECTED';
 let clipboardPeer=params.get('clipboard')==='on'?peer:'';
@@ -45,12 +48,19 @@ export const Call={ByName:async(name,...args)=>{
  case 'SaveWorkspace':profiles.active=args[0]||'c'.repeat(32);profiles.spaces[profiles.active]=args[1];return {code:'ok',profiles:structuredClone(profiles)};
  case 'DeleteWorkspace':delete profiles.spaces[args[0]];profiles.active='ALL';return {code:'ok',profiles:structuredClone(profiles)};
  case 'SelectWorkspaceProfile':profiles.active=args[0];return {code:'ok',profiles:structuredClone(profiles)};
- case 'DeviceFilesStatus':return {code:'ok',transfers:{incoming:params.has('files')?[{state:'WAITING',peer}]:[]}};
- case 'WindowVersion':return 625;
+ case 'DeviceFileLimits':return !params.has('legacy');
+ case 'DeviceFolderPreview':return {code:'ok',id:'review',files,bytes:batch.bytes};
+ case 'DeviceFolderSend':transfers.queue={peer,id:'queue',items:files.map(f=>({...f,state:'QUEUED'}))};return {code:'ok',transfers};
+ case 'DeviceFileBatchFolder':return {code:'ok',path:'Downloads/Krasis Received'};
+ case 'DeviceFileBatchAccept':return {code:'folder_exists',transfers};
+ case 'DeviceFileBatchCopy':batch.state='ACCEPTED';return {code:'ok',transfers};
+ case 'DeviceFilesHistory':
+ case 'DeviceFilesStatus':if(params.has('folder'))return {code:'ok',transfers};return {code:'ok',transfers:{incoming:params.has('files')?[{state:'WAITING',peer}]:[]}};
+ case 'WindowVersion':return 626;
  case 'ClipboardShelfList':return {code:'ok',items:[{id:'e'.repeat(32),title:'QA sample',kind:'text',preview:'Example'}]};
  case 'ClipboardShelfShare':return args[1]===clipboardPeer && args[0]==='e'.repeat(32)?'ok':'rejected';
  case 'AppSettings':return {schema:'krasis.app-settings/v1',code:'ok',startAtLogin:true,autoUpdate:true};
- case 'ReleaseStatus':return {state:'CURRENT',generation:625};
+ case 'ReleaseStatus':return {state:'CURRENT',generation:626};
  case 'RefreshNow':
  case 'Refresh':return snapshot();
  case 'Disconnect':state='LOCAL';return snapshot();
@@ -68,9 +78,9 @@ export const Call={ByName:async(name,...args)=>{
  case 'LayoutStatus':return {edge:edges[args[0]],rearm:32,verticalAvailable:true,code:'ok',overlap:params.has('three')?{local:{start:15,end:85},remote:{start:20,end:90}}:null};
  case 'DiagnosticsStatus':return {schema:'krasis.diagnostics/v1',code:'ok',saved:true,received:false,transfer:'NONE'};
  case 'UpdateSettings':return {schema:'krasis.update-settings/v1',code:'ok',peer,permission:'ALLOWED',remotePermission:'ALLOWED',peerState:'ONLINE',
-   appGeneration:625,localGeneration:625,localBuild:build,peerGeneration:625,peerBuild:build,comparison:'SAME_BUILD',peerUpdateChannel:linux?'':'APT',
-   localDesktop:{app:625,installed:625,candidate:626,channel:linux?'APT':'PREVIEW',phase:'WAITING_SAFE_APPLY'},hold:'INPUT',
-   peerDesktop:{app:625,installed:625,candidate:625,channel:linux?'PREVIEW':'APT',phase:'CURRENT'}};
+   appGeneration:626,localGeneration:626,localBuild:build,peerGeneration:626,peerBuild:build,comparison:'SAME_BUILD',peerUpdateChannel:linux?'':'APT',
+   localDesktop:{app:626,installed:626,candidate:627,channel:linux?'APT':'PREVIEW',phase:'WAITING_SAFE_APPLY'},hold:'INPUT',
+   peerDesktop:{app:626,installed:626,candidate:626,channel:linux?'PREVIEW':'APT',phase:'CURRENT'}};
  case 'PackageUpdateStatus':return {state:'IDLE',generation:0};
  case 'UpdateTransfer':return {schema:'krasis.update-transfer/v1',peer,state:params.get('job')==='SENDING'?'SENDING':'AGENT_CHANGED',id:'d'.repeat(32),bytes:42,total:100,generation:36,build};
  default:throw Error('Visual fixture does not execute this operation');

@@ -252,9 +252,10 @@
       const result = await fileBridge[action](peer, id);
       if (disposed) return;
       fileResult = { code: result?.code ?? 'unavailable', transfers: result?.transfers ? {
-        ...result.transfers, queue: result.transfers.queue ?? fileResult.transfers?.queue,
+        ...result.transfers, batch: result.transfers.batch ?? fileResult.transfers?.batch, queue: result.transfers.queue ?? fileResult.transfers?.queue,
         history: fileResult.transfers?.history, historyUnavailable: fileResult.transfers?.historyUnavailable,
       } : fileResult.transfers };
+      return result?.code;
     } catch {
       if (!disposed) fileResult = { code:'unavailable', transfers:fileResult.transfers };
     } finally {
@@ -612,6 +613,10 @@
         void changeProfile('list');
         fileBridge = {
           status: history => Call.ByName(name + (history ? 'DeviceFilesHistory' : 'DeviceFilesStatus')),
+          limits: peer => Call.ByName(name+'DeviceFileLimits',peer),
+          preview: (peer,retry) => Call.ByName(name+'DeviceFolderPreview',peer,retry,locale),
+          folderSend: (peer,id) => Call.ByName(name+'DeviceFolderSend',peer,id),
+          batchCopy: (peer,id) => Call.ByName(name+'DeviceFileBatchCopy',peer,id),
           send: peer => Call.ByName(name+'DeviceFileSend', peer, locale),
           accept: (peer, id) => Call.ByName(name+'DeviceFileAccept', peer, id, locale),
           decline: (peer, id) => Call.ByName(name+'DeviceFileDecline', peer, id),
@@ -823,7 +828,7 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceFilesOpen}<DeviceFiles {locale} {t} peers={displayPeers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={profileFilePeer} />{/if}
+  {#if deviceFilesOpen}<DeviceFiles {locale} {t} {fileBridge} peers={displayPeers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={profileFilePeer} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { shelfOpen = false; restoreDialogFocus(); }}>

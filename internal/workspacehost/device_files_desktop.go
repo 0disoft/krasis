@@ -62,7 +62,7 @@ func openReceivedFileFolder(history []peerupdate.ReceivedFile, peer, id string, 
 			continue
 		}
 		path := item.Directory
-		if !filepath.IsAbs(path) || path != filepath.Clean(path) || filepath.Base(path) != peerupdate.ReceivedDirectory {
+		if !peerupdate.ReceivedPath(path) {
 			return "folder_unavailable"
 		}
 		dir, err := securefs.OpenReadDirectory(path)
@@ -187,6 +187,8 @@ func (s *WorkspaceService) pickFilePath(title string, folder bool) (string, stri
 }
 
 type batchFolderSelection struct {
+	outgoing       peerupdate.FolderSelection
+	target         string
 	mu             sync.Mutex
 	peer, id, path string
 }
@@ -218,6 +220,12 @@ func (s *WorkspaceService) DeviceFileBatchFolder(peer, id, locale string) BatchF
 }
 
 func (s *WorkspaceService) DeviceFileBatchAccept(peer, id string) localapi.DeviceFilesResult {
+	return s.acceptBatch(peer, id, "BATCH_ACCEPT")
+}
+func (s *WorkspaceService) DeviceFileBatchCopy(peer, id string) localapi.DeviceFilesResult {
+	return s.acceptBatch(peer, id, "BATCH_COPY")
+}
+func (s *WorkspaceService) acceptBatch(peer, id, action string) localapi.DeviceFilesResult {
 	selection := &s.fileBatchFolder
 	selection.mu.Lock()
 	if peer == "" || id == "" || selection.peer != peer || selection.id != id {
@@ -225,9 +233,16 @@ func (s *WorkspaceService) DeviceFileBatchAccept(peer, id string) localapi.Devic
 		return localapi.DeviceFilesResult{Code: "stale_offer"}
 	}
 	path := selection.path
-	selection.peer, selection.id, selection.path = "", "", ""
 	selection.mu.Unlock()
-	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "BATCH_ACCEPT", Peer: peer, ID: id, Path: path})
+	result := s.deviceFiles(localapi.DeviceFilesRequest{Action: action, Peer: peer, ID: id, Path: path})
+	if result.Code != "folder_exists" {
+		selection.mu.Lock()
+		if selection.peer == peer && selection.id == id && selection.path == path {
+			selection.peer, selection.id, selection.path = "", "", ""
+		}
+		selection.mu.Unlock()
+	}
+	return result
 }
 
 func (s *WorkspaceService) DeviceFileBatchDecline(peer, id string) localapi.DeviceFilesResult {
@@ -261,4 +276,52 @@ func (s *WorkspaceService) deviceFiles(request localapi.DeviceFilesRequest) loca
 		}
 	}
 	return localapi.DeviceFilesResult{Code: "unavailable"}
+}
+
+func (s *WorkspaceService) DeviceFileLimits(peer string) bool {
+	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "LIMITS", Peer: peer}).Code == "extended"
+}
+
+func (s *WorkspaceService) DeviceFolderPreview(peer, retryID, locale string) peerupdate.FolderSelection {
+	if !s.DeviceFileLimits(peer) {
+		return peerupdate.FolderSelection{Code: "large_required"}
+	}
+	var retry *peerupdate.FileQueueView
+	if retryID != "" {
+		retry = s.DeviceFilesStatus().Transfers.Queue
+		if retry == nil || retry.ID != retryID || retry.Peer != peer {
+			return peerupdate.FolderSelection{Code: "stale_offer"}
+		}
+	}
+	title := "Select the source folder"
+	if locale == "ko" {
+		title = "보낼 원본 폴더 선택"
+	}
+	path, code := s.pickFilePath(title, true)
+	if code != "ok" {
+		return peerupdate.FolderSelection{Code: code}
+	}
+	selection := peerupdate.PreviewFolder(path, retry)
+	b := &s.fileBatchFolder
+	b.mu.Lock()
+	b.outgoing, b.target = selection, peer
+	b.mu.Unlock()
+	return selection
+}
+
+func (s *WorkspaceService) DeviceFolderSend(peer, id string) localapi.DeviceFilesResult {
+	b := &s.fileBatchFolder
+	b.mu.Lock()
+	if id == "" || id != b.outgoing.ID || peer != b.target {
+		b.mu.Unlock()
+		return localapi.DeviceFilesResult{Code: "stale_offer"}
+	}
+	selection := b.outgoing
+	b.outgoing = peerupdate.FolderSelection{}
+	b.mu.Unlock()
+	root, paths, ok := selection.Confirm()
+	if !ok {
+		return localapi.DeviceFilesResult{Code: "source_changed"}
+	}
+	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "QUEUE_FOLDER", Peer: peer, Path: root, Paths: paths})
 }

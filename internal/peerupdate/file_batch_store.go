@@ -14,7 +14,7 @@ import (
 const (
 	fileBatchSendName    = "device-file-send-batch.json"
 	fileBatchReceiveName = "device-file-receive-batch.json"
-	fileBatchStateLimit  = 64 << 10
+	fileBatchStateLimit  = 256 << 10
 )
 
 var errBatchState = errors.New("file batch state unavailable")
@@ -81,7 +81,7 @@ func (f *deviceFiles) restoreFileBatches() {
 		f.batchIn = in
 		// The regular checkpoint is restored first. If shutdown occurred
 		// before recording this position, commit it before exposing a receipt.
-		if j := f.in[in.Peer]; j != nil && j.acceptedReceive() && j.Directory == in.Directory {
+		if j := f.in[in.Peer]; j != nil && j.acceptedReceive() && j.Directory == in.destination(j.offer) {
 			if index := slices.Index(in.Manifest.Files, j.offer); index >= in.Started {
 				in.Started = index + 1
 				if !f.saveReceiveBatch(in) {

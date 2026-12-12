@@ -1,0 +1,231 @@
+package peerupdate
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/0disoft/krasis/internal/peercredentials"
+	"github.com/0disoft/krasis/internal/securefs"
+)
+
+func (m *Manager) largeFiles(c PeerCapabilities) bool {
+	return m.generation >= LargeFileGeneration && c.DeviceFiles && c.DeviceFileResume && c.DeviceFileBatch && c.DeviceFileLarge
+}
+
+func (m *Manager) LargeFiles(peer string) bool {
+	return m.largeFiles(m.InspectWorkspace(peer, time.Now()).Capabilities)
+}
+func (o FileOffer) extended() bool { return o.Bytes > LegacyFileBytes || o.Folder != "" }
+func (o FileOffer) lifetime() time.Duration {
+	if o.extended() {
+		return 24 * time.Hour
+	}
+	return fileResumeLifetime
+}
+func (q fileQueue) extended() bool {
+	if len(q.Items) > LegacyQueuedFiles {
+		return true
+	}
+	for _, v := range q.Items {
+		if v.Bytes > LegacyFileBytes || v.Folder != "" {
+			return true
+		}
+	}
+	return false
+}
+func (m fileManifest) extended() bool {
+	if len(m.Files) > LegacyQueuedFiles {
+		return true
+	}
+	for _, v := range m.Files {
+		if v.extended() {
+			return true
+		}
+	}
+	return false
+}
+
+func (fr fileFrame) extended() bool {
+	return fr.Offer != nil && fr.Offer.extended() || fr.Batch != nil && fr.Batch.extended() ||
+		fr.Receipt != nil && fr.Receipt.Offset != nil && *fr.Receipt.Offset > LegacyFileBytes
+}
+
+func validFolderName(folder, name string) bool {
+	if folder == "" {
+		return true
+	}
+	parts := strings.Split(folder, "/")
+	if len(parts) > 16 || !validClipboardFilePath(folder+"/"+name) {
+		return false
+	}
+	for _, part := range parts {
+		if !validDeviceFileName(part) {
+			return false
+		}
+	}
+	return true
+}
+
+func relativeFolder(root, path string) (string, bool) {
+	if root == "" {
+		return "", true
+	}
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return "", false
+	}
+	sub, err := filepath.Rel(root, filepath.Dir(path))
+	if err != nil || !filepath.IsLocal(sub) {
+		return "", false
+	}
+	folder := filepath.ToSlash(filepath.Join(filepath.Base(root), sub))
+	return folder, validFolderName(folder, filepath.Base(path))
+}
+
+func validQueueTree(q fileQueue) bool {
+	var files []FileOffer
+	for _, item := range q.Items {
+		files = append(files, FileOffer{Folder: item.Folder, Name: item.Name})
+	}
+	return validTree(files)
+}
+
+// File and directory names must be unambiguous on both target platforms.
+func validTree(files []FileOffer) bool {
+	if len(files) == 0 {
+		return false
+	}
+	root, _, _ := strings.Cut(files[0].Folder, "/")
+	used := map[string]string{}
+	for _, file := range files {
+		name, _, _ := strings.Cut(file.Folder, "/")
+		if name != root || !validFolderName(file.Folder, file.Name) {
+			return false
+		}
+		if root == "" {
+			continue
+		}
+		var dir string
+		for _, part := range strings.Split(file.Folder, "/") {
+			dir += part + "/"
+			key := strings.ToLower(strings.TrimSuffix(dir, "/"))
+			if prev, ok := used[key]; ok && prev != dir {
+				return false
+			}
+			used[key] = dir
+		}
+		key := strings.ToLower(dir + file.Name)
+		if _, ok := used[key]; ok {
+			return false
+		}
+		used[key] = "file"
+	}
+	return true
+}
+
+func (b receiveFileBatch) destination(o FileOffer) string {
+	if o.Folder == "" {
+		return b.Directory
+	}
+	_, sub, _ := strings.Cut(o.Folder, "/")
+	return filepath.Join(b.Directory, b.Root, filepath.FromSlash(sub))
+}
+
+func validReceivedPath(path, folder string) bool {
+	if len(path) > 8192 || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return false
+	}
+	if folder != "" {
+		parts := strings.Split(folder, "/")
+		for i := len(parts) - 1; i >= 0; i-- {
+			name := filepath.Base(path)
+			if !validDeviceFileName(name) || i > 0 && name != parts[i] {
+				return false
+			}
+			path = filepath.Dir(path)
+		}
+	}
+	return filepath.Base(path) == receivedDirectory
+}
+
+// Only paths recorded by the local history are eligible for opening.
+func ReceivedPath(path string) bool {
+	if len(path) > 8192 || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return false
+	}
+	for depth := 0; depth <= 16; depth++ {
+		if filepath.Base(path) == receivedDirectory {
+			return true
+		}
+		if !validDeviceFileName(filepath.Base(path)) {
+			return false
+		}
+		path = filepath.Dir(path)
+	}
+	return false
+}
+
+func (b *receiveFileBatch) prepareDestination(dir *securefs.Directory, copyFolder bool) string {
+	var total int64
+	for _, file := range b.Manifest.Files {
+		total += file.Bytes
+	}
+	if b.Manifest.extended() && !hasFileSpace(dir.Handle(), total) {
+		return "disk_space"
+	}
+	first := b.Manifest.Files[0]
+	if first.Folder == "" {
+		if copyFolder {
+			return "invalid_request"
+		}
+		return "ok"
+	}
+	root, _, _ := strings.Cut(first.Folder, "/")
+	if copyFolder {
+		root = "Krasis-" + b.ReviewID[:12]
+	}
+	child, err := dir.CreateDirectory(root, 0700)
+	if errors.Is(err, os.ErrExist) {
+		return "folder_exists"
+	}
+	if err != nil {
+		return "unsafe_folder"
+	}
+	defer child.Close()
+	if peercredentials.ProtectSecurityDirectoryHandle(child.Handle()) != nil {
+		child.RemoveSelf()
+		return "unsafe_folder"
+	}
+	b.Root = root
+	return "ok"
+}
+func (b receiveFileBatch) openDestination(o FileOffer) (*securefs.Directory, error) {
+	if o.Folder == "" {
+		return openPrivateReceived(b.Directory)
+	}
+	path := filepath.Join(b.Directory, b.Root)
+	dir, err := openPrivateReceived(path)
+	if err != nil {
+		return nil, err
+	}
+	for _, part := range strings.Split(o.Folder, "/")[1:] {
+		path = filepath.Join(path, part)
+		next, e := dir.CreateDirectory(part, 0700)
+		dir.Close()
+		if errors.Is(e, os.ErrExist) {
+			next, e = openPrivateReceived(path)
+		} else if e == nil {
+			e = peercredentials.ProtectSecurityDirectoryHandle(next.Handle())
+		}
+		if e != nil {
+			if next != nil {
+				next.Close()
+			}
+			return nil, e
+		}
+		dir = next
+	}
+	return dir, nil
+}

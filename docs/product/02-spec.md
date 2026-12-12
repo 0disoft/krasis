@@ -57,7 +57,7 @@ g601 adds **Device list** to both desktop apps. Group assignments are stored loc
 
 The device list distinguishes the active input connection from a recent authenticated management status. An older observation is shown as a last-seen time. Older peers without a status observation show unknown presence. A destination still needs fresh file support, current trust, and receiver acceptance.
 
-The receiving agent keeps the latest 30 terminal results on this PC, including completed, declined, canceled, expired, and failed transfers. Only completed entries record a save location. Use **Open folder** on a completed entry to open its saved folder in the system file manager. The history contains file names, byte counts, the peer fingerprint, and finish time, and is never sent to peers. If the local store cannot be loaded or saved, the app reports incomplete history, and the usual transfer result still applies. A g600 peer can still send and receive through the original protocol.
+The receiving agent keeps the latest 100 terminal results (30 before g626) on this PC, including completed, declined, canceled, expired, and failed transfers. Only completed entries record a save location. Use **Open folder** on a completed entry to open its saved folder in the system file manager. The history contains file names, byte counts, the peer fingerprint, and finish time, and is never sent to peers. If the local store cannot be loaded or saved, the app reports incomplete history, and the usual transfer result still applies. A g600 peer can still send and receive through the original protocol.
 
 ## Workspace profiles and LAN recovery
 
@@ -89,7 +89,7 @@ The file dialog keeps the last verified byte count visible while waiting for a p
 
 ## File send queue
 
-Starting with g605, the Ubuntu and Windows file pickers can select up to 12 files for one paired destination. The sending agent offers one file at a time in picker order. Individual files stay within the 64 MiB limit. Without batch support on both sides, each file requires separate acceptance. Resumable transfers spool only the current file and keep the existing checkpoint and hash checks.
+Starting with g605, the Ubuntu and Windows file pickers can select up to 12 files for one paired destination. The sending agent offers one file at a time in picker order. The original queue limits are 12 files and 64 MiB per file. See the extended limits below for g626. Without batch support on both sides, each file requires separate acceptance. Resumable transfers spool only the current file and keep the existing checkpoint and hash checks.
 
 The send queue shows each file's outcome and keeps waiting entries when the window closes or the agent restarts. Pending entries can be removed locally. **Pause after current file** keeps the remaining entries queued, even across an app update. **Resume sending** starts the next offer once the peer is reachable. A new offer waits while an update holds the file maintenance fence.
 
@@ -102,6 +102,16 @@ When both paired agents support g611 batch acceptance, the receiver can review t
 The sender freezes an ordered manifest of file IDs, names, sizes, and hashes before offering it. The approved manifest, destination, and position survive a reconnect or agent restart within the 15-minute approval window. The sender spools only the next file, compares its original identity and content with the manifest, and marks changed files as failed. Later unchanged files continue in picker order. Canceling or removing a queued item skips it. Declining or letting a batch expire ends the remaining queue. A file already receiving retains its own checkpoint and deadline.
 
 Batch consent uses a separate negotiated file-control route and protected local state. The existing chunk lane, resume checkpoint, SHA-256 verification, final receipts, and no-overwrite promotion handle each file as before. The original queue record and legacy control and status formats remain readable. Batch metadata carries no local paths.
+
+## Extended file transfers (g626)
+
+Both agents must advertise resumable batch transfers and the g626 large-file capability. **File transfer** then supports up to 50 files of up to 1 GiB each. The local request size is still bounded, so long paths may require smaller selections. Older peers use the original limits. Clipboard sharing retains its separate limits.
+
+Use **Choose folder** to review paths, sizes and the total before sending. Only regular files are included. Empty directories are omitted. A scan accepts up to 512 entries and 16 directory levels including the selected folder. Links, unsafe names and conflicting relative paths are rejected. The receiver reviews the manifest and chooses a parent folder. Krasis creates a private directory inside **Krasis Received**. If the top-level name exists, choose another location or save a separate copy with a generated name. Existing files are never overwritten. Use **Open folder** in history to access a completed file's directory.
+
+The sender hashes files sequentially and spools the active file. Free space checks for large spools and extended receipts include a 16 MiB margin. They do not reserve space against other applications. The initial batch review expires after 15 minutes. Once accepted, an extended batch is authorized for up to 24 hours. Each folder member and each file larger than 64 MiB has its own 24-hour checkpoint deadline from its offer. Ordinary smaller files retain their 15-minute deadline. Reopening the agents resumes verified chunks while the saved source, destination, pairing and checkpoints remain usable. To retry a finished folder queue, select the same destination and reselect the original folder. Only failed and expired paths are reviewed for a new offer and new receiver consent.
+
+The connector schedules the next 1 MiB chunk after 500 ms when input is active or idle evidence is missing. Idle peers can use 125 ms after three healthy replies. Control latency above 150 ms or a second without verified progress backs off to one second. These intervals are scheduling targets, not guaranteed throughput.
 
 ## Switching input devices
 

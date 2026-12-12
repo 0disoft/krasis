@@ -81,8 +81,9 @@ func (m *Manager) runManagementAt(ctx context.Context, address, peer string, cfg
 		defer fileTransport.CloseIdleConnections()
 		chunkTransport := newControlTransport(t)
 		chunkTransport.MaxConnsPerHost = 2
+		chunkTransport.ResponseHeaderTimeout = fileVerifyTimeout
 		defer chunkTransport.CloseIdleConnections()
-		chunkClient := &http.Client{Transport: chunkTransport, Timeout: fileChunkTimeout, CheckRedirect: client.CheckRedirect}
+		chunkClient := &http.Client{Transport: chunkTransport, Timeout: fileVerifyTimeout, CheckRedirect: client.CheckRedirect}
 		fileClient := &http.Client{Transport: fileTransport, Timeout: 80 * time.Second, CheckRedirect: client.CheckRedirect}
 		fileCtx, stopFiles := context.WithCancel(ctx)
 		fileDone := make(chan struct{})

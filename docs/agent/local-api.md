@@ -274,3 +274,9 @@ The native ACK confirms clipboard installation, not a paste into an application.
 The existing update schema accepts two opt-in actions. REPORT_DESKTOP submits a validated desktop object (app generation, optional installed and candidate generations, channel and phase) to the local agent. INSPECT_PROGRESS requires a trusted, non-revoked peer fingerprint. It extends INSPECT_CHANNEL with optional localDesktop, peerDesktop and a local hold reason (INPUT, FILES or PEER). Legacy inspections retain their response shapes.
 
 The workspace checks the agent instance again after inspection. A local report expires after 15 seconds. Peer metadata is exchanged only between g623+ agents over the authenticated management channel and expires after six seconds without a fresh peer observation. Neither input timings nor local hold reasons are sent to peers. No report grants permission, authorizes maintenance or triggers installation.
+
+## Extended file selection (g626)
+
+POST /v1/device-files adds three opt-in actions. LIMITS takes a trusted peer fingerprint and reports extended or legacy. QUEUE_FOLDER takes that fingerprint, an absolute path to the selected folder and a bounded list of absolute file paths under it. BATCH_COPY takes the same arguments as BATCH_ACCEPT and requests a new folder with a generated name. The native picker binds its review to the selected peer and a one-use local token. Retry starts a new review of failed or expired paths.
+
+The management feature deviceFileLarge requires generation 626 or later and both resume and batch support. Extended offers use the existing batch control route. A folder member carries a validated slash-separated relative folder alongside its base name. Its ID, folder, name, size and digest must match the reviewed manifest before acceptance. Absolute source paths stay local. File contents continue to use the separate chunk lane.

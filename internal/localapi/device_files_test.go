@@ -16,6 +16,13 @@ func TestDeviceFilesQueueActionsKeepPathsSeparateFromExistingActions(t *testing.
 		request DeviceFilesRequest
 		valid   bool
 	}{
+		{DeviceFilesRequest{Action: "LIMITS", Peer: peer}, true},
+		{DeviceFilesRequest{Action: "LIMITS", Peer: peer, Path: path}, false},
+		{DeviceFilesRequest{Action: "QUEUE_FOLDER", Peer: peer, Path: base, Paths: []string{path}}, true},
+		{DeviceFilesRequest{Action: "QUEUE_FOLDER", Peer: peer, Path: "relative", Paths: []string{path}}, false},
+		{DeviceFilesRequest{Action: "QUEUE_FOLDER", Peer: peer, Path: base}, false},
+		{DeviceFilesRequest{Action: "BATCH_COPY", Peer: peer, ID: id, Path: base}, true},
+		{DeviceFilesRequest{Action: "BATCH_COPY", Peer: peer, Path: base}, false},
 		{DeviceFilesRequest{Action: "SEND", Peer: peer, Path: path}, true},
 		{DeviceFilesRequest{Action: "SEND", Peer: peer, Path: path, Paths: []string{path}}, false},
 		{DeviceFilesRequest{Action: "STATUS", Paths: []string{}}, false},

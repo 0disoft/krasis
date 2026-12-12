@@ -14,7 +14,8 @@ import (
 
 const (
 	FileQueueGeneration = 605
-	MaxQueuedFiles      = 12
+	LegacyQueuedFiles   = 12
+	MaxQueuedFiles      = 50
 	fileQueueName       = "device-send-queue.json"
 	fileQueueBytes      = 512 << 10
 	fileQueued          = "QUEUED"
@@ -22,11 +23,12 @@ const (
 )
 
 type QueuedFile struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Bytes int64  `json:"bytes"`
-	State string `json:"state"`
-	Code  string `json:"code,omitempty"`
+	Folder string `json:"folder,omitempty"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Bytes  int64  `json:"bytes"`
+	State  string `json:"state"`
+	Code   string `json:"code,omitempty"`
 }
 
 type FileQueueView struct {
@@ -76,7 +78,7 @@ func (q fileQueue) valid() bool {
 	seen := make(map[string]bool, len(q.Items))
 	activeOrPending := false
 	for _, item := range q.Items {
-		if !validID(item.ID, 32) || seen[item.ID] || !validDeviceFileName(item.Name) || item.Bytes < 0 || item.Bytes > MaxDeviceFileBytes {
+		if !validFolderName(item.Folder, item.Name) || !validID(item.ID, 32) || seen[item.ID] || !validDeviceFileName(item.Name) || item.Bytes < 0 || item.Bytes > MaxDeviceFileBytes {
 			return false
 		}
 		seen[item.ID] = true
@@ -99,7 +101,7 @@ func (q fileQueue) valid() bool {
 			activeOrPending = true
 		case fileFailed:
 			switch item.Code {
-			case "invalid_file", "file_too_large", "source_changed", "resume_unavailable", "unavailable", "interrupted", "":
+			case "disk_space", "invalid_file", "file_too_large", "source_changed", "resume_unavailable", "unavailable", "interrupted", "":
 			default:
 				return false
 			}
@@ -109,7 +111,7 @@ func (q fileQueue) valid() bool {
 			}
 		}
 	}
-	return true
+	return validQueueTree(q)
 }
 
 func (f *deviceFiles) saveFileQueue(q fileQueue) bool {

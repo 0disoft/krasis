@@ -1,7 +1,7 @@
 <script>
   import GroupedPeerOptions from './GroupedPeerOptions.svelte';
 
-  let { t, locale, peers, groups, result, busy, run, pickBatchFolder, defaultPeer } = $props();
+  let { t, locale, fileBridge, peers, groups, result, busy, run, pickBatchFolder, defaultPeer } = $props();
   let target = $state('');
   let choseTarget = $state(false);
   let folder = $state(null);
@@ -32,9 +32,41 @@
     }
   });
   const labels = new Set(['WAITING', 'ACCEPTED', 'SENDING', 'RECEIVING', 'COMPLETED', 'DECLINED', 'FAILED', 'EXPIRED', 'CANCELED', 'QUEUED', 'ACTIVE']);
-  const queueErrors = new Set(['invalid_file', 'file_too_large', 'source_changed', 'resume_unavailable', 'unavailable', 'interrupted']);
+  const queueErrors = new Set(['disk_space','invalid_file', 'file_too_large', 'source_changed', 'resume_unavailable', 'unavailable', 'interrupted']);
   const linkLabels = new Set(['WAITING_LINK', 'RESUMING']);
-  const knownErrors = new Set(['busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer', 'resume_unavailable', 'queue_full', 'queue_unavailable', 'folder_unavailable', 'folder_open_failed']);
+  const knownErrors = new Set(['disk_space','folder_exists','large_required','source_changed','busy', 'unavailable', 'peer_unavailable', 'invalid_file', 'file_too_large', 'unsafe_folder', 'stale_offer', 'resume_unavailable', 'queue_full', 'queue_unavailable', 'folder_unavailable', 'folder_open_failed']);
+
+  let large = $state(false);
+  let reviewing = $state(false);
+  let preview = $state.raw(null);
+  let previewError = $state('');
+  const reachable = $derived(supported.some(p=>p.fingerprint===target));
+  const retryable = $derived(queued.some(item=>item.folder && ['FAILED','EXPIRED'].includes(item.state)));
+  const fileName = item => item.folder ? item.folder+'/'+item.name : item.name;
+  $effect(() => {
+    const peer = target;
+    large = false;
+    preview = null;
+    previewError = '';
+    if (!peer || !reachable || !canQueue) return;
+    let active = true;
+    fileBridge.limits(peer).then(value => { if (active) large = value === true; }).catch(()=>{});
+    return () => {active=false;};
+  });
+
+  async function review(retry = '') {
+    const peer = target;
+    if (reviewing || !large || !peer || busy || queueActive || outgoingActive) return;
+    reviewing = true;
+    previewError = '';
+    try {
+      const v = await fileBridge.preview(peer,retry);
+      if (peer !== target) return;
+      if (v?.code==='ok') preview = {...v,peer};
+      else if (v?.code!=='cancelled') previewError=knownErrors.has(v?.code)?v.code:'unavailable';
+    } catch {previewError='unavailable';}
+    finally {reviewing=false;}
+  }
 
   async function chooseFolder(offer) {
     folderError = null;
@@ -46,10 +78,11 @@
     }
   }
 
-  function decideBatch(action, offer) {
-    folder = null;
+  async function decideBatch(action, offer) {
     folderError = null;
-    return run(action, offer.peer, offer.id);
+    const code = await run(action, offer.peer, offer.id);
+    if (code==='folder_exists') folderError={id:offer.id,code};
+    else folder=null;
   }
 
   function alias(fp) {
@@ -60,6 +93,7 @@
     const n = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
     if (bytes < 1024) return n.format(bytes) + ' B';
     if (bytes < 1024 ** 2) return n.format(bytes / 1024) + ' KiB';
+    if (bytes >= 1024 ** 3) return n.format(bytes / (1024 ** 3)) + ' GiB';
     return n.format(bytes / (1024 ** 2)) + ' MiB';
   }
 </script>
@@ -82,16 +116,33 @@
     {#if supported.length}
       <div class="file-controls">
         <label>{t('device_file_destination')}
-          <select bind:value={target} onchange={() => { choseTarget = true; }} disabled={!!busy || outgoingActive || queueActive}>
+          <select bind:value={target} onchange={() => { choseTarget = true; }} disabled={!!busy || reviewing || outgoingActive || queueActive}>
             <option value="">{t('choose')}</option>
             <GroupedPeerOptions peers={supported} {groups} {locale} {t} />
           </select>
         </label>
-        <button class="primary" disabled={!!busy || outgoingActive || queueActive || !supported.some(peer => peer.fingerprint === target)} onclick={() => run('send', target)}>
+        <button class="primary" disabled={!!busy || reviewing || !!preview || outgoingActive || queueActive || !supported.some(peer => peer.fingerprint === target)} onclick={() => run('send', target)}>
           {t(canQueue ? 'device_file_choose_many' : 'device_file_choose')}
         </button>
+        {#if large}
+          <button disabled={!!busy || reviewing || !!preview || queueActive || outgoingActive} onclick={()=>review()}>{t('folder_pick')}</button>
+        {/if}
       </div>
-      <p class="hint">{t(canQueue ? 'device_file_queue_limit' : 'device_file_limit')}</p>
+      {#if preview && preview.peer===target && large}
+        <div class="file-batch">
+          <strong>{t('folder_review')} · <bdi>{alias(target)}</bdi></strong>
+          <p>{t('device_batch_total').replace('{count}',()=>preview.files.length).replace('{size}',()=>size(preview.bytes))}</p>
+          <ul class="batch-list">
+            {#each preview.files as file}<li><bdi>{fileName(file)}</bdi> <span>{size(file.bytes)}</span></li>{/each}
+          </ul>
+          <div class="file-controls">
+            <button class="primary" disabled={!!busy || queueActive || outgoingActive} onclick={()=>{void run('folderSend',target,preview.id);preview=null;}}>{t('folder_send')}</button>
+            <button onclick={()=>preview=null}>{t('cancel')}</button>
+          </div>
+        </div>
+      {/if}
+      {#if previewError}<p class="file-error" role="status">{t('device_file_error_'+previewError)}</p>{/if}
+      <p class="hint">{t(large ? 'folder_limits' : canQueue ? 'device_file_queue_limit' : 'device_file_limit')}</p>
     {:else}
       <p>{t(peers.length ? 'device_file_no_peer' : 'device_file_pair')}</p>
     {/if}
@@ -99,6 +150,9 @@
     {#if queued.length}
       <div class="file-controls queue-controls">
         <strong>{t('device_file_queue')} · <bdi>{alias(queue.peer)}</bdi></strong>
+        {#if retryable && !queueActive && large && target===queue.peer}
+          <button disabled={!!busy || reviewing || !!preview || outgoingActive} onclick={()=>review(queue.id)}>{t('folder_retry')}</button>
+        {/if}
         {#if pending}
           <button disabled={!!busy || queue.unavailable} onclick={() => run(queue.paused ? 'queueResume' : 'queuePause', queue.peer, queue.id)}>
             {t(queue.paused ? 'device_file_queue_resume' : 'device_file_queue_pause')}
@@ -111,7 +165,7 @@
           {@const current = item.state === 'ACTIVE' && outgoing?.id === item.id ? outgoing : null}
           <li class="file-job">
             <div class="file-detail">
-              <strong><bdi>{item.name}</bdi></strong>
+              <strong><bdi>{fileName(item)}</bdi></strong>
               {#if !item.code || item.bytes > 0}<span>{size(item.bytes)}</span>{/if}
               {@render transferState(current ?? item)}
               {#if current}{@render verified(current)}{/if}
@@ -149,7 +203,7 @@
           <span>{t('device_batch_total').replace('{count}', () => batch.files.length).replace('{size}', () => size(batch.bytes))}</span>
           <ul class="batch-list">
             {#each batch.files as file (file.id)}
-              <li><bdi>{file.name}</bdi> <span>{size(file.bytes)}</span></li>
+              <li><bdi>{fileName(file)}</bdi> <span>{size(file.bytes)}</span></li>
             {/each}
           </ul>
           {#if chosenFolder || batch.directory}
@@ -163,7 +217,9 @@
           {#if knownErrors.has(currentFolderError)}<p class="file-error" role="status">{t('device_file_error_' + currentFolderError)}</p>{/if}
           <div class="file-controls">
             <button class:primary={!chosenFolder} disabled={!!busy} onclick={() => chooseFolder(batch)}>{t('device_batch_choose_folder')}</button>
-            {#if chosenFolder}<button class="primary" disabled={!!busy} onclick={() => decideBatch('batchAccept', batch)}>{t('device_batch_accept')}</button>{/if}
+            {#if chosenFolder && currentFolderError==='folder_exists' && batch.files[0]?.folder}
+              <button class="primary" disabled={!!busy} onclick={()=>decideBatch('batchCopy',batch)}>{t('folder_copy')}</button>
+            {:else if chosenFolder}<button class="primary" disabled={!!busy} onclick={() => decideBatch('batchAccept', batch)}>{t('device_batch_accept')}</button>{/if}
             <button disabled={!!busy} onclick={() => decideBatch('batchDecline', batch)}>{t('device_file_decline')}</button>
           </div>
         {/if}
@@ -217,7 +273,7 @@
       {/each}
     </ul>
   </section>
-  {#if knownErrors.has(result.code)}<p class="file-error" role="status">{t('device_file_error_' + result.code)}</p>{/if}
+  {#if result.code!=='folder_exists' && knownErrors.has(result.code)}<p class="file-error" role="status">{t('device_file_error_' + result.code)}</p>{/if}
 </div>
 
 <style>

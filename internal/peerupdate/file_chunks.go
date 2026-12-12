@@ -22,6 +22,7 @@ const (
 	fileResumeDataPath    = "/v2/device-file/data"
 	fileOffsetHeader      = "X-Krasis-File-Offset"
 	fileChunkHashHeader   = "X-Krasis-Chunk-SHA256"
+	fileVerifyTimeout     = 75 * time.Second
 	fileChunkTimeout      = 5 * time.Second
 )
 
@@ -211,7 +212,11 @@ func (m *Manager) resumeFileHTTP(w http.ResponseWriter, r *http.Request, peer, i
 		return
 	}
 	defer m.files.releaseChunk(receive)
-	ctx, cancel := context.WithTimeout(r.Context(), fileChunkTimeout)
+	if c.job.offer.extended() && !m.LargeFiles(peer) {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), c.timeout())
 	defer cancel()
 	if receive {
 		// The server read deadline also bounds a reader blocked in a body Read.
@@ -268,7 +273,10 @@ func (m *Manager) exchangeChunk(ctx context.Context, client *http.Client, origin
 	if fast && !m.canAccelerateFiles(c.job.Peer) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, fileChunkTimeout)
+	if c.job.offer.extended() && !m.LargeFiles(c.job.Peer) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.timeout())
 	defer cancel()
 	method := http.MethodGet
 	var body io.Reader
@@ -304,4 +312,11 @@ func (m *Manager) exchangeChunk(ctx context.Context, client *http.Client, origin
 	if receive && response.StatusCode == http.StatusOK {
 		m.files.commitChunk(ctx, c, response.Body, response.ContentLength, response.Header.Get(fileChunkHashHeader), authorized)
 	}
+}
+
+func (c fileChunk) timeout() time.Duration {
+	if c.job.Bytes > LegacyFileBytes && c.offset+c.size == c.job.Bytes {
+		return fileVerifyTimeout
+	}
+	return fileChunkTimeout
 }

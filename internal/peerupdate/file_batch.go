@@ -18,7 +18,7 @@ type fileManifest struct {
 }
 
 func (m fileManifest) valid() bool {
-	if !validID(m.ID, 32) || len(m.Files) < 2 || len(m.Files) > MaxQueuedFiles {
+	if !validID(m.ID, 32) || (len(m.Files) == 0 || len(m.Files) == 1 && m.Files[0].Folder == "") || len(m.Files) > MaxQueuedFiles {
 		return false
 	}
 	seen := make(map[string]bool, len(m.Files))
@@ -28,7 +28,7 @@ func (m fileManifest) valid() bool {
 		}
 		seen[file.ID] = true
 	}
-	return true
+	return validTree(m.Files)
 }
 
 func (m fileManifest) equal(other fileManifest) bool {
@@ -61,6 +61,7 @@ type sendFileBatch struct {
 }
 
 type receiveFileBatch struct {
+	Root      string       `json:"root,omitempty"`
 	ReviewID  string       `json:"reviewId"`
 	Manifest  fileManifest `json:"manifest"`
 	Peer      string       `json:"peer"`
@@ -83,6 +84,9 @@ func (b receiveFileBatch) view(now time.Time) *IncomingFileBatch {
 		return nil
 	}
 	view := &IncomingFileBatch{ID: b.ReviewID, Peer: b.Peer, State: state, Directory: b.Directory, Files: slices.Clone(b.Manifest.Files)}
+	if b.Root != "" {
+		view.Directory = filepath.Join(b.Directory, b.Root)
+	}
 	for _, file := range view.Files {
 		view.Bytes += file.Bytes
 	}
@@ -101,7 +105,7 @@ func (m *Manager) DecideFileBatch(peer, id, action, folder string, authorized fu
 		return "stale_offer"
 	}
 	switch action {
-	case "BATCH_ACCEPT":
+	case "BATCH_ACCEPT", "BATCH_COPY":
 		dir, path, err := openReceivedDirectory(folder)
 		if err != nil {
 			return "unsafe_folder"
@@ -110,7 +114,13 @@ func (m *Manager) DecideFileBatch(peer, id, action, folder string, authorized fu
 		if !authorized() {
 			return "unavailable"
 		}
+		if code := b.prepareDestination(dir, action == "BATCH_COPY"); code != "ok" {
+			return code
+		}
 		b.Directory, b.State = path, fileAccepted
+		if b.Manifest.extended() {
+			b.Until = time.Now().Add(24 * time.Hour)
+		}
 	case "BATCH_DECLINE":
 		b.State = fileDeclined
 	default:
@@ -220,13 +230,17 @@ func (f *deviceFiles) acceptBatchFileLocked(peer, batchID string, offer FileOffe
 	if !f.readyForResumableFile() {
 		return
 	}
-	dir, err := openPrivateReceived(b.Directory)
-	if err != nil {
-		return
-	}
+	dir, err := b.openDestination(offer)
 	j = f.newJob(peer, fileWaiting, offer, true, true, time.Time{})
-	if code := f.acceptFileLocked(j, dir, b.Directory, authorized); code != "ok" {
-		j.release()
+	if err != nil || f.acceptFileLocked(j, dir, b.destination(offer), authorized) != "ok" {
+		if !authorized() {
+			j.release()
+			return
+		}
+		// Report a terminal result for this item so a broken destination cannot
+		// hold all the other approved items until expiry.
+		f.setIncoming(peer, j)
+		f.finishIncoming(j, fileFailed)
 		return
 	}
 	b.Started = index + 1
@@ -253,7 +267,7 @@ func (m *Manager) prepareSendBatch(ctx context.Context, q fileQueue, authorized 
 	f.mu.Unlock()
 	manifest := fileManifest{ID: q.ID}
 	updated := slices.Clone(q.Items)
-	prepare, cancel := context.WithTimeout(ctx, time.Minute)
+	prepare, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
 	complete := true
 	for i, item := range q.Items {
@@ -288,7 +302,7 @@ func (m *Manager) prepareSendBatch(ctx context.Context, q fileQueue, authorized 
 			return
 		}
 	}
-	if len(manifest.Files) >= 2 && !f.saveSendBatch(sendFileBatch{Manifest: manifest, Peer: q.Peer}) {
+	if (len(manifest.Files) >= 2 || len(manifest.Files) == 1 && manifest.Files[0].Folder != "") && !f.saveSendBatch(sendFileBatch{Manifest: manifest, Peer: q.Peer}) {
 		f.queue.blocked = true
 	}
 }
@@ -299,12 +313,12 @@ func eligibleFileBatch(q fileQueue) bool {
 		switch item.State {
 		case fileQueued:
 			count++
-		case fileFailed:
+		case fileFailed, fileCanceled:
 		default:
 			return false
 		}
 	}
-	return count >= 2
+	return count >= 2 || count == 1 && q.Items[q.next()].Folder != ""
 }
 
 func (f *deviceFiles) rejectQueuedBatchLocked(q fileQueue, state string) {
@@ -321,7 +335,7 @@ func (f *deviceFiles) rejectQueuedBatchLocked(q fileQueue, state string) {
 
 func (b receiveFileBatch) valid() bool {
 	if !validID(b.ReviewID, 32) || !validID(b.Peer, 64) || !b.Manifest.valid() || b.Until.IsZero() ||
-		b.Until.After(time.Now().Add(fileBatchLifetime)) || b.Started < 0 || b.Started > len(b.Manifest.Files) {
+		b.Until.After(time.Now().Add(24*time.Hour)) || b.Started < 0 || b.Started > len(b.Manifest.Files) {
 		return false
 	}
 	switch b.State {
@@ -333,7 +347,7 @@ func (b receiveFileBatch) valid() bool {
 		}
 		fallthrough
 	case fileAccepted:
-		return filepath.IsAbs(b.Directory) && len(b.Directory) <= 8192 && filepath.Base(b.Directory) == receivedDirectory
+		return ((b.Manifest.Files[0].Folder == "" && b.Root == "") || (b.Manifest.Files[0].Folder != "" && validDeviceFileName(b.Root))) && filepath.IsAbs(b.Directory) && len(b.Directory) <= 8192 && filepath.Base(b.Directory) == receivedDirectory
 	default:
 		return false
 	}

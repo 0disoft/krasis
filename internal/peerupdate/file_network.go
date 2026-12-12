@@ -13,7 +13,7 @@ import (
 const (
 	deviceFileControlPath = "/v1/device-file"
 	fileBatchControlPath  = "/v3/device-file"
-	fileBatchFrameLimit   = 32 << 10
+	fileBatchFrameLimit   = 256 << 10
 	deviceFileDataPath    = "/v1/device-file/data"
 	deviceFileFrameLimit  = 4096
 	deviceFileIDHeader    = "X-Krasis-File-ID"
@@ -80,7 +80,7 @@ func readFileFrameWire(body io.Reader, resumable, batch bool) (fileFrame, error)
 	if err := d.Decode(&frame); err != nil || frame == nil || d.Decode(new(any)) != io.EOF || lr.N == 0 {
 		return fileFrame{}, ErrDenied
 	}
-	if frame.Offer != nil && !frame.Offer.valid() {
+	if frame.Offer != nil && (!frame.Offer.valid() || frame.Offer.Folder != "" && frame.BatchFile == "" || frame.Offer.extended() && !resumable) {
 		return fileFrame{}, ErrDenied
 	}
 	if receipt := frame.Receipt; receipt != nil {
@@ -290,7 +290,7 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 			return
 		}
 		frame, err := readFileFrameWire(r.Body, route.resumable, route.batch)
-		if err != nil || !authorized() {
+		if err != nil || !authorized() || frame.extended() && (!route.batch || !m.LargeFiles(peer)) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -307,7 +307,12 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 		if frame.Batch != nil {
 			batchID = frame.Batch.ID
 		}
-		_ = json.NewEncoder(w).Encode(f.fileFrameWire(peer, route.resumable, route.batch, offeredID, batchID))
+		reply := f.fileFrameWire(peer, route.resumable, route.batch, offeredID, batchID)
+		if reply.extended() && (!route.batch || !m.LargeFiles(peer)) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(reply)
 		return
 	}
 	id := r.Header.Get(deviceFileIDHeader)
@@ -336,7 +341,7 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 		_, _ = io.Copy(w, &fileContextReader{Context: r.Context(), Reader: reader, authorized: authorized})
 	case http.MethodPost:
 		if r.Header.Get("Content-Type") != "application/octet-stream" ||
-			r.ContentLength < 0 || r.ContentLength > MaxDeviceFileBytes {
+			r.ContentLength < 0 || r.ContentLength > LegacyFileBytes {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -376,6 +381,9 @@ func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient 
 				if m.pollDeviceFiles(ctx, client, chunkClient, "https://"+address, peer, frame, resumable, &pacing, authorized) {
 					delay = fileFastControlInterval
 				}
+				if m.largeFiles(caps) && delay < time.Second {
+					delay = pacing.interval(delay)
+				}
 			} else {
 				pacing.observe(false, 0)
 			}
@@ -392,6 +400,9 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 	}
 	if frame.batchMode {
 		path = fileBatchControlPath
+	}
+	if frame.extended() && (!frame.batchMode || !m.LargeFiles(peer)) {
+		return pacing.observe(false, 0)
 	}
 	started := time.Now()
 	if resumable && f.fileLinkWaiting(peer, started) {
@@ -420,12 +431,19 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 	remote, err := readFileFrameWire(response.Body, resumable, frame.batchMode)
 	response.Body.Close()
 	stop()
-	if response.StatusCode != http.StatusOK || err != nil || !authorized() {
+	if response.StatusCode != http.StatusOK || err != nil || !authorized() || remote.extended() && (!frame.batchMode || !m.LargeFiles(peer)) {
 		return pacing.observe(false, 0)
 	}
 	f.updateFromPeerWire(peer, remote, resumable, frame.batchMode, authorized)
 	if resumable {
-		fast := pacing.observe(canAccelerate && response.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer), time.Since(started))
+		idle := canAccelerate && response.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer)
+		elapsed := time.Since(started)
+		if m.LargeFiles(peer) {
+			pacing.track(idle, elapsed, time.Now(), frame.Receipt, remote.Receipt)
+		} else {
+			pacing.slow = false
+		}
+		fast := pacing.observe(idle && !pacing.slow, elapsed)
 		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, fast, authorized)
 		return fast && (frame.Receipt != nil && frame.Receipt.Offset != nil || remote.Receipt != nil && remote.Receipt.Offset != nil)
 	}

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -36,11 +35,11 @@ type fileCheckpoint struct {
 
 func (c fileCheckpoint) valid(incoming bool, now time.Time) bool {
 	if !validID(c.Peer, 64) || !c.Offer.valid() || c.Offset < 0 || c.Offset > c.Offer.Bytes ||
-		(c.Offset != c.Offer.Bytes && c.Offset%fileChunkSize != 0) || c.Until.IsZero() || c.Until.After(now.Add(fileResumeLifetime)) {
+		(c.Offset != c.Offer.Bytes && c.Offset%fileChunkSize != 0) || c.Until.IsZero() || c.Until.After(now.Add(c.Offer.lifetime())) {
 		return false
 	}
 	if incoming {
-		return len(c.Directory) <= 8192 && filepath.IsAbs(c.Directory) && filepath.Base(c.Directory) == receivedDirectory
+		return validReceivedPath(c.Directory, c.Offer.Folder)
 	}
 	return c.Directory == "" && c.Offset == 0
 }

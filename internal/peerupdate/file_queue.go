@@ -20,6 +20,9 @@ func (q fileQueue) view() *FileQueueView {
 }
 
 func (m *Manager) QueueFiles(ctx context.Context, peer string, paths []string, authorized func() bool) string {
+	return m.QueueSelection(ctx, peer, "", paths, authorized)
+}
+func (m *Manager) QueueSelection(ctx context.Context, peer, root string, paths []string, authorized func() bool) string {
 	if m.generation < FileQueueGeneration {
 		return "unavailable"
 	}
@@ -29,7 +32,15 @@ func (m *Manager) QueueFiles(ctx context.Context, peer string, paths []string, a
 	if !validID(peer, 64) || ctx.Err() != nil || !authorized() {
 		return "unavailable"
 	}
-	if !m.InspectWorkspace(peer, time.Now()).Capabilities.DeviceFiles {
+	caps := m.InspectWorkspace(peer, time.Now()).Capabilities
+	large := m.largeFiles(caps)
+	if !large && len(paths) > LegacyQueuedFiles {
+		return "queue_full"
+	}
+	if root != "" && !large {
+		return "large_required"
+	}
+	if !caps.DeviceFiles {
 		return "peer_unavailable"
 	}
 	q := fileQueue{ID: randomID(), Peer: peer, Items: make([]queuedFile, 0, len(paths))}
@@ -38,16 +49,26 @@ func (m *Manager) QueueFiles(ctx context.Context, peer string, paths []string, a
 		if !ValidQueuedFilePath(path) || seen[path] {
 			return "invalid_file"
 		}
+		folder, ok := relativeFolder(root, path)
+		if !ok {
+			return "invalid_file"
+		}
 		seen[path] = true
 		if ctx.Err() != nil {
 			return "unavailable"
 		}
 		source, size, code := inspectQueuedSource(path)
-		item := queuedFile{QueuedFile: QueuedFile{ID: randomID(), Name: filepath.Base(path), Bytes: size, State: fileQueued}, Source: source}
+		if size > LegacyFileBytes && !large {
+			source, size, code = nil, 0, "file_too_large"
+		}
+		item := queuedFile{QueuedFile: QueuedFile{Folder: folder, ID: randomID(), Name: filepath.Base(path), Bytes: size, State: fileQueued}, Source: source}
 		if code != "ok" {
 			item.State, item.Code = fileFailed, code
 		}
 		q.Items = append(q.Items, item)
+	}
+	if !validQueueTree(q) {
+		return "invalid_file"
 	}
 	f := &m.files
 	f.mu.Lock()
@@ -131,6 +152,10 @@ func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context
 		return
 	}
 	caps := m.InspectWorkspace(q.Peer, time.Now()).Capabilities
+	if !m.largeFiles(caps) && q.extended() {
+		f.mu.Unlock()
+		return
+	}
 	var expected *FileOffer
 	batchSupported := m.generation >= FileBatchGeneration && caps.DeviceFileBatch && caps.DeviceFileResume
 	if batchSupported && f.batchOut.Manifest.ID == q.ID {
@@ -170,7 +195,7 @@ func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context
 	if ctx.Err() != nil || !allowed() {
 		return
 	}
-	prepare, cancel := context.WithTimeout(ctx, 15*time.Second)
+	prepare, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	m.offerFile(prepare, q.Peer, item.Source.Path, &item, expected, allowed)
 }

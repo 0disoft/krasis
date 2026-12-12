@@ -25,8 +25,11 @@ type DeviceFilesResult struct {
 }
 
 func (r DeviceFilesRequest) valid() bool {
-	if r.Action == "QUEUE_ADD" {
-		if !validFingerprint(r.Peer) || r.ID != "" || r.Path != "" || len(r.Paths) == 0 || len(r.Paths) > peerupdate.MaxQueuedFiles {
+	if r.Action == "QUEUE_ADD" || r.Action == "QUEUE_FOLDER" {
+		if r.Action == "QUEUE_FOLDER" && (!filepath.IsAbs(r.Path) || len(r.Path) > 4096) {
+			return false
+		}
+		if !validFingerprint(r.Peer) || r.ID != "" || r.Action == "QUEUE_ADD" && r.Path != "" || len(r.Paths) == 0 || len(r.Paths) > peerupdate.MaxQueuedFiles {
 			return false
 		}
 		for _, path := range r.Paths {
@@ -43,9 +46,11 @@ func (r DeviceFilesRequest) valid() bool {
 	switch r.Action {
 	case "STATUS", "STATUS_HISTORY", "STATUS_PROGRESS", "STATUS_QUEUE", "STATUS_QUEUE_PROGRESS", "STATUS_BATCH", "STATUS_BATCH_PROGRESS", "MAINTENANCE":
 		return r.Peer == "" && r.ID == "" && r.Path == ""
+	case "LIMITS":
+		return validFingerprint(r.Peer) && r.ID == "" && r.Path == ""
 	case "SEND":
 		return validFingerprint(r.Peer) && r.ID == "" && pathOK
-	case "ACCEPT", "BATCH_ACCEPT":
+	case "ACCEPT", "BATCH_COPY", "BATCH_ACCEPT":
 		return validFingerprint(r.Peer) && validCollectionID(r.ID) && pathOK
 	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE":
 		return r.Peer == "" && validCollectionID(r.ID) && r.Path == ""
@@ -57,7 +62,7 @@ func (r DeviceFilesRequest) valid() bool {
 
 func (c *Client) DeviceFiles(ctx context.Context, request DeviceFilesRequest) (DeviceFilesResult, error) {
 	var result DeviceFilesResult
-	if request.Action == "QUEUE_ADD" {
+	if request.Action == "QUEUE_FOLDER" || request.Action == "QUEUE_ADD" {
 		data, err := json.Marshal(request)
 		if err != nil || len(data) > maxRequestBytes {
 			return DeviceFilesResult{Code: "queue_full"}, nil

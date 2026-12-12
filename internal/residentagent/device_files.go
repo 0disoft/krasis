@@ -40,11 +40,18 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 			return result
 		}
 		switch request.Action {
+		case "LIMITS":
+			if o.updates.LargeFiles(request.Peer) {
+				return localapi.DeviceFilesResult{Code: "extended"}
+			}
+			return localapi.DeviceFilesResult{Code: "legacy"}
+		case "QUEUE_FOLDER":
+			return localapi.DeviceFilesResult{Code: o.updates.QueueSelection(ctx, request.Peer, request.Path, request.Paths, authorized), Transfers: o.updates.FileTransfersWithQueue(false)}
 		case "QUEUE_ADD":
 			return localapi.DeviceFilesResult{Code: o.updates.QueueFiles(ctx, request.Peer, request.Paths, authorized), Transfers: o.updates.FileTransfersWithQueue(false)}
 		case "SEND":
 			result.Code = o.updates.OfferFile(ctx, request.Peer, request.Path, authorized)
-		case "BATCH_ACCEPT", "BATCH_DECLINE":
+		case "BATCH_ACCEPT", "BATCH_COPY", "BATCH_DECLINE":
 			return localapi.DeviceFilesResult{Code: o.updates.DecideFileBatch(request.Peer, request.ID, request.Action, request.Path, authorized),
 				Transfers: o.updates.FileTransfersWithBatch(false)}
 		case "ACCEPT", "DECLINE", "CANCEL":

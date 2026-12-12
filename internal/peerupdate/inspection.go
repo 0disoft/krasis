@@ -10,6 +10,7 @@ import (
 // PeerCapabilities are additive hints in the authenticated management exchange.
 // Unknown fields and invalid optional values cannot break older negotiation.
 type PeerCapabilities struct {
+	DeviceFileLarge  bool            `json:"deviceFileLarge,omitempty"`
 	ClipboardAccess  ClipboardAccess `json:"clipboardAccess,omitempty"`
 	OverlapAvailable bool            `json:"overlapAvailable,omitempty"`
 	EdgeProfile      string          `json:"edgeProfile,omitempty"`
@@ -43,6 +44,9 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 		if v.DeviceFileResume {
 			_ = json.Unmarshal(f["deviceFilePacing"], &v.DeviceFilePacing)
 			_ = json.Unmarshal(f["deviceFileBatch"], &v.DeviceFileBatch)
+			if v.DeviceFileBatch {
+				_ = json.Unmarshal(f["deviceFileLarge"], &v.DeviceFileLarge)
+			}
 		}
 	}
 	_ = json.Unmarshal(f["verticalLayout"], &v.VerticalLayout)
@@ -133,6 +137,9 @@ func (directory peerDirectory) workspace(peer string, now time.Time) (v Workspac
 	}
 	v.InputWaitingSince = observation.inputWaitingSince
 	v.Capabilities = observation.info.Features
+	if observation.info.Generation < LargeFileGeneration {
+		v.Capabilities.DeviceFileLarge = false
+	}
 	v.ClipboardReady, v.PeerUpdateAllowed = observation.info.Clipboard, observation.info.Allowed
 	return v
 }

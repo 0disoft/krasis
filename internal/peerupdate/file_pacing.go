@@ -15,7 +15,9 @@ const (
 // Each connector owns its own samples. A slow or missing authenticated
 // response withdraws acceleration immediately; three fresh replies earn it.
 type filePacing struct {
-	healthy int
+	healthy      int
+	active, slow bool
+	samples      [2]chunkSample
 }
 
 func (p *filePacing) observe(ready bool, elapsed time.Duration) bool {
@@ -30,4 +32,38 @@ func (p *filePacing) observe(ready bool, elapsed time.Duration) bool {
 func (m *Manager) canAccelerateFiles(peer string) bool {
 	return m.generation >= filePacingGeneration && m.FileInputIdle != nil &&
 		m.InspectWorkspace(peer, time.Now()).Capabilities.DeviceFilePacing && m.FileInputIdle()
+}
+
+// Use verified progress rather than counting retransmissions as throughput.
+// A stalled direction backs off both lanes until progress resumes.
+type chunkSample struct {
+	id     string
+	offset int64
+	at     time.Time
+}
+
+func (p *filePacing) track(idle bool, rtt time.Duration, now time.Time, local, remote *fileReceipt) {
+	p.active = !idle
+	p.slow = rtt > 150*time.Millisecond
+	for i, r := range []*fileReceipt{local, remote} {
+		s := &p.samples[i]
+		if r == nil || r.Offset == nil {
+			*s = chunkSample{}
+			continue
+		}
+		if s.id != r.ID || *r.Offset != s.offset {
+			*s = chunkSample{r.ID, *r.Offset, now}
+		} else if now.Sub(s.at) >= time.Second {
+			p.slow = true
+		}
+	}
+}
+func (p filePacing) interval(normal time.Duration) time.Duration {
+	if p.slow {
+		return time.Second
+	}
+	if p.active {
+		return 500 * time.Millisecond
+	}
+	return normal
 }
