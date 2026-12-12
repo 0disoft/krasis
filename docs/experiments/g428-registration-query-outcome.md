@@ -63,8 +63,8 @@ The other eight issues still require evidence that this round does not provide:
 
 | Issue | Missing required evidence |
 | --- | --- |
-| #4 | Human-operated study-pair admission/input reports and exact-revision CI kit. |
-| #5 | Identified home pair, redacted device inventory and attended bidirectional probes. |
+| #4 | Human-operated pair B admission/input reports and exact-revision CI kit. |
+| #5 | Identified pair A, redacted device inventory and attended bidirectional probes. |
 | #6 | Manual power/session operations, physical held-input/termination/recovery matrix. |
 | #7 | Physical devices/rates/DPI/privilege combinations, measured distributions and soak. |
 | #15 | Remaining actual GUI/state/accessibility/high-DPI review, publication and hosted CI. |

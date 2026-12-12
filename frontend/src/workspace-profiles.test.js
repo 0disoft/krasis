@@ -21,7 +21,7 @@ test('a workspace profile defaults only to a paired local input target', () => {
   }
 });
 
-import { workspaceName, recommendWorkspace, deviceName } from './workspace-profiles.js';
+import { visibleWorkspaceIds, workspaceName, recommendWorkspace, deviceName } from './workspace-profiles.js';
 
 test('only a unique highest count of authenticated online members suggests a change', () => {
   const profiles = {active:'ALL', spaces:{
@@ -47,4 +47,16 @@ test('workspace labels stay local and targets follow the fingerprint only',()=>{
   assert.equal(workspaceInputDefault({code:'ok',state:'CONNECTED',peers:[peer]},p),undefined);
   assert.equal(workspaceTargets(p).filePeer,'b');
   assert.equal(peer.alias,'Host');
+});
+
+test('empty compatibility slots stay hidden without losing saved defaults or labels', () => {
+  const empty = {name:'', members:{}, targets:{inputPeer:'',filePeer:''}};
+  const profiles = {active:'ALL',spaces:{HOME:empty,STUDY:empty}};
+  assert.deepEqual(visibleWorkspaceIds(profiles), ['ALL']);
+  const configured = {active:'HOME',spaces:{HOME:{...empty,members:{a:''},targets:{inputPeer:'a'}},STUDY:empty,custom:{...empty,name:'Team'}}};
+  assert.deepEqual(visibleWorkspaceIds(configured), ['ALL','HOME','custom']);
+  assert.equal(workspaceName(configured,'HOME',String),'workspace_legacy_one');
+  assert.equal(workspaceName(configured,'custom',String),'Team');
+  assert.equal(workspaceTargets(configured).inputPeer,'a');
+  assert.deepEqual(visibleWorkspaceIds({...profiles,active:'STUDY'}), ['ALL','STUDY']);
 });

@@ -44,7 +44,7 @@ completed connection proof. Fresh collection ffa73f07777a6b665466d27943d197e2 at
 READY service/input health, and no current-build fault/startup-failed event.
 A's fresh doctor independently confirms healthy CONNECTED, matched CLI/UI/agent/
 installed revisions, verified launch record and completed stage cleanup.
-Physical held-input, power, DHCP, DPI/accessibility, home-pair and signed-beta
+Physical held-input, power, DHCP, DPI/accessibility, pair A and signed-beta
 acceptance are not inferred. The known singleton conflict means no extra
 standalone installed-input smoke was attempted alongside the normal resident.
 

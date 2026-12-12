@@ -1,5 +1,5 @@
 <script>
-  import { workspaceModes, workspaceName, recommendWorkspace, deviceName } from './workspace-profiles.js';
+  import { visibleWorkspaceIds, workspaceModes, workspaceName, recommendWorkspace, deviceName } from './workspace-profiles.js';
   let { profiles, peers, change, busy, status, t } = $props();
   let draft = $state(null);
   let removing = $state(false);
@@ -14,7 +14,7 @@
     if (!draft) return false;
     const label = draft.name.trim().toLowerCase();
     if (!label) return !['HOME','STUDY'].includes(draft.id);
-    return [...workspaceModes.map(([id]) => id),...custom].some(id =>
+    return visibleWorkspaceIds(profiles).some(id =>
       id !== draft.id && name(id).toLowerCase() === label);
   });
   function edit(existing) {
@@ -50,7 +50,7 @@
           removing = false;
           void change('select',mode);
         }}>
-          {#each [...workspaceModes.map(([id]) => id), ...custom] as id}
+          {#each visibleWorkspaceIds(profiles) as id}
             <option value={id}>{name(id)}</option>
           {/each}
         </select>

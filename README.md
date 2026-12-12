@@ -30,7 +30,7 @@ When both PCs run g602 or later, an accepted transfer can resume from its last v
 
 ### Organize paired PCs and review received files
 
-In g601 or later, open **Device list** to group paired PCs on this computer, for example under **Home** or **Study café**. Groups appear in the device and file destination selectors. The list shows which PC has the active input connection and when each other PC was last seen. **File transfer → Received files** keeps the latest 30 incoming results across restarts and shows the save location for completed files.
+Choose a paired PC directly from the connection or file destination list. Open **Device list → Organize devices** for optional local groups and workspaces. The device list shows which PC has the active input connection and when each other PC was last seen. **File transfer → Received files** keeps the latest 30 incoming results across restarts and shows the save location for completed files.
 
 ## What the preview supports
 

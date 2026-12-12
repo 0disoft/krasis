@@ -59,7 +59,7 @@ suspend, reboot or secure-desktop operation is initiated for this validation.
 The journal owners still contain synchronous authority/desktop checks outside
 the isolated injection child. Audit their real input/cleanup call graph before
 closing #50; a successful cursor smoke does not establish every failure path.
-Physical input/fault, home-pair, endpoint-change, UI/accessibility and signed
+Physical input/fault, pair A, endpoint-change, UI/accessibility and signed
 release gates keep their own requirements. No push, issue comment, external
 API, DB, runner, dependency, firewall or signing change is part of this unit.
 

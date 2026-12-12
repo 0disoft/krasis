@@ -81,7 +81,7 @@ fault-free stability run. Ten issues remain open.
 First next priority is the recurring source startup EOF, particularly admission
 and pre-capture worker bootstrap failures that currently leave no SourceExit.
 Then finish #50 recovery-side native ownership and #59 callback work. Physical
-held-input, lifecycle fault matrix, home pair, endpoint change, accessibility,
+held-input, lifecycle fault matrix, pair A, endpoint change, accessibility,
 soak and signed-release acceptance were not run in this unit. No new independent
 implementation was started after the ten-minute cutoff. Source and application
 evidence remain local main commits; no push or issue comments.

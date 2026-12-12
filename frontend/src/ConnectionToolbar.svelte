@@ -1,13 +1,13 @@
 <script>
   import Icon from './Icon.svelte';
-  import GroupedPeerOptions from './GroupedPeerOptions.svelte';
+  import PeerOptions from './PeerOptions.svelte';
   import PeerAppButton from './PeerAppButton.svelte';
-  let { t, locale, linux, displayPeers, snapshot, busy, switchBusy, selected = $bindable(), selectedPeer, deviceGroups, appOpenBridge, onSelection, addDevice, connectionBadge, available, run, pairingBusy, placementNotice, canRetryPermission, canDisconnect } = $props();
+  let { t, locale, linux, displayPeers, snapshot, busy, switchBusy, selected = $bindable(), selectedPeer, appOpenBridge, onSelection, addDevice, connectionBadge, available, run, pairingBusy, placementNotice, canRetryPermission, canDisconnect } = $props();
 </script>
 
 <section class="workspace-toolbar" aria-label={t('devices')}>
     <div class="device-controls">
-      <label class="device-select">{t('peer')}<select bind:value={selected} onchange={() => { onSelection(); }} disabled={busy || switchBusy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option><GroupedPeerOptions peers={displayPeers} groups={deviceGroups} {locale} {t} /></select></label>
+      <label class="device-select">{t('peer')}<select bind:value={selected} onchange={() => { onSelection(); }} disabled={busy || switchBusy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option><PeerOptions peers={displayPeers} /></select></label>
 {#if !linux}      {#key selectedPeer?.fingerprint}<PeerAppButton bridge={appOpenBridge} peer={selectedPeer} {locale} compact />{/key}{/if}
       {#if snapshot.peers.length}<button class="add-device" aria-label={t('addDevice')} title={t('addDevice')} aria-haspopup="dialog" onclick={addDevice}><Icon name="plus" size={18} /><span>{t('addDevice')}</span></button>{/if}
     </div>

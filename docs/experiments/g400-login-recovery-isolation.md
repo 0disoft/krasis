@@ -73,7 +73,7 @@ events contain no fault or startup-failed code. Doctor confirms matched CLI,
 UI, resident and installed builds and completed stage cleanup.
 
 These ordinary-desktop checks do not exercise the new Winlogon release mode,
-held native key/button recovery, lock/sleep, physical endpoint change, home
+held native key/button recovery, lock/sleep, physical endpoint change, test
 hardware, DPI/accessibility or signed external release. The g377 user report is
 not reused as g400 evidence. No additional GitHub issue was closed; the ten
 remaining issues are #4/#5/#6/#7/#15/#16/#20/#50/#59/#70. Only local main and its

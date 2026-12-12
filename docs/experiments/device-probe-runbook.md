@@ -13,9 +13,7 @@ places. The v21 r2 local package creates only the configured intent
 Windows may display a provenance warning and will not run copies for which the commit and checksum cannot
 be verified. Do not mix files of different versions or revisions in a pair.
 
-There is no need to turn on all four devices at the same time. You can run `H-A` and `H-B` at home and
-`S-A` and `S-B` at the study cafe on different days. On each device, it saves important work in other
-programs and temporarily turns off programs that automatically operate the mouse or keyboard.
+Test each device pair separately if needed. Save work on each device and temporarily disable programs that automate mouse or keyboard input.
 
 ## Integrity Verification
 
@@ -84,7 +82,7 @@ wheel/buttons each run for a default 10 seconds.
 .\collect-probe.ps1 -DeviceAlias H-A -Mode Guided
 ```
 
-On other devices, just change the alias. The houses are `H-A` and `H-B`, and the study cafes are `S-A` and
+On other devices, just change the alias. Pair A uses `H-A` and `H-B`. Pair B uses `S-A` and
 `S-B`. Do not reuse different aliases on the same laptop.
 
 After collecting the `Basic` mode report, you can check the schema and comparison conditions with the
@@ -204,14 +202,14 @@ mouse verification records the polling rate and runs separately.
 ## Two equipment peer probes
 
 There is no need to turn on all four devices at the same time. Repeat the same procedure with `H-A` and
-`H-B` at home and with `S-A` and `S-B` on separate days at the study cafe.
+`H-B` and then with `S-A` and `S-B` on a separate day.
 
 First, create a test-specific credential bundle. `192.0.2.10` is an example for documentation purposes, so
 replace it with the actual LAN IP or DNS name of the listener. The creation directory must not already
 exist.
 
 ```powershell
-.\krasis-lab.exe peer-credentials --output .\secrets\home-pair --server-name 192.0.2.10
+.\krasis-lab.exe peer-credentials --output .\secrets\pair-a --server-name 192.0.2.10
 ```
 
 Safely copy only `listener/` to the listener laptop and only `connector/` to the connector laptop.
@@ -287,7 +285,7 @@ $PeerTimeout = Read-Host 'same peer timeout used by the listener'
 ```
 
 These two values are not product defaults but are experimental inputs for this evidence set. Enter the
-same value again when running Home and Study Cafe and verify the match using the millisecond field in the
+same value again for both pairs and verify the match using the millisecond field in the
 report. Do not accept specific numbers as product defaults prior to measurement.
 
 During execution, use A's physical mouse to move from the right end of A to B and check the pointer,
@@ -381,8 +379,7 @@ also meet the above conditions. Additionally, the sum of `sourcePipeline.queue.d
 touchpad acceptance execution, source `windowObserved`, `mapped`, `queueAccepted`, `sent` and destination
 `wheels` must all be positive numbers. Even if only one direction is executed, checker evidence is
 sufficient if the source and destination reports complement each other. Reverse usability is a separate
-manual verification item and does not require exact source/destination count matching. The home pair and
-study cafe pair may be repeated on different days.
+manual verification item and does not require exact source/destination count matching. You can test each pair on a different day.
 
 In v21 queue/disposition acceptance, first close all menu, drag, pressed input, and move/size and make a
 round trip at least 20 times. The normal foreground acquisition may be `foregroundFallbackAttempted=0`. If
@@ -419,7 +416,7 @@ Check `valid=true`, `pairPassed=true` and exit `0` together. Do not edit the rep
 Failure reports and emergency release reports are also stored separately for cause analysis.
 
 The aggregate-only redacted result recording format follows
-`docs/experiments/results/2026-07-16-study-pair-v13.md`. This example only passes the default touchpad
+`docs/experiments/results/2026-07-16-pair-b-v13.md`. This example only passes the default touchpad
 wheel pass and does not replace the external mouse, lifecycle fault, and parent kill gates.
 
 ## Destination force quit recovery
@@ -444,13 +441,12 @@ report is generated, inspect it.
 In the forced shutdown experiment, when running for the first time, a new path that is different from the
 existing normal shutdown report is specified, such as `--guard-output .\reports\H-A-recovery.json`. It
 must be `valid=true`, `reason=PARENT_EOF`, `attempted>=1`, `released=attempted`, and `remaining=0`. Repeat
-H-A and H-B once as each destination, and repeat S-A and S-B in the same manner at the study cafe on the
-other day.
+H-A and H-B once as each destination, and repeat S-A and S-B in the same manner.
 
 ## Sequential Phase 0 Aggregation
 
-Copy the files collected with the same clean build, duration, heartbeat interval, and peer timeout at home
-and at the study cafe to one directory, then change the file names to `H-A-agent.json`, `H-B-agent.json`,
+Copy the files collected with the same clean build, duration, heartbeat interval, and peer timeout
+for both pairs to one directory, then change the file names to `H-A-agent.json`, `H-B-agent.json`,
 `S-A-agent.json`, `S-B-agent.json`, and `*-guard.json` and `*-recovery.json` for each alias. Run the
 human-only helper below in the probe kit. The collection dates may be different and there is no need to
 turn on all four devices at the same time.

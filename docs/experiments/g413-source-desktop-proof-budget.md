@@ -36,7 +36,7 @@ Verification/application results are appended after execution. No public control
 API/DB, dependency, runner, firewall, signing or repository hygiene change. No
 push, comment, remote ref, new branch or worktree. Race detection is unavailable
 with CGO=0; local checks do not stand in for physical held-input/Winlogon, power,
-home-pair, endpoint-change, accessibility or signed-release acceptance.
+pair A, endpoint-change, accessibility or signed-release acceptance.
 
 ## Verification and paired application
 

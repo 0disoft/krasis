@@ -21,7 +21,7 @@ speculative change was made to these native boundaries.
 The two geometry regressions fail before the fix. Focused geometry tests, relevant
 package verification, build and paired application are recorded below after
 execution. User confirmation of g377 ordinary input is not current-build held-key,
-power, secure desktop, home-pair, DHCP, accessibility or signed-beta evidence.
+power, secure desktop, pair A, DHCP, accessibility or signed-beta evidence.
 No API/DB, dependency, runner, repository hygiene, firewall or signing change.
 No push, issue comment, remote ref edit, additional branch or worktree.
 
@@ -61,8 +61,8 @@ is unknown; no secret or certificate material was requested or exported.
 
 | Issue | Missing completion evidence |
 | --- | --- |
-| #4 | Same-revision study-pair queue/disposition/admission matrix and checker result; current builds have no exact-revision hosted CI evidence. |
-| #5 | Home-pair identity/inventory, baseline and bidirectional device results. Earlier pair-identity question remains unanswered. |
+| #4 | Same-revision pair B queue/disposition/admission matrix and checker result; current builds have no exact-revision hosted CI evidence. |
+| #5 | pair A identity/inventory, baseline and bidirectional device results. Earlier pair-identity question remains unanswered. |
 | #6 | Attended physical termination/held-input, network, lock, sleep, topology and uncertain-injection matrix; new availability question is pending. |
 | #7 | Current hardware/DPI/privilege/polling-rate compatibility, bounded latency and soak evidence. |
 | #15 | Current screenshot/keyboard/accessibility/high-DPI review and published exact-revision CI; publication remains forbidden. |

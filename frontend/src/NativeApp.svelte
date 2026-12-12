@@ -7,7 +7,7 @@
   import { emptyAppSettings } from './app-settings-bridge.js';
   import DeviceFiles from './DeviceFiles.svelte';
   import DeviceDirectory from './DeviceDirectory.svelte';
-  import { workspaceInputDefault, workspaceName, deviceName, workspaceTargets } from './workspace-profiles.js';
+  import { workspaceInputDefault, deviceName, workspaceTargets } from './workspace-profiles.js';
   import ClipboardShelf from './ClipboardShelf.svelte';
   import KeyboardPanel from './KeyboardPanel.svelte';
   import { createAppOpenBridge } from './app-open-bridge.js';
@@ -120,7 +120,6 @@
   let profileStatus = $state('');
   let profileBridge;
   let pendingInputDefault = false;
-  const profileName = $derived(profiles?.active !== 'ALL' ? workspaceName(profiles, profiles?.active, t) : '');
   const displayPeers = $derived(snapshot.peers.map(p => ({...p,alias:deviceName(p,profiles)})));
   const profileFilePeer = $derived(workspaceTargets(profiles)?.filePeer ?? '');
 
@@ -768,7 +767,7 @@
 <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
 <main class="workspace">
   <h1 class="sr-only">{t('workspace')}</h1>
-  <ConnectionToolbar {displayPeers} {t} {locale} {linux} {snapshot} {busy} {switchBusy} bind:selected {selectedPeer} {deviceGroups} {appOpenBridge}
+  <ConnectionToolbar {displayPeers} {t} {locale} {linux} {snapshot} {busy} {switchBusy} bind:selected {selectedPeer} {appOpenBridge}
     onSelection={() => { pendingInputDefault = false; }} addDevice={() => openDialog(pairingDlg)} {connectionBadge} available={!!bridge}
     {run} pairingBusy={!!pairing.job} {placementNotice} {canRetryPermission} {canDisconnect} />
   <RecoveryBanner layoutError={selectedPeer && layoutPeer === selected && !['ok','unconfigured'].includes(layout.code) ? layout.code : ''} {t} {locale} {linux} {linuxRecovering} {linuxRecoveryError} {error} {snapshot}
@@ -780,7 +779,7 @@
     {peerName} {localPlatform} {savedOverlap} {shownEdge} addDevice={() => openDialog(pairingDlg)} />
   <ClipboardStatus {t} {clipboardEnabled} {clipboardKnown} {clipboardAlias} {clipboard} {clipBusy} {selectedPeer} {toggleClipboard}
     {canRetryClipboard} {retryClipboardPermission} {clipboardTransfer} {clipboardTransferLabel} {clipNotice} bind:clipError />
-  <WorkspaceActions {t} {profileName} {incomingFileCount} devicesReady={!!deviceGroupsBridge && !deviceGroupsLoading}
+  <WorkspaceActions {t} {incomingFileCount} devicesReady={!!deviceGroupsBridge}
     filesReady={!!fileBridge} offerCount={shelfOffers.length} shelfReady={!!shelfBridge} {openDeviceDirectory} {openDeviceFiles} {openShelf} {openUpdates}
     updatePending={readyReleaseGeneration > 0 || ['AVAILABLE','READY'].includes(releaseState) || ['WAITING_SAFE_APPLY','WAITING_SAFE_RESTART'].includes(updatePhase)}
     diagnose={() => openDialog(diagnosticsDlg)} settings={() => openDialog(settingsDlg)} about={() => openDialog(aboutDlg)} />
@@ -863,7 +862,7 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { if (!deviceDirectoryDlg?.open) { deviceDirectoryOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceDirectoryOpen}<DeviceDirectory {displayPeers} shortcutModel={{...shortcuts,save:shortcutSave}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} save={saveDeviceGroup}
+  {#if deviceDirectoryOpen}<DeviceDirectory {displayPeers} shortcutModel={{...shortcuts,save:shortcutSave}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} groupsLoading={deviceGroupsLoading} save={saveDeviceGroup}
     switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activeDirectoryPeer}
     switching={switchingInput} {requestReleasing} switchNotice={directorySwitchNotice} {previewBridge}
     profileModel={{ profiles, change: changeProfile, busy: profileBusy, status: profileStatus }}
@@ -872,7 +871,7 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; quickFilePeer = ''; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceFilesOpen}<DeviceFiles {locale} {t} {fileBridge} peers={displayPeers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
+  {#if deviceFilesOpen}<DeviceFiles {locale} {t} {fileBridge} peers={displayPeers} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { shelfOpen = false; restoreDialogFocus(); }}>

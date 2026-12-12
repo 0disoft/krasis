@@ -48,7 +48,7 @@ adapter or discontinue the project.
 
 ## Confirmed and unconfirmed environments
 
-What was confirmed by the user was that there were two Windows laptops at home and two at the study cafe.
+The test plan covers two pairs of Windows laptops.
 The next value is `UNDECIDED` until the equipment is investigated.
 
 - Windows edition, version and build
@@ -65,12 +65,12 @@ The next value is `UNDECIDED` until the equipment is investigated.
 
 Do not fill in guesses until the actual value is confirmed.
 
-| ID | place | Windows/build | CPU | DPI/magnification | input device | polling rate | Standby | security products | Administrator rights |
+| ID | Test pair | Windows/build | CPU | DPI/magnification | input device | polling rate | Standby | security products | Administrator rights |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| H-A | house | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED |
-| H-B | house | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED |
-| S-A | Study Cafe | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED |
-| S-B | Study Cafe | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED |
+| H-A | A | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED |
+| H-B | A | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED |
+| S-A | B | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED |
+| S-B | B | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED | UNDECIDED |
 
 ## Safety premise
 
@@ -206,7 +206,7 @@ confirmed the destination scroll operation. The source window observation, queue
 `601`, respectively, and the destination wheel was also `601`. Capture activation/deactivation was `7/7`,
 focus restore failure and destination injection failure, and both crash guards remaining were `0`. The
 detailed redacted results and remaining gates are owned by
-`docs/experiments/results/2026-07-16-study-pair-v13.md`. External mouse duplication, vertical/horizontal
+`docs/experiments/results/2026-07-16-pair-b-v13.md`. External mouse duplication, vertical/horizontal
 separation, forced foreground departure, and crash/disconnect/lifecycle failure are still awaiting
 equipment verification.
 
@@ -217,20 +217,20 @@ wheel transfer and return. The source/destination wheel was `57/57`, the destina
 restoration, only `11` times were successful, and once it was merged with the existing
 `focusRestoreFailed` and the report failed. To avoid mixing the input delivery defect and the cause of
 focus restoration failure, API rejection and verification contention were separated in v14. Details
-redacted results are owned by `docs/experiments/results/2026-07-17-study-pair-v13-clean.md`.
+redacted results are owned by `docs/experiments/results/2026-07-17-pair-b-v13-clean.md`.
 
 Repeated execution of `90s` on the same day with v14 modified build left wheel `155/155`, focus restore
 `11/11`, destination entry/return arm `18/18`, but the user observed that some boundary transitions did
 not occur immediately and then reappeared. The difference between source boundary intent `22`, destination
 entry `18`, capture activation `11` and both session failure cases `7` make the handoff section
 suspicious, but causality cannot be confirmed with only v14 aggregate and `peer-session` component.
-Detailed records are owned by `docs/experiments/results/2026-07-17-study-pair-v14-intermittent.md`, and
+Detailed records are owned by `docs/experiments/results/2026-07-17-pair-b-v14-intermittent.md`, and
 follow-up diagnosis contracts are owned by ADR 0024.
 
 Subsequent v15 control runs left capture activation `14/14` in gram13 without menu, and `0/8` in menu
 open. The menu-open execution was HP15 entry `8`, input·revoke `0`, and the source failure 8 case was all
 `source-capture/capture-activate/activation_failed`. The details A/B are owned by
-`docs/experiments/results/2026-07-17-study-pair-v15-menu-ab.md`, and the v16 blocking decision is owned by
+`docs/experiments/results/2026-07-17-pair-b-v15-menu-ab.md`, and the v16 blocking decision is owned by
 ADR 0025.
 
 2026-07-18 v17 two-phase entry execution left request, grant apply, and source session activation `8/8`
@@ -252,7 +252,7 @@ only `14/19` and focus fallback `3/8` were successfully restored accurately. res
 connection regeneration blank not-ready boundary drop `4` gun remains. v20 separates accurate restore
 failure and capture foreground release, keeps recovered/unavailable as degraded, and handles only hidden
 capture retention and thread detach failure as terminal. The detailed results are
-`docs/experiments/results/2026-07-18-study-pair-v19.md`, and the decisions and new gates are owned by ADR
+`docs/experiments/results/2026-07-18-pair-b-v19.md`, and the decisions and new gates are owned by ADR
 0030.
 
 The sentinel is not a wheel, but a `MOUSEEVENTF_MOVE|MOUSEEVENTF_MOVE_NOCOALESCE` tagged relative
@@ -288,8 +288,8 @@ preventing reuse of the previous session's message queue. The goroutine that pos
 also joins before hook cleanup. The probe itself is executed in the following order: `diagnose`, selftest,
 and physical capture. Repeated verification for each target device is still necessary.
 
-Running all four at the same time is not a requirement. Collect `H-A` and `H-B` reports at home and `S-A`
-and `S-B` reports at the study cafe, and later compare them to see if they are the same build revision and
+Running all four at the same time is not a requirement. Collect `H-A` and `H-B` reports and `S-A`
+and `S-B` reports, and later compare them to see if they are the same build revision and
 experiment conditions. Experiments that require two devices in one location simultaneously are a follow-up
 step that addresses peer connectivity and fault paths, and currently, `probe` only tests one device at a
 time.
@@ -551,7 +551,7 @@ switching, remote control without input suppression, or use of existing products
 ## Current untested assumptions
 
 - All four units use the same Windows generation and CPU architecture.
-- The Study Cafe network allows direct connection between two devices.
+- The test network allows direct connection between two devices.
 - It is possible to install administrator privileges or set up a firewall.
 - screen-edge handoff while pressing a key or button can be prohibited in MVP.
 - `SendInput` and the user session agent alone meet the expected range of applications.

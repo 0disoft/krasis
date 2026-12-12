@@ -14,13 +14,13 @@ func TestDeviceGroupsHaveSeparatePersistenceAndCanBeCleared(t *testing.T) {
 	if err := SaveResume(base, resume); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SetDeviceGroup(base, left, " 집 "); err != nil {
+	if _, err := SetDeviceGroup(base, left, " 기기 A "); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SetDeviceGroup(base, right, "스터디카페"); err != nil {
+	if _, err := SetDeviceGroup(base, right, "기기 B"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := LoadDeviceGroups(base); err != nil || !reflect.DeepEqual(got, map[string]string{left: "집", right: "스터디카페"}) {
+	if got, err := LoadDeviceGroups(base); err != nil || !reflect.DeepEqual(got, map[string]string{left: "기기 A", right: "기기 B"}) {
 		t.Fatal(got, err)
 	}
 	for _, invalid := range []string{strings.Repeat("가", 49), "b\u202ea"} {
@@ -31,7 +31,7 @@ func TestDeviceGroupsHaveSeparatePersistenceAndCanBeCleared(t *testing.T) {
 	if _, err := SetDeviceGroup(base, left, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := LoadDeviceGroups(base); err != nil || !reflect.DeepEqual(got, map[string]string{right: "스터디카페"}) {
+	if got, err := LoadDeviceGroups(base); err != nil || !reflect.DeepEqual(got, map[string]string{right: "기기 B"}) {
 		t.Fatal(got, err)
 	}
 	if got, err := LoadResume(base); err != nil || got != resume {

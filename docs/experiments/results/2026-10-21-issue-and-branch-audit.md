@@ -16,8 +16,8 @@ Closing an implementation issue requires its remaining acceptance conditions to 
 | Issue | Decision | Evidence or remaining work |
 | --- | --- | --- |
 | #1 | Closed as not planned | `renovate.json` disables the dependency dashboard. Retiring the dashboard does not complete its pending dependency updates. |
-| #4 | Open | Same-build study-pair input, admission, disposition and aggregate-report acceptance remains incomplete. |
-| #5 | Open | Home-pair inventory and baseline reports require access to those physical devices. |
+| #4 | Open | Same-build pair B input, admission, disposition and aggregate-report acceptance remains incomplete. |
+| #5 | Open | pair A inventory and baseline reports require access to those physical devices. |
 | #6 | Open | Crash, held-input, network, lock, suspend and topology fault matrix requires observed two-device outcomes. |
 | #7 | Open | Hardware polling, DPI, privilege, input compatibility and bounded soak measurements remain incomplete. |
 | #15 | Open | Tray/settings and actual keyboard, accessibility and high-DPI acceptance must be checked against the current UI. Publication is deferred by the maintainer. |

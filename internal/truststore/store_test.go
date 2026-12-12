@@ -23,7 +23,7 @@ func TestStoreImportListRevokeAndPersist(t *testing.T) {
 	}
 	peer := testPeer()
 	createdAt := time.Date(2026, time.July, 13, 1, 2, 3, 0, time.UTC)
-	record, err := store.Import(peer, "집 노트북", true, createdAt)
+	record, err := store.Import(peer, "테스트 노트북", true, createdAt)
 	if err != nil {
 		t.Fatalf("Import() error = %v", err)
 	}

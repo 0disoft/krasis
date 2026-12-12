@@ -59,7 +59,7 @@ resident: it exited 1 with the singleton message that an agent was already
 running in this user session. This is not a passed smoke. The healthy paired
 session was preserved instead of stopping it solely to repeat the historical
 cursor/same-point placement smoke. No current-build held-key, security-desktop,
-power, DHCP, home-pair, accessibility/DPI, soak or signed-release acceptance is
+power, DHCP, pair A, accessibility/DPI, soak or signed-release acceptance is
 inferred. CGO was disabled, so race detection was not run; hosted CI was not run
 because commits remain local.
 

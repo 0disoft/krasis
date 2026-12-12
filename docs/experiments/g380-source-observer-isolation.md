@@ -42,7 +42,7 @@ must not become a stale authorization cache, and a first click must not reach
 the passive shield. Optional diagnostics are now isolated; these mandatory
 native decisions still need evidence and a safe bounded design. #50 separately
 retains native operations that ignore cancellation. No claimed input/latency,
-hardware fault, home-pair, DPI/accessibility or signed-release acceptance is
+hardware fault, pair A, DPI/accessibility or signed-release acceptance is
 added by these controlled tests.
 
 No public control API, DB, dependency, firewall or runner change. Runtime

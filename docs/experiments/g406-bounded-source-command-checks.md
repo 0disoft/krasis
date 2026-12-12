@@ -70,7 +70,7 @@ required for this application.
 
 Standalone installed-input smoke was not repeated while the normal resident was
 running; g405 had already established the singleton conflict. No held-key,
-Winlogon, power, DHCP, home-pair, DPI/accessibility or signed-release acceptance
+Winlogon, power, DHCP, pair A, DPI/accessibility or signed-release acceptance
 is inferred from these checks. CGO disabled: race detection not run. Hosted CI
 not run: commits remain local as requested.
 

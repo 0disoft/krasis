@@ -28,7 +28,7 @@ let clipboardPeer=params.get('clipboard')==='on'?peer:'';
 const clipboardAvailable=params.get('clipboard')!=='unknown';
 const alias=params.get('long')==='1'?'오른쪽 노트북 · 아주 긴 기기 이름 테스트':'B';
 const profiles={schema:2,active:'ALL',spaces:{
- HOME:{name:'',members:{[peer]:'Room'},targets:{inputPeer:peer,filePeer:peer}},
+ HOME:{name:'',members:{[peer]:'Primary'},targets:{inputPeer:peer,filePeer:peer}},
  STUDY:{name:'',members:{},targets:{inputPeer:'',filePeer:''}}
 }};
 const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:state==='CONNECTED'?alias:'',inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',

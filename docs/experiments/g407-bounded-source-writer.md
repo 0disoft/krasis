@@ -69,7 +69,7 @@ launch record and completed update cleanup.
 
 Standalone installed-input smoke was not repeated alongside the running normal
 resident, whose singleton conflict was already observed in g405. No physical
-held-key, security desktop, power, DHCP, home-pair, DPI/accessibility, soak or
+held-key, security desktop, power, DHCP, pair A, DPI/accessibility, soak or
 signed-release acceptance is inferred. Race detection was not run with CGO
 disabled; hosted CI was not run because commits remain local.
 

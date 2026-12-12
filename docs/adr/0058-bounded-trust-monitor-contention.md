@@ -34,7 +34,7 @@ directory and ACL work, lock acquisition, in-lock store read and ACL work,
 certificate validation, and retry waiting. On timeout it also records the
 active phase. These fixed codes contain no peer, path, certificate, or error
 text. They identify where a future failure spends time; they do not by
-themselves prove that the g54 study-pair disconnect is resolved.
+themselves prove that the g54 pair B disconnect is resolved.
 
 Generation 68 keeps those aggregate buckets and additionally records fixed
 substeps for parent/directory ACL and metadata checks, directory and lockfile

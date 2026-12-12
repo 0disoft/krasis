@@ -1,8 +1,16 @@
 export const workspaceModes = [
   ['ALL', 'workspace_all_devices'],
-  ['HOME', 'device_home'],
-  ['STUDY', 'device_study_cafe'],
+  ['HOME', 'workspace_legacy_one'],
+  ['STUDY', 'workspace_legacy_two'],
 ];
+
+// Older clients require both reserved slots on disk. Only show configured slots.
+export function visibleWorkspaceIds(profiles) {
+  return ['ALL', ...Object.entries(profiles?.spaces ?? {})
+    .filter(([id, space]) => id === profiles.active || space.name ||
+      Object.keys(space.members).length || space.targets.inputPeer || space.targets.filePeer)
+    .map(([id]) => id)];
+}
 
 export function workspaceTargets(profiles) {
   if (profiles?.spaces) return profiles.spaces[profiles.active]?.targets;

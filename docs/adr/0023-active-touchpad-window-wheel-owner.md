@@ -109,7 +109,7 @@ Destination scroll operated in actual `agent-session/v13` of 2026-07-16 S-B sour
 Source `windowObserved`, `queueAccepted`, `sent` and destination `wheels` all led to `601`, capture
 activation/deactivation was `7/7`, and focus restore failure and injection failure were `0`. Both crash
 guards also left a clean disarm and remaining `0`. The redacted execution log is at
-`docs/experiments/results/2026-07-16-study-pair-v13.md`.
+`docs/experiments/results/2026-07-16-pair-b-v13.md`.
 
 12 round-trip execution with the clean commit artifact of the same pair of 2026-07-17 left a safe guard
 exit with destination entry/return arm `12/12`, source/destination wheel `57/57`, but one focus

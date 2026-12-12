@@ -58,7 +58,7 @@ that the historical startup EOF has a single cause or is permanently resolved.
 The installed native cursor smoke from g396 was reused because this unit changes
 service accept lifetime rather than injection. The real native named-pipe test
 directly covers the new idle-accept behavior. Physical input/held-input, lock,
-sleep, endpoint change, home-pair, accessibility, soak and signed release gates
+sleep, endpoint change, pair A, accessibility, soak and signed release gates
 were not run. All ten issues retain their unfinished acceptance conditions.
 
 Next priorities: use g397's preserved stage evidence if startup EOF recurs;

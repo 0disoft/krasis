@@ -21,7 +21,7 @@ buttons are locked. `launcher-config.json`, `reports`, and `secrets` created aft
 subject to distribution checksum, so they do not block the next execution. This check is not a code
 signature that prevents cases where the manifest and artifact are replaced together.
 
-`HP15 IP` on the first run is empty. A specific home/study cafe address is not entered as a default in the
+`HP15 IP` on the first run is empty. A specific LAN address is not entered as a default in the
 repository or distribution, and saving settings, creating a pair, and starting a connection will fail
 until the user enters the actual LAN IP of the current listener.
 

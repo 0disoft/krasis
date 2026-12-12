@@ -49,7 +49,7 @@ recovery receipt still says LOCAL and is not used as a live status observation.
 A's fresh doctor independently reports healthy/CONNECTED and matching CLI, UI,
 resident and installed revisions with completed stage cleanup.
 
-No actual held-key, Winlogon, power, DHCP, home-pair, accessibility/DPI or signed
+No actual held-key, Winlogon, power, DHCP, pair A, accessibility/DPI or signed
 release acceptance is inferred. Race detection was not run with CGO disabled.
 The current environment exposes no KRASIS signing configuration or current-user
 code-signing certificate. Device-pair identity and availability of a real signer

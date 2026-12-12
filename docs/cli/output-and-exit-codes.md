@@ -725,7 +725,7 @@ report and checker output.
 ## `phase0-check --json`
 
 - schema: `krasis.lab.phase0-check/v17`
-- Output: home/study pair checker result, four recovery checker result, full `passed` issue
+- Output: two-pair checker result, four recovery checker result, full `passed` issue
 
 The stable issue includes pair cardinality/pass/alias, cross-location build/duration/heartbeat
 interval/peer timeout, recovery cardinality, invalid/duplicate/missing device and agent-recovery build

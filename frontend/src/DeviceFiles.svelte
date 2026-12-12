@@ -1,7 +1,7 @@
 <script>
-  import GroupedPeerOptions from './GroupedPeerOptions.svelte';
+  import PeerOptions from './PeerOptions.svelte';
 
-  let { t, locale, fileBridge, peers, groups, result, busy, run, pickBatchFolder, defaultPeer } = $props();
+  let { t, locale, fileBridge, peers, result, busy, run, pickBatchFolder, defaultPeer } = $props();
   let target = $state('');
   let choseTarget = $state(false);
   let folder = $state(null);
@@ -118,7 +118,7 @@
         <label>{t('device_file_destination')}
           <select bind:value={target} onchange={() => { choseTarget = true; }} disabled={!!busy || reviewing || outgoingActive || queueActive}>
             <option value="">{t('choose')}</option>
-            <GroupedPeerOptions peers={supported} {groups} {locale} {t} />
+            <PeerOptions peers={supported} />
           </select>
         </label>
         <button class="primary" disabled={!!busy || reviewing || !!preview || outgoingActive || queueActive || !supported.some(peer => peer.fingerprint === target)} onclick={() => run('send', target)}>

@@ -10,7 +10,7 @@
 Validation plan: `docs/experiments/phase-0-windows-input-feasibility.md`
 
 Current verdict: `IN_PROGRESS`. The v13 wheel path from S-B Precision Touchpad to S-A passed
-`601 sent = 601 injected`, capture lifecycle `7/7`, and injection/guard failure `0`. Phase 0 remains open for failure and lifecycle checks, the home test pair, reverse-direction testing,
+`601 sent = 601 injected`, capture lifecycle `7/7`, and injection/guard failure `0`. Phase 0 remains open for failure and lifecycle checks, the first test pair, reverse-direction testing,
 and the long-duration gate.
 
 - Confirm list of target laptops and peripherals

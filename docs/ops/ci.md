@@ -185,7 +185,7 @@ that the focus result of failed activation cleanup before acquiring the foregrou
 successful activation/deactivation evidence. The fallback test verifies the structure of increasing only
 the aggregate outcome without saving the attach/detach target ID itself in the report.
 
-The Phase 0 checker test verifies whether home/study pairs from different dates can be combined with the
+The Phase 0 checker test verifies whether both device pairs from different dates can be combined with the
 same build, duration, and liveness policy, and whether there is a parent-EOF recovery of each of the four
 aliases once. It does not require simultaneous execution of four devices or the same collection timestamp,
 and is rejected if the policies between locations are different.

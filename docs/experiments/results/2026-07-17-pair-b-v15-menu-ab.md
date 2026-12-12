@@ -2,7 +2,7 @@
 
 - Verdict: `REPRODUCED` — gram13 local context menu definitively blocks source capture activation
 - Overall Phase 0 Judgment: `IN_PROGRESS`
-- Location: Study Cafe
+- Test pair: B
 - source: `S-B`, `connect`, `LEFT`
 - destination: `S-A`, `listen`, `RIGHT`
 - agent schema: `krasis.lab.agent-session/v15`

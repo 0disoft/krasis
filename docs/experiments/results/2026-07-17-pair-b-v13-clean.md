@@ -2,7 +2,7 @@
 
 - Judgment: `PARTIAL` — Input and return passed, source focus restoration failed 1 times.
 - Overall Phase 0 Judgment: `IN_PROGRESS`
-- Location: Study Cafe
+- Test pair: B
 - source: `S-B`, `connect`, `LEFT`
 - destination: `S-A`, `listen`, `RIGHT`
 - agent schema: `krasis.lab.agent-session/v13`

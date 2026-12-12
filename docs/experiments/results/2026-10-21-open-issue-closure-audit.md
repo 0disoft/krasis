@@ -98,8 +98,8 @@ an incomplete historical audit, not a current g424 device acceptance claim.
 
 | Issue | Evidence present | Required next evidence; not yet achieved |
 | --- | --- | --- |
-| #4 | Earlier study-pair results; g377 ordinary input report; current local queue/admission tests. | Same clean CI-green revision on the identified study pair, all admission-blocking cases, schema-valid checked aggregate reports and a redacted result. |
-| #5 | Runbook and checker exist. H-A/H-B remain UNDECIDED in the device ledger. | Identify the home pair, record its redacted inventory and run the applicable baseline and bidirectional probes. Current A/B labels do not establish that location. |
+| #4 | Earlier pair B results; g377 ordinary input report; current local queue/admission tests. | Same clean CI-green revision on the identified pair B, all admission-blocking cases, schema-valid checked aggregate reports and a redacted result. |
+| #5 | Runbook and checker exist. H-A/H-B remain UNDECIDED in the device ledger. | Identify the pair A, record its redacted inventory and run the applicable baseline and bidirectional probes. Current A/B labels do not establish that location. |
 | #6 | Lifecycle/guard cleanup implementation and controlled fault regressions. | Attended physical termination/held-input, network, lock, sleep, topology and uncertain-injection cases, with checked bounded recovery reports. |
 | #7 | Input instrumentation, controlled queue/stall tests and g377 ordinary-use report. | Actual supported device/DPI/privilege/rate combinations, bounded latency distributions and soak, then evidence-based support limits. |
 | #15 | Product controls, 85 UI tests, actual g425/g426 connected/settings screenshots and named accessibility tree; g426 accent disclosure focus and limited Korean/English, Tab/Shift+Tab/Escape/scroll validation. | Remaining state, screen-reader and high-DPI coverage, plus publication/exact-revision hosted CI. The earlier firewall prompt no longer blocks this limited screenshot review. |

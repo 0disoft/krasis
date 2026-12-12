@@ -58,7 +58,7 @@ Remote inspection still has no open PRs. Dashboard #1 stays open by request;
 #4/#5/#6/#7/#15/#16/#20/#50/#59/#70 retain their unresolved acceptance conditions.
 No issue comments, unjustified closures, branches/worktrees or remote ref updates
 were made. The user's earlier g377 input confirmation remains valid for that
-build only; home/study pair identity and signing availability remain unanswered.
+build only; two-pair identity and signing availability remain unanswered.
 
 Next: #59's native hook callback -> Scope.Do -> desktopBinding.active UOI_IO
 path, preserving its required Windows-thread/desktop affinity. Do not move native

@@ -106,6 +106,6 @@ connected until fresh evidence proves it. No extra issue was closed.
 4. #59 retains native desktop/cursor callback work and physical/producer gates.
 
 No new implementation unit was begun after the ten-minute cutoff. Open issues
-remain #4/#5/#6/#7/#15/#16/#20/#50/#59/#70. Home-pair identity and signing-service
+remain #4/#5/#6/#7/#15/#16/#20/#50/#59/#70. pair A identity and signing-service
 availability are still awaiting the earlier user answers. Push, issue comments,
 hosted CI and remote branch changes remain unperformed.

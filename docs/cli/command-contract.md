@@ -376,8 +376,7 @@ in the same location.
 - The default timeout is 2 minutes and can be specified separately on both sides.
 
 This command verifies actual peer network and protocol compatibility, but does not verify Windows hook
-suppression, `SendInput`, cursor entry, or crash recovery. You can run the same procedure on the two
-devices at home and the two devices at the study cafe at different times.
+suppression, `SendInput`, cursor entry, or crash recovery. You can run the procedure on each device pair at different times.
 
 ### `peer-credentials`
 
@@ -598,11 +597,10 @@ After the parent agent is forced to terminate, a report left by a separate guard
 
 ### `phase0-check`
 
-The crash recovery of the house pair, study cafe pair, and four equipment collected on different dates is
-judged as one.
+The checker combines crash recovery reports from two device pairs, even when collected on different dates.
 
 - Usage: `krasis-lab phase0-check [--json] --home REPORT x2 --study REPORT x2 --recovery REPORT x4`
-- home must be `H-A/H-B`, study must be `S-A/S-B`, and the clean build revision and duration of your agent
+- Use `--home` for `H-A/H-B` and `--study` for `S-A/S-B`, and the clean build revision and duration of your agent
   report must be the same.
 - Recovery requires four aliases exactly once and the agent report and build revision must be the same.
 - The collection time and location may be different. There is no need to run all four devices

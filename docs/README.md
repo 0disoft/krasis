@@ -33,7 +33,7 @@ The guides below include the current engineering references as well as historica
 - CLI output and exit-code source: docs/cli/output-and-exit-codes.md
 - Phase 0 Windows input feasibility plan: docs/experiments/phase-0-windows-input-feasibility.md
 - Phase 0 device probe runbook: docs/experiments/device-probe-runbook.md
-- Phase 0 redacted hardware result: docs/experiments/results/2026-07-16-study-pair-v13.md
+- Phase 0 redacted hardware result: docs/experiments/results/2026-07-16-pair-b-v13.md
 - Pre-auth admission and trusted-private listener decision: docs/adr/0033-hybrid-pre-auth-admission.md
 - Exact active-lease management revocation decision: docs/adr/0034-exact-active-lease-management-revocation.md
 - Product identity and mutual pairing decision: docs/adr/0035-product-identity-and-mutual-pairing.md
@@ -45,4 +45,4 @@ The guides below include the current engineering references as well as historica
 - Phase 0 foreground fallback decision: docs/adr/0028-bounded-foreground-thread-attach-fallback.md
 - Phase 0 focus restore fallback decision: docs/adr/0029-bounded-focus-restore-thread-attach-fallback.md
 - Phase 0 degraded focus release decision: docs/adr/0030-degraded-focus-restore-does-not-terminate-session.md
-- Phase 0 v19 focus restore hardware result: docs/experiments/results/2026-07-18-study-pair-v19.md
+- Phase 0 v19 focus restore hardware result: docs/experiments/results/2026-07-18-pair-b-v19.md
