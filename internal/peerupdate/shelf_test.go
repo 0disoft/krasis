@@ -128,3 +128,68 @@ func TestShelfDeclineExpiryAndTrust(t *testing.T) {
 		}
 	})
 }
+
+type interruptedShelfWriter struct {
+	http.ResponseWriter
+	duringWrite func()
+}
+
+func (w interruptedShelfWriter) Write(p []byte) (int, error) {
+	w.duringWrite()
+	n, _ := w.ResponseWriter.Write(p[:len(p)/2])
+	return n, context.Canceled
+}
+
+func TestShelfInterruptedDownloadRetainsOnlyCurrentOffer(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		sender := openFileAgentGeneration(t, t.TempDir(), ShelfGeneration)
+		peer := strings.Repeat("a", 64)
+		sender.observePeer(peer, PeerInfo{Generation: ShelfGeneration})
+		payload := []byte("selected item")
+		if !sender.QueueShelf(peer, "text", payload) {
+			t.Fatal("offer")
+		}
+		id := sender.info(peer).Shelf.ID
+		get := func(w http.ResponseWriter) {
+			// A reconnect can use a new handler while the old response is retiring.
+			h := sender.handler(peer, func() bool { return true })
+			req := httptest.NewRequest(http.MethodGet, shelfPath, nil)
+			req.Header.Set(shelfHeader, id)
+			h.ServeHTTP(w, req)
+		}
+		first := httptest.NewRecorder()
+		get(interruptedShelfWriter{first, func() {
+			duplicate := httptest.NewRecorder()
+			get(duplicate)
+			if duplicate.Code != http.StatusForbidden {
+				t.Fatal("concurrent duplicate")
+			}
+			if replace && !sender.QueueShelf(peer, "text", []byte("replacement")) {
+				t.Fatal("replace")
+			}
+		}})
+		if first.Body.Len() != len(payload)/2 {
+			t.Fatal("missing partial response")
+		}
+		offer := sender.info(peer).Shelf
+		if offer == nil || (offer.ID == id) == replace {
+			t.Fatal("pending offer lost or replaced incorrectly", offer)
+		}
+		retry := httptest.NewRecorder()
+		get(retry)
+		if replace {
+			if retry.Code != http.StatusForbidden || sender.info(peer).Shelf.ID != offer.ID {
+				t.Fatal("stale retry")
+			}
+			continue
+		}
+		if retry.Code != http.StatusOK || !bytes.Equal(retry.Body.Bytes(), payload) {
+			t.Fatal("retry failed")
+		}
+		replay := httptest.NewRecorder()
+		get(replay)
+		if replay.Code != http.StatusForbidden {
+			t.Fatal("completed item replayed")
+		}
+	}
+}

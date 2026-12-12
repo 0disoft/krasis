@@ -45,6 +45,7 @@ func (o ShelfOffer) check(data []byte) bool {
 }
 
 type shelfSend struct {
+	sending bool // Protected by Manager.mu across management connections.
 	ShelfPending
 	data  []byte
 	timer *time.Timer
@@ -170,6 +171,18 @@ func (m *Manager) receiveShelf(peer, id string, body io.Reader, size int64, auth
 	r.done <- data
 	return true
 }
+
+// Release the claim on every exit. An interrupted response may retry only
+// while the original offer is still current and within its original lifetime.
+func (m *Manager) finishShelfSend(s *shelfSend, sent bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s.sending = false
+	if sent {
+		m.clearShelfLocked(s)
+	}
+}
+
 func (m *Manager) shelfHTTP(w http.ResponseWriter, r *http.Request, peer string, authorized func() bool) {
 	id := r.Header.Get(shelfHeader)
 	if r.Method == http.MethodPost && r.Header.Get("Content-Type") == "application/octet-stream" && m.receiveShelf(peer, id, r.Body, r.ContentLength, authorized) {
@@ -179,13 +192,16 @@ func (m *Manager) shelfHTTP(w http.ResponseWriter, r *http.Request, peer string,
 	if r.Method == http.MethodGet && r.ContentLength == 0 {
 		m.mu.Lock()
 		s := m.shelf.send
-		if s != nil && s.Peer == peer && s.ID == id && time.Now().Before(s.until) && !m.closed {
-			m.clearShelfLocked(s)
+		if s != nil && !s.sending && s.Peer == peer && s.ID == id && time.Now().Before(s.until) && !m.closed {
+			s.sending = true
 			m.mu.Unlock()
+			sent := false
+			defer func() { m.finishShelfSend(s, sent) }()
 			if authorized() {
 				w.Header().Set("Content-Type", "application/octet-stream")
 				w.Header().Set("Content-Length", strconv.Itoa(s.Size))
-				_, _ = w.Write(s.data)
+				n, err := w.Write(s.data)
+				sent = err == nil && n == s.Size
 				return
 			}
 		} else {
@@ -203,10 +219,16 @@ func (m *Manager) exchangeShelf(ctx context.Context, client *http.Client, addres
 	if r != nil && r.Peer != peer {
 		r = nil
 	}
-	if s != nil && (s.Peer != peer || m.peers[peer].info.ShelfWant != s.ID || !time.Now().Before(s.until)) {
+	if r != nil || s == nil || s.sending || s.Peer != peer || m.peers[peer].info.ShelfWant != s.ID || !time.Now().Before(s.until) {
 		s = nil
+	} else {
+		s.sending = true
 	}
 	m.mu.Unlock()
+	sent := false
+	if s != nil {
+		defer func() { m.finishShelfSend(s, sent) }()
+	}
 	if r == nil && s == nil || !authorized() {
 		return
 	}
@@ -239,9 +261,7 @@ func (m *Manager) exchangeShelf(ctx context.Context, client *http.Client, addres
 		if resp.StatusCode == http.StatusOK && resp.Header.Get("Content-Type") == "application/octet-stream" {
 			m.receiveShelf(peer, id, resp.Body, resp.ContentLength, authorized)
 		}
-	} else if resp.StatusCode == http.StatusNoContent {
-		m.mu.Lock()
-		m.clearShelfLocked(s)
-		m.mu.Unlock()
+	} else {
+		sent = resp.StatusCode == http.StatusNoContent
 	}
 }
