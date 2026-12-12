@@ -164,7 +164,7 @@ func (m *Manager) startManagementListener(address string, template *tls.Config) 
 		}
 		return route.config.VerifyConnection(state)
 	}
-	listener, err := listenAuxiliaryLimit(address, cfg, maxAuxiliaryConnections*4)
+	listener, err := bindAuxiliary(address, cfg, maxAuxiliaryConnections*4, m.BindManagement)
 	if err != nil {
 		stop()
 		return nil, err

@@ -100,23 +100,30 @@ func (m *Manager) DiagnosticRequestHandled(peer, id string) bool {
 }
 
 func (m *Manager) diagnosticRequestHandledLocked(peer, id string) bool {
-	m.expireDiagnosticOfferLocked(time.Now())
+	m.diagnostic.expireOfferLocked(time.Now())
 	return validID(peer, 64) && validID(id, 32) && m.diagnostic.handled[peer] == id
 }
 
 // Caller owns diagnostic.mu. Retire the payload and its unsent request marker
 // together, regardless of which observation or queue operation detects expiry.
 // Confirmed receipts and markers for a different request must remain intact.
-func (m *Manager) expireDiagnosticOfferLocked(now time.Time) {
-	out := m.diagnostic.out
+func (d *diagnosticTransfer) snapshot(now time.Time) (string, string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.expireOfferLocked(now)
+	return d.state, d.received
+}
+
+func (d *diagnosticTransfer) expireOfferLocked(now time.Time) {
+	out := d.out
 	if out == nil || !now.After(out.expires) {
 		return
 	}
-	if out.requestID != "" && m.diagnostic.handled[out.peer] == out.requestID {
-		delete(m.diagnostic.handled, out.peer)
+	if out.requestID != "" && d.handled[out.peer] == out.requestID {
+		delete(d.handled, out.peer)
 	}
-	m.diagnostic.out = nil
-	m.diagnostic.state = "EXPIRED"
+	d.out = nil
+	d.state = "EXPIRED"
 }
 
 func (m *Manager) diagnosticRequestOffer(peer string) string {
@@ -148,7 +155,7 @@ func (m *Manager) QueueDiagnosticForRequest(peer, requestID string, data []byte)
 	if job := m.diagnostic.export; job != nil && job.peer == peer && job.id == requestID && job.ctx.Err() != nil {
 		return job.ctx.Err()
 	}
-	m.expireDiagnosticOfferLocked(time.Now())
+	m.diagnostic.expireOfferLocked(time.Now())
 	if m.diagnostic.handled[peer] == requestID {
 		return nil
 	}
@@ -173,7 +180,7 @@ func (m *Manager) QueueDiagnostic(peer string, data []byte) error {
 	}
 	m.diagnostic.mu.Lock()
 	defer m.diagnostic.mu.Unlock()
-	m.expireDiagnosticOfferLocked(time.Now())
+	m.diagnostic.expireOfferLocked(time.Now())
 	if m.diagnostic.out != nil && time.Now().Before(m.diagnostic.out.expires) {
 		return ErrBusy
 	}
@@ -184,7 +191,7 @@ func (m *Manager) QueueDiagnostic(peer string, data []byte) error {
 func (m *Manager) diagnosticOffer(peer string) *diagnosticOffer {
 	m.diagnostic.mu.Lock()
 	defer m.diagnostic.mu.Unlock()
-	m.expireDiagnosticOfferLocked(time.Now())
+	m.diagnostic.expireOfferLocked(time.Now())
 	if m.diagnostic.out == nil || m.diagnostic.out.peer != peer {
 		return nil
 	}

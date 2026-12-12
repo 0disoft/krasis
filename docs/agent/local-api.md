@@ -239,3 +239,17 @@ check `pairing_completed` in STATUS, the existing device key authentication will
 operations other than PIN mode still require both user confirmations. When registering a new device, trust
 is saved and connection settings are saved, and intermediate failures are reported as
 `pairing_commit_uncertain`. Both stores are not atomic.
+
+## Workspace status negotiation (g620)
+
+An authenticated GET to `/v1/status?workspaceInput=N` selects a projection.
+V1 reports workspace input. V2 adds capabilities, V3 placement, V4 overlap,
+V5 presence and V6 input-switch progress. The standard status JSON and all
+six response shapes are unchanged.
+
+For a recognized query the response header `X-Krasis-Workspace-Input`
+acknowledges the selected version even if optional metadata is unavailable.
+Zero indicates that the implementation lacks the requested projection.
+Clients only try the next lower version on zero or a legacy headerless
+success containing standard status alone. Authentication, transport, decode
+and schema errors stop negotiation. An ordinary status read needs no header.

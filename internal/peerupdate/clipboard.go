@@ -45,6 +45,7 @@ type ClipboardValue struct {
 	legacyFiles bool
 }
 type clipboardState struct {
+	changes      clipboardChanges
 	localEpoch   uint64
 	transfer     ClipboardTransfer
 	transferID   string

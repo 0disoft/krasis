@@ -23,8 +23,9 @@ func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	base, first, second := newFlowNode(t, ctx), newFlowNode(t, ctx), newFlowNode(t, ctx)
-	linkDeviceFilePeers(t, ctx, base, first, "base", "first", deviceFileTestAddress(t))
-	linkDeviceFilePeers(t, ctx, base, second, "base", "second", deviceFileTestAddress(t))
+	ports := newDeviceFilePorts()
+	ports.link(t, base, first, "base", "first", ports.reserve(t).Addr().String())
+	ports.link(t, base, second, "base", "second", ports.reserve(t).Addr().String())
 	left := deviceFileTestPeer(t, base, "first")
 	right := deviceFileTestPeer(t, base, "second")
 	o := base.operations

@@ -88,6 +88,18 @@ func NewListenSourceWithPolicy(
 	if err != nil {
 		return nil, err
 	}
+	return listenOn(listener, tlsConfig, networkPolicy, admissionConfig, anchors...)
+}
+
+// NewListenSourceOn takes ownership of a reserved socket, including on failure.
+func NewListenSourceOn(listener net.Listener, config *tls.Config, anchors ...*x509.Certificate) (*ListenSource, error) {
+	if listener == nil {
+		return nil, errors.New("listener required")
+	}
+	return listenOn(listener, config, ListenNetworkTrustedPrivate, DefaultPreAuthAdmissionConfig(), anchors...)
+}
+
+func listenOn(listener net.Listener, tlsConfig *tls.Config, networkPolicy ListenNetworkPolicy, admissionConfig PreAuthAdmissionConfig, anchors ...*x509.Certificate) (*ListenSource, error) {
 	source, err := newListenSourceWithPolicy(
 		listener,
 		tlsConfig,

@@ -4,7 +4,7 @@ import "testing"
 
 func TestRejectReadyCannotFailAnActiveOrForeignJob(t *testing.T) {
 	for _, state := range []string{"READY", "APPLYING", "STAGED", "UPDATED"} {
-		m := &Manager{status: Status{State: state, ID: "first", Peer: "peer"}}
+		m := &Manager{updateService: updateService{status: Status{State: state, ID: "first", Peer: "peer"}}}
 		if m.RejectReady("other", "peer") || m.RejectReady("first", "other") {
 			t.Fatal("foreign ready job rejected")
 		}
@@ -18,7 +18,7 @@ func TestRejectReadyCannotFailAnActiveOrForeignJob(t *testing.T) {
 }
 
 func TestClaimExpiryCannotReleaseAnotherJob(t *testing.T) {
-	m := &Manager{status: Status{State: "APPLYING", ID: "first", Peer: "peer"}}
+	m := &Manager{updateService: updateService{status: Status{State: "APPLYING", ID: "first", Peer: "peer"}}}
 	if m.ExpireClaim("other", "peer") || m.ExpireClaim("first", "other") {
 		t.Fatal("foreign timeout released the claim")
 	}

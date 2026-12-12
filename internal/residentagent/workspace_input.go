@@ -82,35 +82,39 @@ func (o *Operations) peerInputState(peer string) string {
 }
 
 func (o *Operations) WorkspaceStatus(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, 1)
+	return o.WorkspaceStatusFor(ctx, 1)
 }
 
 func (o *Operations) WorkspaceStatusV2(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, 2)
+	return o.WorkspaceStatusFor(ctx, 2)
 }
 
 func (o *Operations) WorkspaceStatusV3(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, 3)
+	return o.WorkspaceStatusFor(ctx, 3)
 }
 
 func (o *Operations) WorkspaceStatusV4(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, 4)
+	return o.WorkspaceStatusFor(ctx, 4)
 }
 
 func (o *Operations) WorkspaceStatusV5(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, 5)
+	return o.WorkspaceStatusFor(ctx, 5)
 }
 
 func (o *Operations) WorkspaceStatusV6(ctx context.Context) (localapi.Status, error) {
-	return o.workspaceStatus(ctx, 6)
+	return o.WorkspaceStatusFor(ctx, 6)
 }
 
-func (o *Operations) workspaceStatus(ctx context.Context, version int) (localapi.Status, error) {
+func (o *Operations) WorkspaceStatusFor(ctx context.Context, version int) (localapi.Status, error) {
+	projection, ok := localapi.WorkspaceProjectionFor(version)
+	if !ok {
+		return localapi.Status{}, localapi.ErrProtocol
+	}
 	trust, err := o.Trust(ctx)
 	o.mu.Lock()
 	status, input, sessionPeer := o.statusLocked(), o.workspaceInput, o.sessionFingerprint
 	var progress inputSwitchProgress
-	if version >= 6 && o.switchProgress != nil {
+	if projection.InputSwitch && o.switchProgress != nil {
 		progress = *o.switchProgress
 	}
 	o.mu.Unlock()
@@ -143,20 +147,20 @@ func (o *Operations) workspaceStatus(ctx context.Context, version int) (localapi
 			observed = o.updates.InspectWorkspace(peer.Fingerprint, now)
 		}
 		v := localapi.WorkspacePeerInput{State: observed.State, Platform: observed.Platform}
-		if version >= 5 {
+		if projection.Presence {
 			v.InputConnected = status.State == "CONNECTED" && sessionPeer == peer.Fingerprint
 			v.Online = observed.Online
 			if !observed.LastSeen.IsZero() {
 				v.LastSeenMillis = observed.LastSeen.UnixMilli()
 			}
 		}
-		if cap := observed.Capabilities; version >= 2 && cap != (peerupdate.PeerCapabilities{}) {
+		if cap := observed.Capabilities; projection.Features && cap != (peerupdate.PeerCapabilities{}) {
 			v.Features = &localapi.WorkspacePeerFeatures{Layout: cap.Layout, VerticalLayout: cap.VerticalLayout, ImageClipboard: cap.ImageClipboard,
 				DeviceFiles: cap.DeviceFiles, ReleaseUpdates: cap.ReleaseUpdates, ClipboardReady: observed.ClipboardReady, PeerUpdateAllowed: observed.PeerUpdateAllowed}
-			if version >= 3 {
+			if projection.Placement {
 				v.Features.Placement = cap.Placement
 			}
-			if version >= 4 {
+			if projection.Overlap {
 				v.Features.OverlapAvailable, v.Features.EdgeProfile = cap.OverlapAvailable, cap.EdgeProfile
 			}
 		}

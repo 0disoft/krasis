@@ -34,14 +34,16 @@ func TestInputSwitchReleasesOldSessionAndKeepsItsFileTransfer(t *testing.T) {
 		defer manager.Close()
 	}
 
-	linkDeviceFilePeers(t, ctx, local, room, "local", "room", deviceFileTestAddress(t))
-	linkDeviceFilePeers(t, ctx, local, living, "local", "living", deviceFileTestAddress(t))
+	ports := newDeviceFilePorts(local)
+	ports.link(t, local, room, "local", "room", ports.reserve(t).Addr().String())
+	ports.link(t, local, living, "local", "living", ports.reserve(t).Addr().String())
 	roomID := deviceFileTestPeer(t, local, "room")
 	livingID := deviceFileTestPeer(t, local, "living")
 	localID := deviceFileTestPeer(t, room, "local")
 	if _, err := local.pairing.trust.SetConnectionEdge("living", livingID, "LEFT"); err != nil {
 		t.Fatal(err)
 	}
+	ports.start(t, ctx)
 	local.operations.localAppData = t.TempDir()
 	local.operations.switchPreflight = func(alias, fingerprint string) error {
 		_, err := prepareProductConnectionMode(local.pairing.identities, local.pairing.trust, alias, true, fingerprint)
@@ -155,8 +157,22 @@ func TestInputSwitchReleasesOldSessionAndKeepsItsFileTransfer(t *testing.T) {
 		t.Fatal(got)
 	}
 	// The target's saved placement is read again after the old runner exits.
-	if _, err := local.pairing.trust.SetConnectionEdge("living", livingID, "RIGHT"); err != nil {
-		t.Fatal(err)
+	// The authenticated workers briefly hold a shared lock. Only retry a
+	// rejected lock acquisition, never a completed write or a switch.
+	deadline := time.Now().Add(time.Second)
+	for {
+		_, err := local.pairing.trust.SetConnectionEdge("living", livingID, "RIGHT")
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, truststore.ErrStoreBusy) || time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 	close(allowCleanup)
 	unblocked = true

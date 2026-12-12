@@ -14,21 +14,27 @@ type clipboardChanges struct {
 }
 
 func (m *Manager) ClipboardChanges() (uint64, <-chan struct{}) {
-	m.clipChanges.mu.Lock()
-	defer m.clipChanges.mu.Unlock()
-	if m.clipChanges.wake == nil {
-		m.clipChanges.wake = make(chan struct{})
-	}
-	return m.clipChanges.revision, m.clipChanges.wake
+	return m.clipboard.changes.snapshot()
 }
-func (m *Manager) clipboardChanged() {
-	m.clipChanges.mu.Lock()
-	defer m.clipChanges.mu.Unlock()
-	m.clipChanges.revision++
-	if m.clipChanges.wake != nil {
-		close(m.clipChanges.wake)
+
+func (c *clipboardChanges) snapshot() (uint64, <-chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.wake == nil {
+		c.wake = make(chan struct{})
 	}
-	m.clipChanges.wake = make(chan struct{})
+	return c.revision, c.wake
+}
+func (m *Manager) clipboardChanged() { m.clipboard.changes.notify() }
+
+func (c *clipboardChanges) notify() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.revision++
+	if c.wake != nil {
+		close(c.wake)
+	}
+	c.wake = make(chan struct{})
 }
 func (m *Manager) WaitClipboardChange(ctx context.Context, after uint64) uint64 {
 	revision, wake := m.ClipboardChanges()

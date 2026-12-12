@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -81,11 +82,14 @@ func TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen(t *testing.T) {
 		t.Cleanup(func() { _ = m.Close() })
 	}
 
-	roomAddress, livingAddress := deviceFileTestAddress(t), deviceFileTestAddress(t)
-	linkDeviceFilePeers(t, ctx, left, right, "left", "right", roomAddress)
-	linkDeviceFilePeers(t, ctx, living, left, "living", "left", livingAddress)
+	ports := newDeviceFilePorts(left, living)
+	room, livingPorts := ports.reserve(t), ports.reserve(t)
+	roomAddress, livingAddress := room.Addr().String(), livingPorts.Addr().String()
+	ports.link(t, left, right, "left", "right", roomAddress)
+	ports.link(t, living, left, "living", "left", livingAddress)
 	// Both incoming peers use the same address on the living-room node.
-	linkDeviceFilePeers(t, ctx, living, right, "living", "right", livingAddress)
+	ports.link(t, living, right, "living", "right", livingAddress)
+	ports.start(t, ctx)
 
 	leftRoom, err := prepareProductConnection(left.pairing.identities, left.pairing.trust, "right")
 	if err != nil {
@@ -95,7 +99,7 @@ func TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roomListener, err := agent.NewListenSource(roomAddress, leftRoom.tls, leftRoom.anchor)
+	roomListener, err := agent.NewListenSourceOn(room, leftRoom.tls, leftRoom.anchor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +245,7 @@ func TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen(t *testing.T) {
 	}
 }
 
-func linkDeviceFilePeers(t *testing.T, ctx context.Context, listener, connector flowNode, listenAlias, connectAlias, address string) {
+func (p *deviceFilePorts) link(t *testing.T, listener, connector flowNode, listenAlias, connectAlias, address string) {
 	t.Helper()
 	now := time.Now()
 	for _, pair := range []struct {
@@ -267,19 +271,75 @@ func linkDeviceFilePeers(t *testing.T, ctx context.Context, listener, connector 
 			t.Fatal(err)
 		}
 	}
-	for _, item := range []struct {
-		node  flowNode
-		alias string
-	}{{listener, connectAlias}, {connector, listenAlias}} {
+	if listener.operations.updates == nil && connector.operations.updates == nil {
+		return
+	} // Pairing-only preview.
+	p.routes = append(p.routes, deviceFileRoute{listener, connectAlias}, deviceFileRoute{connector, listenAlias})
+}
+
+type deviceFileRoute struct {
+	node  flowNode
+	alias string
+}
+
+// Finish all trust writes before any authenticated worker starts reading.
+// Start all routes before waiting so each one shares the same test deadline.
+func (p *deviceFilePorts) start(t *testing.T, ctx context.Context) {
+	t.Helper()
+	for _, item := range p.routes {
 		profile, err := prepareProductConnection(item.node.pairing.identities, item.node.pairing.trust, item.alias)
 		if err != nil {
 			t.Fatal(err)
 		}
 		item.node.operations.runUpdates(ctx, item.alias, profile, item.node.pairing.trust)
 	}
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for _, item := range p.routes {
+		peer := deviceFileTestPeer(t, item.node, item.alias)
+		for {
+			manager := item.node.operations.updates
+			v := manager.InspectWorkspace(peer, time.Now())
+			if v.Online && v.Capabilities.DeviceFiles {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				info := manager.InspectPeer(peer, time.Now())
+				t.Fatalf("management route to %s: %v; phase=%s generation=%d last=%v features=%+v", item.alias, ctx.Err(), info.State, info.Generation, v.LastSeen, v.Capabilities)
+			case <-tick.C:
+			}
+		}
+	}
 }
 
-func deviceFileTestAddress(t *testing.T) string {
+// Keep both sockets bound until ownership passes to the real listeners.
+// A shared management address is consumed once, regardless of peer count.
+type deviceFilePorts struct {
+	routes  []deviceFileRoute
+	mu      sync.Mutex
+	pending map[string]net.Listener
+}
+
+func newDeviceFilePorts(nodes ...flowNode) *deviceFilePorts {
+	p := &deviceFilePorts{pending: make(map[string]net.Listener)}
+	for _, node := range nodes {
+		node.operations.updates.BindManagement = p.take
+	}
+	return p
+}
+
+func (p *deviceFilePorts) take(address string) (net.Listener, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if l := p.pending[address]; l != nil {
+		delete(p.pending, address)
+		return l, nil
+	}
+	return nil, fmt.Errorf("no reserved management socket for %s", address)
+}
+
+func (p *deviceFilePorts) reserve(t *testing.T) net.Listener {
 	t.Helper()
 	for range 12 {
 		input, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -288,17 +348,24 @@ func deviceFileTestAddress(t *testing.T) string {
 		}
 		port := input.Addr().(*net.TCPAddr).Port
 		if port < 65535 {
-			aux, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port+1)))
-			if err == nil {
-				aux.Close()
-				input.Close()
-				return input.Addr().String()
+			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port+1))
+			if aux, err := net.Listen("tcp4", address); err == nil {
+				p.mu.Lock()
+				p.pending[address] = aux
+				p.mu.Unlock()
+				t.Cleanup(func() {
+					input.Close()
+					if unused, err := p.take(address); err == nil {
+						unused.Close()
+					}
+				})
+				return input
 			}
 		}
 		input.Close()
 	}
 	t.Fatal("could not reserve adjacent test ports")
-	return ""
+	return nil
 }
 
 func deviceFileTestClient(t *testing.T, node flowNode) *localapi.Client {

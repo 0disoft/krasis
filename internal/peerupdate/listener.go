@@ -15,11 +15,18 @@ func listenAuxiliary(address string, config *tls.Config) (net.Listener, error) {
 }
 
 func listenAuxiliaryLimit(address string, config *tls.Config, limit int) (net.Listener, error) {
+	return bindAuxiliary(address, config, limit, nil)
+}
+
+func bindAuxiliary(address string, config *tls.Config, limit int, bind func(string) (net.Listener, error)) (net.Listener, error) {
 	// Preserve tls.Listen's fail-closed configuration check before binding.
 	if config == nil || len(config.Certificates) == 0 && config.GetCertificate == nil && config.GetConfigForClient == nil {
 		return nil, errors.New("TLS server certificate is required")
 	}
-	raw, err := net.Listen("tcp4", address)
+	if bind == nil {
+		bind = func(addr string) (net.Listener, error) { return net.Listen("tcp4", addr) }
+	}
+	raw, err := bind(address)
 	if err != nil {
 		return nil, err
 	}

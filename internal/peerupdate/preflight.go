@@ -146,9 +146,20 @@ func (m *Manager) observePeerExchange(peer string, info PeerInfo, checked time.T
 	if m.peers == nil {
 		m.peers = map[string]peerObservation{}
 	}
-	old := m.peers[peer]
+	previous := m.peers.record(peer, info, checked, request, time.Now())
+	if previous.Clipboard != info.Clipboard || previous.ClipboardID != info.ClipboardID || previous.ClipboardFormat != info.ClipboardFormat || previous.ClipboardSize != info.ClipboardSize {
+		m.clipboardChanged()
+	}
+	if reason := m.updateService.observePeerLocked(peer, info); reason != "" {
+		m.retireOfferLocked(reason)
+	}
+}
+
+// record returns the prior observation for cross-service change detection.
+func (directory peerDirectory) record(peer string, info PeerInfo, checked time.Time, request bool, now time.Time) PeerInfo {
+	old := directory[peer]
 	previous := old.info
-	now := time.Now()
+
 	idleAt := old.idleAt
 	// The connector requires a prompt answer to its own request. The listener
 	// requires the challenge it sent in the previous response. Clipboard and
@@ -186,36 +197,36 @@ func (m *Manager) observePeerExchange(peer string, info PeerInfo, checked time.T
 		old.inputWaitingSince = time.Time{}
 	}
 	old.info, old.at, old.idleAt = info, now, idleAt
-	m.peers[peer] = old
-	if previous.Clipboard != info.Clipboard || previous.ClipboardID != info.ClipboardID || previous.ClipboardFormat != info.ClipboardFormat || previous.ClipboardSize != info.ClipboardSize {
-		m.clipboardChanged()
+	directory[peer] = old
+	return previous
+}
+
+// Archive cleanup stays with the manager that owns the open root and readers.
+func (u *updateService) observePeerLocked(peer string, info PeerInfo) string {
+	if u.status.Peer != peer {
+		return ""
 	}
-	if m.status.Peer != peer {
-		return
-	}
-	m.status.PeerGeneration = info.Generation
-	m.status.PeerRevision = info.Revision
-	if m.status.State == "DELIVERED" || m.status.State == "TRANSFER_UNKNOWN" || m.status.State == "RESTART_UNCONFIRMED" {
-		if info.UpdateState == "APPLY_FAILED" && info.UpdateID == m.status.ID && info.UpdateID != "" {
-			m.status.State = "PEER_APPLY_FAILED"
-		} else if m.status.Revision != "" && info.Revision == m.status.Revision && info.Generation == m.status.Generation {
-			m.status.State = "UPDATED"
+	u.status.PeerGeneration = info.Generation
+	u.status.PeerRevision = info.Revision
+	if u.status.State == "DELIVERED" || u.status.State == "TRANSFER_UNKNOWN" || u.status.State == "RESTART_UNCONFIRMED" {
+		if info.UpdateState == "APPLY_FAILED" && info.UpdateID == u.status.ID && info.UpdateID != "" {
+			u.status.State = "PEER_APPLY_FAILED"
+		} else if u.status.Revision != "" && info.Revision == u.status.Revision && info.Generation == u.status.Generation {
+			u.status.State = "UPDATED"
 		}
 	}
-	if m.out == nil || m.out.peer != peer {
-		return
+	if u.out == nil || u.out.peer != peer {
+		return ""
 	}
 	var reason string
 	if info.Generation < MinPeerUpdateGeneration {
 		reason = "PEER_UNSUPPORTED"
 	} else if !info.Allowed {
 		reason = "PEER_NOT_ALLOWED"
-	} else if err := compareVersion(info.Generation, info.Revision, m.status.Generation, m.status.Revision); err != nil {
+	} else if err := compareVersion(info.Generation, info.Revision, u.status.Generation, u.status.Revision); err != nil {
 		reason = FailureCode(err)
 	}
-	if reason != "" {
-		m.retireOfferLocked(reason)
-	}
+	return reason
 }
 func (m *Manager) failOffer(peer, reason string) {
 	m.mu.Lock()

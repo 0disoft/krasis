@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -60,7 +61,10 @@ type stagedBundle interface {
 	Close() error
 }
 type Manager struct {
-	clipChanges          clipboardChanges
+	// BindManagement optionally supplies a pre-bound TCP socket. Configure before
+	// Start. The manager always applies admission limits and mutual TLS itself.
+	BindManagement func(string) (net.Listener, error)
+	updateService
 	keyboard             keyboardObservation
 	appOpen              appOpenState
 	peerConnect          peerConnectState
@@ -82,8 +86,7 @@ type Manager struct {
 	ReceiveDiagnostic    func(string, []byte) (string, error)
 	ReceiveCollection    func(string, string, []byte) (string, error)
 	ExportDiagnostic     func(string, string) error
-	peers                map[string]peerObservation
-	deliveredUntil       time.Time
+	peers                peerDirectory
 	workers              sync.WaitGroup
 	closed               bool
 	closeDone            chan struct{}
@@ -96,13 +99,6 @@ type Manager struct {
 	path                 string
 	generation           int
 	revision             string
-	allowed              map[string]bool
-	status               Status
-	stagedUntil          time.Time
-	out                  *offer
-	receiving            bool
-	packing              bool
-	validate             func(io.ReaderAt, int64) (stagedBundle, error)
 
 	ExportDiagnosticContext func(context.Context, string, string) error
 
@@ -129,7 +125,7 @@ func Open(productRoot string, generation int) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{root: root, path: path, generation: generation, allowed: map[string]bool{}, status: Status{State: "IDLE"}}
+	m := &Manager{root: root, path: path, generation: generation, updateService: newUpdateService()}
 	m.validate = func(source io.ReaderAt, size int64) (stagedBundle, error) {
 		return updatebundle.ReadStaged(source, size, m.root, randomID())
 	}
@@ -138,82 +134,15 @@ func Open(productRoot string, generation int) (*Manager, error) {
 		root.Close()
 		return nil, err
 	}
-	if f, e := root.Open("clipboard-peer.txt"); e == nil {
-		data, e := io.ReadAll(io.LimitReader(f, 65))
-		f.Close()
-		if e != nil || (len(data) > 0 && !validID(string(data), 64)) {
-			root.Close()
-			return nil, ErrDenied
-		}
-		m.clipboard.peer = string(data)
-	} else if !errors.Is(e, os.ErrNotExist) {
-		root.Close()
-		return nil, e
-	}
-	if generation >= 69 && m.clipboard.peer != "" {
-		f, e := root.Open("clipboard-media-peer.txt")
-		if e == nil {
-			data, readErr := io.ReadAll(io.LimitReader(f, 65))
-			_ = f.Close()
-			if readErr != nil || len(data) > 64 || string(data) != m.clipboard.peer {
-				m.clipboard.peer = "" // Old text-only consent cannot grant image sharing.
-			} else {
-				m.clipboard.imageAllowed = true
-			}
-		} else if errors.Is(e, os.ErrNotExist) {
-			m.clipboard.peer = ""
-		} else {
-			root.Close()
-			return nil, e
-		}
-	}
-	if generation >= 70 && m.clipboard.peer != "" {
-		f, e := root.Open("clipboard-files-peer.txt")
-		if e == nil {
-			data, readErr := io.ReadAll(io.LimitReader(f, 65))
-			_ = f.Close()
-			if readErr != nil || len(data) > 64 || string(data) != m.clipboard.peer {
-				m.clipboard.peer = "" // Earlier consent did not include files.
-			} else {
-				m.clipboard.filesAllowed = true
-			}
-		} else if errors.Is(e, os.ErrNotExist) {
-			m.clipboard.peer = ""
-		} else {
-			root.Close()
-			return nil, e
-		}
-	}
-	f, err := root.Open("permissions.json")
-	if err == nil {
-		defer f.Close()
-		data, readErr := io.ReadAll(io.LimitReader(f, 8193))
-		if readErr != nil || len(data) > 8192 || json.Unmarshal(data, &m.allowed) != nil {
-			root.Close()
-			return nil, ErrDenied
-		}
-		for fp := range m.allowed {
-			if !validID(fp, 64) {
-				root.Close()
-				return nil, ErrDenied
-			}
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := m.clipboard.loadConsent(root, generation); err != nil {
 		root.Close()
 		return nil, err
 	}
-	if generation >= receivedHistoryGeneration {
-		m.files.history.open(path)
+	if err := m.updateService.loadPermissions(root); err != nil {
+		root.Close()
+		return nil, err
 	}
-	if generation >= FileResumeGeneration {
-		m.files.restoreResumable()
-	}
-	if generation >= FileQueueGeneration {
-		m.files.restoreFileQueue()
-		if m.generation >= FileBatchGeneration {
-			m.files.restoreFileBatches()
-		}
-	}
+	m.files.restore(path, generation)
 	return m, nil
 }
 
@@ -314,17 +243,8 @@ func (m *Manager) Status() Status {
 	s := m.status
 	s.ClipboardPeer = m.ClipboardPeer()
 	s.ClipboardTransfer = m.ClipboardTransferStatus()
-	m.diagnostic.mu.Lock()
-	m.expireDiagnosticOfferLocked(time.Now())
-	s.Diagnostic = m.diagnostic.state
-	s.ReceivedDiagnostic = m.diagnostic.received
-	m.diagnostic.mu.Unlock()
-	s.Allowed = []string{}
-	for fp, allow := range m.allowed {
-		if allow {
-			s.Allowed = append(s.Allowed, fp)
-		}
-	}
+	s.Diagnostic, s.ReceivedDiagnostic = m.diagnostic.snapshot(time.Now())
+	m.updateService.projectPermissions(&s)
 	return s
 }
 func (m *Manager) Permit(peer string, allowed bool) error {

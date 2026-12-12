@@ -32,7 +32,7 @@ func TestInputObservationIsPeerScopedAndExpires(t *testing.T) {
 func TestPeerInspectionIsFreshScopedAndReadOnly(t *testing.T) {
 	peer, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	now := time.Now()
-	m := &Manager{peers: map[string]peerObservation{peer: {info: PeerInfo{Protocol: 2, Generation: 32, Revision: strings.Repeat("c", 40), Allowed: true}, at: now}}, status: Status{State: "READY", Peer: other}}
+	m := &Manager{peers: map[string]peerObservation{peer: {info: PeerInfo{Protocol: 2, Generation: 32, Revision: strings.Repeat("c", 40), Allowed: true}, at: now}}, updateService: updateService{status: Status{State: "READY", Peer: other}}}
 	for _, tc := range []struct {
 		offset time.Duration
 		state  string

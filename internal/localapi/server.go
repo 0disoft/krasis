@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -263,8 +264,14 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			return
 		}
 		status := handler.operations.Status
-		if read := workspaceStatusReader(handler.operations, workspaceStatusVersion(request.URL.RawQuery)); read != nil {
-			status = read
+		version := workspaceStatusVersion(request.URL.RawQuery)
+		if version != 0 {
+			if read := workspaceStatusReader(handler.operations, version); read != nil {
+				status = read
+			} else {
+				version = 0
+			}
+			response.Header().Set(workspaceStatusHeader, strconv.Itoa(version))
 		}
 		value, err := status(request.Context())
 		if err != nil {

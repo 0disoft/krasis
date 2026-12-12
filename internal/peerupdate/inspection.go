@@ -102,7 +102,11 @@ func (m *Manager) InspectInput(peer string, now time.Time) (state, platform stri
 func (m *Manager) InspectWorkspace(peer string, now time.Time) (v WorkspaceInspection) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	observation, ok := m.peers[peer]
+	return m.peers.workspace(peer, now)
+}
+
+func (directory peerDirectory) workspace(peer string, now time.Time) (v WorkspaceInspection) {
+	observation, ok := directory[peer]
 	age := now.Sub(observation.at)
 	if !ok || observation.at.IsZero() || age < 0 {
 		return v
@@ -137,7 +141,11 @@ func (m *Manager) InspectWorkspace(peer string, now time.Time) (v WorkspaceInspe
 func (m *Manager) PeerMaintenanceIdle(peer string, now time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	v, ok := m.peers[peer]
+	return m.peers.maintenanceIdle(peer, now)
+}
+
+func (directory peerDirectory) maintenanceIdle(peer string, now time.Time) bool {
+	v, ok := directory[peer]
 	age := now.Sub(v.idleAt)
 	return ok && !v.idleAt.IsZero() && v.info.MaintenanceIdle && age >= 0 && age < 4*time.Second
 }
@@ -154,10 +162,14 @@ type PeerInspection struct {
 }
 
 func (m *Manager) InspectPeer(peer string, now time.Time) PeerInspection {
-	v := PeerInspection{Peer: peer, State: "UNKNOWN"}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	observation, ok := m.peers[peer]
+	return m.peers.inspect(peer, now)
+}
+
+func (directory peerDirectory) inspect(peer string, now time.Time) PeerInspection {
+	v := PeerInspection{Peer: peer, State: "UNKNOWN"}
+	observation, ok := directory[peer]
 	if !ok || observation.at.IsZero() {
 		return v
 	}
@@ -179,3 +191,5 @@ func (m *Manager) InspectPeer(peer string, now time.Time) PeerInspection {
 	}
 	return v
 }
+
+type peerDirectory map[string]peerObservation

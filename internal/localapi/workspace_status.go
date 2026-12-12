@@ -8,8 +8,33 @@ import (
 
 const (
 	workspaceStatusQueryPrefix = "workspaceInput="
-	workspaceStatusLatest      = 6
+	workspaceStatusHeader      = "X-Krasis-Workspace-Input"
 )
+
+// WorkspaceProjection describes the fields allowed on an opt-in status reply.
+// Zero is reserved for standard status, including unrecognized queries.
+type WorkspaceProjection struct {
+	Features, Placement, Overlap, Presence, InputSwitch bool
+}
+
+var workspaceProjections = [...]WorkspaceProjection{
+	0: {},
+	1: {},
+	2: {Features: true},
+	3: {Features: true, Placement: true},
+	4: {Features: true, Placement: true, Overlap: true},
+	5: {Features: true, Placement: true, Overlap: true, Presence: true},
+	6: {Features: true, Placement: true, Overlap: true, Presence: true, InputSwitch: true},
+}
+
+const workspaceStatusLatest = len(workspaceProjections) - 1
+
+func WorkspaceProjectionFor(version int) (WorkspaceProjection, bool) {
+	if version < 1 || version > workspaceStatusLatest {
+		return WorkspaceProjection{}, false
+	}
+	return workspaceProjections[version], true
+}
 
 func workspaceStatusVersion(query string) int {
 	raw, ok := strings.CutPrefix(query, workspaceStatusQueryPrefix)
@@ -21,6 +46,15 @@ func workspaceStatusVersion(query string) int {
 }
 
 func workspaceStatusReader(source any, version int) func(context.Context) (Status, error) {
+	if _, ok := WorkspaceProjectionFor(version); !ok {
+		return nil
+	}
+	if reader, ok := source.(interface {
+		WorkspaceStatusFor(context.Context, int) (Status, error)
+	}); ok {
+		return func(ctx context.Context) (Status, error) { return reader.WorkspaceStatusFor(ctx, version) }
+	}
+	// Compatibility for implementations that expose only individual versions.
 	switch version {
 	case 1:
 		if status, ok := source.(interface {
@@ -75,13 +109,26 @@ func ReadWorkspaceStatus(ctx context.Context, client interface {
 	return client.Status(ctx)
 }
 
-// Existing agents can answer an unrecognized opt-in query with standard
-// status. Fall back only after such a successful response.
-func (client *Client) readWorkspaceStatus(ctx context.Context, version int) (Status, error) {
+// WorkspaceStatusFor keeps the versioned entry points as compatibility shims.
+// Legacy agents signal unsupported queries with a successful standard status.
+// Acknowledged projections can legitimately lack optional metadata.
+func (client *Client) WorkspaceStatusFor(ctx context.Context, version int) (Status, error) {
+	if _, ok := WorkspaceProjectionFor(version); !ok {
+		return Status{}, ErrProtocol
+	}
 	for {
-		value, err := client.readStatus(ctx, "/v1/status?"+workspaceStatusQueryPrefix+strconv.Itoa(version))
-		if err != nil || value.WorkspaceInput != nil || value.InputSwitch != nil || version == 1 {
+		var value Status
+		var ack string
+		requested := strconv.Itoa(version)
+		err := client.requestWithAck(ctx, "GET", "/v1/status?"+workspaceStatusQueryPrefix+requested, nil, &value, nil, maxResponseBytes, &ack)
+		if err != nil {
 			return value, err
+		}
+		if value.SchemaVersion != StatusSchemaVersion || (ack != "" && ack != "0" && ack != requested) {
+			return Status{}, ErrProtocol
+		}
+		if ack == requested || value.WorkspaceInput != nil || value.InputSwitch != nil || version == 1 {
+			return value, nil
 		}
 		version--
 	}

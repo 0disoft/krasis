@@ -43,32 +43,32 @@ func (client *Client) Status(ctx context.Context) (Status, error) {
 }
 
 func (client *Client) WorkspaceStatus(ctx context.Context) (Status, error) {
-	return client.readWorkspaceStatus(ctx, 1)
+	return client.WorkspaceStatusFor(ctx, 1)
 }
 
 func (client *Client) WorkspaceStatusV2(ctx context.Context) (Status, error) {
-	return client.readWorkspaceStatus(ctx, 2)
+	return client.WorkspaceStatusFor(ctx, 2)
 }
 
 // WorkspaceStatusV3 opts into live placement hints. Older agents keep their
 // strict v2 response shape; an actual request failure is never downgraded.
 func (client *Client) WorkspaceStatusV3(ctx context.Context) (Status, error) {
-	return client.readWorkspaceStatus(ctx, 3)
+	return client.WorkspaceStatusFor(ctx, 3)
 }
 
 // WorkspaceStatusV4 independently opts into partial-edge hints.
 func (client *Client) WorkspaceStatusV4(ctx context.Context) (Status, error) {
-	return client.readWorkspaceStatus(ctx, 4)
+	return client.WorkspaceStatusFor(ctx, 4)
 }
 
 // WorkspaceStatusV5 opts into last-seen and input connection metadata.
 func (client *Client) WorkspaceStatusV5(ctx context.Context) (Status, error) {
-	return client.readWorkspaceStatus(ctx, 5)
+	return client.WorkspaceStatusFor(ctx, 5)
 }
 
 // WorkspaceStatusV6 opts into the current input switch and its outcome.
 func (client *Client) WorkspaceStatusV6(ctx context.Context) (Status, error) {
-	return client.readWorkspaceStatus(ctx, 6)
+	return client.WorkspaceStatusFor(ctx, 6)
 }
 
 func (client *Client) readStatus(ctx context.Context, path string) (Status, error) {
@@ -186,6 +186,10 @@ func (client *Client) requestHeaders(ctx context.Context, method, path string, b
 }
 
 func (client *Client) requestHeadersLimit(ctx context.Context, method, path string, body, target any, headers map[string]string, responseLimit int64) error {
+	return client.requestWithAck(ctx, method, path, body, target, headers, responseLimit, nil)
+}
+
+func (client *Client) requestWithAck(ctx context.Context, method, path string, body, target any, headers map[string]string, responseLimit int64, ack *string) error {
 	if client == nil || client.http == nil || client.credentials.Token == "" {
 		return ErrUnavailable
 	}
@@ -217,6 +221,9 @@ func (client *Client) requestHeadersLimit(ctx context.Context, method, path stri
 	}
 	if err := responseStatus(response.StatusCode); err != nil {
 		return err
+	}
+	if ack != nil {
+		*ack = response.Header.Get(workspaceStatusHeader)
 	}
 	return decodeResponse(response.Body, target, responseLimit)
 }

@@ -25,7 +25,9 @@ func TestInputSwitchProjectsAuthenticatedPeerApprovalAndIgnoresPreviousExpiry(t 
 		manager.PeerInputState = node.operations.peerInputState
 		defer manager.Close()
 	}
-	linkDeviceFilePeers(t, ctx, base, peer, "base", "peer", deviceFileTestAddress(t))
+	ports := newDeviceFilePorts(base)
+	ports.link(t, base, peer, "base", "peer", ports.reserve(t).Addr().String())
+	ports.start(t, ctx)
 	peerID, baseID := deviceFileTestPeer(t, base, "peer"), deviceFileTestPeer(t, peer, "base")
 	allowExpiry := make(chan struct{})
 	base.operations.runner = func(ctx context.Context, alias string, observer agent.SupervisorObserver) error {
