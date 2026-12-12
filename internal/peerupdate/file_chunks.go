@@ -269,6 +269,38 @@ func (m *Manager) scheduleResumeChunks(ctx context.Context, client *http.Client,
 	}
 }
 
+// The transport can keep reading after Client.Do returns. It owns the
+// buffer until Body.Close, which may run concurrently with Read.
+type uploadChunkBody struct {
+	mu     sync.Mutex
+	buffer *[fileChunkSize]byte
+	offset int
+}
+
+func (b *uploadChunkBody) Read(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.buffer == nil {
+		return 0, io.ErrClosedPipe
+	}
+	if b.offset == len(b.buffer) {
+		return 0, io.EOF
+	}
+	n := copy(p, b.buffer[b.offset:])
+	b.offset += n
+	return n, nil
+}
+
+func (b *uploadChunkBody) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.buffer != nil {
+		releaseFullFileChunk(b.buffer)
+		b.buffer = nil
+	}
+	return nil
+}
+
 func (m *Manager) exchangeChunk(ctx context.Context, client *http.Client, origin string, c fileChunk, receive, fast bool, authorized func() bool) {
 	if fast && !m.canAccelerateFiles(c.job.Peer) {
 		return
@@ -280,19 +312,34 @@ func (m *Manager) exchangeChunk(ctx context.Context, client *http.Client, origin
 	defer cancel()
 	method := http.MethodGet
 	var body io.Reader
+	var pooled *uploadChunkBody
 	var digest string
 	if !receive {
 		method = http.MethodPost
-		// The transport may still read the request body after Do returns.
-		data, err := c.read(ctx, authorized)
-		if err != nil {
-			return
+		if c.size == fileChunkSize {
+			pooled = &uploadChunkBody{buffer: fullFileChunks.Get().(*[fileChunkSize]byte)}
+			if err := c.readInto(ctx, pooled.buffer[:], authorized); err != nil {
+				pooled.Close()
+				return
+			}
+			body, digest = pooled, chunkSHA(pooled.buffer[:])
+		} else {
+			data, err := c.read(ctx, authorized)
+			if err != nil {
+				return
+			}
+			body, digest = bytes.NewReader(data), chunkSHA(data)
 		}
-		body, digest = bytes.NewReader(data), chunkSHA(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, origin+fileResumeDataPath, body)
 	if err != nil || !authorized() {
+		if pooled != nil {
+			pooled.Close()
+		}
 		return
+	}
+	if pooled != nil {
+		req.ContentLength = c.size
 	}
 	req.Header.Set(deviceFileIDHeader, c.job.ID)
 	req.Header.Set(fileOffsetHeader, strconv.FormatInt(c.offset, 10))
