@@ -87,7 +87,10 @@ func resolveInterfaceAddress(address string, index int) (string, error) {
 	return chooseInterfaceAddress(address, addresses)
 }
 
+type listenerHint func(truststore.ConnectionProfile, *[32]byte) ([32]byte, error)
+
 type productListen struct {
+	hint                 listenerHint
 	mu                   sync.Mutex
 	listener             agent.ConnectionSource
 	advertisement        io.Closer
@@ -105,7 +108,7 @@ type productListen struct {
 	invalidated          bool
 }
 
-func newProductListen(ctx context.Context, p truststore.ConnectionProfile, config *tls.Config, load func() (truststore.ConnectionProfile, error), save func(truststore.ConnectionProfile, string) error, observe func(string), anchors ...*x509.Certificate) (*productListen, error) {
+func newProductListen(ctx context.Context, p truststore.ConnectionProfile, config *tls.Config, load func() (truststore.ConnectionProfile, error), save func(truststore.ConnectionProfile, string) error, observe func(string), hint listenerHint, anchors ...*x509.Certificate) (*productListen, error) {
 	if err := p.ConnectionSettings.Validate(); err != nil {
 		return nil, err
 	}
@@ -113,7 +116,7 @@ func newProductListen(ctx context.Context, p truststore.ConnectionProfile, confi
 		return nil, errors.New("listener TLS config is required")
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	s := &productListen{address: p.Address, fingerprint: p.Fingerprint, index: interfaceForAddress(p.Address), load: load, save: save, resolve: resolveInterfaceAddress, observe: observe, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	s := &productListen{hint: hint, address: p.Address, fingerprint: p.Fingerprint, index: interfaceForAddress(p.Address), load: load, save: save, resolve: resolveInterfaceAddress, observe: observe, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	s.bind = func(address string) (agent.ConnectionSource, error) {
 		listener, err := agent.NewListenSource(address, config, anchors...)
 		if err != nil {
@@ -201,8 +204,12 @@ func (s *productListen) listenerForAttempt(ctx context.Context) (agent.Connectio
 	if p.Address != s.address {
 		index = interfaceForAddress(p.Address)
 	}
+	if index == 0 {
+		index = s.restoredAdapter(p)
+	}
 	address, err := s.resolve(p.Address, index)
 	if err != nil {
+		s.event("address_listener_bind_failed")
 		return nil, err
 	}
 	if s.listener != nil && !s.invalidated && address == s.address {
@@ -213,6 +220,7 @@ func (s *productListen) listenerForAttempt(ctx context.Context) (agent.Connectio
 	}
 	listener, err := s.bind(address)
 	if err != nil {
+		s.event("address_listener_bind_failed")
 		return nil, err
 	}
 	if err := errors.Join(ctx.Err(), s.ctx.Err()); err != nil {
@@ -222,13 +230,16 @@ func (s *productListen) listenerForAttempt(ctx context.Context) (agent.Connectio
 	if index == 0 {
 		index = interfaceForAddress(address)
 	}
-	if address != p.Address {
+	changed := address != p.Address
+	if changed {
 		if err = s.save(p, address); err != nil {
 			_ = listener.Close()
 			s.event("address_save_failed")
 			return nil, err
 		}
 	}
+	p.Address = address
+	s.rememberAdapter(p, index)
 	old, invalidated := s.listener, s.invalidated
 	s.listener, s.address, s.index = listener, address, index
 	s.invalidated = false
@@ -236,14 +247,15 @@ func (s *productListen) listenerForAttempt(ctx context.Context) (agent.Connectio
 		_ = s.advertisement.Close()
 	}
 	s.advertisement, err = peerdiscovery.Advertise(s.ctx, address)
-	if err != nil {
-		s.event("address_advertisement_unavailable")
+	if old != nil && !invalidated {
+		_ = old.Close()
 	}
-	if old != nil {
-		if !invalidated {
-			_ = old.Close()
-		}
+	if err != nil || peerdiscovery.BroadcastUnavailable(s.advertisement) {
+		s.event("address_advertisement_unavailable")
+	} else if changed || old != nil {
 		s.event("address_listener_rebound")
+	} else {
+		s.event("address_listener_ready")
 	}
 	return listener, nil
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,7 +47,7 @@ func (a *advertisement) Close() error {
 	return err
 }
 
-// Advertise binds only the caller's existing IPv4 listener address. It discloses
+// Advertise serves the selected interface and its directed broadcast. It discloses
 // a port, not a fingerprint, alias, certificate, machine name or pairing secret.
 func Advertise(ctx context.Context, inputAddress string) (io.Closer, error) {
 	host, port, err := net.SplitHostPort(inputAddress)
@@ -63,13 +64,65 @@ func Advertise(ctx context.Context, inputAddress string) (io.Closer, error) {
 		// A nil *advertisement would still be a non-nil io.Closer.
 		return nil, err
 	}
+	// Linux delivers directed broadcasts to the subnet broadcast address,
+	// not to a socket bound to a host address. Keep unicast and reply from
+	// the selected IP, without binding any wildcard listener.
+	if runtime.GOOS == "linux" && ip.IsPrivate() {
+		networks, _ := net.InterfaceAddrs()
+		for _, item := range networks {
+			n, ok := item.(*net.IPNet)
+			if ok && n.IP.Equal(ip) {
+				if extra, err := advertiseBroadcast(ctx, inputPort, ad.conn, n); err == nil {
+					return advertisementPair{ad, extra}, nil
+				}
+				break
+			}
+		}
+		// Keep direct discovery working even if another process owns the broadcast port.
+		return unicastOnly{ad}, nil
+	}
 	return ad, nil
 }
 
+type unicastOnly struct{ io.Closer }
+
+func BroadcastUnavailable(ad io.Closer) bool {
+	_, limited := ad.(unicastOnly)
+	return limited
+}
+
+type advertisementPair struct{ unicast, broadcast *advertisement }
+
+func (p advertisementPair) Close() error { return errors.Join(p.broadcast.Close(), p.unicast.Close()) }
+
+func advertiseBroadcast(ctx context.Context, inputPort int, reply *net.UDPConn, n *net.IPNet) (*advertisement, error) {
+	ones, bits := n.Mask.Size()
+	if bits != 32 || ones < 1 || ones > 30 || n.IP.To4() == nil {
+		return nil, errors.New("no directed broadcast")
+	}
+	ip := directedBroadcast(n)
+	if !localDiscoveryIP(ip) {
+		return nil, errors.New("non-local broadcast")
+	}
+	return serveAdvertisement(ctx, inputPort, &net.UDPAddr{IP: ip, Port: reply.LocalAddr().(*net.UDPAddr).Port}, reply, n)
+}
+
+func directedBroadcast(n *net.IPNet) net.IP {
+	ip, mask := n.IP.To4(), n.Mask
+	return net.IPv4(ip[0]|^mask[0], ip[1]|^mask[1], ip[2]|^mask[2], ip[3]|^mask[3])
+}
+
 func advertiseAt(ctx context.Context, inputPort int, address *net.UDPAddr) (*advertisement, error) {
+	return serveAdvertisement(ctx, inputPort, address, nil, nil)
+}
+
+func serveAdvertisement(ctx context.Context, inputPort int, address *net.UDPAddr, reply *net.UDPConn, network *net.IPNet) (*advertisement, error) {
 	conn, err := net.ListenUDP("udp4", address)
 	if err != nil {
 		return nil, err
+	}
+	if reply == nil {
+		reply = conn
 	}
 	a := &advertisement{conn: conn, done: make(chan struct{})}
 	go func() {
@@ -84,13 +137,16 @@ func advertiseAt(ctx context.Context, inputPort int, address *net.UDPAddr) (*adv
 			if err != nil {
 				return
 			}
+			if network != nil && !network.Contains(sender.IP) {
+				continue
+			}
 			request := string(buffer[:n])
 			if (!sender.IP.IsPrivate() && !sender.IP.IsLoopback()) || time.Since(last) < 50*time.Millisecond || !strings.HasPrefix(request, prefix) || !validNonce(strings.TrimPrefix(request, prefix)) {
 				continue
 			}
 			last = time.Now()
 			data, _ := json.Marshal(announcement{Nonce: strings.TrimPrefix(request, prefix), Port: inputPort})
-			_, _ = conn.WriteToUDP(data, sender)
+			_, _ = reply.WriteToUDP(data, sender)
 		}
 	}()
 	return a, nil
@@ -108,8 +164,7 @@ func broadcastTargets(port int) ([]*net.UDPAddr, []*net.IPNet, error) {
 		if !ok || network.IP.To4() == nil || !network.IP.IsPrivate() || len(network.Mask) != 4 {
 			continue
 		}
-		ip, mask := network.IP.To4(), network.Mask
-		targets = append(targets, &net.UDPAddr{IP: net.IPv4(ip[0]|^mask[0], ip[1]|^mask[1], ip[2]|^mask[2], ip[3]|^mask[3]), Port: port})
+		targets = append(targets, &net.UDPAddr{IP: directedBroadcast(network), Port: port})
 		networks = append(networks, network)
 		if len(targets) == 16 {
 			break

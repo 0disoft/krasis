@@ -150,6 +150,18 @@ func (observer *sessionObserver) observeX11LocalSamples(read func() uint64) {
 	}
 }
 
+func (observer *sessionObserver) observeListener(code string) {
+	switch code {
+	case "address_listener_bind_failed", "address_listener_ready", "address_listener_rebound", "address_advertisement_unavailable", "address_save_failed":
+		o := observer.operations
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if o.sessionDone == observer.done {
+			o.listenerStage = code
+		}
+	}
+}
+
 // Link observations explain a wait, never authorize a retry or clear a fault.
 func (observer *sessionObserver) observeLink(code string) {
 	switch code {
@@ -219,6 +231,7 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 			state = "RECONNECTING"
 		}
 	case agent.SupervisorActive:
+		operations.listenerStage = ""
 		state = "CONNECTED"
 		if outcome := operations.sessionOutcome; outcome != nil {
 			if outcome.inputSwitch != nil && !outcome.connected {

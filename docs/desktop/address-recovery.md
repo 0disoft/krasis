@@ -7,11 +7,15 @@ Since g122, when a connection attempt fails, the connector can search the privat
 - Candidates use the saved TCP port and private or loopback addresses only. They must pass the existing mTLS certificate pin, TLS role, expiry, and current trust checks. Input is never sent to another identity.
 - An authenticated replacement is saved only if the peer fingerprint and previous profile still match. The update preserves edge, re-entry distance, trust, and input permissions and does not overwrite concurrent edits.
 - The listener follows private IPv4 changes on its original network adapter. If the address disappears, the pending accept wakes and the listener is recreated during reacquisition. It is not recreated for an unchanged address. A missing adapter or several candidate addresses requires a manual choice.
+- After a successful private IPv4 bind, Krasis stores a local digest of the peer, endpoint, interface name, hardware address and network prefix. After restart, if the old address is gone, a matching adapter can be recovered even if its interface index changed. The listener still needs a unique private address. No raw adapter identifier is added to the connection profile or diagnostics.
+- On Linux, a second UDP socket receives directed broadcasts for the selected subnet. Replies come from the listener IP and only go to callers on that subnet. The input TCP listener remains bound to the selected host address.
 - The management channel picks up the reconciled profile. A new connection does not reuse an old lease or held input.
 
 Discovery requires two participating devices with connection intent enabled on the same private IPv4 LAN. A blocked UDP broadcast, network isolation, IPv6, a different subnet, or a different adapter can require a manual address update. Krasis does not change the firewall or security policy automatically. Older peers that do not advertise can still connect through a working saved address.
 
-Diagnostics use these codes without recording raw addresses, adapter identifiers, or certificates: `address_discovery_started`, `address_discovery_unavailable`, `address_candidate_rejected`, `address_discovery_confirmed`, `address_discovery_exhausted`, `address_save_failed`, `address_advertisement_unavailable`, and `address_listener_rebound`.
+If the address changed before the first successful bind with this version, there may be no saved adapter digest. Verify the listening address manually once. A changed hardware address, adapter name or subnet can also require a manual choice. During reconnection the desktop distinguishes a failed bind, waiting for the connector after a rebind, unavailable discovery and failed address persistence.
+
+Diagnostics use these codes without recording raw addresses, adapter identifiers, or certificates: `address_discovery_started`, `address_discovery_unavailable`, `address_candidate_rejected`, `address_discovery_confirmed`, `address_discovery_exhausted`, `address_save_failed`, `address_advertisement_unavailable`, `address_listener_ready`, `address_listener_bind_failed`, and `address_listener_rebound`.
 
 Local cases cover UDP loopback, nonce and public-address rejection, mTLS identity matching, compare-and-save, listener wake-up, and identical-address recovery. Physical DHCP and firewall testing remains separate under [#70](https://github.com/0disoft/krasis/issues/70).
 

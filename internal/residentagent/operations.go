@@ -86,6 +86,7 @@ type Operations struct {
 	sessionFaulted       bool
 	recoverablePeer      appsettings.Resume
 	linkDown             bool
+	listenerStage        string
 	sessionOutcome       *sessionOutcome
 	peerAlias            string
 	sessionFingerprint   string // Exact selected peer for this session; never inferred from a later alias lookup.
@@ -401,6 +402,7 @@ func (operations *Operations) startConnectionLocked(request localapi.OperationRe
 	operations.sessionDone = done
 	operations.sessionState = "CONNECTING"
 	operations.linkDown = false
+	operations.listenerStage = ""
 	operations.inputBackend = "UNKNOWN"
 	operations.workspaceInput = sessionWorkspaceInput{}
 	operations.boundaryBlocked, operations.boundaryBlockedAt = "", time.Time{}
@@ -533,6 +535,9 @@ func (operations *Operations) Diagnostics(context.Context) (localapi.Diagnostics
 	}
 	if operations.x11LocalSamples != nil {
 		counters[x11LocalSamplesCode] = operations.x11LocalSamples()
+	}
+	if operations.listenerStage != "" && operations.stateLocked() == "RECONNECTING" {
+		counters[operations.listenerStage] = 1
 	}
 	if operations.linkDown && operations.stateLocked() == "RECONNECTING" {
 		counters["local_link_down"] = 1

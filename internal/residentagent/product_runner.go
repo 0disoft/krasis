@@ -342,7 +342,14 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			source, err = newProductListen(ctx, prepared.profile, sessionTLS, func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) }, func(p truststore.ConnectionProfile, address string) error {
 				_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
 				return err
-			}, log.Event, prepared.anchor)
+			}, func(code string) {
+				log.Event(code)
+				if session, ok := observer.(*sessionObserver); ok {
+					session.observeListener(code)
+				}
+			}, func(p truststore.ConnectionProfile, save *[32]byte) ([32]byte, error) {
+				return trust.ListenerHint(alias, p, save)
+			}, prepared.anchor)
 		} else {
 			source = &boundedProductDial{
 				observeDial: dialMonitor.Observe,

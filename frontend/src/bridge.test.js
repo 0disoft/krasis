@@ -244,3 +244,14 @@ test('only a current reconnect accepts explicit link-down evidence', async () =>
     assert.equal((await bridge.refresh()).linkDown, expected);
   }
 });
+
+test('listener hints are limited to known stages of a current reconnect', async () => {
+  for (const [state, listenerStage, expected] of [
+    ['RECONNECTING', 'address_listener_rebound', 'address_listener_rebound'],
+    ['RECONNECTING', 'unknown', undefined],
+    ['CONNECTED', 'address_listener_bind_failed', undefined],
+  ]) {
+    const bridge = createBridge({Refresh: () => ({...snapshot(state), listenerStage}), Connect() {}, Disconnect() {}});
+    assert.equal((await bridge.refresh()).listenerStage, expected);
+  }
+});

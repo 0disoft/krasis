@@ -74,6 +74,7 @@ export function workspaceConnectionNotice(snapshot, input, canRetryPermission, h
   if (updateNotice) return updateNotice;
   if (snapshot.state === 'RECONNECTING') {
     if (snapshot.linkDown) return 'workspace_network_wait';
+    if (snapshot.listenerStage) return snapshot.listenerStage;
     if (snapshot.peerAlias) return 'workspace_reconnecting';
     if (hasPeer) return 'workspace_peer_waiting';
   }

@@ -43,6 +43,7 @@ export function createBridge(binding) {
       const inputSwitch = readInputSwitchStatus(value.inputSwitch);
       const result = { schema: value.schema, state: value.state, peerAlias: value.peerAlias,
         ...(value.state === 'RECONNECTING' && value.linkDown === true ? {linkDown:true} : {}),
+        ...(value.state === 'RECONNECTING' && ['address_listener_bind_failed','address_listener_rebound','address_advertisement_unavailable','address_save_failed'].includes(value.listenerStage) ? {listenerStage:value.listenerStage} : {}),
         code: value.code, notice: value.notice,
         updateStage: ['INSTALLING','RESTARTING','WAITING_SAFE_APPLY','WAITING_SAFE_RESTART'].includes(value.updateStage) ? value.updateStage : '',
         updateOutcome: updateOutcomes.has(value.updateOutcome) ? value.updateOutcome : '',

@@ -16,6 +16,7 @@ const BridgeSchema = "krasis.desktop/v1"
 // Notice is legacy localized panel copy; native integration must map it to catalog
 // codes before advertising complete localization of agent failures.
 type BridgeSnapshot struct {
+	ListenerStage    string                     `json:"listenerStage,omitempty"`
 	LinkDown         bool                       `json:"linkDown,omitempty"`
 	pendingResume    resumeTarget               // Process-local proof, never part of renderer JSON.
 	agentPrepared    bool                       // Native lifecycle proof, never renderer input/output.
@@ -183,6 +184,14 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 			query, done := context.WithTimeout(ctx, 300*time.Millisecond)
 			diagnostics, err := probe.Diagnostics(query)
 			done()
+			if err == nil {
+				for _, stage := range []string{"address_listener_bind_failed", "address_listener_rebound", "address_advertisement_unavailable", "address_save_failed"} {
+					if diagnostics.Counters[stage] == 1 {
+						result.ListenerStage = stage
+						break
+					}
+				}
+			}
 			result.LinkDown = err == nil && diagnostics.Counters["local_link_down"] == 1
 		}
 	}

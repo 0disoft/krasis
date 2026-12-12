@@ -133,7 +133,7 @@ func TestProductListenerSupervisorRecovery(t *testing.T) {
 					return profile, nil
 				}, func(truststore.ConnectionProfile, string) error {
 					return errors.New("same address should not be saved")
-				}, nil)
+				}, nil, nil)
 				if err != nil {
 					return err
 				}
@@ -270,4 +270,42 @@ func productListenerTestTLS(t *testing.T) (*tls.Config, *tls.Config) {
 		t.Fatal(err)
 	}
 	return server, client
+}
+
+func TestColdListenerMatchesOriginalAdapterAndNetwork(t *testing.T) {
+	p := truststore.ConnectionProfile{Fingerprint: "peer", ConnectionSettings: truststore.ConnectionSettings{Address: "192.168.5.9:45872", Edge: "RIGHT", RearmDistance: 128}}
+	nic := net.Interface{Name: "wlan0", HardwareAddr: net.HardwareAddr{2, 1, 2, 3, 4, 5}, Index: 3, Flags: net.FlagUp}
+	network := func(ip string) *net.IPNet { return &net.IPNet{IP: net.ParseIP(ip), Mask: net.CIDRMask(24, 32)} }
+	digest, ok := adapterDigest(p, nic, network("192.168.5.9"))
+	if !ok {
+		t.Fatal("original adapter was not recorded")
+	}
+	nic.Index = 9
+	other := nic
+	other.HardwareAddr = net.HardwareAddr{2, 1, 2, 3, 4, 6}
+	for _, tc := range []struct {
+		name string
+		nic  net.Interface
+		ip   string
+		want int
+	}{
+		{"renumbered", nic, "192.168.5.44", 9}, {"other adapter", other, "192.168.5.44", 0}, {"other subnet", nic, "192.168.6.44", 0}, {"public", nic, "8.8.8.8", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current := []net.Addr{network(tc.ip)}
+			got := matchAdapter(p, digest, []net.Interface{tc.nic}, func(*net.Interface) ([]net.Addr, error) { return current, nil })
+			if got != tc.want {
+				t.Fatalf("adapter %d, want %d", got, tc.want)
+			}
+			if got != 0 {
+				address, err := chooseInterfaceAddress(p.Address, current)
+				if err != nil || address != "192.168.5.44:45872" {
+					t.Fatalf("address %s %v", address, err)
+				}
+				if _, err = chooseInterfaceAddress(p.Address, append(current, network("192.168.5.45"))); err == nil {
+					t.Fatal("ambiguous adapter accepted")
+				}
+			}
+		})
+	}
 }

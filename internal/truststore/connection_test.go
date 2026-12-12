@@ -219,3 +219,39 @@ func TestVerticalPlacementLeavesLegacyProfileAndTrustByteIdentical(t *testing.T)
 		t.Fatal("return to horizontal did not preserve other settings", profile, side, err)
 	}
 }
+
+func TestListenerHintSurvivesRestartAndHonorsTrust(t *testing.T) {
+	store := mustStore(t)
+	peer := testPeer()
+	if _, err := store.Import(peer, "peer", false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	p, err := store.SetConnection("peer", ConnectionSettings{Address: "192.168.5.9:45872", Edge: "RIGHT", RearmDistance: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := [32]byte{1, 2, 3}
+	if _, err = store.ListenerHint("peer", p, &digest); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := New(store.directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := reopened.ListenerHint("peer", p, nil); err != nil || saved != digest {
+		t.Fatalf("hint %x %v", saved, err)
+	}
+	updated, err := reopened.SetConnectionAddress("peer", p.Fingerprint, p.Address, "192.168.5.44:45872")
+	if err != nil || updated.Edge != p.Edge || updated.RearmDistance != 128 {
+		t.Fatalf("layout: %+v %v", updated, err)
+	}
+	if _, err = reopened.ListenerHint("peer", p, &digest); !errors.Is(err, ErrConnectionChanged) {
+		t.Fatalf("stale write: %v", err)
+	}
+	if _, err = reopened.Revoke(p.Fingerprint, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = reopened.ListenerHint("peer", updated, nil); !errors.Is(err, ErrPeerNotFound) {
+		t.Fatalf("revoked: %v", err)
+	}
+}
