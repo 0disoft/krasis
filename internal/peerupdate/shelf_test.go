@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"image"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -192,4 +193,71 @@ func TestShelfInterruptedDownloadRetainsOnlyCurrentOffer(t *testing.T) {
 			t.Fatal("completed item replayed")
 		}
 	}
+}
+
+func TestShelfCanceledReadCannotCompleteNewAcceptance(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		peer, id := strings.Repeat("a", 64), strings.Repeat("b", 32)
+		receiver := &Manager{generation: ShelfGeneration}
+		receiver.observePeer(peer, PeerInfo{Generation: ShelfGeneration, Shelf: &ShelfOffer{ID: id, Kind: "text", Size: 3}})
+		type answer struct {
+			value ClipboardValue
+			ok    bool
+		}
+		accept := func(ctx context.Context) <-chan answer {
+			t.Helper()
+			result := make(chan answer, 1)
+			go func() { v, ok := receiver.DecideShelf(ctx, peer, id, true); result <- answer{v, ok} }()
+			synctest.Wait()
+			if receiver.info(peer).ShelfWant != id {
+				t.Fatal("acceptance not advertised")
+			}
+			return result
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first := accept(ctx)
+		allow := func() bool { return true }
+		reader, writer := io.Pipe()
+		defer reader.Close()
+		defer writer.Close()
+		late := make(chan bool, 1)
+		go func() { late <- receiver.receiveShelf(peer, id, reader, 3, allow) }()
+		// Deliver only a prefix so cancellation happens inside the original read.
+		if _, err := writer.Write([]byte("o")); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		if got := <-first; got.ok || got.value.Text != "" || len(got.value.Data) != 0 {
+			t.Fatal("canceled request delivered a value")
+		}
+		if receiver.info(peer).ShelfWant != "" || len(receiver.ShelfOffers()) != 1 {
+			t.Fatal("cancellation consumed the offer or retained the request")
+		}
+		second := accept(t.Context())
+		if _, err := writer.Write([]byte("ld")); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if <-late {
+			t.Fatal("retired read committed into a new acceptance")
+		}
+		synctest.Wait()
+		select {
+		case <-second:
+			t.Fatal("late bytes completed the retry")
+		default:
+		}
+		if !receiver.receiveShelf(peer, id, strings.NewReader("new"), 3, allow) {
+			t.Fatal("retry was blocked")
+		}
+		if got := <-second; !got.ok || got.value.Text != "new" {
+			t.Fatal("wrong retry result", got)
+		}
+		if receiver.info(peer).ShelfWant != "" || len(receiver.ShelfOffers()) != 0 {
+			t.Fatal("completed offer still pending")
+		}
+	})
 }
