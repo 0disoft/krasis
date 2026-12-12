@@ -254,6 +254,23 @@ Clients only try the next lower version on zero or a legacy headerless
 success containing standard status alone. Authentication, transport, decode
 and schema errors stop negotiation. An ordinary status read needs no header.
 
+## Shelf offers (g627)
+
+The authenticated clipboard endpoint adds four actions. `SHELF_OFFER` takes
+`peer` and a local `shelfId` and snapshots one saved item in memory for up to
+120 seconds. Success means queued, not delivered. `SHELF_OFFERS` takes no
+arguments and returns optional `offers` entries with peer, id, kind and byte
+size. `SHELF_ACCEPT` and `SHELF_DECLINE` take the peer and offer id in
+`shelfId`. No action accepts inline data. Acceptance waits up to 25 seconds
+and returns a value for local clipboard installation. Decline dismisses locally.
+
+Only g627+ peers advertise optional `shelf` and `shelfWant` on the authenticated
+status channel. The offer exposes a random id, kind and size. For an accepted
+offer the connector fetches or posts the matching bytes on `/v1/shelf-item`
+with `X-Krasis-Shelf-ID` over the pinned management connection. Limits are
+64 KiB of UTF-8 text or 8 MiB of PNG with at most 8,388,608 pixels. Names,
+folders and tags are never included. This does not grant continuous access.
+
 ## Clipboard delivery and one-time sharing (g622)
 
 The authenticated clipboard endpoint accepts `SHARE_SHELF` with a selected

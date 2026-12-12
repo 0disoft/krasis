@@ -31,18 +31,22 @@ type ClipboardRequest struct {
 	Ack          string  `json:"ack,omitempty"`
 }
 type ClipboardResult struct {
-	Code  string                    `json:"code"`
-	Value peerupdate.ClipboardValue `json:"value"`
+	Offers []peerupdate.ShelfPending `json:"offers,omitempty"`
+	Code   string                    `json:"code"`
+	Value  peerupdate.ClipboardValue `json:"value"`
 }
 
 func (r ClipboardRequest) Valid() bool {
 	if r.LocalChanged && (r.Action != "SYNC" || r.Ack != "") {
 		return false
 	}
+	if r.Action == "SHELF_OFFERS" {
+		return r.Peer == "" && r.ShelfID == "" && r.Text == nil && r.Data == nil && r.Format == "" && r.Ack == "" && r.Report == ""
+	}
 	if !validFingerprint(r.Peer) {
 		return false
 	}
-	if r.Action == "SHARE_SHELF" {
+	if r.Action == "SHARE_SHELF" || r.Action == "SHELF_OFFER" || r.Action == "SHELF_ACCEPT" || r.Action == "SHELF_DECLINE" {
 		return validPairingID(r.ShelfID) && r.Text == nil && r.Data == nil && r.Format == "" && r.Ack == "" && r.Report == ""
 	}
 	if r.ShelfID != "" {

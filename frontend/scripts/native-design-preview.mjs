@@ -32,9 +32,11 @@ const profiles={schema:2,active:'ALL',spaces:{
  STUDY:{name:'',members:{},targets:{inputPeer:'',filePeer:''}}
 }};
 const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:state==='CONNECTED'?alias:'',inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',
- peers:[{alias,fingerprint:peer,online:true,lastSeenMillis:Date.now(),inputConnected:state==="CONNECTED",deviceFiles:true,imageClipboard:true,verticalLayout:true,platform:linux?'windows':'ubuntu',inputState:waiting&&!linux?'WAITING_PERMISSION':'SEND_RECEIVE'},
+ peers:params.has("solo")?[]:[{alias,fingerprint:peer,online:true,lastSeenMillis:Date.now(),inputConnected:state==="CONNECTED",deviceFiles:true,imageClipboard:true,verticalLayout:true,platform:linux?'windows':'ubuntu',inputState:waiting&&!linux?'WAITING_PERMISSION':'SEND_RECEIVE'},
  ...(params.has('three')?[{alias:'Desk',fingerprint:second,platform:'windows',lastSeenMillis:Date.now()-9000,online:false}]:[])],
  updatePhase:params.has('update')?'WAITING_SAFE_APPLY':'',code:state==='FAULTED'?'recovery_exhausted':'ok',notice:''});
+const shelf=[{id:'e'.repeat(32),title:'QA sample',kind:'text',preview:'Example'}, {id:'d'.repeat(32),title:'Photo',kind:'png'}];
+let offers=params.has('inbox')?[{peer,id:'f'.repeat(32),kind:'text',size:21}]:[];
 export const Call={ByName:async(name,...args)=>{
  const method=name.split('.').at(-1);
  switch(method){
@@ -54,13 +56,20 @@ export const Call={ByName:async(name,...args)=>{
  case 'DeviceFileBatchFolder':return {code:'ok',path:'Downloads/Krasis Received'};
  case 'DeviceFileBatchAccept':return {code:'folder_exists',transfers};
  case 'DeviceFileBatchCopy':batch.state='ACCEPTED';return {code:'ok',transfers};
- case 'DeviceFilesHistory':
+ case 'DeviceFilesHistory':if(params.has('inbox'))return {code:'ok',transfers:{history:[{peer,id:'sample',state:'COMPLETED',name:'Test',directory:'Downloads',finishedMillis:42}]}};
  case 'DeviceFilesStatus':if(params.has('folder'))return {code:'ok',transfers};return {code:'ok',transfers:{incoming:params.has('files')?[{state:'WAITING',peer}]:[]}};
- case 'WindowVersion':return 626;
- case 'ClipboardShelfList':return {code:'ok',items:[{id:'e'.repeat(32),title:'QA sample',kind:'text',preview:'Example'}]};
+ case 'WindowVersion':return 627;
+ case 'ClipboardShelfList':return {code:'ok',items:structuredClone(shelf.filter(i=>[i.title,i.preview,i.folder,...(i.tags||[])].join(' ').includes(args[0])))};
+ case 'ClipboardShelfThumbnail':return 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+ case 'ClipboardShelfLabels':Object.assign(shelf.find(i=>i.id===args[0]),args[1],{title:args[1].name});return 'ok';
+ case 'ClipboardShelfOffers':return offers;
+ case 'ClipboardShelfDecide':offers=[];return 'ok';
+ case 'ClipboardShelfOffer':return args[1]===peer?'ok':'rejected';
+ case 'ClipboardShelfCopy':return 'ok';
+ case 'DeviceFileOpenFolder':return {code:'ok'};
  case 'ClipboardShelfShare':return args[1]===clipboardPeer && args[0]==='e'.repeat(32)?'ok':'rejected';
  case 'AppSettings':return {schema:'krasis.app-settings/v1',code:'ok',startAtLogin:true,autoUpdate:true};
- case 'ReleaseStatus':return {state:'CURRENT',generation:626};
+ case 'ReleaseStatus':return {state:'CURRENT',generation:627};
  case 'RefreshNow':
  case 'Refresh':return snapshot();
  case 'Disconnect':state='LOCAL';return snapshot();
@@ -78,9 +87,9 @@ export const Call={ByName:async(name,...args)=>{
  case 'LayoutStatus':return {edge:edges[args[0]],rearm:32,verticalAvailable:true,code:'ok',overlap:params.has('three')?{local:{start:15,end:85},remote:{start:20,end:90}}:null};
  case 'DiagnosticsStatus':return {schema:'krasis.diagnostics/v1',code:'ok',saved:true,received:false,transfer:'NONE'};
  case 'UpdateSettings':return {schema:'krasis.update-settings/v1',code:'ok',peer,permission:'ALLOWED',remotePermission:'ALLOWED',peerState:'ONLINE',
-   appGeneration:626,localGeneration:626,localBuild:build,peerGeneration:626,peerBuild:build,comparison:'SAME_BUILD',peerUpdateChannel:linux?'':'APT',
-   localDesktop:{app:626,installed:626,candidate:627,channel:linux?'APT':'PREVIEW',phase:'WAITING_SAFE_APPLY'},hold:'INPUT',
-   peerDesktop:{app:626,installed:626,candidate:626,channel:linux?'PREVIEW':'APT',phase:'CURRENT'}};
+   appGeneration:627,localGeneration:627,localBuild:build,peerGeneration:627,peerBuild:build,comparison:'SAME_BUILD',peerUpdateChannel:linux?'':'APT',
+   localDesktop:{app:627,installed:627,candidate:628,channel:linux?'APT':'PREVIEW',phase:'WAITING_SAFE_APPLY'},hold:'INPUT',
+   peerDesktop:{app:627,installed:627,candidate:627,channel:linux?'PREVIEW':'APT',phase:'CURRENT'}};
  case 'PackageUpdateStatus':return {state:'IDLE',generation:0};
  case 'UpdateTransfer':return {schema:'krasis.update-transfer/v1',peer,state:params.get('job')==='SENDING'?'SENDING':'AGENT_CHANGED',id:'d'.repeat(32),bytes:42,total:100,generation:36,build};
  default:throw Error('Visual fixture does not execute this operation');

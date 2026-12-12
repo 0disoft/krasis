@@ -27,6 +27,7 @@ type shelfSearchCache struct {
 var searchCache shelfSearchCache
 
 type SearchResult struct {
+	LabelsUnavailable    bool
 	Items                []Summary
 	FavoritesUnavailable bool
 }
@@ -48,12 +49,18 @@ func List(base, query string) (SearchResult, error) {
 		return SearchResult{}, err
 	}
 	favorites, err := readFavorites(dir)
-	result := SearchResult{Items: make([]Summary, 0, len(entries)), FavoritesUnavailable: err != nil}
+	labels, labelErr := readLabels(dir)
+	result := SearchResult{LabelsUnavailable: labelErr != nil, Items: make([]Summary, 0, len(entries)), FavoritesUnavailable: err != nil}
 	for _, entry := range entries {
-		if query != "" && !strings.Contains(entry.titleKey, query) && !strings.Contains(entry.textKey, query) {
+		summary := entry.summary
+		titleKey := entry.titleKey
+		if l, ok := labels[summary.ID]; ok {
+			summary.Title, summary.Folder, summary.Tags, summary.Category = l.Name, l.Folder, l.Tags, l.Category
+			titleKey = strings.ToLower(l.Name + " " + l.Folder + " " + strings.Join(l.Tags, " "))
+		}
+		if query != "" && !strings.Contains(titleKey, query) && !strings.Contains(entry.textKey, query) {
 			continue
 		}
-		summary := entry.summary
 		summary.Favorite = favorites[summary.ID]
 		result.Items = append(result.Items, summary)
 	}

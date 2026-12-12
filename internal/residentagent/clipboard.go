@@ -50,6 +50,15 @@ func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest,
 	if !r.Valid() || o.updates == nil {
 		return v, nil, nil
 	}
+	if r.Action == "SHELF_OFFERS" {
+		for _, offer := range o.updates.ShelfOffers() {
+			if o.updateAuthorized(ctx, "", offer.Peer) {
+				v.Offers = append(v.Offers, offer)
+			}
+		}
+		v.Code = "ok"
+		return v, nil, nil
+	}
 	if r.Action == "DISABLE" {
 		if cleared, err := o.updates.ClearClipboardPeer(r.Peer); err == nil && cleared {
 			v.Code = "ok"
@@ -57,6 +66,20 @@ func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest,
 		return v, nil, nil
 	}
 	if !o.updateAuthorized(ctx, "", r.Peer) {
+		return v, nil, nil
+	}
+	if r.Action == "SHELF_OFFER" {
+		v.Code = o.offerShelfItem(ctx, r.Peer, r.ShelfID)
+		return v, nil, nil
+	}
+	if r.Action == "SHELF_ACCEPT" || r.Action == "SHELF_DECLINE" {
+		wait, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		value, ok := o.updates.DecideShelf(wait, r.Peer, r.ShelfID, r.Action == "SHELF_ACCEPT")
+		if ok && o.updateAuthorized(ctx, "", r.Peer) {
+			v.Code = "ok"
+			v.Value = value
+		}
 		return v, nil, nil
 	}
 	if r.Action == "SHARE_SHELF" {

@@ -222,19 +222,19 @@ func Run() error {
 	tray.SetTooltip("Krasis")
 	menu := app.NewMenu()
 	open := menu.Add("열기").OnClick(func(*application.Context) { show() })
-	shelf := menu.Add("클립보드 보관함").OnClick(func(*application.Context) { show(); s.openClipboardShelf(app) })
+	shelf := menu.Add("빠른 실행 · 보관함").OnClick(func(*application.Context) { show(); s.openClipboardShelf(app) })
 	disconnect := menu.Add("연결 해제").OnClick(func(*application.Context) { go s.Disconnect() })
 	menu.AddSeparator()
 	quit := menu.Add("관리 앱 종료 · 에이전트 유지").OnClick(func(*application.Context) { app.Quit() })
 	s.labels = func(locale string) {
 		if locale == "en" {
 			open.SetLabel("Open")
-			shelf.SetLabel("Clipboard shelf")
+			shelf.SetLabel("Quick actions · Shelf")
 			disconnect.SetLabel("Disconnect")
 			quit.SetLabel("Quit UI · Keep agent running")
 		} else {
 			open.SetLabel("열기")
-			shelf.SetLabel("클립보드 보관함")
+			shelf.SetLabel("빠른 실행 · 보관함")
 			disconnect.SetLabel("연결 해제")
 			quit.SetLabel("관리 앱 종료 · 에이전트 유지")
 		}

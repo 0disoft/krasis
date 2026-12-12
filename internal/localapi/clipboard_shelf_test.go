@@ -26,3 +26,29 @@ func TestShareShelfRequiresOnlyPeerAndItem(t *testing.T) {
 		}
 	}
 }
+
+func TestShelfOfferActions(t *testing.T) {
+	for _, action := range []string{"SHELF_OFFER", "SHELF_ACCEPT", "SHELF_DECLINE"} {
+		r := ClipboardRequest{Action: action, Peer: strings.Repeat("a", 64), ShelfID: strings.Repeat("b", 32)}
+		if !r.Valid() {
+			t.Fatal(action)
+		}
+		r.Text = new(string)
+		if r.Valid() {
+			t.Fatal("mixed payload", action)
+		}
+		r.Text = nil
+		r.ShelfID = ""
+		if r.Valid() {
+			t.Fatal("missing item", action)
+		}
+		r.Action = "SHELF_OFFERS"
+		if r.Valid() {
+			t.Fatal("unexpected peer")
+		}
+		r.Peer = ""
+		if !r.Valid() {
+			t.Fatal("list rejected")
+		}
+	}
+}

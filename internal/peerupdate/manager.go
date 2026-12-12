@@ -61,6 +61,7 @@ type stagedBundle interface {
 	Close() error
 }
 type Manager struct {
+	shelf         shelfState
 	desktopUpdate desktopReport
 	// BindManagement optionally supplies a pre-bound TCP socket. Configure before
 	// Start. The manager always applies admission limits and mutual TLS itself.
@@ -160,6 +161,13 @@ func (m *Manager) closeContext(ctx context.Context) error {
 	if m.closeDone == nil {
 		m.closeDone = make(chan struct{})
 		m.closed = true
+		m.clearShelfLocked(m.shelf.send)
+		if r := m.shelf.request; r != nil {
+			select {
+			case r.done <- nil:
+			default:
+			}
+		}
 		for _, cancel := range m.cancels {
 			cancel()
 		}

@@ -49,11 +49,14 @@ type item struct {
 }
 
 type Summary struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Kind     string `json:"kind"`
-	Preview  string `json:"preview"`
-	Favorite bool   `json:"favorite,omitempty"`
+	Folder   string   `json:"folder,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
+	Category string   `json:"category,omitempty"`
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Kind     string   `json:"kind"`
+	Preview  string   `json:"preview"`
+	Favorite bool     `json:"favorite,omitempty"`
 }
 
 type document struct {
@@ -106,6 +109,16 @@ func Delete(base, id string) error {
 		index := slices.IndexFunc(doc.Items, func(item item) bool { return item.ID == id })
 		if index < 0 {
 			return os.ErrNotExist
+		}
+		// Remove any user labels with the deleted content. Corrupt sidecars
+		// are left untouched and cannot block removal of the underlying item.
+		if labels, err := readLabels(dir); err == nil {
+			if _, exists := labels[id]; exists {
+				delete(labels, id)
+				if err := writeLabels(dir, labelDocument{Version: 1, Entries: labels}); err != nil {
+					return err
+				}
+			}
 		}
 		doc.Items = slices.Delete(doc.Items, index, index+1)
 		if len(doc.Items) == 0 {

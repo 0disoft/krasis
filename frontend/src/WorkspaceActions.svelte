@@ -1,6 +1,6 @@
 <script>
   import Icon from './Icon.svelte';
-  let { t, profileName, incomingFileCount, devicesReady, filesReady, shelfReady, openDeviceDirectory,
+  let { t, profileName, incomingFileCount, offerCount, devicesReady, filesReady, shelfReady, openDeviceDirectory,
     openDeviceFiles, openShelf, openUpdates, updatePending, diagnose, settings, about } = $props();
   let expanded = $state(false);
   let trigger, group;
@@ -29,7 +29,7 @@
     {#if incomingFileCount}<span class="badge">{incomingFileCount}</span>{/if}
   </button>
   <button aria-haspopup="dialog" disabled={!shelfReady} onclick={openShelf}>
-    <Icon name="file-text" size={19} />{t('shelf_short')}
+    <Icon name="file-text" size={19} />{t('shelf_short')}{#if offerCount}<span class="badge">{offerCount}</span>{/if}
   </button>
   <button aria-haspopup="dialog" onclick={openUpdates}>
     <Icon name="arrows-clockwise" size={19} />{t('update_short')}

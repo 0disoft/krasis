@@ -157,6 +157,23 @@ The authenticated workspace status v6 read adds an optional `inputSwitch` object
 
 ## Local clipboard shelf
 
+In g627 the tray and the Shelf button open the same quick actions panel. Organize
+saved items by folder, display name and up to eight comma-separated tags. Mark
+text as a phrase or code snippet. Filtering and PNG thumbnails work offline.
+The private version 1 labels file is independent of the content and favorites.
+Older builds show the original names. Thumbnails are generated on demand.
+
+Choose a device to connect input or open Files with that recipient selected.
+Disconnect releases the current input connection. The recent folder shortcut
+opens the containing directory of the last completed receipt, never the file.
+
+Sharing requires selecting an item and confirming its recipient. The current
+clipboard partner uses the existing sharing path. For another online g627+
+device, the recipient opens Shelf and accepts a one-time offer to copy the item.
+One outgoing offer can be pending per sender. A new offer replaces it, and it
+expires after two minutes. The receiver can dismiss it locally. Neither the
+input target nor continuous sharing changes. The shelf itself stays local.
+
 Starting with g610, the tray opens the shelf with search focused. Favorites appear first in saved order and can be filtered independently. Press Down to browse matching items and Enter to copy the selected item, or the first match from the search field. The shelf works on one computer without pairing. Saving still requires an explicit action, and copying still uses the local desktop clipboard protection.
 
 A validated in-memory search index retains names, searchable text, and previews. It discards PNG data and is rebuilt when the shelf file changes. The existing version 1 shelf remains the source for copying. Favorite IDs are stored separately in the same private local directory. An unreadable favorites file leaves search and copy available, and older apps can keep reading and editing the original shelf.

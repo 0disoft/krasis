@@ -114,6 +114,14 @@ func TestShelfShareIsExplicitAndDoesNotDisableReplayGuard(t *testing.T) {
 			}
 		}
 		check("rejected")
+		request.Action = "SHELF_OFFER"
+		check("offer_unavailable") // trusted but offline
+		request.Peer = strings.Repeat("c", 64)
+		check("rejected")
+		if manager.ClipboardPeer() != peer {
+			t.Fatal("offer changed continuous sharing")
+		}
+		request.Action = "SHARE_SHELF"
 		request.Peer = peer
 		check("ok")
 		_, first, _ := manager.ClipboardInfo(peer)

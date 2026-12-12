@@ -34,3 +34,24 @@ func (o *Operations) shareShelfItem(ctx context.Context, peer, id string) string
 	}
 	return "ok"
 }
+
+func (o *Operations) offerShelfItem(ctx context.Context, peer, id string) string {
+	if o.localAppData == "" {
+		return "unavailable"
+	}
+	item, err := clipboardshelf.Read(o.localAppData, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return "missing"
+	}
+	if err != nil || !o.updateAuthorized(ctx, "", peer) {
+		return "rejected"
+	}
+	kind, data := "png", item.PNG
+	if len(data) == 0 {
+		kind, data = "text", []byte(item.Text)
+	}
+	if !o.updates.QueueShelf(peer, kind, data) {
+		return "offer_unavailable"
+	}
+	return "ok"
+}

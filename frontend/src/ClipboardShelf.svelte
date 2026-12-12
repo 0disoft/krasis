@@ -1,18 +1,80 @@
 <script>
   import { onMount } from 'svelte';
 
-  let { bridge, t, peer = '', alias = '' } = $props();
+  import ShelfOrganizer from './ShelfOrganizer.svelte';
+
+  let { bridge, t, peer = '', alias = '', peers, offers, pollOffers, quickAction, canSwitchInput, canDisconnect } = $props();
+  let destination = $state('');
   let pendingShare = $state(null);
+  let editing = $state('');
+  let labelsUnavailable = $state(false);
+  let folder = $state('');
+  let category = $state('');
+  let folders = $state([]);
+  let preview = $state('');
+  let thumbnail = $state('');
+  let previewRead = 0;
+  let recent = $state(null);
+  const chosen = $derived(peers.find(p => p.fingerprint === destination));
+  const direct = $derived(!!peer && peer === destination && !!alias);
+  const recipient = $derived(direct ? alias : chosen?.alias);
+  const canSend = $derived(!!recipient && (direct || chosen?.online));
 
   $effect(() => {
-    if (pendingShare && (pendingShare.peer !== peer || pendingShare.alias !== alias)) pendingShare = null;
+    if (pendingShare && (!canSend || pendingShare.peer !== destination ||
+        pendingShare.alias !== recipient || pendingShare.direct !== direct)) pendingShare = null;
   });
+
+  async function showPreview(id) {
+    const read = ++previewRead;
+    preview = id;
+    thumbnail = '';
+    if (!id) return;
+    try {
+      const image = await bridge.thumbnail(id);
+      if (!active || read !== previewRead) return;
+      if (image) { thumbnail = image; return; }
+    } catch {}
+    if (active && read === previewRead) { preview = ''; notice = 'shelf_error_unavailable'; }
+  }
+
+  function reveal(node) {
+    const observer = new ResizeObserver(() => node.scrollIntoView({ block:'nearest' }));
+    observer.observe(node);
+    return { destroy:() => observer.disconnect() };
+  }
+
+  function review(item) {
+    pendingShare = { id:item.id, peer:destination, alias:recipient, direct };
+    if (item.kind === 'png' && preview !== item.id) void showPreview(item.id);
+  }
 
   function confirmShare() {
     const target = pendingShare;
     pendingShare = null;
-    if (!target || !peer || target.peer !== peer || target.alias !== alias) return;
-    return act(() => bridge.share(target.id, target.peer), 'shelf_queued');
+    if (!target || !canSend || target.peer !== destination || target.alias !== recipient || target.direct !== direct) return;
+    return direct ? act(() => bridge.share(target.id, target.peer), 'shelf_queued')
+                  : act(() => bridge.offer(target.id, target.peer), 'shelf_offered');
+  }
+
+  async function decide(o, accept) {
+    await act(() => bridge.decide(o.peer, o.id, accept), accept ? 'shelf_copied' : 'shelf_declined');
+    await pollOffers();
+  }
+
+  async function organize(id, labels) {
+    if (await act(() => bridge.labels(id, labels), 'shelf_saved')) {
+      folder = category = '';
+      await refresh();
+    }
+  }
+
+  async function loadRecent() {
+    try {
+      const result = await bridge.history();
+      if (active) recent = (result.transfers?.history ?? []).filter(j => j.state === 'COMPLETED' && j.directory && j.finishedMillis)
+        .sort((a,b) => b.finishedMillis - a.finishedMillis)[0];
+    } catch { /* Optional shortcut. File history remains available in Files. */ }
   }
   let query = $state('');
   let favoritesOnly = $state(false);
@@ -28,7 +90,8 @@
   let busy = $state(false);
   let searchInput = $state.raw();
   let resultList = $state.raw();
-  const visibleItems = $derived(favoritesOnly ? items.filter(item => item.favorite) : items);
+  const visibleItems = $derived(items.filter(item => (!favoritesOnly || item.favorite) &&
+    (!folder || item.folder === folder) && (!category || (category === 'png' ? item.kind === 'png' : item.category === category))));
   let timer;
   let revision = 0;
   let active = true;
@@ -36,6 +99,8 @@
 
   async function refresh() {
     pendingShare = null;
+    editing = '';
+    void showPreview('');
     const read = ++revision;
     const search = query;
     loading = true;
@@ -48,6 +113,10 @@
         return;
       }
       items = result.items ?? [];
+      labelsUnavailable = !!result.labelsUnavailable;
+      if (!search.trim()) folders = [...new Set(items.map(i => i.folder).filter(Boolean))].sort();
+      if (labelsUnavailable || !folders.includes(folder)) folder = '';
+      if (labelsUnavailable && category !== 'png') category = '';
       favoritesUnavailable = result.favoritesUnavailable === true;
       if (favoritesUnavailable) favoritesOnly = false;
     } catch {
@@ -58,6 +127,8 @@
   }
 
   onMount(() => {
+    destination = peer || '';
+    void loadRecent();
     void refresh();
     return () => { active = false; clearTimeout(timer); };
   });
@@ -80,7 +151,7 @@
         notice = success;
         return true;
       }
-      notice = ['invalid', 'full', 'missing', 'update_agent', 'share_update', 'rejected'].includes(code)
+      notice = ['invalid', 'full', 'missing', 'update_agent', 'share_update', 'rejected', 'offer_unavailable'].includes(code)
         ? 'shelf_error_' + code : 'shelf_error_unavailable';
     } catch {
       if (active) notice = 'shelf_error_unavailable';
@@ -134,7 +205,8 @@
     text = '';
     png = '';
     filename = '';
-    query = '';
+    folder = category = query = '';
+    favoritesOnly = false;
     clearTimeout(timer);
     await refresh();
   }
@@ -184,36 +256,79 @@
       <label class="shelf-search">{t('shelf_search')}
         <input data-shelf-search type="search" bind:this={searchInput} bind:value={query} oninput={searchChanged} onkeydown={resultKeys} maxlength="128" />
       </label>
-      <button type="button" class="shelf-favorites" aria-pressed={favoritesOnly} disabled={favoritesUnavailable} onclick={() => { favoritesOnly = !favoritesOnly; }}>{t('shelf_favorites')}</button>
+      <button type="button" class="shelf-favorites" aria-pressed={favoritesOnly} disabled={favoritesUnavailable} onclick={() => { pendingShare = null; favoritesOnly = !favoritesOnly; }}>{t('shelf_favorites')}</button>
     </div>
+    <div class="tools">
+      <select aria-label={t('shelf_type')} bind:value={category} onchange={() => pendingShare = null}>
+        <option value="">{t('shelf_all')}</option>
+        <option value="phrase">{t('shelf_phrase')}</option><option value="code">{t('shelf_code')}</option><option value="png">{t('shelf_image')}</option>
+      </select>
+      {#if folders.length}
+        <select aria-label={t('shelf_folder')} bind:value={folder} onchange={() => pendingShare = null}>
+          <option value="">{t('shelf_folders')}</option>
+          {#each folders as f}<option value={f}>{f}</option>{/each}
+        </select>
+      {/if}
+      {#if recent}<button title={recent.name} onclick={() => act(async () => (await bridge.openFolder(recent.peer, recent.id)).code, '')}>{t('shelf_recent')}</button>{/if}
+    </div>
+    {#if peers.length}
+      <div class="tools">
+        <select aria-label={t('shelf_target')} bind:value={destination} disabled={busy}>
+          <option value="">{t('shelf_target')}</option>
+          {#each peers as p}<option value={p.fingerprint}>{p.alias} · {p.fingerprint.slice(0,8)}</option>{/each}
+        </select>
+        {#if chosen?.deviceFiles}<button onclick={() => quickAction('files', destination)}>{t('shelf_files')}</button>{/if}
+        {#if chosen?.online && !chosen.inputConnected}<button disabled={!canSwitchInput} onclick={() => quickAction('connect', destination)}>{t('shelf_connect')}</button>{/if}
+        {#if canDisconnect}<button disabled={!canSwitchInput} onclick={() => quickAction('disconnect')}>{t('shelf_disconnect')}</button>{/if}
+      </div>
+    {/if}
+    {#each offers as o (o.peer + o.id)}
+      <div class="tools incoming">
+        <bdi>{peers.find(p => p.fingerprint === o.peer)?.alias} · {o.peer.slice(0,8)}</bdi>
+        <span>{t(o.kind === 'png' ? 'shelf_image' : 'shelf_text')} · {o.size} B</span>
+        <button disabled={busy} onclick={() => decide(o,true)}>{t('shelf_accept')}</button>
+        <button disabled={busy} onclick={() => decide(o,false)}>{t('shelf_decline')}</button>
+      </div>
+    {/each}
+    {#if labelsUnavailable}<p role="status">{t('shelf_labels_unavailable')}</p>{/if}
     <p class="shelf-hint">{t('shelf_copy_shortcut')}</p>
     {#if favoritesUnavailable}<p role="status">{t('shelf_favorites_unavailable')}</p>{/if}
     {#if listError}
       <p role="status">{t(listError)}</p>
       <button onclick={refresh}>{t('shelf_retry')}</button>
     {:else if loading}<p role="status">{t('shelf_loading')}</p>
-    {:else if visibleItems.length === 0}<p>{t(query.trim() ? 'shelf_no_matches' : favoritesOnly ? 'shelf_no_favorites' : 'shelf_empty')}</p>
+    {:else if visibleItems.length === 0}<p>{t(query.trim() || category || folder ? 'shelf_no_matches' : favoritesOnly ? 'shelf_no_favorites' : 'shelf_empty')}</p>
     {:else}
       <ul class="shelf-items" bind:this={resultList}>
         {#each visibleItems as item (item.id)}
           {@const name = item.title || (item.kind === 'png' ? t('shelf_image') : item.preview)}
           <li>
-            <div class="shelf-item-summary">
+            <div class="shelf-item-summary" class:snippet={item.category === 'code'}>
               <strong>{name}</strong>
               {#if item.title}<span>{item.kind === 'png' ? t('shelf_image') : item.preview}</span>{/if}
+              {#if item.folder || item.tags?.length || item.category}
+                <span>{[item.folder, item.category && t('shelf_' + item.category), ...(item.tags ?? []).map(tag => '#'+tag)].filter(Boolean).join(' · ')}</span>
+              {/if}
             </div>
+            {#if item.kind === 'png'}<button disabled={busy} aria-pressed={preview === item.id} onclick={() => { pendingShare = null; showPreview(preview === item.id ? '' : item.id); }}>{t('shelf_preview')}</button>{/if}
+            <button disabled={busy || labelsUnavailable} onclick={() => { pendingShare = null; editing = item.id; }}>{t('shelf_organize')}</button>
             <button type="button" class="shelf-star" aria-pressed={!!item.favorite} title={t('shelf_favorite')} aria-label={t('shelf_favorite') + ' · ' + name} disabled={busy || favoritesUnavailable} onclick={() => favorite(item)}>{item.favorite ? '★' : '☆'}</button>
             <button type="button" data-shelf-copy={item.id} aria-disabled={busy} aria-label={t('shelf_copy') + ' · ' + name} onkeydown={resultKeys} onclick={() => copyResult(item.id)}>{t('shelf_copy')}</button>
-            {#if peer && alias}
+            {#if canSend}
               <button type="button" disabled={busy} aria-label={t('shelf_share') + ' · ' + name}
-                onclick={() => pendingShare = { id:item.id, peer, alias }}>{t('shelf_share')}</button>
+                onclick={() => review(item)}>{t('shelf_share')}</button>
             {/if}
             <button type="button" disabled={busy} aria-label={t('shelf_delete') + ' · ' + name} onclick={() => remove(item.id)}>{t('shelf_delete')}</button>
-            {#if peer && pendingShare?.id === item.id && pendingShare.peer === peer && pendingShare.alias === alias}
-              <div class="confirm-share">
-                <span>{t('shelf_confirm_share').replace('{device}', () => alias)}</span>
+            {#if editing === item.id}
+              <ShelfOrganizer {item} {folders} {t} {busy} save={organize} cancel={() => editing = ''} />
+            {/if}
+            {#if preview === item.id && thumbnail}<div class="thumb" use:reveal><img src={'data:image/png;base64,' + thumbnail} alt={name} /></div>{/if}
+            {#if pendingShare?.id === item.id && canSend}
+              <div class="confirm-share" use:reveal>
+                {#if item.kind === 'text'}<pre>{item.preview}</pre>{/if}
+                <span>{t(direct ? 'shelf_confirm_share' : 'shelf_confirm_offer').replace('{device}', () => recipient + ' · ' + destination.slice(0,8))}</span>
                 <button type="button" disabled={busy} onclick={() => pendingShare = null}>{t('shelf_cancel_share')}</button>
-                <button type="button" disabled={busy} class="primary" onclick={confirmShare}>{t('shelf_send_once')}</button>
+                <button type="button" disabled={busy || (item.kind === 'png' && (!thumbnail || preview !== item.id))} class="primary" onclick={confirmShare}>{t('shelf_send_once')}</button>
               </div>
             {/if}
           </li>
@@ -221,7 +336,7 @@
       </ul>
     {/if}
   </section>
-  <p class="shelf-notice" role="status">{notice ? t(notice) : ''}</p>
+  {#if notice}<p class="shelf-notice" role="status" use:reveal>{t(notice)}</p>{/if}
   <details class="shelf-add">
     <summary>{t('shelf_add_item')}</summary>
     <form onsubmit={save}>
@@ -229,7 +344,7 @@
         <label>{t('shelf_name')}<input bind:value={title} maxlength="80" disabled={busy} /></label>
         {#if png}
           <div class="shelf-attachment">
-            <span>{filename || t('shelf_image')}</span>
+            <img src={'data:image/png;base64,' + png} alt={filename || t('shelf_image')} /><span>{filename || t('shelf_image')}</span>
             <button type="button" disabled={busy} onclick={() => { png = ''; filename = ''; }}>{t('shelf_remove_image')}</button>
           </div>
         {:else}
@@ -272,7 +387,13 @@
   .confirm-share span { flex:1 1 150px; overflow-wrap:anywhere; }
   li button { padding:7px 10px; }
   li { display: flex; flex-wrap:wrap; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line, #454a55); }
-  .shelf-item-summary { flex: 1; min-width: 0; }
+  .tools { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  .tools :is(select,button) { padding:6px 9px; max-width:100%; font-size:.9em; }
+  .incoming { border:1px solid var(--accent,#a997d9); padding:8px; border-radius:8px; overflow-wrap:anywhere; }
+  img { max-width:100%; max-height:160px; }
+  .thumb,pre { flex-basis:100%; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; min-width:0; }
+  .shelf-item-summary { flex: 1 1 120px; min-width: 0; }
   .shelf-item-summary :is(strong, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .snippet :is(strong,span:first-of-type) { font-family:monospace; }
   .shelf-item-summary span { opacity: .75; font-size: .88em; }
 </style>

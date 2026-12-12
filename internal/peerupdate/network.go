@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/0disoft/krasis/internal/peerdiscovery"
@@ -93,6 +95,13 @@ func (m *Manager) runManagementAt(ctx context.Context, address, peer string, cfg
 		}()
 		defer func() { stopFiles(); <-fileDone }()
 	}
+	shelfTransport := t.Clone()
+	defer shelfTransport.CloseIdleConnections()
+	shelfClient := &http.Client{Transport: shelfTransport, CheckRedirect: client.CheckRedirect}
+	shelfCtx, stopShelf := context.WithCancel(ctx)
+	var shelfBusy atomic.Bool
+	var shelfWorkers sync.WaitGroup
+	defer func() { stopShelf(); shelfWorkers.Wait() }()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -116,6 +125,17 @@ func (m *Manager) runManagementAt(ctx context.Context, address, peer string, cfg
 			}
 			if !statusOK {
 				continue
+			}
+			if m.generation >= ShelfGeneration {
+				m.mu.Lock()
+				pending := m.shelf.request != nil && m.shelf.request.Peer == peer || m.shelf.send != nil && m.shelf.send.Peer == peer && m.peers[peer].info.ShelfWant == m.shelf.send.ID
+				m.mu.Unlock()
+				if pending && shelfBusy.CompareAndSwap(false, true) {
+					shelfWorkers.Go(func() {
+						defer shelfBusy.Store(false)
+						m.exchangeShelf(shelfCtx, shelfClient, address, peer, authorized)
+					})
+				}
 			}
 			if offer := m.offered(peer); offer != nil {
 				progress := &progressReader{Reader: offer.reader, update: func(n int64) { m.progress(peer, offer.id, "SENDING", n, offer.size) }}
@@ -242,6 +262,7 @@ const (
 	auxiliaryDiagnosticLane
 	auxiliaryDeviceFileLane
 	auxiliaryFileChunkLane
+	auxiliaryShelfLane
 	auxiliaryLaneCount
 )
 
@@ -256,6 +277,8 @@ func auxiliaryLaneForPath(path string) auxiliaryRequestLane {
 		return auxiliaryDeviceFileLane
 	}
 	switch path {
+	case shelfPath:
+		return auxiliaryShelfLane
 	case appOpenPath, peerConnectPath, "/v2/status":
 		return auxiliaryControlLane
 	case "/v1/clipboard":
@@ -318,6 +341,8 @@ func (m *Manager) handler(peer string, authorized func() bool) http.Handler {
 // Admission, live trust, lane availability and query validation precede dispatch.
 func (m *Manager) serveAuxiliaryRequest(w http.ResponseWriter, r *http.Request, peer string, authorized func() bool) {
 	switch {
+	case r.URL.Path == shelfPath:
+		m.shelfHTTP(w, r, peer, authorized)
 	case deviceFileRouteForPath(r.URL.Path).minimumGeneration != 0:
 		m.deviceFileHTTP(w, r, peer, authorized)
 	case r.URL.Path == peerConnectPath:

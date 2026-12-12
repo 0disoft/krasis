@@ -292,6 +292,31 @@
   let shelfDlg;
   let shelfBridge = $state.raw();
   let shelfOpen = $state(false);
+  let quickFilePeer = $state('');
+  let shelfOffers = $state.raw([]);
+  let readingOffers = false;
+  async function pollOffers() {
+    if (disposed || readingOffers || !shelfBridge) return;
+    if (!snapshot.peers.length) { shelfOffers = []; return; }
+    readingOffers = true;
+    try {
+      const offers = await shelfBridge.offers();
+      if (!disposed) shelfOffers = offers ?? [];
+    } catch { shelfOffers = []; }
+    finally { readingOffers = false; }
+  }
+  async function quickAction(action, id) {
+    const target = snapshot.peers.find(p => p.fingerprint === id);
+    shelfDlg.close();
+    await tick();
+    if (disposed) return;
+    if (action === 'files' && target?.deviceFiles) {
+      quickFilePeer = id;
+      await openDeviceFiles();
+    } else if (action === 'disconnect' && canDisconnect && canSwitchInput) {
+      await run('disconnect');
+    } else if (action === 'connect' && target?.online) await switchInput(target);
+  }
   async function openShelf() {
     if (!shelfBridge || !shelfDlg) return;
     if (!shelfDlg.open) {
@@ -570,6 +595,7 @@
         async () => { if (!disposed && !diagBusy && diagnosticsBridge) await runDiagnostics('status', true); },
         async () => { if (!disposed) await pollUIReplacement(); },
         async () => { await pollDeviceFiles(); },
+        () => { void pollOffers(); },
         refreshSwitchRequest,
       ]);
       if (!disposed) timer = setTimeout(poll, 1500);
@@ -630,6 +656,13 @@
           queueRemove: (_peer, id) => Call.ByName(name+'DeviceFileQueueRemove', id),
         };
         shelfBridge = {
+          labels: (id, labels) => Call.ByName(name+'ClipboardShelfLabels', id, labels),
+          thumbnail: id => Call.ByName(name+'ClipboardShelfThumbnail', id),
+          offer: (id, peer) => Call.ByName(name+'ClipboardShelfOffer', id, peer),
+          offers: () => Call.ByName(name+'ClipboardShelfOffers'),
+          decide: (peer, id, accept) => Call.ByName(name+'ClipboardShelfDecide', peer, id, accept),
+          history: () => fileBridge.status(true),
+          openFolder: (peer, id) => fileBridge.openFolder(peer, id),
           list: query => Call.ByName(name+'ClipboardShelfList', query),
           save: draft => Call.ByName(name+'ClipboardShelfSave', draft),
           remove: id => Call.ByName(name+'ClipboardShelfDelete', id),
@@ -742,7 +775,7 @@
   <ClipboardStatus {t} {clipboardEnabled} {clipboardKnown} {clipboardAlias} {clipboard} {clipBusy} {selectedPeer} {toggleClipboard}
     {canRetryClipboard} {retryClipboardPermission} {clipboardTransfer} {clipboardTransferLabel} {clipNotice} bind:clipError />
   <WorkspaceActions {t} {profileName} {incomingFileCount} devicesReady={!!deviceGroupsBridge && !deviceGroupsLoading}
-    filesReady={!!fileBridge} shelfReady={!!shelfBridge} {openDeviceDirectory} {openDeviceFiles} {openShelf} {openUpdates}
+    filesReady={!!fileBridge} offerCount={shelfOffers.length} shelfReady={!!shelfBridge} {openDeviceDirectory} {openDeviceFiles} {openShelf} {openUpdates}
     updatePending={readyReleaseGeneration > 0 || ['AVAILABLE','READY'].includes(releaseState) || ['WAITING_SAFE_APPLY','WAITING_SAFE_RESTART'].includes(updatePhase)}
     diagnose={() => openDialog(diagnosticsDlg)} settings={() => openDialog(settingsDlg)} about={() => openDialog(aboutDlg)} />
 </main>
@@ -826,14 +859,14 @@
     previewCanEdit={snapshot.state === 'LOCAL' && canSwitchInput} {t} {locale} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceDirectoryDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; restoreDialogFocus(); } }}>
+<dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; quickFilePeer = ''; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceFilesOpen}<DeviceFiles {locale} {t} {fileBridge} peers={displayPeers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={profileFilePeer} />{/if}
+  {#if deviceFilesOpen}<DeviceFiles {locale} {t} {fileBridge} peers={displayPeers} groups={deviceGroups} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { shelfOpen = false; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if shelfOpen}<ClipboardShelf bridge={shelfBridge} {t} peer={clipboardEnabled ? clipboard.peer : ''} alias={clipboardAlias} />{/if}
+  {#if shelfOpen}<ClipboardShelf bridge={shelfBridge} {t} {quickAction} {canSwitchInput} {canDisconnect} peers={displayPeers} offers={shelfOffers} {pollOffers} peer={clipboardEnabled ? clipboard.peer : ''} alias={clipboardAlias} />{/if}
   <div class="dlg-foot"><button onclick={() => shelfDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog bind:this={consent} aria-labelledby="clipboard-consent-title" onclose={restoreDialogFocus}>

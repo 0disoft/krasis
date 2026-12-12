@@ -15,6 +15,8 @@ var PackageUpdateChannel string
 
 // PeerInfo is exchanged only inside the pinned mutually authenticated channel.
 type PeerInfo struct {
+	Shelf                *ShelfOffer          `json:"shelf,omitempty"`
+	ShelfWant            string               `json:"shelfWant,omitempty"`
 	Desktop              *DesktopUpdate       `json:"desktop,omitempty"`
 	ClipboardReceipt     string               `json:"clipboardReceipt,omitempty"`
 	Features             PeerCapabilities     `json:"features,omitzero"`
@@ -93,6 +95,7 @@ func (m *Manager) info(peer string) PeerInfo {
 		state := m.keyboard.state
 		info.Keyboard, info.KeyboardAgeMillis = &state, age.Milliseconds()
 	}
+	m.shelfInfoLocked(peer, &info)
 	peerGeneration := m.peers[peer].info.Generation
 	if m.generation >= DesktopUpdateGeneration && peerGeneration >= DesktopUpdateGeneration {
 		info.Desktop = m.desktopUpdate.fresh(time.Now())
@@ -143,6 +146,12 @@ func readPeerInfo(reader io.Reader) (PeerInfo, error) {
 	if (info.UpdateState != "" && info.UpdateState != "APPLY_FAILED") ||
 		(info.UpdateState != "" && !validID(info.UpdateID, 32)) || (info.UpdateState == "" && info.UpdateID != "") {
 		return PeerInfo{}, ErrDenied
+	}
+	if info.Generation < ShelfGeneration || info.Shelf != nil && !info.Shelf.valid() {
+		info.Shelf = nil
+	}
+	if info.Generation < ShelfGeneration || !validID(info.ShelfWant, 32) {
+		info.ShelfWant = ""
 	}
 	return info, nil
 }
