@@ -9,11 +9,15 @@ import (
 )
 
 func TestHelpIsOfflineAndMarksStateChanges(t *testing.T) {
-	deps := dependencies{openClient: func(string) (apiClient, error) {
+	deps := dependencies{localAppData: t.TempDir(), openClient: func(string) (apiClient, error) {
 		t.Fatal("help opened the agent")
 		return nil, nil
 	}}
-	for _, args := range [][]string{{"help", "--json"}, {"--help", "--json"}, {"-h", "--json"}} {
+	for _, args := range [][]string{
+		{"help", "--json"}, {"--help", "--json"}, {"-h", "--json"},
+		{"connect", "--help", "--json"}, {"app", "connect", "-h", "--json"},
+		{"--json", "--help", "clipboard", "on"}, {"update", "send", "--help", "--json"},
+	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(context.Background(), args, &stdout, &stderr, deps); code != ExitOK || stderr.Len() != 0 {
 			t.Fatalf("help %v: code=%d stderr=%q", args, code, stderr.String())
@@ -50,5 +54,15 @@ func TestHelpIsOfflineAndMarksStateChanges(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run(context.Background(), []string{"help", "--control-dir", `C:\unused`}, &stdout, &stderr, deps); code != ExitUsage || stdout.Len() != 0 || !strings.Contains(stderr.String(), "help does not use") {
 		t.Fatalf("unexpected control override: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestHelpFlagIsDistinctFromAlias(t *testing.T) {
+	opts, err := parseGlobalOptions([]string{"connect", "help"})
+	if err != nil || len(opts.args) != 2 || opts.args[0] != "connect" || opts.args[1] != "help" {
+		t.Fatalf("literal alias lost: %+v, %v", opts, err)
+	}
+	if _, err := parseGlobalOptions([]string{"--help", "-h"}); err == nil {
+		t.Fatal("duplicate help flags accepted")
 	}
 }

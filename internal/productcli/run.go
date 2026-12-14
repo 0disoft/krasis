@@ -320,6 +320,7 @@ func operation(value localapi.OperationResult, err error) (any, int, error) {
 
 func parseGlobalOptions(args []string) (options, error) {
 	var result options
+	var helpRequested bool
 	for index := 0; index < len(args); index++ {
 		switch args[index] {
 		case "--json":
@@ -328,7 +329,10 @@ func parseGlobalOptions(args []string) (options, error) {
 			}
 			result.json = true
 		case "--help", "-h":
-			result.args = append(result.args, "help")
+			if helpRequested {
+				return options{}, usageError("help may be specified once")
+			}
+			helpRequested = true
 		case "--control-dir":
 			if result.controlDir != "" || index+1 >= len(args) {
 				return options{}, usageError("--control-dir requires one value")
@@ -349,6 +353,9 @@ func parseGlobalOptions(args []string) (options, error) {
 			}
 			result.args = append(result.args, args[index])
 		}
+	}
+	if helpRequested {
+		result.args = []string{"help"}
 	}
 	return result, nil
 }
