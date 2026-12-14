@@ -247,3 +247,24 @@ func (client *stubClient) RevokeTrust(context.Context, string) (localapi.Operati
 func (client *stubClient) SafeStop(context.Context) (localapi.OperationResult, error) {
 	return client.operation, nil
 }
+
+func TestRunRejectsExplicitEmptyControlDirectory(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{
+		{"--control-dir", "", "status"},
+		{"connect", "peer", "--control-dir", ""},
+		{"--control-dir", "", "--control-dir", root, "status"},
+		{"help", "--control-dir", ""},
+	} {
+		var stdout, stderr bytes.Buffer
+		opened := false
+		deps := dependencies{localAppData: root, openClient: func(string) (apiClient, error) {
+			opened = true
+			return nil, errors.New("unexpected agent access")
+		}}
+		code := run(context.Background(), args, &stdout, &stderr, deps)
+		if code != ExitUsage || opened || stdout.Len() != 0 || !strings.Contains(stderr.String(), "--control-dir") {
+			t.Errorf("args=%q code=%d opened=%t stderr=%q", args, code, opened, stderr.String())
+		}
+	}
+}

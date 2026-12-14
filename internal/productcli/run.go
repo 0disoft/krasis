@@ -334,7 +334,7 @@ func parseGlobalOptions(args []string) (options, error) {
 			}
 			helpRequested = true
 		case "--control-dir":
-			if result.controlDir != "" || index+1 >= len(args) {
+			if result.controlDir != "" || index+1 >= len(args) || args[index+1] == "" {
 				return options{}, usageError("--control-dir requires one value")
 			}
 			index++
