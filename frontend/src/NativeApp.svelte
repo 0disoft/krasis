@@ -514,6 +514,11 @@
     if (!layoutController || !selectedPeer || !canPlace) return;
     await layoutController.set(selectedPeer.fingerprint, layout.edge === 'LEFT' ? 'RIGHT' : 'LEFT');
   }
+  function selectPlacement(field) {
+    const edge = field.value;
+    field.value = shownEdge ?? '';
+    void setPlacement(edge);
+  }
   async function setPlacement(edge) {
     if (!layoutController || !selectedPeer || !canPlace || edge === layout.edge) return;
     await layoutController.set(selectedPeer.fingerprint, edge);
@@ -522,7 +527,9 @@
     if (!layoutController || !selectedPeer || !canPlace) return;
     await layoutController.overlap(selectedPeer.fingerprint, value);
   }
-  async function setRearm(distance) {
+  async function setRearm(field) {
+    const distance = Number(field.value);
+    field.value = String(layoutPeer === selected ? layout.rearm ?? '' : '');
     if (!layoutController || !selectedPeer || !canPlace) return;
     await layoutController.rearm(selectedPeer.fingerprint, distance);
   }
@@ -799,7 +806,7 @@
       <div class="placement-settings">
         {#if layout.verticalAvailable}
           <label class="rearm-field">{t('placementReady')}
-            <select disabled={!canPlace} value={shownEdge ?? ''} onchange={e => setPlacement(e.currentTarget.value)}>
+            <select disabled={!canPlace} value={shownEdge ?? ''} onchange={e => selectPlacement(e.currentTarget)}>
               <option value="" disabled>—</option><option value="LEFT">{t('left')}</option><option value="RIGHT">{t('right')}</option>
               <option value="TOP">{t('above')}</option><option value="BOTTOM">{t('below')}</option>
             </select>
@@ -807,7 +814,7 @@
         {:else}
           <button disabled={!canPlace} onclick={swap}><Icon name="arrows-left-right" size={18} />{t('swap')}</button>
         {/if}
-        <label class="rearm-field">{t('rearm')}<select disabled={!canPlace} value={layoutPeer === selected ? layout.rearm ?? '' : ''} onchange={e => setRearm(Number(e.currentTarget.value))}><option value="" disabled>—</option>{#each [32,64,128] as value}<option {value}>{value}px</option>{/each}</select></label>
+        <label class="rearm-field">{t('rearm')}<select disabled={!canPlace} value={layoutPeer === selected ? layout.rearm ?? '' : ''} onchange={e => setRearm(e.currentTarget)}><option value="" disabled>—</option>{#each [32,64,128] as value}<option {value}>{value}px</option>{/each}</select></label>
       </div>
       {#if settingsOpen && monitorBridge && shownEdge}
         {#key shownEdge}
