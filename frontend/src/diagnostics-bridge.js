@@ -6,6 +6,12 @@ const transfers = new Set(['NONE', 'QUEUED', 'SENT', 'EXPIRED', 'UNSUPPORTED', '
 const collectionStates = new Set(['SAVING', 'PENDING', 'RECEIVED', 'LOCAL_ONLY', 'EXPIRED', 'FAILED', 'UNKNOWN']);
 const failure = code => ({ schema, code, saved: false, received: false, transfer: 'UNKNOWN' });
 
+export function diagnosticNoticeCode({code, collection}) {
+  // START failed, but the native fallback saved this request's local report.
+  if (collection?.state === 'FAILED' && collection.localSaved && ['busy', 'save_failed'].includes(code)) return 'partial';
+  return code;
+}
+
 // Collection and folder access have no caller arguments. Native code chooses
 // the active peer and retains the request ID; file paths never enter the UI.
 export function createDiagnosticsBridge(binding) {

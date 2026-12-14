@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDiagnosticsBridge } from './diagnostics-bridge.js';
+import { createDiagnosticsBridge, diagnosticNoticeCode } from './diagnostics-bridge.js';
 
 const value = { schema: 'krasis.diagnostics/v1', code: 'ok', saved: true, received: false, transfer: 'NONE' };
 test('diagnostics adapter strips paths and preserves pending and partial success', async () => {
@@ -66,5 +66,18 @@ test('background save is pending work and never advertises an unwritten local fi
   for (const malformed of [{...saving,saved:true,collection:{...saving.collection,localSaved:true}},
     {...saving,collection:{...saving.collection,state:'PENDING'}}]) {
     assert.equal((await createDiagnosticsBridge({DiagnosticsCollect:async()=>malformed}).collect()).code,'unavailable');
+  }
+});
+
+test('a completed local fallback is partial, not still busy or unsaved', async () => {
+  for (const code of ['busy', 'save_failed']) {
+    const result = {...value, code, collection:{state:'FAILED',localSaved:true,peerSaved:false}};
+    const bridge = createDiagnosticsBridge({DiagnosticsStatus:async()=>result});
+    const status = await bridge.status();
+    assert.equal(status.code, code);
+    assert.equal(diagnosticNoticeCode(status), 'partial');
+    assert.equal(diagnosticNoticeCode({...result, collection:{...result.collection, localSaved:false}, saved:false}), code);
+    assert.equal(diagnosticNoticeCode({...value, code}), code);
+    assert.equal(diagnosticNoticeCode({...result, code:'storage_limit'}), 'storage_limit');
   }
 });

@@ -31,7 +31,7 @@
   import EdgeOverlap from './EdgeOverlap.svelte';
   import { overlapNotice, validOverlap } from './edge-overlap.js';
   import { createLayoutController, hasSavedLayout } from './layout-controller.js';
-  import { createDiagnosticsBridge } from './diagnostics-bridge.js';
+  import { createDiagnosticsBridge, diagnosticNoticeCode } from './diagnostics-bridge.js';
   import { languageNames, resolveLocale } from './locales.js';
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
@@ -471,7 +471,7 @@
         diagnostics = value;
         if (action === 'open') diagFolderFailed = value.code !== 'ok';
         else if (action === 'collect' || action === 'status' && value.collection) {
-          diagNotice = 'diag_' + value.code;
+          diagNotice = 'diag_' + diagnosticNoticeCode(value);
           if (action === 'collect') diagFolderFailed = false;
         }
       } finally { if (!disposed) diagAction = false; }
@@ -871,7 +871,7 @@
       <button class="primary" disabled={diagBusy || !diagnosticsBridge || ['SAVING','PENDING'].includes(diagnostics.collection?.state)} onclick={() => runDiagnostics('collect')}>{t(['SAVING','PENDING'].includes(diagnostics.collection?.state) ? 'diag_collecting' : 'diag_save')}</button>
       <button disabled={diagBusy || !diagnosticsBridge} onclick={() => runDiagnostics('open')}>{t('diag_open')}</button>
     </div>
-    <p role="status">{#if !diagAction && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnostics.code)}{t('diag_local_saved')} {/if}{diagAction ? t('diag_busy') : diagNotice ? t(diagNotice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>
+    <p role="status">{#if !diagAction && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnosticNoticeCode(diagnostics))}{t('diag_local_saved')} {/if}{diagAction ? t('diag_busy') : diagNotice ? t(diagNotice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>
     {#if diagFolderFailed}<p role="alert">{t('diag_open_failed')}</p>{/if}
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => diagnosticsDlg.close()}>{t('close')}</button></div>
