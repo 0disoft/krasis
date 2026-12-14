@@ -63,7 +63,7 @@ export const Call={ByName:async(name,...args)=>{
  case 'DeviceFilesStatus':if(params.has('folder'))return {code:'ok',transfers};return {code:'ok',transfers:{incoming:params.has('files')?[{state:'WAITING',peer}]:[]}};
  case 'MonitorSlot':return params.has('dual')?(monitors[args[0]]||''):'disabled';
  case 'SetMonitorSlot':if(params.has('saveError'))return false;monitors[args[0]]=args[1];return true;
- case 'WindowVersion':return 633;
+ case 'WindowVersion':return 634;
  case 'ClipboardShelfList':return {code:'ok',items:structuredClone(shelf.filter(i=>[i.title,i.preview,i.folder,...(i.tags||[])].join(' ').includes(args[0])))};
  case 'ClipboardShelfThumbnail':return 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
  case 'ClipboardShelfLabels':Object.assign(shelf.find(i=>i.id===args[0]),args[1],{title:args[1].name});return 'ok';
@@ -75,7 +75,7 @@ export const Call={ByName:async(name,...args)=>{
  case 'ClipboardShelfShare':return args[1]===clipboardPeer && args[0]==='e'.repeat(32)?'ok':'rejected';
  case 'AppSettings':return {schema:'krasis.app-settings/v1',code:'ok',startAtLogin:true,autoUpdate:true};
  case 'CheckRelease':
- case 'ReleaseStatus':return {state:'CURRENT',generation:633};
+ case 'ReleaseStatus':return {state:'CURRENT',generation:634};
  case 'RefreshNow':
  case 'Refresh':return snapshot();
  case 'Disconnect':state='LOCAL';return snapshot();
@@ -93,11 +93,11 @@ export const Call={ByName:async(name,...args)=>{
  case 'LayoutStatus':return {edge:edges[args[0]],rearm:32,verticalAvailable:true,code:'ok',overlap:params.has('three')?{local:{start:15,end:85},remote:{start:20,end:90}}:null};
  case 'DiagnosticsStatus':return {schema:'krasis.diagnostics/v1',code:'ok',saved:true,received:false,transfer:'NONE'};
  case 'UpdateSettings':return {schema:'krasis.update-settings/v1',code:'ok',peer,permission:'ALLOWED',remotePermission:'ALLOWED',peerState:'ONLINE',
-   appGeneration:633,localGeneration:633,localBuild:build,peerGeneration:633,peerBuild:build,comparison:'SAME_BUILD',peerUpdateChannel:linux?'':'APT',
-   localDesktop:{app:633,installed:633,candidate:634,channel:linux?'APT':'PREVIEW',phase:'WAITING_SAFE_APPLY'},hold:'INPUT',
-   peerDesktop:{app:633,installed:633,candidate:633,channel:linux?'PREVIEW':'APT',phase:'CURRENT'}};
- case 'CheckPackageUpdate':return packageStatus={state:'AVAILABLE',generation:634};
- case 'StartPackageUpdate':return packageStatus={state:'INSTALLING',generation:634};
+   appGeneration:634,localGeneration:634,localBuild:build,peerGeneration:634,peerBuild:build,comparison:'SAME_BUILD',peerUpdateChannel:linux?'':'APT',
+   localDesktop:{app:634,installed:634,candidate:635,channel:linux?'APT':'PREVIEW',phase:'WAITING_SAFE_APPLY'},hold:'INPUT',
+   peerDesktop:{app:634,installed:634,candidate:634,channel:linux?'PREVIEW':'APT',phase:'CURRENT'}};
+ case 'CheckPackageUpdate':return packageStatus={state:'AVAILABLE',generation:635};
+ case 'StartPackageUpdate':return packageStatus={state:'INSTALLING',generation:635};
  case 'PackageUpdateStatus':return packageStatus;
  case 'UpdateTransfer':return {schema:'krasis.update-transfer/v1',peer,state:params.get('job')==='SENDING'?'SENDING':'AGENT_CHANGED',id:'d'.repeat(32),bytes:42,total:100,generation:36,build};
  default:throw Error('Visual fixture does not execute this operation');
