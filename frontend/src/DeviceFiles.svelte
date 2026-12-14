@@ -131,7 +131,7 @@
       {#if preview && preview.peer===target && large}
         <div class="file-batch">
           <strong>{t('folder_review')} · <bdi>{alias(target)}</bdi></strong>
-          <p>{t('device_batch_total').replace('{count}',()=>preview.files.length).replace('{size}',()=>size(preview.bytes))}</p>
+          <p>{t('device_batch_total').replace('{count}',()=>preview.files.length).replace('{size}',()=>size(preview.bytes ?? 0))}</p>
           <ul class="batch-list">
             {#each preview.files as file}<li><bdi>{fileName(file)}</bdi> <span>{size(file.bytes)}</span></li>{/each}
           </ul>
