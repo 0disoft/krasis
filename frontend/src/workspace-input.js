@@ -6,6 +6,16 @@ const opposite = { LEFT: 'RIGHT', RIGHT: 'LEFT', TOP: 'BOTTOM', BOTTOM: 'TOP' };
 const indicators = { LEFT:'left', RIGHT:'right', TOP:'up', BOTTOM:'down' };
 const platformNames = { ubuntu: 'Ubuntu', linux: 'Linux', windows: 'Windows' };
 
+export function workspaceDisplaySnapshot(snapshot, selectedPeer) {
+  // A finished switch stays in the agent's history after the selection changes.
+  const last = snapshot.inputSwitch;
+  if (snapshot.state !== 'LOCAL' || last?.phase !== 'LOCAL' ||
+      !selectedPeer?.fingerprint || selectedPeer.fingerprint === last.target) return snapshot;
+  const prompt = selectedPeer.inputState === 'WAITING_PERMISSION' ||
+    (selectedPeer.inputState === 'PERMISSION_EXPIRED' && ['ubuntu', 'linux'].includes(selectedPeer.platform));
+  return prompt ? { ...snapshot, inputSwitch: undefined } : snapshot;
+}
+
 export function workspaceInputDisplay(snapshot, selectedPeer, edge) {
   const local = snapshot.inputState;
   const peer = selectedPeer?.inputState;

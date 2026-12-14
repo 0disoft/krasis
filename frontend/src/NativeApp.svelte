@@ -39,7 +39,7 @@
   import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
   import { inputSwitchInProgress, inputSwitchNotice, readInputSwitchStatus } from './input-switch-status.js';
   import { createTrayLocaleSync } from './tray-locale.js';
-  import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceInputDisplay, workspacePlacementNotice } from './workspace-input.js';
+  import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceDisplaySnapshot, workspaceInputDisplay, workspacePlacementNotice } from './workspace-input.js';
   const linux = import.meta.env.VITE_KRASIS_PLATFORM === 'linux';
   let saved;
   try { saved = localStorage.getItem('krasis.workspace.locale'); } catch {}
@@ -436,16 +436,17 @@
 	const clipboardTransferLabel = $derived(clipboardTransfer ? t(clipboardTransferLabelKey(clipboardTransfer)) : '');
   const canDisconnect = $derived(['CONNECTING','CONNECTED','RECONNECTING'].includes(snapshot.state));
   const shownEdge = $derived(layoutPeer && layoutPeer === selected ? layout.edge : null);
-  const inputDisplay = $derived(workspaceInputDisplay(snapshot, selectedPeer, shownEdge));
+  const displaySnapshot = $derived(workspaceDisplaySnapshot(snapshot, selectedPeer));
+  const inputDisplay = $derived(workspaceInputDisplay(displaySnapshot, selectedPeer, shownEdge));
   const switchBusy = $derived(inputSwitchInProgress(snapshot.inputSwitch));
-  const switchNotice = $derived(inputSwitchNotice(snapshot.inputSwitch));
+  const switchNotice = $derived(inputSwitchNotice(displaySnapshot.inputSwitch));
   const switchTarget = $derived(snapshot.peers.find(p => p.fingerprint === snapshot.inputSwitch?.target)?.alias);
   const canRetryPermission = $derived(linux && snapshot.inputPermissionExpired && !!selectedPeer && selectedPeer.alias === snapshot.peerAlias);
-  const progressNotice = $derived(workspaceConnectionNotice(snapshot, inputDisplay, canRetryPermission, !!selectedPeer));
+  const progressNotice = $derived(workspaceConnectionNotice(displaySnapshot, inputDisplay, canRetryPermission, !!selectedPeer));
   const updatePhase = $derived(workspaceUpdatePhase(snapshot));
   const updateNotice = $derived(workspaceUpdateNotice(snapshot));
   const localizedUpdateNotice = $derived(updateNotice ? t(updateNotice).replace('{device}', () => inputDisplay.platform || peerName) : '');
-  const connectionBadge = $derived(workspaceConnectionBadge(snapshot, inputDisplay, canRetryPermission));
+  const connectionBadge = $derived(workspaceConnectionBadge(displaySnapshot, inputDisplay, canRetryPermission));
   const savedOverlap = $derived(shownEdge && validOverlap(layout.overlap) ? layout.overlap : null);
   const placementNotice = $derived(overlapNotice(shownEdge, savedOverlap, selectedPeer) || workspacePlacementNotice(shownEdge, selectedPeer));
   const connectionNotice = $derived(snapshot.state !== 'CONNECTED' && placementNotice &&

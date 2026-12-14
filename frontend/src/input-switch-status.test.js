@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inputSwitchInProgress, inputSwitchNotice, readInputSwitchStatus } from './input-switch-status.js';
-import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceInputDisplay } from './workspace-input.js';
+import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceDisplaySnapshot, workspaceInputDisplay } from './workspace-input.js';
 import { nativeText } from './native-i18n.js';
 
 const target = 'a'.repeat(64);
@@ -48,4 +48,23 @@ test('older or malformed workspace snapshots keep their legacy rendering', () =>
   const snapshot = { state: 'RECONNECTING' };
   const display = workspaceInputDisplay(snapshot, peer, 'RIGHT');
   assert.equal(workspaceConnectionNotice(snapshot, display, false, true), 'input_permission_peer_retry_help');
+});
+
+test('a completed switch cannot mask a different selected peer’s permission prompt', () => {
+  const snapshot = { state: 'LOCAL', inputSwitch: { target, phase: 'LOCAL', reason: 'cancelled' } };
+  for (const [inputState, badge, notice] of [
+    ['WAITING_PERMISSION', 'input_permission_waiting', 'input_permission_peer'],
+    ['PERMISSION_EXPIRED', 'input_permission_expired', 'input_permission_peer_retry_help'],
+  ]) {
+    const selected = { platform: 'ubuntu', fingerprint: 'b'.repeat(64), inputState };
+    const view = workspaceDisplaySnapshot(snapshot, selected);
+    const display = workspaceInputDisplay(view, selected, 'RIGHT');
+    assert.equal(workspaceConnectionBadge(view, display, false), badge);
+    assert.equal(workspaceConnectionNotice(view, display, false, true), notice);
+    assert.equal(inputSwitchNotice(view.inputSwitch), '');
+    assert.equal(workspaceDisplaySnapshot(snapshot, { ...selected, fingerprint: target }), snapshot);
+    const pending = { state: 'CONNECTING', inputSwitch: { target, phase: 'CONNECTING' } };
+    assert.equal(workspaceDisplaySnapshot(pending, selected), pending);
+  }
+  assert.equal(snapshot.inputSwitch.reason, 'cancelled');
 });
