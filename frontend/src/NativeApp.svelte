@@ -468,9 +468,12 @@
         const value = await (action === 'status' ? diagnosticsBridge.status() :
           action === 'open' ? diagnosticsBridge.open() : diagnosticsBridge.collect());
         if (disposed) return;
+        if (action === 'open') {
+          diagFolderFailed = value.code !== 'ok';
+          return;
+        }
         diagnostics = value;
-        if (action === 'open') diagFolderFailed = value.code !== 'ok';
-        else if (action === 'collect' || action === 'status' && value.collection) {
+        if (action === 'collect' || action === 'status' && value.collection) {
           diagNotice = 'diag_' + diagnosticNoticeCode(value);
           if (action === 'collect') diagFolderFailed = false;
         }
