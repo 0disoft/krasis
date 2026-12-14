@@ -19,10 +19,15 @@
     const next = await bridge.status();
     if (!disposed) { value = next; busy = false; }
   }
-  async function change(startup, update) {
+  async function change(field, key) {
+    const requested = field.checked;
+    field.checked = value[key];
     if (!bridge || busy || disposed) return;
     busy = true;
-    const next = await bridge.set(startup,update);
+    const next = await bridge.set(
+      key === 'startAtLogin' ? requested : value.startAtLogin,
+      key === 'autoUpdate' ? requested : value.autoUpdate,
+    );
     if (!disposed) { value=next; busy=false; }
   }
   async function checkRelease() {
@@ -62,8 +67,8 @@
   });
 </script>
 <div class="app-settings">
-  <label><input type="checkbox" checked={value.startAtLogin} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(e.currentTarget.checked,value.autoUpdate)} />{t('prefs_start')}</label>
-  <label><input type="checkbox" checked={value.autoUpdate} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(value.startAtLogin,e.currentTarget.checked)} />{t('prefs_auto')}</label>
+  <label><input type="checkbox" checked={value.startAtLogin} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(e.currentTarget,'startAtLogin')} />{t('prefs_start')}</label>
+  <label><input type="checkbox" checked={value.autoUpdate} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(e.currentTarget,'autoUpdate')} />{t('prefs_auto')}</label>
   {#if !busy && !value.preferencesKnown}<span role="status">{t('prefs_unavailable')}</span>{/if}
   <button disabled={!bridge || checking || ['CHECKING','DOWNLOADING','APPLYING'].includes(release.state)} onclick={checkRelease}>{t('app_check_updates')}</button>
   {#if release.state === 'READY' && value.autoUpdate}<button disabled={checking} onclick={installRelease}>{t('prefs_install')}</button>{/if}
