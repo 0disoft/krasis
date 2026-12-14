@@ -90,3 +90,18 @@ test('disposing during a join discards its result and never refreshes or repeats
   assert.equal(s.applied.length,appliedBefore);
   assert.equal(s.refreshes,0);
 });
+
+test('idle status does not replace a search outcome with the generic PIN hint', async () => {
+  for (const code of ['no_candidates', 'search_failed']) {
+    let next = status(code);
+    const s = setup({search:async()=>next, status:async()=>status()});
+    await s.controller.run('search');
+    await s.controller.run('status', true);
+    assert.equal(s.view.pairing.code, code);
+    next = status('ok', [{id:'found'}]);
+    await s.controller.run('search');
+    assert.equal(s.view.pairing.code, 'ok');
+    assert.equal(s.view.candidate, 'found');
+    assert.equal(s.view.notice, '');
+  }
+});

@@ -633,7 +633,7 @@ export const nativeCatalogs = {
     pairing_retry_later:'잠시 후 새 PIN으로 다시 시작하세요.',
     pairing_already_active:'이미 등록이 진행 중입니다.',
     search_failed:'기기 검색에 실패했습니다. 같은 네트워크와 방화벽 허용을 확인하세요.',
-    no_candidates:'기기를 찾지 못했습니다. 왼쪽 PC에서 PIN을 만든 뒤 다시 검색하세요.',
+    no_candidates:'기기를 찾지 못했습니다. 상대 PC에서 PIN을 만든 뒤 다시 검색하세요.',
     stale_candidate:'검색된 기기가 만료됐습니다. 다시 검색하세요.',
     invalid_pin:'왼쪽 PC에 표시된 6자리 숫자를 입력하세요.',
     paired_connect_failed:'등록은 끝났습니다. 목록에서 연결을 누르세요.',

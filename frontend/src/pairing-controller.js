@@ -19,6 +19,10 @@ export function createPairingController(bridge, operation, {active, read, apply,
         if (value.code !== 'busy') {
           pairing = value.code === 'unavailable' && current.pairing.job && !value.job
             ? {...value, job:current.pairing.job} : value;
+          if (action === 'status' && value.code === 'ok' && !value.job && !value.candidates.length &&
+              ['no_candidates','search_failed'].includes(current.pairing.code)) {
+            pairing = current.pairing;
+          }
           if (['pairing_completed','paired_connect_failed','pairing_ended'].includes(value.code)) notice = value.code;
         }
         const candidate = value.candidates[0] && !value.candidates.some(c => c.id === current.candidate)
