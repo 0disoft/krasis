@@ -129,7 +129,7 @@ func PreviewFolder(root string, retry *FileQueueView) FolderSelection {
 	for i, f := range s.Files {
 		tree[i] = FileOffer{Folder: f.Folder, Name: f.Name}
 	}
-	if !validTree(tree) {
+	if !validSelectionTree(tree) {
 		return fail("invalid_file")
 	}
 	return s

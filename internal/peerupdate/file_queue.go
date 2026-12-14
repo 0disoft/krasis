@@ -67,7 +67,7 @@ func (m *Manager) QueueSelection(ctx context.Context, peer, root string, paths [
 		}
 		q.Items = append(q.Items, item)
 	}
-	if !validQueueTree(q) {
+	if !validSelectionTree(q.tree()) {
 		return "invalid_file"
 	}
 	f := &m.files

@@ -84,16 +84,25 @@ func relativeFolder(root, path string) (string, bool) {
 	return folder, validFolderName(folder, filepath.Base(path))
 }
 
-func validQueueTree(q fileQueue) bool {
+func (q fileQueue) tree() []FileOffer {
 	var files []FileOffer
 	for _, item := range q.Items {
 		files = append(files, FileOffer{Folder: item.Folder, Name: item.Name})
 	}
-	return validTree(files)
+	return files
 }
 
-// File and directory names must be unambiguous on both target platforms.
+// New selections must also be unambiguous under uppercase comparison
+// (e.g. σ and ς). Keep existing queues and wire manifests readable.
+func validSelectionTree(files []FileOffer) bool {
+	return validTree(files) && validTreeBy(files, strings.ToUpper)
+}
+
 func validTree(files []FileOffer) bool {
+	return validTreeBy(files, strings.ToLower)
+}
+
+func validTreeBy(files []FileOffer, keyFor func(string) string) bool {
 	if len(files) == 0 {
 		return false
 	}
@@ -110,13 +119,13 @@ func validTree(files []FileOffer) bool {
 		var dir string
 		for _, part := range strings.Split(file.Folder, "/") {
 			dir += part + "/"
-			key := strings.ToLower(strings.TrimSuffix(dir, "/"))
+			key := keyFor(strings.TrimSuffix(dir, "/"))
 			if prev, ok := used[key]; ok && prev != dir {
 				return false
 			}
 			used[key] = dir
 		}
-		key := strings.ToLower(dir + file.Name)
+		key := keyFor(dir + file.Name)
 		if _, ok := used[key]; ok {
 			return false
 		}

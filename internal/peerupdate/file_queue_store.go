@@ -111,7 +111,7 @@ func (q fileQueue) valid() bool {
 			}
 		}
 	}
-	return validQueueTree(q)
+	return validTree(q.tree())
 }
 
 func (f *deviceFiles) saveFileQueue(q fileQueue) bool {
