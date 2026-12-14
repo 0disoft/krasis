@@ -1,6 +1,10 @@
 const idPattern = /^[a-f0-9]{32}$/;
 const pinPattern = /^\d{6}$/;
 
+export function pairingStatusKey(pairing) {
+  return pairing.code === 'pin_waiting' && pairing.job && !pairing.pin ? 'pin_verifying' : pairing.code;
+}
+
 function empty(code) {
   return {schema: 'krasis.pairing/v1', code, pin: '', job: '', alias: '', candidates: []};
 }

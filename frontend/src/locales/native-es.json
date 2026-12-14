@@ -688,6 +688,7 @@
   "joinPIN": "Vincular con PIN",
   "close": "Cerrar",
   "pairHelp": "Vincula un dispositivo nuevo con PIN.",
+  "pin_verifying": "Verificando el PIN con el otro PC.",
   "pin_waiting": "Introduce este PIN en el otro PC. Es válido hasta dos minutos.",
   "pairing_registering": "PIN aceptado. Registrando el dispositivo.",
   "pairing_completed": "Vinculación completa. Conectando.",

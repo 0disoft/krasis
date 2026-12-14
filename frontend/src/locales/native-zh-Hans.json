@@ -688,6 +688,7 @@
   "joinPIN": "用 PIN 配对",
   "close": "关闭",
   "pairHelp": "使用 PIN 配对新设备。",
+  "pin_verifying": "正在与对方电脑核对 PIN。",
   "pin_waiting": "请在对方电脑输入此 PIN，有效期最长两分钟。",
   "pairing_registering": "PIN 已接受。正在注册设备。",
   "pairing_completed": "配对完成。正在连接。",

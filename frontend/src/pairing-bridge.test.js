@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPairingBridge } from './pairing-bridge.js';
+import { createPairingBridge, pairingStatusKey } from './pairing-bridge.js';
 
 test('pairing adapter keeps addresses and native errors out of the UI', async () => {
   const id = 'a'.repeat(32);
@@ -20,4 +20,11 @@ test('pairing adapter keeps addresses and native errors out of the UI', async ()
   assert.deepEqual(received, [id, '654321']);
   assert.equal(joined.pin, '');
   assert.equal(joined.alias, 'PC-aaaaaaaa');
+});
+
+test('only the PC displaying a PIN asks for entry on the other PC', () => {
+  const waiting = { code:'pin_waiting', job:'a'.repeat(32), pin:'' };
+  assert.equal(pairingStatusKey(waiting), 'pin_verifying');
+  assert.equal(pairingStatusKey({...waiting, pin:'123456'}), 'pin_waiting');
+  assert.equal(pairingStatusKey({...waiting, code:'pairing_registering'}), 'pairing_registering');
 });

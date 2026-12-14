@@ -25,7 +25,7 @@
   import { createBridge } from './bridge.js';
   import { workspaceUpdateNotice, workspaceUpdatePhase } from './update-progress.js';
   import { createClipboardBridge, clipboardAccessNeedsApproval, clipboardTransferLabelKey } from './clipboard-bridge.js';
-  import { createPairingBridge } from './pairing-bridge.js';
+  import { createPairingBridge, pairingStatusKey } from './pairing-bridge.js';
   import { createLayoutBridge } from './layout-bridge.js';
   import MonitorBoundary from './MonitorBoundary.svelte';
   import EdgeOverlap from './EdgeOverlap.svelte';
@@ -917,7 +917,7 @@
     <label class="peer-select">{t('enterPIN')}<input bind:value={pinInput} maxlength="6" inputmode="numeric" autocomplete="one-time-code" disabled={!canPair} /></label>
     <button disabled={!canPair || !candidate || !/^\d{6}$/.test(pinInput)} onclick={() => runPair('join')}>{t('joinPIN')}</button>
   {/if}
-  <p role="status">{t(pairNotice || pairing.code)}</p>
+  <p role="status">{t(pairNotice || pairingStatusKey(pairing))}</p>
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => pairingDlg.close()}>{t('close')}</button></div>
 </dialog>

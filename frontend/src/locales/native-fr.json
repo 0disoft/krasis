@@ -688,6 +688,7 @@
   "joinPIN": "Associer par PIN",
   "close": "Fermer",
   "pairHelp": "Associez un nouvel appareil avec un PIN.",
+  "pin_verifying": "Vérification du PIN avec l’autre PC en cours.",
   "pin_waiting": "Saisissez ce PIN sur l’autre PC. Il reste valable deux minutes au maximum.",
   "pairing_registering": "PIN accepté. Enregistrement de l’appareil.",
   "pairing_completed": "Association terminée. Connexion en cours.",
