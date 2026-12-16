@@ -661,7 +661,7 @@
             if (!disposed && selected === id) await layoutController.status(id);
             return result;
           },
-          save: (first, second) => Call.ByName(name+'SetThreeDeviceLayout', first, second),
+          save: (first, second, third) => third ? Call.ByName(name+'SetFourDeviceLayout',first,second,third) : Call.ByName(name+'SetThreeDeviceLayout', first, second),
         };
         void loadDeviceGroups();
         profileBridge = {

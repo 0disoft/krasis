@@ -40,3 +40,12 @@ test('four-PC manual routes keep same-edge devices distinct and only one input o
   assert.equal(manualRoutes(devices,{},bindings).some(r => r.selectable),false);
   assert.equal(manualRoutes(devices.slice(1),{a},bindings).some(r=>r.key==='1' && r.selectable),false);
 });
+
+test('four-PC preview requires three distinct peers and edges',()=>{
+  const ids=['a','b','c'], all=ids.map(fingerprint=>({fingerprint}));
+  const layouts={a,b,c:{code:'ok',edge:'RIGHT'}};
+  assert.ok(validPair(ids,layouts,all));
+  assert.ok(!validPair(ids,{...layouts,c:b},all));
+  assert.ok(!validPair(ids,layouts,peers));
+  assert.ok(!validPair([...ids,'d'],layouts,all));
+});

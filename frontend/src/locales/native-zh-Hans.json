@@ -1,4 +1,7 @@
 {
+  "preview_third": "第三台对端设备（可选）",
+  "preview_four": "屏幕边缘切换 · 最多 4 台电脑（预览）",
+  "preview_four_help": "请在这台 Windows 电脑的单个屏幕上为每台设备分配不同的边缘。一次只能控制一台电脑。",
   "clipboard_saved_text": "始终仅限文本",
   "clipboard_saved_images": "始终仅限文本和图片",
   "clipboard_all_formats": "所有支持的格式",

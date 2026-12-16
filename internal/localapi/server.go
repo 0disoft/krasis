@@ -281,7 +281,7 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		writeJSON(response, http.StatusOK, value)
 	case "/v1/connect":
 		handler.operation(response, request, "connect", handler.operations.Connect)
-	case threeDevicesPath:
+	case threeDevicesPath, boundaryLayoutPath:
 		handler.threeDevices(response, request)
 	case "/v1/input/switch":
 		ops, ok := handler.operations.(interface {

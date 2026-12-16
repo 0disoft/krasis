@@ -14,6 +14,10 @@ func (s *WorkspaceService) ThreeDeviceLayout() localapi.ThreeDeviceResult {
 	return s.threeDeviceLayout(nil)
 }
 
+func (s *WorkspaceService) SetFourDeviceLayout(first, second, third string) localapi.ThreeDeviceResult {
+	return s.threeDeviceLayout(&appsettings.ThreeDeviceLayout{First: first, Second: second, Third: third})
+}
+
 func (s *WorkspaceService) SetThreeDeviceLayout(first, second string) localapi.ThreeDeviceResult {
 	return s.threeDeviceLayout(&appsettings.ThreeDeviceLayout{First: first, Second: second})
 }

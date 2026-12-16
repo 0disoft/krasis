@@ -1,4 +1,7 @@
 {
+  "preview_third": "Tercer equipo (opcional)",
+  "preview_four": "Bordes de pantalla · hasta 4 equipos (vista previa)",
+  "preview_four_help": "Asigne un borde distinto de la única pantalla de este PC Windows a cada equipo. Solo uno recibe la entrada.",
   "clipboard_saved_text": "Siempre solo texto",
   "clipboard_saved_images": "Siempre solo texto e imágenes",
   "clipboard_all_formats": "Todos los formatos compatibles",

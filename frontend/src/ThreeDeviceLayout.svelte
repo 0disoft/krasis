@@ -5,21 +5,24 @@
   let { peers, canEdit, read, save, inspect, move, t } = $props();
   let loaded = $state(false), saving = $state(false), open = $state(false);
   let status = $state(''), saved = $state({}), layouts = $state.raw({});
-  let first = $state(''), second = $state(''), moving = $state('');
+  let first = $state(''), second = $state(''), third = $state(''), moving = $state('');
   let revision = $state(0);
   let dragging = '';
-  const ids = $derived([first,second]);
+  const four = $derived(saved.fourAvailable && (peers.length>=3 || !!third));
+  const ids = $derived(four ? [first,second,third] : [first,second]);
+  const chosen = $derived(ids.slice(0,third && four ? 3 : 2));
   const enabled = $derived(!!saved.layout?.first);
   const editable = $derived(canEdit && loaded && saved.code === 'ok' && !saving && !enabled);
-  const valid = $derived(validPair(ids,layouts,peers));
+  const valid = $derived(validPair(chosen,layouts,peers));
   const byId = id => peers.find(p => p.fingerprint === id);
-  const allowed = (id,edge) => editable && !!byId(id) && canMove(layouts[id],layouts[id===first ? second : first],edge);
+  const allowed = (id,edge) => editable && !!byId(id) && canMove(layouts[id],null,edge) && !ids.some(other=>other!==id && layouts[other]?.edge===edge);
   const codes = ['preview_unsupported','preview_upgrade','preview_missing_layout','preview_same_edge','preview_disconnect_first','unavailable','preview_enabled','preview_disabled','edge_saved'];
 
   function apply(result) {
     saved = result;
     first = result.layout?.first ?? '';
     second = result.layout?.second ?? '';
+    third = result.layout?.third ?? '';
     status = result.code;
   }
 
@@ -64,7 +67,7 @@
     saving = true;
     const disable = enabled;
     try {
-      const result = await save(disable ? '' : first, disable ? '' : second);
+      const result = await save(disable ? '' : first, disable ? '' : second,disable || !four ? '' : third);
       if (result.code === 'ok') {
         apply(result);
         status = disable ? 'preview_disabled' : 'preview_enabled';
@@ -76,20 +79,20 @@
 
 {#if peers.length >= 2 || enabled}
   <details bind:open>
-    <summary>{t('preview_title')} {enabled ? ' · '+t('clipboard_enabled') : ''}</summary>
+    <summary>{t(four?'preview_four':'preview_title')} {enabled ? ' · '+t('clipboard_enabled') : ''}</summary>
     {#if !['preview_unsupported','preview_upgrade'].includes(status)}
-      <p>{t('preview_help')}</p>
+      <p>{t(four?'preview_four_help':'preview_help')}</p>
       {#if !canEdit}<p>{t('preview_disconnect_first')}</p>{/if}
       <div class="pair">
         {#each ids as id,i}
-          <label>{t(i ? 'preview_second' : 'preview_first')}
+          <label>{t(['preview_first','preview_second','preview_third'][i])}
             <select value={id} disabled={!editable} onchange={event => {
-              if (i) second = event.currentTarget.value; else first = event.currentTarget.value;
+              if (i===2) third = event.currentTarget.value; else if (i) second = event.currentTarget.value; else first = event.currentTarget.value;
               status = '';
             }}>
               <option value="">{t('choose')}</option>
               {#each peers as peer (peer.fingerprint)}
-                <option value={peer.fingerprint} disabled={peer.fingerprint === ids[1-i]}>{peer.alias}</option>
+                <option value={peer.fingerprint} disabled={ids.some((other,j)=>j!==i && other===peer.fingerprint)}>{peer.alias}</option>
               {/each}
             </select>
           </label>
@@ -128,7 +131,7 @@
           {/each}
         </div>
         {#if ids.some(id=>layouts[id] && layouts[id].code!=='ok')}<p>{t('preview_missing_layout')}</p>
-        {:else if first && second && layouts[first]?.edge && layouts[first].edge === layouts[second]?.edge}<p>{t('preview_same_edge')}</p>{/if}
+        {:else if chosen.every(id=>layouts[id]?.edge) && !valid}<p>{t('preview_same_edge')}</p>{/if}
       {/if}
       <button class="primary" disabled={!canEdit || !loaded || saving || (!enabled && (!editable || !valid))} onclick={change}>{t(enabled ? 'preview_disable' : 'preview_enable')}</button>
     {/if}

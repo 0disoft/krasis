@@ -9,6 +9,9 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    preview_third: "세 번째 상대 (선택)",
+    preview_four: "최대 4대 화면 경계 전환 · 실험용",
+    preview_four_help: "이 Windows PC의 단일 화면에서 각 상대를 서로 다른 가장자리에 배치하세요. 한 번에 한 대만 제어합니다.",
     clipboard_saved_text: "항상 텍스트만",
     clipboard_saved_images: "항상 텍스트와 이미지만",
     clipboard_all_formats: "지원하는 모든 형식",
@@ -670,6 +673,9 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    preview_third: "Third peer (optional)",
+    preview_four: "Switch at screen edges · up to 4 PCs (preview)",
+    preview_four_help: "Assign a different edge of this Windows PC’s single screen to each peer. Only one PC receives input at a time.",
     clipboard_saved_text: "Always text only",
     clipboard_saved_images: "Always text and images only",
     clipboard_all_formats: "All supported formats",

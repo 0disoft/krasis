@@ -1,4 +1,7 @@
 {
+  "preview_third": "Troisième appareil (facultatif)",
+  "preview_four": "Bords d’écran · jusqu’à 4 PC (aperçu)",
+  "preview_four_help": "Attribuez à chaque appareil un bord différent de l’écran unique de ce PC Windows. Un seul PC reçoit les entrées.",
   "clipboard_saved_text": "Toujours le texte seul",
   "clipboard_saved_images": "Toujours texte et images uniquement",
   "clipboard_all_formats": "Tous les formats pris en charge",

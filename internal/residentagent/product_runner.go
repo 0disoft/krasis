@@ -141,10 +141,11 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if reporter, ok := observer.(interface{ ObserveInputPermission(string, bool) }); ok {
 			permission = func(waiting bool) { reporter.ObserveInputPermission(fingerprint, waiting) }
 		}
-		var alternate layoutPeer
+		var alternate, extra layoutPeer
 		var slot control.ScreenEdge
 		if route, ok := observer.(*sessionObserver); ok {
-			alternate, _ = route.alternatePeer(prepared)
+			targets := route.alternatePeers(prepared)
+			alternate, extra = targets[0], targets[1]
 			if wininput.DualMonitorPreview && route.operations.localAppData != "" {
 				slot, err = appsettings.MonitorSlot(route.operations.localAppData, prepared.edge)
 				if err != nil {
@@ -214,7 +215,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		}
 		dualMonitor := geometry.Count == 2
 		if dualMonitor {
-			alternate = layoutPeer{}
+			alternate, extra = layoutPeer{}, layoutPeer{}
 		}
 		diagnostics.Display.Left, diagnostics.Display.Top = geometry.Left, geometry.Top
 		diagnostics.Display.Width, diagnostics.Display.Height = geometry.Width, geometry.Height
@@ -406,7 +407,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			config.RearmOnStart = true
 			config.BoundaryContinuation = route.gesture
 		}
-		if alternate.edge.Valid() {
+		for _, alternate := range [...]layoutPeer{alternate, extra} {
+			if !alternate.edge.Valid() {
+				continue
+			}
 			boundary := config.Boundary
 			boundary.Edge, boundary.RearmDistance, boundary.EdgeSpan = alternate.edge, alternate.rearm, alternate.overlap.Local
 			var continuationConfig control.BoundaryConfig
@@ -414,12 +418,12 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				continuationConfig = boundary
 			}
 			if _, err := control.NewBoundaryDetector(boundary); err == nil {
-				config.AlternateBoundary = &agent.AlternateBoundary{
+				config.AlternateBoundaries = append(config.AlternateBoundaries, agent.AlternateBoundary{
 					Config: boundary, Portal: pointer != nil, Continuous: windowsPortable,
 					Route: func(intent control.BoundaryIntent, pause func(func()) bool, interrupted func() bool) {
 						observer.(*sessionObserver).routeBoundary(prepared, alternate, pause, continuationConfig, intent, interrupted)
 					},
-				}
+				})
 			} else {
 				log.Event("alternate_boundary_unavailable")
 			}

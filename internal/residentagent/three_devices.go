@@ -2,6 +2,7 @@ package residentagent
 
 import (
 	"context"
+	"runtime"
 	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
@@ -19,22 +20,39 @@ type layoutPeer struct {
 	overlap            control.EdgeOverlap
 }
 
-type layoutPair struct{ first, second layoutPeer }
+type layoutPair struct{ first, second, third layoutPeer }
 
-func (p layoutPair) alternate(fingerprint string, edge control.ScreenEdge) (layoutPeer, bool) {
-	switch {
-	case p.first.fingerprint == fingerprint && p.first.edge == edge:
-		return p.second, true
-	case p.second.fingerprint == fingerprint && p.second.edge == edge:
-		return p.first, true
-	default:
-		return layoutPeer{}, false
+// Resolve routes from an exact current identity and edge. No route can
+// silently substitute for a missing, moved or revoked source.
+func (p layoutPair) routes(fingerprint string, edge control.ScreenEdge) (targets [2]layoutPeer) {
+	found := false
+	n := 0
+	for _, member := range [...]layoutPeer{p.first, p.second, p.third} {
+		if member.fingerprint == "" {
+			continue
+		}
+		if member.fingerprint == fingerprint && member.edge == edge {
+			found = true
+			continue
+		}
+		if n == len(targets) {
+			return [2]layoutPeer{}
+		}
+		targets[n] = member
+		n++
 	}
+	if !found {
+		return [2]layoutPeer{}
+	}
+	return targets
 }
 
 func (o *Operations) layoutPair(layout appsettings.ThreeDeviceLayout) (layoutPair, string) {
 	if !layout.Enabled() {
 		return layoutPair{}, "ok"
+	}
+	if !layout.Valid() || (layout.Third != "" && runtime.GOOS != "windows") {
+		return layoutPair{}, "preview_unsupported"
 	}
 	store, ok := o.trust.(interface {
 		WorkspaceConnectionOverlap(string, bool) (truststore.ConnectionProfile, truststore.PeerRecord, string, control.EdgeOverlap, error)
@@ -50,7 +68,10 @@ func (o *Operations) layoutPair(layout appsettings.ThreeDeviceLayout) (layoutPai
 	for _, target := range []struct {
 		fingerprint string
 		out         *layoutPeer
-	}{{layout.First, &pair.first}, {layout.Second, &pair.second}} {
+	}{{layout.First, &pair.first}, {layout.Second, &pair.second}, {layout.Third, &pair.third}} {
+		if target.fingerprint == "" {
+			continue
+		}
 		for _, record := range document.Peers {
 			if record.Fingerprint != target.fingerprint || record.RevokedAt != nil {
 				continue
@@ -72,7 +93,7 @@ func (o *Operations) layoutPair(layout appsettings.ThreeDeviceLayout) (layoutPai
 			return layoutPair{}, "preview_missing_layout"
 		}
 	}
-	if pair.first.edge == pair.second.edge {
+	if pair.first.edge == pair.second.edge || pair.third.edge.Valid() && (pair.third.edge == pair.first.edge || pair.third.edge == pair.second.edge) {
 		return layoutPair{}, "preview_same_edge"
 	}
 	return pair, "ok"
@@ -120,20 +141,20 @@ type boundarySwitch struct {
 	interrupted func() bool
 }
 
-func (observer *sessionObserver) alternatePeer(current productConnection) (layoutPeer, bool) {
+func (observer *sessionObserver) alternatePeers(current productConnection) [2]layoutPeer {
 	o := observer.operations
 	if o.localAppData == "" || !verticalLayoutSupported() {
-		return layoutPeer{}, false
+		return [2]layoutPeer{}
 	}
 	layout, err := appsettings.LoadThreeDeviceLayout(o.localAppData)
 	if err != nil || !layout.Enabled() {
-		return layoutPeer{}, false
+		return [2]layoutPeer{}
 	}
 	pair, code := o.layoutPair(layout)
 	if code != "ok" {
-		return layoutPeer{}, false
+		return [2]layoutPeer{}
 	}
-	return pair.alternate(current.peer.CertificateSHA256, current.edge)
+	return pair.routes(current.peer.CertificateSHA256, current.edge)
 }
 
 func (observer *sessionObserver) routeBoundary(current productConnection, target layoutPeer, pause func(func()) bool, config control.BoundaryConfig, intent control.BoundaryIntent, interrupted func() bool) {
@@ -165,9 +186,12 @@ func (o *Operations) boundarySwitchTargetCurrent(trigger *boundarySwitch) bool {
 	if code != "ok" {
 		return false
 	}
-	next, ok := pair.alternate(trigger.source.fingerprint, trigger.source.edge)
-	return ok && next == trigger.target && (o.updates == nil ||
-		boundaryAvailable(o.updates.InspectWorkspace(next.fingerprint, time.Now()), next))
+	for _, next := range pair.routes(trigger.source.fingerprint, trigger.source.edge) {
+		if next.fingerprint != "" && next == trigger.target {
+			return o.updates == nil || boundaryAvailable(o.updates.InspectWorkspace(next.fingerprint, time.Now()), next)
+		}
+	}
+	return false
 }
 
 // The management cache is advisory. Trust, exact layout, the old session's

@@ -8,6 +8,7 @@ import (
 const threeDevicesName = "three-device-layout.json"
 
 type ThreeDeviceLayout struct {
+	Third  string `json:"third,omitempty"`
 	First  string `json:"first,omitempty"`
 	Second string `json:"second,omitempty"`
 }
@@ -15,7 +16,7 @@ type ThreeDeviceLayout struct {
 func (layout ThreeDeviceLayout) Enabled() bool { return layout != (ThreeDeviceLayout{}) }
 
 func (layout ThreeDeviceLayout) Valid() bool {
-	return !layout.Enabled() || validGroupPeer(layout.First) && validGroupPeer(layout.Second) && layout.First != layout.Second
+	return !layout.Enabled() || validGroupPeer(layout.First) && validGroupPeer(layout.Second) && layout.First != layout.Second && (layout.Third == "" || validGroupPeer(layout.Third) && layout.Third != layout.First && layout.Third != layout.Second)
 }
 
 func LoadThreeDeviceLayout(base string) (ThreeDeviceLayout, error) {

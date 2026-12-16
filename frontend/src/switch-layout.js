@@ -7,10 +7,10 @@ export function canMove(layout, other, edge) {
 }
 
 export function validPair(ids, layouts, peers) {
-  return ids.length === 2 && ids[0] !== ids[1] &&
+  return [2,3].includes(ids.length) && new Set(ids).size === ids.length &&
     ids.every(id => id && peers.some(p => p.fingerprint === id) &&
       layouts[id]?.code === 'ok' && Object.hasOwn(edges, layouts[id].edge)) &&
-    layouts[ids[0]].edge !== layouts[ids[1]].edge;
+    new Set(ids.map(id => layouts[id].edge)).size === ids.length;
 }
 
 export function shortcutTarget(target, peers, bindings) {
@@ -21,7 +21,7 @@ export function shortcutTarget(target, peers, bindings) {
 }
 
 // Manual routes may share an edge; implicit boundary switching still requires
-// the agent's distinct-edge pair. No alias or position can authorize input.
+// distinct configured edges. No alias or position can authorize input.
 export function manualRoutes(peers, layouts, bindings) {
   const seen = new Set();
   const routes = [];
