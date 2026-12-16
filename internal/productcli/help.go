@@ -46,6 +46,7 @@ func commandHelp() helpResult {
 		{"credential show LISTENER|CONNECTOR", "Read local credential status", true, false},
 		{"update verify", "Validate current update bundle offline", false, false},
 		{"update status", "Read local update transfer state", true, false},
+		{"update features ALIAS", "Inspect negotiated file capabilities", true, false},
 		{"update status ALIAS", "Read peer version and update permission", true, false},
 		{"update wait ALIAS ID [--timeout DURATION]", "Wait for one update's verified application; default 2m, maximum 10m", true, false},
 		{"clipboard status ALIAS", "Read clipboard sharing state", true, false},

@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/control"
 )
 
 // PeerCapabilities are additive hints in the authenticated management exchange.
 // Unknown fields and invalid optional values cannot break older negotiation.
 type PeerCapabilities struct {
+	RecoveryName     string          `json:"recoveryName,omitempty"`
 	DeviceFileLarge  bool            `json:"deviceFileLarge,omitempty"`
 	ClipboardAccess  ClipboardAccess `json:"clipboardAccess,omitempty"`
 	OverlapAvailable bool            `json:"overlapAvailable,omitempty"`
@@ -33,6 +35,10 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 	var f map[string]json.RawMessage
 	if json.Unmarshal(data, &f) != nil {
 		return nil
+	}
+	var name string
+	if json.Unmarshal(f["recoveryName"], &name) == nil && name == appsettings.LocalName(name) {
+		v.RecoveryName = name
 	}
 	var layout, update, placement string
 	_ = json.Unmarshal(f["layout"], &layout)

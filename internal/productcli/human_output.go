@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
@@ -67,6 +68,8 @@ func writeHuman(output io.Writer, value any) {
 		if item.Code == "timeout" || item.Code == "outcome_unknown" || item.Code == "agent_changed" {
 			fmt.Fprintln(output, "적용 여부를 확인하지 못했습니다. 다시 보내기 전에 상대 버전을 확인하세요.")
 		}
+	case peerupdate.FeatureReport:
+		fmt.Fprintf(output, "Files %s · resume %t · batch %t · pacing %t · large %t\n", item.Files, item.Resume, item.Batch, item.Pacing, item.Large)
 	case updateStatusResult:
 		fmt.Fprintf(output, "Local: g%d %s\nPeer %s: %s", item.LocalGeneration, item.LocalBuild, item.PeerAlias, item.PeerState)
 		if item.PeerState == "ONLINE" {

@@ -96,8 +96,8 @@ func validateCommandArgs(args []string) error {
 		if len(args) == 2 && (args[1] == "status" || args[1] == "verify") {
 			return nil
 		}
-		if len(args) != 3 || (args[1] != "status" && args[1] != "send" && args[1] != "allow" && args[1] != "deny") || !validAlias(args[2]) {
-			return usageError("update requires verify, status [ALIAS], or send|allow|deny ALIAS")
+		if len(args) != 3 || (args[1] != "status" && args[1] != "features" && args[1] != "send" && args[1] != "allow" && args[1] != "deny") || !validAlias(args[2]) {
+			return usageError("update requires verify, status [ALIAS], or features|send|allow|deny ALIAS")
 		}
 	case "clipboard":
 		if len(args) != 3 || (args[1] != "status" && args[1] != "on" && args[1] != "off") || !validAlias(args[2]) {

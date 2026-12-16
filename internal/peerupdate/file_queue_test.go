@@ -383,3 +383,33 @@ func TestFileQueueNext(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryQueueRequiresFreshSelection(t *testing.T) {
+	m := openFileAgentGeneration(t, t.TempDir(), FileQueueGeneration)
+	peer := strings.Repeat("b", 64)
+	observeFileQueuePeer(m, peer, FileTransferGeneration)
+	paths := queueSources(t, "first", "second")
+	allow := func() bool { return true }
+	if code := m.QueueFiles(t.Context(), peer, paths, allow); code != "ok" {
+		t.Fatal(code)
+	}
+	f := &m.files
+	id := f.queue.Items[0].ID
+	if f.claimQueueFile(peer, id) != "ok" || !f.finishQueueFile(id, fileFailed, "source_changed") {
+		t.Fatal("setup")
+	}
+	retry := func(path string) string { return m.RetryQueuedFile(t.Context(), peer, id, path, allow) }
+	if retry(paths[0]) != "busy" {
+		t.Fatal("overrode active queue")
+	}
+	second := f.queue.Items[1].ID
+	if f.claimQueueFile(peer, second) != "ok" || !f.finishQueueFile(second, fileDone, "") {
+		t.Fatal("setup")
+	}
+	if retry(paths[1]) != "source_changed" || retry(paths[0]) != "ok" || retry(paths[0]) != "busy" {
+		t.Fatal("retry gating")
+	}
+	if f.queue.Items[0].ID == id || f.queue.Items[1].State != fileDone || f.queue.Items[1].Source != nil {
+		t.Fatal("completed file replayed")
+	}
+}

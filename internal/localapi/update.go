@@ -21,6 +21,8 @@ type UpdateRequest struct {
 	ID        string                    `json:"id,omitempty"`
 }
 type UpdateResult struct {
+	Features     *peerupdate.FeatureReport  `json:"features,omitempty"`
+	RecoveryName string                     `json:"recoveryName,omitempty"`
 	LocalDesktop *peerupdate.DesktopUpdate  `json:"localDesktop,omitempty"`
 	PeerDesktop  *peerupdate.DesktopUpdate  `json:"peerDesktop,omitempty"`
 	Hold         string                     `json:"hold,omitempty"`
@@ -73,7 +75,7 @@ func (r UpdateRequest) Valid() bool {
 	switch r.Action {
 	case "STATUS":
 		return r.Peer == "" && r.Directory == "" && r.ID == ""
-	case "ALLOW", "DENY", "INSPECT", "INSPECT_CHANNEL", "INSPECT_PROGRESS":
+	case "ALLOW", "DENY", "INSPECT", "INSPECT_CHANNEL", "INSPECT_PROGRESS", "INSPECT_FEATURES", "OFFER_NAME", "READ_NAME":
 		return validFingerprint(r.Peer) && r.Directory == "" && r.ID == ""
 	case "SEND":
 		return validFingerprint(r.Peer) && r.Directory != "" && len(r.Directory) < 32768 && !strings.ContainsRune(r.Directory, 0) && r.ID == ""

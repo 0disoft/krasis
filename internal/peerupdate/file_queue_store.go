@@ -127,6 +127,9 @@ func (f *deviceFiles) writeFileQueue(q fileQueue) bool {
 		return false
 	}
 	f.queue = q
+	if !q.Paused && q.next() >= 0 {
+		f.wakeQueue()
+	}
 	return true
 }
 

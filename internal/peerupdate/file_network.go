@@ -459,7 +459,7 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 		if r := remote.Receipt; r != nil && r.Offset != nil && frame.Receipt == nil {
 			id, offset = "out:"+r.ID, *r.Offset
 		}
-		pacing.boosted = pacing.progress.Advance(id, offset, fast && m.LargeFiles(peer) && response.Header.Get(fileBoostHeader) == "1")
+		pacing.boosted = pacing.progress.Advance(id, offset, fast && !pacing.congested && m.LargeFiles(peer) && response.Header.Get(fileBoostHeader) == "1")
 		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, fast, pacing.boosted, authorized)
 		return fast && (frame.Receipt != nil && frame.Receipt.Offset != nil || remote.Receipt != nil && remote.Receipt.Offset != nil)
 	}

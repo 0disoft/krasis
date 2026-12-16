@@ -25,6 +25,17 @@ func (m *Manager) QueueFiles(ctx context.Context, peer string, paths []string, a
 	return m.QueueSelection(ctx, peer, "", paths, authorized)
 }
 func (m *Manager) QueueSelection(ctx context.Context, peer, root string, paths []string, authorized func() bool) string {
+	return m.queueSelection(ctx, peer, root, paths, "", authorized)
+}
+
+// Retry is a new explicit selection. Terminal entries never retain a path.
+func (m *Manager) RetryQueuedFile(ctx context.Context, peer, id, path string, authorized func() bool) string {
+	if !validID(id, 32) {
+		return "stale_offer"
+	}
+	return m.queueSelection(ctx, peer, "", []string{path}, id, authorized)
+}
+func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths []string, retry string, authorized func() bool) string {
 	if m.generation < FileQueueGeneration {
 		return "unavailable"
 	}
@@ -80,6 +91,29 @@ func (m *Manager) QueueSelection(ctx context.Context, peer, root string, paths [
 	}
 	if slices.ContainsFunc(f.queue.Items, func(item queuedFile) bool { return item.State == fileQueued || item.State == fileQueueActive }) {
 		return "busy"
+	}
+	if retry != "" {
+		if f.queue.Peer != peer || f.out != nil && f.out.active() || f.preparing {
+			return "stale_offer"
+		}
+		if !large && f.queue.extended() {
+			return "large_required"
+		}
+		index := slices.IndexFunc(f.queue.Items, func(item queuedFile) bool {
+			return item.ID == retry && item.Folder == "" && (item.State == fileFailed || item.State == fileExpired)
+		})
+		if index < 0 {
+			return "stale_offer"
+		}
+		old, next := f.queue.Items[index], q.Items[0]
+		if next.Code != "" {
+			return next.Code
+		}
+		if old.Name != next.Name || old.Bytes != 0 && old.Bytes != next.Bytes {
+			return "source_changed"
+		}
+		q.Items = slices.Clone(f.queue.Items)
+		q.Items[index] = next
 	}
 	if !f.saveFileQueue(q) {
 		return "queue_unavailable"
@@ -142,6 +176,14 @@ func (m *Manager) EditFileQueue(action, id string) string {
 	return "ok"
 }
 
+// Coalesce notifications without blocking a producer holding the file lock.
+func (f *deviceFiles) wakeQueue() {
+	select {
+	case f.queueWake <- struct{}{}:
+	default:
+	}
+}
+
 // The caller owns the worker lifetime and joins it before closing the manager.
 // A timer retries pending work after a peer reconnects or maintenance ends.
 func (m *Manager) RunFileQueue(ctx context.Context, authorized func(context.Context, string) bool) {
@@ -155,8 +197,12 @@ func (m *Manager) RunFileQueue(ctx context.Context, authorized func(context.Cont
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			m.runNextQueuedFile(ctx, authorized)
+		case <-m.files.queueWake:
 		}
+		if ctx.Err() != nil {
+			return
+		}
+		m.runNextQueuedFile(ctx, authorized)
 	}
 }
 

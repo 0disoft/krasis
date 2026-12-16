@@ -103,7 +103,7 @@ func dispatchUpdate(ctx context.Context, client apiClient, args []string, execut
 		return updateCall(ctx, client, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "STATUS"})
 	}
 	if len(args) != 2 {
-		return nil, ExitUsage, usageError("update requires verify, status [ALIAS], or send|allow|deny ALIAS")
+		return nil, ExitUsage, usageError("update requires verify, status [ALIAS], or features|send|allow|deny ALIAS")
 	}
 	peer, code, err := resolvePeer(ctx, client, args[1])
 	if err != nil {
@@ -111,6 +111,16 @@ func dispatchUpdate(ctx context.Context, client apiClient, args []string, execut
 	}
 	if code != "" {
 		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: code}, ExitUnsafeState, nil
+	}
+	if args[0] == "features" {
+		v, err := client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "INSPECT_FEATURES", Peer: peer})
+		if err != nil {
+			return nil, ExitInternal, err
+		}
+		if v.Code != "ok" || v.Features == nil {
+			return v, ExitUnsafeState, nil
+		}
+		return *v.Features, ExitOK, nil
 	}
 	if args[0] == "allow" || args[0] == "deny" {
 		return updatePermission(ctx, client, args[1], peer, args[0] == "allow")
@@ -137,7 +147,7 @@ func dispatchUpdate(ctx context.Context, client apiClient, args []string, execut
 		return projectUpdateStatus(args[1], peer, runtime, status.Status, *inspection.PeerInfo), ExitOK, nil
 	}
 	if args[0] != "send" {
-		return nil, ExitUsage, usageError("update requires verify, status [ALIAS], or send|allow|deny ALIAS")
+		return nil, ExitUsage, usageError("update requires verify, status [ALIAS], or features|send|allow|deny ALIAS")
 	}
 	if inspection.PeerInfo.State != "ONLINE" {
 		return localapi.UpdateResult{Schema: localapi.UpdateSchema, Code: "peer_unreachable"}, ExitUnsafeState, nil

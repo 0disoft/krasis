@@ -366,3 +366,14 @@ func TestHundredSameAdapterAddressMigrations(t *testing.T) {
 		_ = conn.Close()
 	}
 }
+
+func TestRecoveryLookupOverlapsDiscovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := boundedProductDial{hint: func(context.Context, string) []string { time.Sleep(500 * time.Millisecond); return []string{"hint"} }, discover: func(context.Context) ([]string, error) { time.Sleep(time.Second); return []string{"udp"}, nil }}
+		start := time.Now()
+		got, err := s.recoveryCandidates(t.Context(), "")
+		if err != nil || strings.Join(got, ",") != "hint,udp" || time.Since(start) != time.Second {
+			t.Fatal(got, err, time.Since(start))
+		}
+	})
+}

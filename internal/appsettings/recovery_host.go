@@ -46,3 +46,12 @@ func SetRecoveryHost(base, fp, host string) (string, error) {
 	defer lock.Close()
 	return host, write(base, "recovery-"+fp+".json", host)
 }
+
+// LocalName accepts a single DNS label and never appends a search domain.
+func LocalName(host string) string {
+	name := strings.TrimSuffix(strings.ToLower(host), ".local") + ".local"
+	if !validRecoveryHost(name) {
+		return ""
+	}
+	return name
+}

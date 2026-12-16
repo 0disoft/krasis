@@ -61,8 +61,11 @@ type stagedBundle interface {
 	Close() error
 }
 type Manager struct {
-	shelf         shelfState
-	desktopUpdate desktopReport
+	suggestionMu                   sync.Mutex
+	suggestionPeer, suggestionHost string
+	suggestionUntil                time.Time
+	shelf                          shelfState
+	desktopUpdate                  desktopReport
 	// BindManagement optionally supplies a pre-bound TCP socket. Configure before
 	// Start. The manager always applies admission limits and mutual TLS itself.
 	BindManagement func(string) (net.Listener, error)
@@ -144,7 +147,9 @@ func Open(productRoot string, generation int) (*Manager, error) {
 		root.Close()
 		return nil, err
 	}
+	m.files.queueWake = make(chan struct{}, 1)
 	m.files.restore(path, generation)
+	m.files.wakeQueue()
 	return m, nil
 }
 

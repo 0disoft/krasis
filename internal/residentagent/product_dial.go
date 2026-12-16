@@ -136,19 +136,7 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 	}
 	// A user-supplied name is only a candidate. Never bypass the
 	// authenticated role, fingerprint and compare-and-save checks below.
-	candidates, err := source.discover(bounded)
-	if source.hint != nil && check(bounded) == nil {
-		lookup, stop := context.WithTimeout(bounded, 750*time.Millisecond)
-		hosts := source.hint(lookup, profile.Address)
-		if lookup.Err() == nil && len(hosts) > 0 {
-			if err != nil {
-				candidates = nil
-			}
-			candidates = append(hosts, candidates...)
-			err = nil
-		}
-		stop()
-	}
+	candidates, err := source.recoveryCandidates(bounded, profile.Address)
 	if stopped := check(bounded); stopped != nil {
 		return nil, stopped
 	}
@@ -236,3 +224,30 @@ func (source *boundedProductDial) dialAddress(ctx context.Context, address strin
 }
 
 func (*boundedProductDial) Close() error { return nil }
+
+// Only candidate collection overlaps. TLS, identity checks and persistence
+// stay serial and the lookup is joined before returning to the caller.
+func (source *boundedProductDial) recoveryCandidates(ctx context.Context, address string) ([]string, error) {
+	if source.hint == nil {
+		return source.discover(ctx)
+	}
+	names := make(chan []string, 1)
+	lookup, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
+	defer cancel()
+	go func() {
+		hosts := source.hint(lookup, address)
+		if lookup.Err() != nil {
+			hosts = nil
+		}
+		names <- hosts
+	}()
+	candidates, err := source.discover(ctx)
+	hosts := <-names
+	if len(hosts) == 0 {
+		return candidates, err
+	}
+	if err != nil {
+		return hosts, nil
+	}
+	return append(hosts, candidates...), nil
+}

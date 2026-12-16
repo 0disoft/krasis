@@ -97,3 +97,21 @@ func TestPacingBacksOffAfterCheckpointRollback(t *testing.T) {
 		t.Fatal("progress did not recover")
 	}
 }
+
+func TestVerifiedThroughputWithdrawsBoost(t *testing.T) {
+	var p filePacing
+	now := time.Now()
+	offset := int64(0)
+	ack := &fileReceipt{ID: "one", Offset: &offset}
+	p.track(true, time.Millisecond, now, nil, ack)
+	offset += 1024
+	p.track(true, time.Millisecond, now.Add(time.Second), nil, ack)
+	if !p.congested {
+		t.Fatal("slow progress")
+	}
+	offset += 512 << 10
+	p.track(true, time.Millisecond, now.Add(2*time.Second), nil, ack)
+	if p.congested {
+		t.Fatal("recovered rate")
+	}
+}

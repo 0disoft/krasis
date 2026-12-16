@@ -94,6 +94,7 @@ type fileJob struct {
 }
 
 type deviceFiles struct {
+	queueWake                                 chan struct{}
 	mu                                        sync.Mutex
 	closed                                    bool
 	preparing                                 bool

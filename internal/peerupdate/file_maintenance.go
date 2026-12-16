@@ -27,6 +27,7 @@ func (m *Manager) HoldFilesForMaintenance() bool {
 
 func (m *Manager) ReleaseFilesForMaintenance() {
 	m.files.maintenance.Store(false)
+	m.files.wakeQueue()
 }
 
 func (f *deviceFiles) activeWork() bool {

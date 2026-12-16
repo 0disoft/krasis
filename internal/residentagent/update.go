@@ -2,6 +2,7 @@ package residentagent
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
@@ -42,6 +43,23 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 	}
 	p, ok := o.updatePeer(r.Peer)
 	if !ok {
+		return result, nil
+	}
+	switch r.Action {
+	case "INSPECT_FEATURES":
+		report := o.updates.FeatureReport(r.Peer, time.Now())
+		result.Features, result.Code = &report, "ok"
+		return result, nil
+	case "OFFER_NAME":
+		if host, err := os.Hostname(); err == nil && p.Role == transport.AuthenticatedPeerConnector && o.updates.OfferName(r.Peer, host, time.Now()) {
+			result.Code = "ok"
+		}
+		return result, nil
+	case "READ_NAME":
+		if p.Role == transport.AuthenticatedPeerListener {
+			result.RecoveryName = o.updates.InspectWorkspace(r.Peer, time.Now()).Capabilities.RecoveryName
+			result.Code = "ok"
+		}
 		return result, nil
 	}
 	if r.Action == "INSPECT" || r.Action == "INSPECT_CHANNEL" || r.Action == "INSPECT_PROGRESS" {

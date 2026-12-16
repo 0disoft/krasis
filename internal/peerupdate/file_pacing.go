@@ -20,6 +20,7 @@ const (
 // Each connector owns its own samples. A slow or missing authenticated
 // response withdraws acceleration immediately; three fresh replies earn it.
 type filePacing struct {
+	congested    bool
 	progress     filetransfer.Progress
 	boosted      bool
 	healthy      int
@@ -52,6 +53,7 @@ type chunkSample struct {
 }
 
 func (p *filePacing) track(idle bool, rtt time.Duration, now time.Time, local, remote *fileReceipt) {
+	p.congested = false
 	p.active = !idle
 	p.slow = rtt > 150*time.Millisecond
 	for i, r := range []*fileReceipt{local, remote} {
@@ -66,6 +68,11 @@ func (p *filePacing) track(idle bool, rtt time.Duration, now time.Time, local, r
 			p.slow = true
 			*s = chunkSample{r.ID, *r.Offset, now}
 			continue
+		}
+		// A verified advance below 256 KiB/s withdraws the extra boost.
+		// Ignore short samples and never reward retries or a changed job.
+		if dt := now.Sub(s.at); s.id == r.ID && *r.Offset > s.offset && dt >= 250*time.Millisecond && float64(*r.Offset-s.offset)/dt.Seconds() < 256*1024 {
+			p.congested = true
 		}
 		if s.id != r.ID || *r.Offset != s.offset {
 			*s = chunkSample{r.ID, *r.Offset, now}
