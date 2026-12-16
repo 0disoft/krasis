@@ -3,6 +3,8 @@
 - Status: Draft
 - Owner: cherr
 
+See the [desktop delivery plan](desktop-delivery.md) for proposed minor versions and remaining acceptance work. Existing physical gates below still apply.
+
 ## Implementation phases
 
 ### Phase 0: Windows Input Safety Verification
