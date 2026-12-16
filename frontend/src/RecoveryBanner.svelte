@@ -1,9 +1,11 @@
 <script>
   import { appReleaseNotice } from './app-settings-bridge.js';
-  let { layoutError, t, locale, linux, linuxRecovering, linuxRecoveryError, error, snapshot, diagnose, settings, maintenanceNotice, uiReplacement, uiReplacementBusy, retryUIReplacement, setupNotice, busy, available, refreshInput, appSettingsCode, releaseState, updatePhase, releasePreferences, readyReleaseGeneration } = $props();
+  let { networkNotice, shortcutNotice, layoutError, t, locale, linux, linuxRecovering, linuxRecoveryError, error, snapshot, diagnose, settings, maintenanceNotice, uiReplacement, uiReplacementBusy, retryUIReplacement, setupNotice, busy, available, refreshInput, appSettingsCode, releaseState, updatePhase, releasePreferences, readyReleaseGeneration } = $props();
 </script>
 
 <div class="notices">
+    {@render networkNotice?.()}
+    {#if shortcutNotice}<div role="status">{t(shortcutNotice)}</div>{/if}
     {#if linuxRecovering}
       <p class="placement-hint" role="status">{t('linux_recovering')}</p>
     {:else if linuxRecoveryError || error}

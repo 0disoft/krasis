@@ -74,7 +74,36 @@ async function checkPlatform(port, locale, deviceScaleFactor) {
   await page.close();
 }
 
+async function checkDesktopChanges(port) {
+  const page = await browser.newPage({locale:'en-US',viewport:{width:720,height:480}});
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', error => errors.push(error.message));
+  const open = params => page.goto('http://127.0.0.1:' + port + '/?' + params);
+  await open('bindFailure=1');
+  await page.getByRole('button',{name:'Restore listening on this network'}).click();
+  await page.getByText('The next retry will use the new address.').waitFor();
+  await open('state=LOCAL&three=1&dual=1');
+  await page.waitForSelector('.screens .screen');
+  await page.locator('.workspace-actions>button').first().click();
+  await page.getByText('Device switch map',{exact:true}).click();
+  await page.waitForSelector('.map button');
+  assert.equal(await page.locator('.map button').count(),2);
+  await page.keyboard.press('Escape');
+  await page.locator('.more>button').click();
+  await page.locator('#more-actions button').nth(1).click();
+  await page.waitForSelector('.monitor-slot .screens button');
+  assert.equal(await page.locator('.monitor-slot .screens button[aria-pressed=true]').count(),1);
+  await page.keyboard.press('Escape');
+  await page.locator('.clipboard-strip [role=switch]').click();
+  await page.getByText('Text only until agent restart',{exact:true}).click();
+  await page.locator('#clipboard-state').filter({hasText:'Text only'}).waitFor();
+  await page.keyboard.press('Control+Shift+y');
+  await page.waitForSelector('.shelf-dialog[open]');
+  await page.close();
+}
+
 try {
+  for (const port of [4181,4182]) await checkDesktopChanges(port);
   for (const scale of [1, 1.25, 1.5]) {
     for (const locale of ['ko-KR', 'en-US']) {
       await Promise.all([4181, 4182].map(port => checkPlatform(port, locale, scale)));

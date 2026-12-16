@@ -26,6 +26,8 @@ const batch={id:'review',peer,files,bytes:1074790400,state:'WAITING'};
 const transfers={queue:{items:[]},batch:params.has('folder')?batch:null};
 const waiting=params.get('state')==='permission';
 let state=waiting?'CONNECTING':params.get('state')==='LOCAL'?'LOCAL':params.get('state')==='fault'?'FAULTED':'CONNECTED';
+let textOnly=false, confirmed=false;
+if(params.has('bindFailure')) state='RECONNECTING';
 let clipboardPeer=params.get('clipboard')==='on'?peer:'';
 const clipboardAvailable=params.get('clipboard')!=='unknown';
 const alias=params.get('long')==='1'?'오른쪽 노트북 · 아주 긴 기기 이름 테스트':'B';
@@ -33,7 +35,8 @@ const profiles={schema:2,active:'ALL',spaces:{
  HOME:{name:'',members:{[peer]:'Primary'},targets:{inputPeer:peer,filePeer:peer}},
  STUDY:{name:'',members:{},targets:{inputPeer:'',filePeer:''}}
 }};
-const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:state==='CONNECTED'?alias:'',inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',
+const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:['CONNECTED','RECONNECTING'].includes(state)?alias:'',
+ ...(params.has('bindFailure')?{listenerStage:'address_listener_bind_failed'}:{}),inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',
  peers:params.has("solo")?[]:[{alias,fingerprint:peer,online:true,lastSeenMillis:Date.now(),inputConnected:state==="CONNECTED",deviceFiles:true,imageClipboard:true,verticalLayout:true,platform:linux?'windows':'ubuntu',inputState:waiting&&!linux?'WAITING_PERMISSION':'SEND_RECEIVE'},
  ...(params.has('three')?[{alias:'Desk',fingerprint:second,platform:'windows',lastSeenMillis:Date.now()-9000,online:false}]:[])],
  updatePhase:params.has('update')?'WAITING_SAFE_APPLY':'',code:state==='FAULTED'?'recovery_exhausted':'ok',notice:''});
@@ -61,6 +64,8 @@ export const Call={ByName:async(name,...args)=>{
  case 'DeviceFileBatchCopy':batch.state='ACCEPTED';return {code:'ok',transfers};
  case 'DeviceFilesHistory':if(params.has('inbox'))return {code:'ok',transfers:{history:[{peer,id:'sample',state:'COMPLETED',name:'Test',directory:'Downloads',finishedMillis:42}]}};
  case 'DeviceFilesStatus':if(params.has('folder'))return {code:'ok',transfers};return {code:'ok',transfers:{incoming:params.has('files')?[{state:'WAITING',peer}]:[]}};
+ case 'ConfirmNetwork':confirmed=args[0]===alias&&args[1]===peer;return confirmed;
+ case 'MonitorMap':return params.has('dual')?[{left:-1920,top:0,width:1920,height:1080,slot:linux?'':'LEFT',auto:!linux},{left:0,top:0,width:2560,height:1440,slot:linux?'RIGHT':'',auto:linux}]:[];
  case 'MonitorSlot':return params.has('dual')?(monitors[args[0]]||''):'disabled';
  case 'SetMonitorSlot':if(params.has('saveError'))return false;monitors[args[0]]=args[1];return true;
  case 'WindowVersion':return 634;
@@ -80,13 +85,14 @@ export const Call={ByName:async(name,...args)=>{
  case 'Refresh':return snapshot();
  case 'Disconnect':state='LOCAL';return snapshot();
  case 'Connect':state='CONNECTED';return snapshot();
- case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,code:'ok',access:'READY',peerAccess:'READY',
+ case 'ClipboardSessionText':textOnly=true;clipboardPeer=args[0];return {peer:clipboardPeer,code:'ok',textOnly};
+ case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,textOnly,code:'ok',access:'READY',peerAccess:'READY',
    ...(params.has('receipt')?{transfer:{format:'png',direction:'SEND',state:params.get('receipt'),bytes:2097152,total:2097152},
    observation:{elapsedMillis:1300,stateAgeMillis:200}}:{})}:{peer:'',code:'unavailable'};
  case 'ClipboardSet':
   if(!clipboardAvailable)return {peer:'',code:'unavailable'};
   if(params.get('clipboard')==='reject')return {peer:'',code:'rejected'};
-  clipboardPeer=args[1]?args[0]:'';
+  textOnly=false;clipboardPeer=args[1]?args[0]:'';
   return {peer:clipboardPeer,code:'ok',access:'READY',peerAccess:'READY'};
  case 'PairStatus':return {schema:'krasis.pairing/v1',code:'ok',pin:'',job:'',alias:'',candidates:[]};
  case 'LayoutSet':edges[args[0]]=args[1];

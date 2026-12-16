@@ -593,8 +593,13 @@
       const changing = switchingInput || ['CONNECTING','RECONNECTING','DISCONNECTING'].includes(snapshot.state);
       const idle = !windowFocused && !changing;
       const cadence = changing ? 250 : idle ? 4000 : 1500;
-      lane('connection', cadence, () => run('refresh', true), force);
-      lane('layout', idle ? 8000 : 3000, () => layoutController && selected && layoutController.status(selected), force);
+      lane('connection', cadence, async () => {
+        await run('refresh', true);
+        if (disposed || !layoutController || !selected) return;
+        // Selection is populated by the first snapshot. A slow layout read
+        // must not delay the next connection snapshot.
+        lane('layout', idle ? 8000 : 3000, () => layoutController.status(selected), force || layoutPeer !== selected);
+      }, force);
       lane('clipboard', idle ? 5000 : 1500, async () => {
         if (clipBusy || !clipboardBridge) return;
         await clipboardOperation(async () => {
@@ -799,14 +804,15 @@
   <ConnectionToolbar {displayPeers} {t} {locale} {linux} {snapshot} {busy} {switchBusy} bind:selected {selectedPeer} {appOpenBridge}
     onSelection={() => { pendingInputDefault = false; }} addDevice={() => openDialog(pairingDlg)} {connectionBadge} available={!!bridge}
     {run} pairingBusy={!!pairing.job} {placementNotice} {canRetryPermission} {canDisconnect} />
+  {#snippet networkNotice()}
   {#if snapshot.listenerStage === "address_listener_bind_failed" && selectedPeer && selectedPeer.alias === snapshot.peerAlias && confirmNetwork}
     {#key selectedPeer.fingerprint}<NetworkRecovery peer={selectedPeer} {t} confirm={confirmNetwork} {busy} />{/key}
   {/if}
-  <RecoveryBanner layoutError={selectedPeer && layoutPeer === selected && !['ok','unconfigured'].includes(layout.code) ? layout.code : ''} {t} {locale} {linux} {linuxRecovering} {linuxRecoveryError} {error} {snapshot}
+  {/snippet}
+  <RecoveryBanner {networkNotice} {shortcutNotice} layoutError={selectedPeer && layoutPeer === selected && !['ok','unconfigured'].includes(layout.code) ? layout.code : ''} {t} {locale} {linux} {linuxRecovering} {linuxRecoveryError} {error} {snapshot}
     diagnose={() => openDialog(diagnosticsDlg)} settings={() => openDialog(settingsDlg)} {maintenanceNotice}
     {uiReplacement} {uiReplacementBusy} {retryUIReplacement} {setupNotice} {busy} available={!!bridge} {refreshInput}
     {appSettingsCode} {releaseState} {updatePhase} {releasePreferences} {readyReleaseGeneration} />
-  {#if shortcutNotice}<div role="status">{t(shortcutNotice)}</div>{/if}
   <DeviceCanvas {t} {snapshot} {connectionNotice} {inputDisplay} {canRetryPermission} {switchNotice} {switchTarget}
     {peerName} {localPlatform} {savedOverlap} {shownEdge} addDevice={() => openDialog(pairingDlg)} />
   <ClipboardStatus {t} {clipboardEnabled} {clipboardKnown} {clipboardAlias} {clipboard} {clipBusy} {selectedPeer} {toggleClipboard}
