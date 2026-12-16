@@ -100,6 +100,30 @@ func (m *Manager) EditFileQueue(action, id string) string {
 	if q.blocked {
 		return "queue_unavailable"
 	}
+	if action == "QUEUE_NEXT" {
+		if f.preparing {
+			return "busy"
+		}
+		// Reorder pending slots only. Active and terminal records retain their indices.
+		index := slices.IndexFunc(q.Items, func(item queuedFile) bool { return id != "" && item.ID == id && item.State == fileQueued })
+		if index < 0 {
+			return "stale_offer"
+		}
+		if index == q.next() {
+			return "ok"
+		}
+		q.Items = slices.Clone(q.Items)
+		item := q.Items[index]
+		for i := q.next(); i <= index; i++ {
+			if q.Items[i].State == fileQueued {
+				q.Items[i], item = item, q.Items[i]
+			}
+		}
+		if !f.saveFileQueue(q) {
+			return "queue_unavailable"
+		}
+		return "ok"
+	}
 	plan, code := filetransfer.PlanEdit(action, id, q.ID, q.next() >= 0, func(id string) int {
 		return slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.ID == id && item.State == fileQueued })
 	})

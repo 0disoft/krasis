@@ -79,3 +79,21 @@ func TestFileLinkStatusPreservesVerifiedBytesAcrossSilenceAndResume(t *testing.T
 		}
 	})
 }
+
+func TestPacingBacksOffAfterCheckpointRollback(t *testing.T) {
+	now := time.Now()
+	var p filePacing
+	offset := int64(100)
+	ack := &fileReceipt{ID: "one", Offset: &offset}
+	p.track(true, time.Millisecond, now, nil, ack)
+	offset = 50
+	p.track(true, time.Millisecond, now.Add(time.Millisecond), nil, ack)
+	if !p.slow || p.interval(fileFastControlInterval) != time.Second {
+		t.Fatal("fast retry after rollback")
+	}
+	offset = 75
+	p.track(true, time.Millisecond, now.Add(2*time.Millisecond), nil, ack)
+	if p.slow {
+		t.Fatal("progress did not recover")
+	}
+}

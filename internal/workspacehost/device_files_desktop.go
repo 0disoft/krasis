@@ -132,6 +132,10 @@ func (s *WorkspaceService) DeviceFileQueueResume(id string) localapi.DeviceFiles
 	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "QUEUE_RESUME", ID: id})
 }
 
+func (s *WorkspaceService) DeviceFileQueueNext(id string) localapi.DeviceFilesResult {
+	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "QUEUE_NEXT", ID: id})
+}
+
 func (s *WorkspaceService) DeviceFileQueueRemove(id string) localapi.DeviceFilesResult {
 	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "QUEUE_REMOVE", ID: id})
 }

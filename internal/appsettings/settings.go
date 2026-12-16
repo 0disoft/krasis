@@ -202,7 +202,7 @@ func read(base, name string, value any) error {
 	if name == previewName {
 		limit = previewLimit
 	}
-	if name == workspaceV2Name {
+	if name == workspaceV2Name || name == workspaceBackupName {
 		limit = workspaceMaxBytes
 	}
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))

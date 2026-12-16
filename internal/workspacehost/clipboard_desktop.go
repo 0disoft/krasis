@@ -5,6 +5,7 @@ package workspacehost
 import (
 	"context"
 	"errors"
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 	"time"
 )
@@ -59,6 +60,13 @@ func (s *WorkspaceService) ClipboardRetryPermission(peer string) ClipboardSettin
 	return status
 }
 
+func (s *WorkspaceService) ClipboardChoice(peer string) string {
+	if !s.live() {
+		return ""
+	}
+	return appsettings.ClipboardChoice(s.base, peer)
+}
+
 func (s *WorkspaceService) ClipboardRestricted(peer, scope string) ClipboardSettings {
 	switch scope {
 	case "text":
@@ -105,6 +113,9 @@ func (s *WorkspaceService) setClipboardConsent(peer, action string) ClipboardSet
 	value, err := client.Clipboard(ctx, req)
 	if err != nil || value.Code != "ok" {
 		return ClipboardSettings{Code: "rejected"}
+	}
+	if action == "ENABLE" || action == "ENABLE_TEXT" || action == "ENABLE_IMAGES" {
+		_ = appsettings.RememberClipboardChoice(s.base, peer, action)
 	}
 	return s.ClipboardStatus()
 }

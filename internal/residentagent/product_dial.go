@@ -25,6 +25,7 @@ type boundedProductDial struct {
 	save          func(truststore.ConnectionProfile, string) error
 	discover      func(context.Context) ([]string, error)
 	observe       func(string)
+	hint          func(context.Context, string) []string
 	lastDiscovery time.Time
 	fingerprint   string
 	tlsConfig     *tls.Config
@@ -133,7 +134,21 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 	if err := check(bounded); err != nil {
 		return nil, err
 	}
+	// A user-supplied name is only a candidate. Never bypass the
+	// authenticated role, fingerprint and compare-and-save checks below.
 	candidates, err := source.discover(bounded)
+	if source.hint != nil && check(bounded) == nil {
+		lookup, stop := context.WithTimeout(bounded, 750*time.Millisecond)
+		hosts := source.hint(lookup, profile.Address)
+		if lookup.Err() == nil && len(hosts) > 0 {
+			if err != nil {
+				candidates = nil
+			}
+			candidates = append(hosts, candidates...)
+			err = nil
+		}
+		stop()
+	}
 	if stopped := check(bounded); stopped != nil {
 		return nil, stopped
 	}
@@ -142,19 +157,21 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		return nil, original
 	}
 	_, port, _ := net.SplitHostPort(profile.Address)
-	for i, address := range candidates {
+	seen := map[string]bool{}
+	for _, address := range candidates {
 		if err := check(bounded); err != nil {
 			return nil, err
 		}
-		if i >= 8 {
+		if len(seen) >= 8 {
 			break
 		}
 		settings := profile.ConnectionSettings
 		settings.Address = address
 		_, candidatePort, _ := net.SplitHostPort(address)
-		if address == profile.Address || candidatePort != port || settings.Validate() != nil {
+		if seen[address] || address == profile.Address || candidatePort != port || settings.Validate() != nil {
 			continue
 		}
+		seen[address] = true
 		connection, err = dial(address, time.Second)
 		if err != nil {
 			if stopped := check(bounded); stopped != nil {

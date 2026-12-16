@@ -12,6 +12,7 @@ import (
 // DesktopLifecycle owns recovery independently of renderer timers. All process
 // operations are serialized; Disconnect cancels an in-flight recovery first.
 type DesktopLifecycle struct {
+	changes                  chan struct{}
 	StartupReady             func()
 	StartupObservedReady     func(context.Context) bool
 	StartupResume            func(context.Context, BridgeSnapshot) BridgeSnapshot
@@ -40,11 +41,29 @@ type DesktopLifecycle struct {
 }
 
 func NewDesktopLifecycle(ctx context.Context, open func() (Client, error), ensure func(context.Context) error, diagnose func(context.Context, string) error, displayReady ...func(context.Context, string, string) bool) *DesktopLifecycle {
-	b := &DesktopLifecycle{ctx: ctx, open: open, ensure: ensure, diagnose: diagnose, state: bridgeFailure("preparing")}
+	b := &DesktopLifecycle{changes: make(chan struct{}, 1), ctx: ctx, open: open, ensure: ensure, diagnose: diagnose, state: bridgeFailure("preparing")}
 	if len(displayReady) > 0 {
 		b.displayReady = displayReady[0]
 	}
 	return b
+}
+
+// Changes is a coalescing invalidation signal. Readers always reload the
+// latest projection. No identity, content or permission is sent in the event.
+func (b *DesktopLifecycle) Changes() <-chan struct{} { return b.changes }
+
+func projectionChanged(old, next BridgeSnapshot) bool {
+	if old.State != next.State || old.Code != next.Code || old.PeerAlias != next.PeerAlias || old.ListenerStage != next.ListenerStage || old.LinkDown != next.LinkDown || old.InputState != next.InputState || old.BoundaryBlocked != next.BoundaryBlocked || len(old.Peers) != len(next.Peers) {
+		return true
+	}
+	for i, p := range old.Peers {
+		q := next.Peers[i]
+		p.LastSeenMillis, q.LastSeenMillis = 0, 0
+		if p != q {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *DesktopLifecycle) Refresh() BridgeSnapshot {
@@ -65,10 +84,17 @@ func (b *DesktopLifecycle) save(value BridgeSnapshot) BridgeSnapshot {
 	if value.InputRefreshCode == "" && value.ReconnectCode == "" {
 		value.InputRefreshCode, value.ReconnectCode = b.state.InputRefreshCode, b.state.ReconnectCode
 	}
+	changed := projectionChanged(b.state, value)
 	value.Revision = b.state.Revision + 1
 	b.state = value
 	b.state.Peers = slices.Clone(value.Peers)
 	b.stateMu.Unlock()
+	if changed {
+		select {
+		case b.changes <- struct{}{}:
+		default:
+		}
+	}
 	return value
 }
 

@@ -53,7 +53,7 @@ func (r DeviceFilesRequest) valid() bool {
 		return validFingerprint(r.Peer) && r.ID == "" && pathOK
 	case "ACCEPT", "BATCH_COPY", "BATCH_ACCEPT":
 		return validFingerprint(r.Peer) && validCollectionID(r.ID) && pathOK
-	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE":
+	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE", "QUEUE_NEXT":
 		return r.Peer == "" && validCollectionID(r.ID) && r.Path == ""
 	case "DECLINE", "CANCEL", "BATCH_DECLINE":
 		return validFingerprint(r.Peer) && validCollectionID(r.ID) && r.Path == ""

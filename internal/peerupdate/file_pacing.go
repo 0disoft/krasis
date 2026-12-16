@@ -60,6 +60,13 @@ func (p *filePacing) track(idle bool, rtt time.Duration, now time.Time, local, r
 			*s = chunkSample{}
 			continue
 		}
+		// A backward acknowledgement can follow a checkpoint rollback.
+		// Withdraw acceleration on both lanes before scheduling more chunks.
+		if s.id == r.ID && (*r.Offset < s.offset || now.Before(s.at)) {
+			p.slow = true
+			*s = chunkSample{r.ID, *r.Offset, now}
+			continue
+		}
 		if s.id != r.ID || *r.Offset != s.offset {
 			*s = chunkSample{r.ID, *r.Offset, now}
 		} else if now.Sub(s.at) >= time.Second {

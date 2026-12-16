@@ -119,6 +119,20 @@ func (s *WorkspaceService) ServiceStartup(context.Context, application.ServiceOp
 	if s.managed != nil {
 		s.managed.StartupReady = s.promoteRecovery
 		s.jobs.Add(1)
+		go func() {
+			defer s.jobs.Done()
+			for {
+				select {
+				case <-s.ctx.Done():
+					return
+				case <-s.managed.Changes():
+					if app := application.Get(); app != nil && s.ctx.Err() == nil {
+						app.Event.Emit("krasis:workspace-changed")
+					}
+				}
+			}
+		}()
+		s.jobs.Add(1)
 		go func() { defer s.jobs.Done(); s.runUIReadyReporter() }()
 		s.jobs.Add(1)
 		go s.runKeyboardReporter()

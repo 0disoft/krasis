@@ -16,9 +16,8 @@ import (
 type fileSupport struct{ resume, batch, large bool }
 
 func (m *Manager) fileSupport(c PeerCapabilities) fileSupport {
-	resume := m.generation >= FileResumeGeneration && c.DeviceFiles && c.DeviceFileResume
-	batch := resume && m.generation >= FileBatchGeneration && c.DeviceFileBatch
-	return fileSupport{resume: resume, batch: batch, large: batch && m.generation >= LargeFileGeneration && c.DeviceFileLarge}
+	c.limitFiles(m.generation)
+	return fileSupport{resume: c.DeviceFileResume, batch: c.DeviceFileBatch, large: c.DeviceFileLarge}
 }
 
 func (m *Manager) largeFiles(c PeerCapabilities) bool {

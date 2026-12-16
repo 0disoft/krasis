@@ -28,3 +28,16 @@ func TestDisplayMapExcludesLocalSeams(t *testing.T) {
 		t.Fatal("mirrored displays")
 	}
 }
+
+func TestReviewedSlotRejectsStaleTopology(t *testing.T) {
+	a := MonitorTile{Left: -1920, Width: 1920, Height: 1080}
+	b := MonitorTile{Width: 2560, Height: 1440, Slot: "RIGHT", Auto: true}
+	seen := []MonitorTile{a, b}
+	if !reviewedSlot([]MonitorTile{b, a}, seen, "RIGHT") || !reviewedSlot(seen, seen, "") || reviewedSlot(seen, seen, "LEFT") {
+		t.Fatal()
+	}
+	b.Width = 1280
+	if reviewedSlot([]MonitorTile{a, b}, seen, "RIGHT") || reviewedSlot(nil, seen, "RIGHT") {
+		t.Fatal("applied stale map")
+	}
+}

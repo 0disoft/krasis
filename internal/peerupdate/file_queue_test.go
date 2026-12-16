@@ -359,3 +359,27 @@ func TestCorruptQueueRemainsUntouchedAndDoesNotDisableSingleFiles(t *testing.T) 
 		t.Fatalf("queue was overwritten: %q %v", data, err)
 	}
 }
+
+func TestFileQueueNext(t *testing.T) {
+	sender := openFileAgentGeneration(t, t.TempDir(), FileQueueGeneration)
+	peer := strings.Repeat("c", 64)
+	observeFileQueuePeer(sender, peer, FileTransferGeneration)
+	paths := queueSources(t, "a.txt", "b.txt", "c.txt", "d.txt")
+	if code := sender.QueueFiles(t.Context(), peer, paths, func() bool { return true }); code != "ok" {
+		t.Fatal(code)
+	}
+	ids := sender.FileTransfersWithQueue(false).Queue.Items
+	for _, op := range []struct{ action, id, want string }{
+		{"QUEUE_REMOVE", ids[1].ID, "ok"}, {"QUEUE_NEXT", ids[1].ID, "stale_offer"}, {"QUEUE_NEXT", ids[3].ID, "ok"}, {"QUEUE_NEXT", ids[3].ID, "ok"},
+	} {
+		if got := sender.EditFileQueue(op.action, op.id); got != op.want {
+			t.Fatal(got)
+		}
+	}
+	result := sender.FileTransfersWithQueue(false).Queue.Items
+	for i, k := range []int{3, 1, 0, 2} {
+		if result[i].ID != ids[k].ID {
+			t.Fatal(result)
+		}
+	}
+}

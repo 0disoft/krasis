@@ -4,7 +4,10 @@ package workspacehost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/godbus/dbus/v5"
@@ -134,5 +137,28 @@ func TestPackageKitApprovalFollowsOnlyTransactionStatus(t *testing.T) {
 	_, err := runObservedPackageKitTransaction(t.Context(), tx, signals, "RefreshCache", func(wait bool) { events = append(events, wait) }, true)
 	if err != nil || len(events) != 2 || !events[0] || events[1] {
 		t.Fatalf("approval %v, err %v", events, err)
+	}
+}
+
+func TestPreviewPackageVersionContract(t *testing.T) {
+	read := func(file string) string {
+		raw, err := os.ReadFile("../../" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	var pkg struct{ Version string }
+	if err := json.Unmarshal([]byte(read("frontend/package.json")), &pkg); err != nil || pkg.Version == "" {
+		t.Fatal(err)
+	}
+	prefix := pkg.Version + "~preview.g"
+	if packageGeneration(prefix+"634-1") != 634 || packageGeneration(prefix+"634-0") != 0 || packageGeneration("1.0.0~preview.g634-1") != 0 {
+		t.Fatal("APT parser does not match the reviewed preview series")
+	}
+	for _, file := range []string{"scripts/build-linux-deb.sh", "scripts/publish-ubuntu-preview.sh"} {
+		if !strings.Contains(read(file), prefix+"$generation-$revision") {
+			t.Fatal("version drift", file)
+		}
 	}
 }

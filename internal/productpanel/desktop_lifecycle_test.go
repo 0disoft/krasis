@@ -266,3 +266,24 @@ func TestRecoveryObservesLostResumeReplyWithoutRepeatingStartupOrCommand(t *test
 		}
 	}
 }
+
+func TestProjectionInvalidation(t *testing.T) {
+	b := NewDesktopLifecycle(t.Context(), nil, nil, nil)
+	v := BridgeSnapshot{State: "LOCAL", Code: "ok", Peers: []BridgePeer{{Online: true}}}
+	b.save(v)
+	b.save(v)
+	if len(b.Changes()) != 1 {
+		t.Fatal()
+	}
+	<-b.Changes()
+	v.Peers[0].LastSeenMillis++
+	b.save(v)
+	if len(b.Changes()) != 0 {
+		t.Fatal("timestamp invalidation")
+	}
+	v.Peers[0].Online = false
+	b.save(v)
+	if len(b.Changes()) != 1 {
+		t.Fatal("missed disconnect")
+	}
+}

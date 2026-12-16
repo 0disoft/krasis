@@ -20,14 +20,22 @@ type layoutPeer struct {
 	overlap            control.EdgeOverlap
 }
 
-type layoutPair struct{ first, second, third layoutPeer }
+type layoutPair []layoutPeer
+
+// Keep legacy response fields independent from the internal routing table.
+func (p layoutPair) edgeAt(i int) control.ScreenEdge {
+	if i < 0 || i >= len(p) {
+		return ""
+	}
+	return p[i].edge
+}
 
 // Resolve routes from an exact current identity and edge. No route can
 // silently substitute for a missing, moved or revoked source.
 func (p layoutPair) routes(fingerprint string, edge control.ScreenEdge) (targets [2]layoutPeer) {
 	found := false
 	n := 0
-	for _, member := range [...]layoutPeer{p.first, p.second, p.third} {
+	for _, member := range p {
 		if member.fingerprint == "" {
 			continue
 		}
@@ -64,37 +72,38 @@ func (o *Operations) layoutPair(layout appsettings.ThreeDeviceLayout) (layoutPai
 	if err != nil {
 		return layoutPair{}, "preview_missing_layout"
 	}
-	var pair layoutPair
-	for _, target := range []struct {
-		fingerprint string
-		out         *layoutPeer
-	}{{layout.First, &pair.first}, {layout.Second, &pair.second}, {layout.Third, &pair.third}} {
-		if target.fingerprint == "" {
-			continue
-		}
-		for _, record := range document.Peers {
-			if record.Fingerprint != target.fingerprint || record.RevokedAt != nil {
-				continue
-			}
-			profile, peer, vertical, overlap, err := store.WorkspaceConnectionOverlap(record.Alias, true)
-			if err != nil || peer.Fingerprint != target.fingerprint || profile.Fingerprint != target.fingerprint {
-				return layoutPair{}, "preview_missing_layout"
-			}
-			edge := control.ScreenEdge(profile.Edge)
-			if vertical != "" {
-				edge = control.ScreenEdge(vertical)
-			}
-			if !edge.Valid() {
-				return layoutPair{}, "preview_missing_layout"
-			}
-			*target.out = layoutPeer{record.Alias, target.fingerprint, edge, profile.Rearm(), overlap}
-		}
-		if target.out.fingerprint == "" {
-			return layoutPair{}, "preview_missing_layout"
+	aliases := make(map[string]string, len(document.Peers))
+	for _, record := range document.Peers {
+		if record.RevokedAt == nil {
+			aliases[record.Fingerprint] = record.Alias
 		}
 	}
-	if pair.first.edge == pair.second.edge || pair.third.edge.Valid() && (pair.third.edge == pair.first.edge || pair.third.edge == pair.second.edge) {
-		return layoutPair{}, "preview_same_edge"
+	var pair layoutPair
+	occupied := map[control.ScreenEdge]bool{}
+	for _, fp := range []string{layout.First, layout.Second, layout.Third} {
+		if fp == "" {
+			continue
+		}
+		alias, found := aliases[fp]
+		if !found {
+			return nil, "preview_missing_layout"
+		}
+		profile, peer, vertical, overlap, err := store.WorkspaceConnectionOverlap(alias, true)
+		if err != nil || peer.RevokedAt != nil || peer.Fingerprint != fp || profile.Fingerprint != fp {
+			return nil, "preview_missing_layout"
+		}
+		edge := control.ScreenEdge(profile.Edge)
+		if vertical != "" {
+			edge = control.ScreenEdge(vertical)
+		}
+		if !edge.Valid() {
+			return nil, "preview_missing_layout"
+		}
+		if occupied[edge] {
+			return nil, "preview_same_edge"
+		}
+		occupied[edge] = true
+		pair = append(pair, layoutPeer{alias, fp, edge, profile.Rearm(), overlap})
 	}
 	return pair, "ok"
 }
@@ -114,7 +123,7 @@ func (o *Operations) ThreeDevices(ctx context.Context, request localapi.ThreeDev
 			return localapi.ThreeDeviceResult{Code: "unavailable"}
 		}
 		pair, code := o.layoutPair(layout)
-		return localapi.ThreeDeviceResult{Code: code, Layout: layout, FirstEdge: pair.first.edge, SecondEdge: pair.second.edge}
+		return localapi.ThreeDeviceResult{Code: code, Layout: layout, FirstEdge: pair.edgeAt(0), SecondEdge: pair.edgeAt(1)}
 	}
 	if o.sessionDone != nil || o.inputSwitch != nil || o.updateApplying || o.sessionFaulted {
 		return localapi.ThreeDeviceResult{Code: "preview_disconnect_first"}
@@ -129,7 +138,7 @@ func (o *Operations) ThreeDevices(ctx context.Context, request localapi.ThreeDev
 	if err := appsettings.SaveThreeDeviceLayout(o.localAppData, *request.Layout); err != nil {
 		return localapi.ThreeDeviceResult{Code: "unavailable"}
 	}
-	return localapi.ThreeDeviceResult{Code: "ok", Layout: *request.Layout, FirstEdge: pair.first.edge, SecondEdge: pair.second.edge}
+	return localapi.ThreeDeviceResult{Code: "ok", Layout: *request.Layout, FirstEdge: pair.edgeAt(0), SecondEdge: pair.edgeAt(1)}
 }
 
 type boundarySwitch struct {

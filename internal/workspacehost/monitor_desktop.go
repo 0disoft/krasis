@@ -24,6 +24,10 @@ func (s *WorkspaceService) SetMonitorSlot(edge, slot string) bool {
 	return wininput.DualMonitorPreview && s.live() && appsettings.SetMonitorSlot(s.base, control.ScreenEdge(edge), control.ScreenEdge(slot)) == nil
 }
 
+func (s *WorkspaceService) SetReviewedMonitorSlot(edge, slot string, reviewed []MonitorTile) bool {
+	return reviewedSlot(s.MonitorMap(edge), reviewed, slot) && s.SetMonitorSlot(edge, slot)
+}
+
 // MonitorMap exposes geometry only for the settings diagram. The agent still
 // checks the actual capture geometry on every admission and display change.
 func (s *WorkspaceService) MonitorMap(edge string) []MonitorTile {
