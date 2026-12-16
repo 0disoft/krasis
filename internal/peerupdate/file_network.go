@@ -375,8 +375,8 @@ func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient 
 			delay := time.Second
 			caps := m.InspectWorkspace(peer, time.Now()).Capabilities
 			if caps.DeviceFiles && authorized() {
-				resumable := caps.DeviceFileResume && m.generation >= FileResumeGeneration
-				batch := resumable && m.generation >= FileBatchGeneration && caps.DeviceFileBatch
+				support := m.fileSupport(caps)
+				resumable, batch := support.resume, support.batch
 				frame := m.files.fileFrameWire(peer, resumable, batch, "", "")
 				if resumable && (frame.Offer != nil || frame.Receipt != nil && frame.Receipt.Offset != nil) {
 					delay = fileControlInterval
@@ -384,7 +384,7 @@ func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient 
 				if m.pollDeviceFiles(ctx, client, chunkClient, "https://"+address, peer, frame, resumable, &pacing, authorized) {
 					delay = fileFastControlInterval
 				}
-				if m.largeFiles(caps) && delay < time.Second {
+				if support.large && delay < time.Second {
 					delay = pacing.interval(delay)
 				}
 			} else {

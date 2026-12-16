@@ -1,8 +1,9 @@
 package peerupdate
 
 import (
-	"github.com/0disoft/krasis/internal/peerupdate/filetransfer"
 	"time"
+
+	"github.com/0disoft/krasis/internal/peerupdate/filetransfer"
 )
 
 const (

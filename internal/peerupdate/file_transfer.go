@@ -370,7 +370,8 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 		f.mu.Unlock()
 		return "busy"
 	}
-	if batchFile != nil && (m.generation < FileBatchGeneration || !caps.DeviceFileBatch || !caps.DeviceFileResume) {
+	support := m.fileSupport(caps)
+	if batchFile != nil && !support.batch {
 		f.mu.Unlock()
 		return "peer_unavailable"
 	}
@@ -382,7 +383,7 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 			return code
 		}
 	}
-	resumable := m.generation >= FileResumeGeneration && caps.DeviceFileResume
+	resumable := support.resume
 	if resumable && !f.readyForResumableFile() {
 		f.finishQueueFile(id, fileFailed, "resume_unavailable")
 		f.mu.Unlock()
@@ -402,7 +403,7 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 			return "resume_unavailable"
 		}
 	}
-	file, offer, code := prepareLimitedFile(ctx, source, id, spool, queued, m.largeFiles(caps))
+	file, offer, code := prepareLimitedFile(ctx, source, id, spool, queued, support.large)
 	if code == "ok" && batchFile != nil && offer != *batchFile {
 		code = "source_changed"
 	}

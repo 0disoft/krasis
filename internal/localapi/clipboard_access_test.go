@@ -19,7 +19,7 @@ type clipboardAccessStub struct {
 
 func (s *clipboardAccessStub) DesktopClipboard(_ context.Context, peer string) ClipboardAccessStatus {
 	s.got = append(s.got, peer)
-	return ClipboardAccessStatus{Code: "ok", Peer: peer, Access: peerupdate.ClipboardRecovering,
+	return ClipboardAccessStatus{Code: "ok", TextOnly: true, Peer: peer, Access: peerupdate.ClipboardRecovering,
 		Observation: &peerupdate.ClipboardTransferObservation{ElapsedMillis: 42}}
 }
 
@@ -96,5 +96,19 @@ func TestDesktopClipboardStatusFallsBackToLegacyOnNotFound(t *testing.T) {
 	got, err := client.DesktopClipboardStatus(context.Background())
 	if err != nil || got.Code != "ok" || got.Observation != nil || !slices.Equal(paths, []string{clipboardObservationPath, clipboardAccessPath}) {
 		t.Fatalf("status %+v, error %v, paths %v", got, err, paths)
+	}
+}
+
+func TestClipboardPolicyDoesNotChangeStrictOlderSchemas(t *testing.T) {
+	token := strings.Repeat("a", 64)
+	h := &handler{token: token, operations: &clipboardAccessStub{}}
+	for _, path := range []string{clipboardAccessPath, clipboardObservationPath, clipboardPolicyPath} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"textOnly":true`) != (path == clipboardPolicyPath) {
+			t.Fatal(path, w.Code, w.Body)
+		}
 	}
 }

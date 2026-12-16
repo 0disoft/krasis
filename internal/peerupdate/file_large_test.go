@@ -324,3 +324,16 @@ func TestFolderApprovalRollsBackOnBatchWriteFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestNegotiatedFileFeaturesRequireEarlierLayers(t *testing.T) {
+	for mask := 0; mask < 16; mask++ {
+		c := PeerCapabilities{DeviceFiles: mask&1 != 0, DeviceFileResume: mask&2 != 0, DeviceFileBatch: mask&4 != 0, DeviceFileLarge: mask&8 != 0}
+		for _, gen := range []int{600, FileResumeGeneration, FileBatchGeneration, LargeFileGeneration} {
+			m := Manager{generation: gen}
+			got := m.fileSupport(c)
+			if got.resume != (gen >= FileResumeGeneration && mask&3 == 3) || got.batch != (gen >= FileBatchGeneration && mask&7 == 7) || got.large != (gen >= LargeFileGeneration && mask == 15) {
+				t.Fatal(mask, gen, got)
+			}
+		}
+	}
+}

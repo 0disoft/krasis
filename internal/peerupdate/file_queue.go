@@ -157,7 +157,7 @@ func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context
 		return
 	}
 	var expected *FileOffer
-	batchSupported := m.generation >= FileBatchGeneration && caps.DeviceFileBatch && caps.DeviceFileResume
+	batchSupported := m.fileSupport(caps).batch
 	if batchSupported && f.batchOut.Manifest.ID == q.ID {
 		switch f.batchOut.state {
 		case fileAccepted:
