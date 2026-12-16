@@ -26,3 +26,7 @@ The machine with the physical keyboard is not necessarily the machine that initi
 An unchanged DHCP renewal only checks that Krasis avoids needless reconnection. A test of address migration needs a known available address on the same private LAN and adapter, plus a rollback plan. No ping response is not evidence that an address is free. Preserve roles, trust, edge position, and re-entry distance, and collect diagnostics on both machines before and after the change.
 
 The g136 unchanged-address case is described in the [physical test record](../experiments/results/2026-10-03-g136-address-recovery.md).
+
+### Recovery before a first successful listen
+
+PIN pairing on the listener and an explicit local connection edit now attempt to save the adapter hint immediately. If the hint is missing after an address change, the desktop can offer **Restore listening on this network** during a bind failure. Use it only on the original trusted LAN. This opt-in operation only writes an adapter hint for the current session peer when exactly one eligible address matches the saved private subnet. It does not grant input permission, change the remote identity, or change firewall settings. The next ordinary retry must bind before it can persist the address. If selection fails, reconnect the original adapter or use the existing manual connection settings while disconnected. Older agents may lack the confirmation action.

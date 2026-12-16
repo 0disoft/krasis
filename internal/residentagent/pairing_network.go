@@ -500,9 +500,12 @@ func (service *networkPairing) exchange(ctx context.Context, job *pairJob, liste
 				edge = "RIGHT"
 			}
 			host, _, _ := net.SplitHostPort(address.String())
-			_, err = service.trust.SetConnection(job.alias, truststore.ConnectionSettings{Address: net.JoinHostPort(host, "45872"), Edge: edge})
+			profile, err := service.trust.SetConnection(job.alias, truststore.ConnectionSettings{Address: net.JoinHostPort(host, "45872"), Edge: edge})
 			if err != nil {
 				return err
+			}
+			if listener != nil {
+				seedListenerHint(service.trust, job.alias, profile)
 			}
 		}
 		if !job.pinMode {

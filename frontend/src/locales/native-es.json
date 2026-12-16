@@ -1,4 +1,7 @@
 {
+  "confirm_network": "Restablecer la escucha en esta red",
+  "network_selected": "El próximo intento usará la nueva dirección.",
+  "network_selection_unavailable": "Red sin confirmar. Vuelve a la Wi-Fi original.",
   "clipboard_linux_consent": "¿Compartir el texto y las imágenes PNG que copies a partir de ahora con el dispositivo seleccionado?",
   "upd_platform_routes": "Ubuntu se actualiza mediante APT y Windows desde Krasis.",
   "prefs_start": "Iniciar con Windows",

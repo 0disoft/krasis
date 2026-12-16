@@ -1,4 +1,7 @@
 {
+  "confirm_network": "Rétablir l’écoute sur ce réseau",
+  "network_selected": "La prochaine tentative utilisera la nouvelle adresse.",
+  "network_selection_unavailable": "Réseau non confirmé. Reconnectez le Wi-Fi initial.",
   "clipboard_linux_consent": "Partager avec cet appareil le texte et les images PNG que vous copierez désormais ?",
   "upd_platform_routes": "Les mises à jour passent par APT sur Ubuntu et par Krasis sur Windows.",
   "prefs_start": "Lancer avec Windows",

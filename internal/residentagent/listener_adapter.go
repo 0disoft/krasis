@@ -75,3 +75,45 @@ func matchAdapter(p truststore.ConnectionProfile, digest [32]byte, nics []net.In
 	}
 	return 0
 }
+
+// Cache the selected interface even if the agent exits before its first bind.
+// ListenerHint verifies the peer role, fingerprint and saved address under lock.
+func seedListenerHint(store *truststore.Store, alias string, p truststore.ConnectionProfile) {
+	listener := productListen{hint: func(p truststore.ConnectionProfile, digest *[32]byte) ([32]byte, error) {
+		return store.ListenerHint(alias, p, digest)
+	}}
+	listener.rememberAdapter(p, interfaceForAddress(p.Address))
+}
+
+// A missing hint cannot authorize a move. After explicit local confirmation,
+// accept only one up, non-loopback private interface on the saved subnet.
+// Do not replace the address here: listenerForAttempt must bind successfully first.
+func confirmedAdapter(p truststore.ConnectionProfile, nics []net.Interface, addresses func(*net.Interface) ([]net.Addr, error)) ([32]byte, bool) {
+	var chosen [32]byte
+	found := false
+	for _, nic := range nics {
+		if nic.Flags&net.FlagUp == 0 || nic.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := addresses(&nic)
+		if err != nil {
+			return [32]byte{}, false
+		}
+		for _, a := range addrs {
+			network, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			digest, ok := adapterDigest(p, nic, network)
+			if !ok {
+				continue
+			}
+			candidate, err := chooseInterfaceAddress(p.Address, addrs)
+			if err != nil || candidate == p.Address || found {
+				return [32]byte{}, false
+			}
+			chosen, found = digest, true
+		}
+	}
+	return chosen, found
+}

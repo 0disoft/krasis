@@ -18,6 +18,8 @@
   import ConnectionToolbar from './ConnectionToolbar.svelte';
   import DeviceCanvas from './DeviceCanvas.svelte';
   import RecoveryBanner from './RecoveryBanner.svelte';
+  import NetworkRecovery from './NetworkRecovery.svelte';
+  let confirmNetwork = $state.raw();
   import WorkspaceActions from './WorkspaceActions.svelte';
   import ClipboardStatus from './ClipboardStatus.svelte';
 
@@ -618,6 +620,7 @@
         const { Call, Window, Events } = await import(/* @vite-ignore */ '/wails/runtime.js');
         if (disposed) return;
         const name = 'github.com/0disoft/krasis/internal/workspacehost.WorkspaceService.';
+        confirmNetwork = (alias, fingerprint) => Call.ByName(name+'ConfirmNetwork', alias, fingerprint);
         if (linux) inboundControl = (fp, allow) => Call.ByName(name + 'SetInboundControl', fp, allow);
         syncTrayLocale = createTrayLocaleSync(value => Call.ByName(name+'SetTrayLocale', value), failed => { if (!disposed) trayLocaleFailed = failed; });
         windowRuntime = Window;
@@ -782,6 +785,9 @@
   <ConnectionToolbar {displayPeers} {t} {locale} {linux} {snapshot} {busy} {switchBusy} bind:selected {selectedPeer} {appOpenBridge}
     onSelection={() => { pendingInputDefault = false; }} addDevice={() => openDialog(pairingDlg)} {connectionBadge} available={!!bridge}
     {run} pairingBusy={!!pairing.job} {placementNotice} {canRetryPermission} {canDisconnect} />
+  {#if snapshot.listenerStage === "address_listener_bind_failed" && selectedPeer && selectedPeer.alias === snapshot.peerAlias && confirmNetwork}
+    {#key selectedPeer.fingerprint}<NetworkRecovery peer={selectedPeer} {t} confirm={confirmNetwork} {busy} />{/key}
+  {/if}
   <RecoveryBanner layoutError={selectedPeer && layoutPeer === selected && !['ok','unconfigured'].includes(layout.code) ? layout.code : ''} {t} {locale} {linux} {linuxRecovering} {linuxRecoveryError} {error} {snapshot}
     diagnose={() => openDialog(diagnosticsDlg)} settings={() => openDialog(settingsDlg)} {maintenanceNotice}
     {uiReplacement} {uiReplacementBusy} {retryUIReplacement} {setupNotice} {busy} available={!!bridge} {refreshInput}

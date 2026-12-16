@@ -1,4 +1,7 @@
 {
+  "confirm_network": "在此网络恢复侦听",
+  "network_selected": "下次重试将使用新地址。",
+  "network_selection_unavailable": "无法确认网络，请重新连接原来的 Wi-Fi 后重试。",
   "clipboard_linux_consent": "与所选设备共享之后复制的文本和 PNG 图片吗？",
   "upd_platform_routes": "Ubuntu 通过 APT 更新，Windows 通过 Krasis 应用更新。",
   "prefs_start": "随 Windows 启动",

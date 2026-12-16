@@ -1,4 +1,7 @@
 {
+  "confirm_network": "इस नेटवर्क पर रिसेप्शन बहाल करें",
+  "network_selected": "अगले प्रयास में नए पते का उपयोग होगा।",
+  "network_selection_unavailable": "पहले वाले वाई-फ़ाई से जुड़कर फिर से कोशिश करें।",
   "clipboard_linux_consent": "चुने गए डिवाइस के साथ आगे कॉपी किए गए टेक्स्ट और PNG चित्र साझा करें?",
   "upd_platform_routes": "Ubuntu पर APT और Windows पर Krasis ऐप से अपडेट मिलते हैं।",
   "prefs_start": "Windows के साथ शुरू करें",

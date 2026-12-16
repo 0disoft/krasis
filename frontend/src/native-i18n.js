@@ -9,6 +9,9 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    confirm_network: "현재 네트워크에서 수신 다시 설정",
+    network_selected: "다음 재시도 때 새 주소로 연결합니다.",
+    network_selection_unavailable: "네트워크를 확인할 수 없습니다. 원래 Wi-Fi에 연결하고 다시 시도하세요.",
     clipboard_linux_consent: "선택한 기기와 이후 복사하는 텍스트·PNG 이미지를 공유할까요?",
     upd_platform_routes: "Ubuntu 앱은 APT 자동 업데이트로, Windows 앱은 Windows의 Krasis 업데이트로 받습니다.",
     prefs_start: "Windows 시작 시 실행",
@@ -661,6 +664,9 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    confirm_network: "Restore listening on this network",
+    network_selected: "The next retry will use the new address.",
+    network_selection_unavailable: "Cannot confirm this network. Rejoin the original Wi-Fi and retry.",
     clipboard_linux_consent: "Share newly copied text and PNG images with the selected device?",
     upd_platform_routes: "Ubuntu updates through APT. Windows updates through its Krasis app.",
     prefs_start: "Start with Windows",
