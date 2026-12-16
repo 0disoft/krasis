@@ -10,7 +10,10 @@ import (
 const previewName = "workspace-v1-staged.json"
 const previewLimit = 2 << 20
 
+const receiptLimit = 16
+
 type Stage struct {
+	History  []workspacev1.Request `json:"history,omitempty"`
 	Revision uint64                `json:"revision"`
 	Request  workspacev1.Request   `json:"request"`
 	Proposal *workspacev1.Proposal `json:"proposal,omitempty"`
@@ -27,6 +30,16 @@ func ReadStage(base string) (Stage, error) {
 	}
 	if s.Revision == 0 || s.Request.Expected != s.Revision-1 || !s.Request.Valid() {
 		return Stage{}, errInvalidDocument
+	}
+	if uint64(len(s.History)) != min(s.Revision-1, receiptLimit) {
+		return Stage{}, errInvalidDocument
+	}
+	seen := map[string]bool{s.Request.Operation: true}
+	for i, r := range s.History {
+		if !r.Valid() || r.Action != "stage" && r.Action != "rollback" || r.Expected != s.Revision-2-uint64(i) || seen[r.Operation] {
+			return Stage{}, errInvalidDocument
+		}
+		seen[r.Operation] = true
 	}
 	if s.Proposal == nil {
 		if s.Request.Action != "rollback" {
@@ -67,6 +80,14 @@ func CommitStage(base string, req workspacev1.Request, p *workspacev1.Proposal) 
 		return Stage{}, workspacev1.ErrInvalid
 	}
 	next := Stage{Revision: old.Revision + 1, Request: req, Proposal: p}
+	if old.Revision != 0 {
+		next.History = append([]workspacev1.Request{old.Request}, old.History[:min(len(old.History), receiptLimit-1)]...)
+		for _, r := range old.History {
+			if r.Operation == req.Operation {
+				return Stage{}, workspacev1.ErrStale
+			}
+		}
+	}
 	raw, err := json.Marshal(next)
 	if err != nil || len(raw) > previewLimit {
 		return Stage{}, workspacev1.ErrInvalid

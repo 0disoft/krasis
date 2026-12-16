@@ -33,6 +33,15 @@ func (o *Operations) Migration(ctx context.Context, r v1.Request) v1.Report {
 	if err != nil {
 		return fail
 	}
+	if r.Action == "status" && r.Operation != "" && r.Operation != current.Request.Operation {
+		for _, prior := range current.History {
+			if prior.Operation == r.Operation {
+				return v1.Report{Schema: v1.MigrationSchema, Code: "previous_" + prior.Action, Revision: prior.Expected + 1, Operation: prior.Operation, Plan: prior.Plan}
+			}
+		}
+		fail.Code = "unknown_operation"
+		return fail
+	}
 	if r.Action == "status" || current.Request == r {
 		return stageReport(current)
 	}
@@ -45,6 +54,7 @@ func (o *Operations) Migration(ctx context.Context, r v1.Request) v1.Report {
 		report := p.Report()
 		report.Revision = current.Revision
 		report.Staged = current.Proposal != nil
+		report.Outdated = report.Staged && report.Plan != current.Request.Plan
 		if p.Conflicts != 0 || p.Missing != 0 {
 			report.Code = "review_required"
 			return report
@@ -96,7 +106,7 @@ func (o *Operations) importProposal() (v1.Proposal, error) {
 }
 
 func buildProposal(self string, rev uint64, peers []truststore.MigrationPeer, profiles appsettings.WorkspaceProfiles, groups map[string]string, keys appsettings.InputShortcuts) (v1.Proposal, error) {
-	local := v1.SeedID("local", self)
+	local := v1.SeedID("device", self)
 	screen := func(id string) string { return v1.SeedID("placeholder", id) }
 	spaceID := func(mode appsettings.WorkspaceMode) string { return v1.SeedID("space", string(mode)) }
 	d := v1.Document{Schema: v1.Schema, Revision: 1, SourceRevision: rev, Local: local, Active: spaceID(profiles.Active),

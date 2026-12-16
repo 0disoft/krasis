@@ -144,6 +144,20 @@ func runObservedPackageKitTransaction(ctx context.Context, transaction dbus.BusO
 // explicit action limited to the product's installed, signed preview channel.
 const krasisAPTOrigin = "krasisubuntupreview-ubuntu-preview-"
 
+func packageGeneration(version string) int {
+	version, ok := strings.CutPrefix(version, "0.9.4~preview.g")
+	if !ok {
+		return 0
+	}
+	g, r, ok := strings.Cut(version, "-")
+	gen, err := strconv.Atoi(g)
+	rev, revErr := strconv.Atoi(r)
+	if !ok || err != nil || revErr != nil || gen < 1 || gen > 1000000 || rev < 1 || rev > 99 || strconv.Itoa(gen) != g || strconv.Itoa(rev) != r {
+		return 0
+	}
+	return gen
+}
+
 func krasisAPTCandidate(packages []packageEvent, current int) (string, int, error) {
 	var id string
 	var generation int
@@ -152,15 +166,8 @@ func krasisAPTCandidate(packages []packageEvent, current int) (string, int, erro
 		if len(fields) != 4 || fields[0] != "krasis-workspace" || fields[2] != "amd64" || fields[3] != krasisAPTOrigin {
 			continue
 		}
-		version, ok := strings.CutPrefix(fields[1], "0.9.4~preview.g")
-		if !ok {
-			return "", 0, errPackageTransaction
-		}
-		raw, debRevision, ok := strings.Cut(version, "-")
-		n, err := strconv.Atoi(raw)
-		rev, revErr := strconv.Atoi(debRevision)
-		if !ok || err != nil || n < 1 || n > 1000000 || raw != strconv.Itoa(n) ||
-			revErr != nil || rev < 1 || rev > 99 || debRevision != strconv.Itoa(rev) {
+		n := packageGeneration(fields[1])
+		if n == 0 {
 			return "", 0, errPackageTransaction
 		}
 		// GetUpdates only lists upgrades over the version installed by APT.

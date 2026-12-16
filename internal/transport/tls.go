@@ -167,6 +167,9 @@ func AuthenticatePeer(ctx context.Context, connection *tls.Conn) error {
 }
 
 func AuthenticatePeerContext(ctx context.Context, connection *tls.Conn) (AuthenticatedPeerContext, error) {
+	return authenticateProtocol(ctx, connection, validPeerProtocol)
+}
+func authenticateProtocol(ctx context.Context, connection *tls.Conn, accept func(string) bool) (AuthenticatedPeerContext, error) {
 	if ctx == nil || connection == nil {
 		return AuthenticatedPeerContext{}, errors.Join(ErrPeerAuthentication, errors.New("context and TLS connection are required"))
 	}
@@ -177,7 +180,7 @@ func AuthenticatePeerContext(ctx context.Context, connection *tls.Conn) (Authent
 	if state.Version != tls.VersionTLS13 {
 		return AuthenticatedPeerContext{}, errors.Join(ErrPeerAuthentication, ErrPeerTLSVersion)
 	}
-	if !validPeerProtocol(state.NegotiatedProtocol) {
+	if !accept(state.NegotiatedProtocol) {
 		return AuthenticatedPeerContext{}, errors.Join(ErrPeerAuthentication, ErrPeerALPN)
 	}
 	if len(state.PeerCertificates) == 0 || len(state.VerifiedChains) == 0 {

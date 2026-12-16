@@ -12,6 +12,10 @@ func parseMigration(args []string) (v1.Request, error) {
 	if len(args) == 1 && (args[0] == "check" || args[0] == "status") {
 		r.Action = args[0]
 	}
+	if len(args) == 2 && args[0] == "status" && args[1] != "" {
+		r.Action = "status"
+		r.Operation = args[1]
+	}
 	if len(args) == 4 && args[0] == "stage" || len(args) == 3 && args[0] == "rollback" {
 		rev, err := strconv.ParseUint(args[1], 10, 64)
 		if err == nil && strconv.FormatUint(rev, 10) == args[1] {
@@ -22,7 +26,7 @@ func parseMigration(args []string) (v1.Request, error) {
 		}
 	}
 	if !r.Valid() {
-		return r, usageError("migration requires check, status, stage REV OP PLAN or rollback REV OP")
+		return r, usageError("migration requires check, status [OP], stage REV OP PLAN or rollback REV OP")
 	}
 	return r, nil
 }
@@ -39,7 +43,7 @@ func dispatchMigration(ctx context.Context, client apiClient, args []string) (an
 	}
 	result, err := m.Migration(ctx, r)
 	switch result.Code {
-	case "checked", "staged", "rolled_back", "empty":
+	case "previous_stage", "previous_rollback", "checked", "staged", "rolled_back", "empty":
 		return result, ExitOK, err
 	}
 	return result, ExitUnsafeState, err

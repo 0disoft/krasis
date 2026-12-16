@@ -30,7 +30,7 @@ func commandHelp() helpResult {
 		{"doctor", "Check UI, agent, installation and service without changing state", false, false},
 		{"status", "Read connection state", true, false},
 		{"migration check", "Check v1 migration without changing the active workspace", true, false},
-		{"migration status", "Show the last isolated v1 staging receipt", true, false},
+		{"migration status [OP]", "Show the current or a recent v1 staging receipt", true, false},
 		{"migration stage REV OP PLAN", "Write an isolated v1 proposal without activation", true, true},
 		{"migration rollback REV OP", "Clear the staged proposal without changing active settings", true, true},
 		{"topology", "Read device layout", true, false},

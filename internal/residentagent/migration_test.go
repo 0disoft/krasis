@@ -73,6 +73,12 @@ func TestMigrationAgentStageRollback(t *testing.T) {
 		t.Fatal(undone)
 	}
 	run(req, "stale")
+	prior := run(v1.Request{Action: "status", Operation: req.Operation}, "previous_stage")
+	if prior.Revision != 1 || prior.Plan != req.Plan || prior.Staged {
+		t.Fatal(prior)
+	}
+	req.Expected = 2
+	run(req, "stale")
 	if run(v1.Request{Action: "status"}, "rolled_back") != undone {
 		t.Fatal("receipt lost")
 	}

@@ -17,7 +17,9 @@ type Request struct {
 
 func (r Request) Valid() bool {
 	switch r.Action {
-	case "check", "status":
+	case "status":
+		return r.Expected == 0 && r.Plan == "" && (r.Operation == "" || ValidHex(r.Operation, 32))
+	case "check":
 		return r.Expected == 0 && r.Operation == "" && r.Plan == ""
 	case "stage":
 		return ValidHex(r.Operation, 32) && ValidHex(r.Plan, 64)
@@ -40,6 +42,7 @@ type Report struct {
 	Missing   int    `json:"missingReferences"`
 	Revoked   int    `json:"revoked"`
 	Review    int    `json:"reviewPermissions"`
+	Outdated  bool   `json:"outdated,omitempty"`
 	Staged    bool   `json:"staged"`
 }
 type Proposal struct {
