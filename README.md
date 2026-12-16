@@ -68,3 +68,13 @@ These controls require the corresponding desktop and agent from the preview bran
 The Go resident agent owns input, networking, pairing, and recovery. The Wails/Svelte desktop app and the CLI use the same authenticated local API. See [Architecture](ARCHITECTURE.md), [Development](DEVELOPMENT.md), and the [documentation index](docs/README.md).
 
 Preview checks do not replace physical-device testing for suspend, screen lock, login transitions, high-polling-rate mice, or interactions with security software. See the [product specification](docs/product/02-spec.md) and [risk register](docs/product/03-risk-register.md) for support and validation boundaries.
+
+### Desktop reliability changes under review
+
+- In **Device list**, expand a listening peer’s details on the connecting PC to
+  [save its optional .local name](docs/desktop/address-recovery.md#optional-local-name-on-the-connecting-pc).
+- **Device list → Organize devices → Workspace backup and restore** saves one
+  profile snapshot on this PC. Check it before restoring. Pairings stay separate.
+- **Send next** moves a waiting file to the front of the pending queue.
+- Clipboard consent shows the previous persistent choice for the selected PC.
+  The choice is informational. The shelf can also filter all text items.

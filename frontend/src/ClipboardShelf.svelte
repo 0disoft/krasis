@@ -98,7 +98,7 @@
   let searchInput = $state.raw();
   let resultList = $state.raw();
   const visibleItems = $derived(items.filter(item => (!favoritesOnly || item.favorite) &&
-    (!folder || item.folder === folder) && (!category || (category === 'png' ? item.kind === 'png' : item.category === category))));
+    (!folder || item.folder === folder) && (!category || (['png','text'].includes(category) ? item.kind === category : item.category === category))));
   let timer;
   let revision = 0;
   let active = true;
@@ -126,7 +126,7 @@
         for (const item of items) if (item.folder) folderByID.set(item.id, item.folder);
       }
       if (labelsUnavailable || !folders.includes(folder)) folder = '';
-      if (labelsUnavailable && category !== 'png') category = '';
+      if (labelsUnavailable && !['png','text'].includes(category)) category = '';
       favoritesUnavailable = result.favoritesUnavailable === true;
       if (favoritesUnavailable) favoritesOnly = false;
     } catch {
@@ -274,7 +274,7 @@
     <div class="tools">
       <select aria-label={t('shelf_type')} bind:value={category} onchange={() => pendingShare = null}>
         <option value="">{t('shelf_all')}</option>
-        <option value="phrase">{t('shelf_phrase')}</option><option value="code">{t('shelf_code')}</option><option value="png">{t('shelf_image')}</option>
+        <option value="text">{t('shelf_text')}</option><option value="phrase">{t('shelf_phrase')}</option><option value="code">{t('shelf_code')}</option><option value="png">{t('shelf_image')}</option>
       </select>
       {#if folders.length}
         <select aria-label={t('shelf_folder')} bind:value={folder} onchange={() => pendingShare = null}>

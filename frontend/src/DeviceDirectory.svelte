@@ -7,7 +7,7 @@
   import { deviceName, recommendWorkspace, workspaceName } from './workspace-profiles.js';
   import WorkspaceProfiles from './WorkspaceProfiles.svelte';
 
-  let { displayPeers, shortcutModel, clipboard, inspect, peers, groups, groupsUnavailable, groupsLoading, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
+  let { recoveryNames, displayPeers, shortcutModel, clipboard, inspect, peers, groups, groupsUnavailable, groupsLoading, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
   let organize = $state(false);
   const suggestion = $derived(recommendWorkspace(profileModel.profiles, peers));
   const members = $derived(profileModel.profiles?.spaces?.[profileModel.profiles.active]?.members);
@@ -90,7 +90,7 @@
                 {/if}
               </div>
             </div>
-            <DeviceStatus {peer} {clipboard} {inspect} {t} profiles={profileModel.profiles}/>
+            <DeviceStatus {recoveryNames} {peer} {clipboard} {inspect} {t} profiles={profileModel.profiles}/>
             {#if organize && editing === peer.fingerprint}
               <form onsubmit={submit}>
                 <label>{t('device_group_name')}

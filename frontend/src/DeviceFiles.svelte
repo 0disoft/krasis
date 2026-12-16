@@ -25,7 +25,8 @@
   const queue = $derived(result.transfers?.queue);
   const canQueue = $derived(queue && !queue.unavailable);
   const queued = $derived(queue?.items ?? []);
-  const pending = $derived(queued.some(item => item.state === 'QUEUED'));
+  const nextItem = $derived(queued.find(item => item.state === 'QUEUED'));
+  const pending = $derived(!!nextItem);
   const queueActive = $derived(canQueue && (pending || queued.some(item => item.state === 'ACTIVE')));
   $effect(() => {
     if (!choseTarget && !busy && !outgoingActive && !queueActive && supported.some(peer => peer.fingerprint === defaultPeer)) {
@@ -174,6 +175,9 @@
               {#if queueErrors.has(item.code)}<span>{t('device_file_error_' + item.code)}</span>{/if}
             </div>
             {#if item.state === 'QUEUED'}
+              {#if item.id !== nextItem?.id}
+                <button disabled={!!busy || queue.unavailable} onclick={() => run('queueNext', queue.peer, item.id)}>{t('queue_first')}</button>
+              {/if}
               <button disabled={!!busy || queue.unavailable} onclick={() => run('queueRemove', queue.peer, item.id)}>{t('device_file_queue_remove')}</button>
             {:else if current && (current.state === 'WAITING' || current.verified !== undefined)}
               <button disabled={!!busy} onclick={() => run('cancel', current.peer, current.id)}>{t('cancel')}</button>

@@ -65,6 +65,9 @@
   let error = $state('');
   let bridge = $state.raw();
   let clipboardBridge;
+  let previousScope = $state('');
+  let readScope;
+  let scopeRequest = 0;
   let pairingController;
   let layoutBridge;
   let layoutController;
@@ -75,6 +78,7 @@
   let diagNotice = $state('');
   let diagFolderFailed = $state(false);
   let diagnosticsDlg;
+  let recoveryNames = $state.raw();
   let migrationCheck = $state.raw();
   let migrationResult = $state.raw();
   let migrationBusy = $state(false);
@@ -140,6 +144,7 @@
   let profileBusy = $state(false);
   let profileStatus = $state('');
   let profileBridge;
+  let profileDigest = $state('');
   let pendingInputDefault = false;
   const displayPeers = $derived(snapshot.peers.map(p => ({...p,alias:deviceName(p,profiles)})));
   const profileFilePeer = $derived(workspaceTargets(profiles)?.filePeer ?? '');
@@ -163,11 +168,12 @@
         const changed = result.profiles.active !== profiles?.active ||
           workspaceTargets(result.profiles)?.inputPeer !== workspaceTargets(profiles)?.inputPeer;
         profiles = result.profiles;
+        profileDigest = result.digest ?? '';
         if (changed) {
           pendingInputDefault = true;
           applyProfileInput(snapshot);
         }
-        if (action === 'save' || action === 'remove') profileStatus = 'saved';
+        if (['save','remove','backup','restore'].includes(action)) profileStatus = 'saved';
         return true;
       } else {
         profileStatus = ['stale_peer','invalid'].includes(result?.code) ? result.code : 'unavailable';
@@ -529,6 +535,11 @@
     if(clipboard.peer) {void setClipboard(clipboard.peer,false);return;}
     if(!selectedPeer)return;
     consentPeer=selectedPeer.fingerprint;
+    previousScope = '';
+    const request = ++scopeRequest;
+    readScope?.(consentPeer).then(scope => {
+      if (!disposed && request === scopeRequest && ['text','images','all'].includes(scope)) previousScope = scope;
+    }).catch(() => {});
     openDialog(consent);
   }
   async function runPair(action, background = false) {
@@ -609,7 +620,7 @@
     function poll(force = false) {
       if (disposed) return;
       clearTimeout(timer);
-      const {idle, connection, tick: interval} = workspaceCadence(snapshot.state, switchingInput, windowFocused);
+      const {idle, connection, tick: interval} = workspaceCadence(snapshot.state, switchingInput, windowFocused && !document.hidden, !linux);
       lane('connection', connection, async () => {
         await run('refresh', true);
         if (disposed || !layoutController || !selected) return;
@@ -638,6 +649,7 @@
       timer = setTimeout(poll, interval);
     }
     const wake = () => poll(true);
+    const visible = () => { if (!document.hidden) wake(); };
     async function startPolling() {
       if (new URLSearchParams(location.search).get('smoke') === '1') {
         await run('refresh', true);
@@ -647,6 +659,8 @@
       }
       window.addEventListener('focus', wake);
       window.addEventListener('online', wake);
+      document.addEventListener('visibilitychange', visible);
+      window.addEventListener('pageshow', wake);
       poll(true);
     }
     void (async () => {
@@ -654,6 +668,10 @@
         const { Call, Window, Events } = await import(/* @vite-ignore */ '/wails/runtime.js');
         if (disposed) return;
         const name = 'github.com/0disoft/krasis/internal/workspacehost.WorkspaceService.';
+        recoveryNames = {
+          load: fp => Call.ByName(name+'RecoveryName',fp),
+          save: (fp,host) => Call.ByName(name+'SaveRecoveryName',fp,host),
+        };
         confirmNetwork = (alias, fingerprint) => Call.ByName(name+'ConfirmNetwork', alias, fingerprint);
         if (linux) inboundControl = (fp, allow) => Call.ByName(name + 'SetInboundControl', fp, allow);
         syncTrayLocale = createTrayLocaleSync(value => Call.ByName(name+'SetTrayLocale', value), failed => { if (!disposed) trayLocaleFailed = failed; });
@@ -682,6 +700,9 @@
         void loadDeviceGroups();
         profileBridge = {
           list: () => Call.ByName(name+'WorkspaceProfiles'),
+          preview: () => Call.ByName(name+'WorkspaceBackup'),
+          backup: expected => Call.ByName(name+'BackupWorkspace',expected),
+          restore: (expected,reviewed) => Call.ByName(name+'RestoreWorkspace',expected,reviewed),
           select: mode => Call.ByName(name+'SelectWorkspaceProfile', mode),
           save: (mode, space) => Call.ByName(name+'SaveWorkspace',mode,space),
           remove: mode => Call.ByName(name+'DeleteWorkspace',mode),
@@ -703,12 +724,13 @@
           openFolder: (peer, id) => Call.ByName(name+'DeviceFileOpenFolder', peer, id),
           queuePause: (_peer, id) => Call.ByName(name+'DeviceFileQueuePause', id),
           queueResume: (_peer, id) => Call.ByName(name+'DeviceFileQueueResume', id),
+          queueNext: (_peer, id) => Call.ByName(name+'DeviceFileQueueNext', id),
           queueRemove: (_peer, id) => Call.ByName(name+'DeviceFileQueueRemove', id),
         };
         monitorBridge = {
           map: edge => Call.ByName(name+'MonitorMap', edge),
           load: edge => Call.ByName(name+'MonitorSlot', edge),
-          save: (edge, slot) => Call.ByName(name+'SetMonitorSlot', edge, slot),
+          save: (edge, slot, tiles) => Call.ByName(name+'SetReviewedMonitorSlot', edge, slot, tiles),
         };
         shelfBridge = {
           labels: (id, labels) => Call.ByName(name+'ClipboardShelfLabels', id, labels),
@@ -747,6 +769,7 @@
           Restart: () => Call.ByName(name + 'Restart'),
           InputRefresh: () => Call.ByName(name + 'InputRefresh'),
         });
+        readScope = fp => Call.ByName(name+'ClipboardChoice',fp);
         clipboardBridge=createClipboardBridge({
           ClipboardStatus:()=>Call.ByName(name+'ClipboardStatus'),
           ClipboardRestricted:(peer,scope)=>Call.ByName(name+'ClipboardRestricted',peer,scope),
@@ -801,6 +824,9 @@
           shortcuts = {...shortcuts,code:'unavailable'};
           return false;
         };
+        windowEvents.push(Events.On('krasis:workspace-changed', () => {
+          if (!disposed) void workspacePoll.refresh(true);
+        }));
         windowEvents.push(Events.On('krasis:input-shortcut', event => activateShortcut(event.data)));
         void Call.ByName(name+'InputShortcuts').then(v => {
           if (!disposed && v?.code) shortcuts=v;
@@ -808,7 +834,7 @@
         await startPolling();
       } catch { if (!disposed) error = 'unavailable'; }
     })();
-    return () => { disposed = true; window.removeEventListener('focus', wake); window.removeEventListener('online', wake); clearTimeout(noticeTimer); clearTimeout(timer); windowEvents.forEach(off => off()); };
+    return () => { disposed = true; window.removeEventListener('focus', wake); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange',visible); window.removeEventListener('pageshow',wake); clearTimeout(noticeTimer); clearTimeout(timer); windowEvents.forEach(off => off()); };
   });
   $effect(() => {
     document.documentElement.lang = locale;
@@ -928,10 +954,10 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { if (!deviceDirectoryDlg?.open) { deviceDirectoryOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceDirectoryOpen}<DeviceDirectory {displayPeers} shortcutModel={{...shortcuts,save:shortcutSave}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} groupsLoading={deviceGroupsLoading} save={saveDeviceGroup}
+  {#if deviceDirectoryOpen}<DeviceDirectory {recoveryNames} {displayPeers} shortcutModel={{...shortcuts,save:shortcutSave}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} groupsLoading={deviceGroupsLoading} save={saveDeviceGroup}
     switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activeDirectoryPeer}
     switching={switchingInput} {requestReleasing} switchNotice={directorySwitchNotice} {previewBridge}
-    profileModel={{ profiles, change: changeProfile, busy: profileBusy, status: profileStatus }}
+    profileModel={{ profiles, digest:profileDigest, preview:() => profileBridge.preview(), change: changeProfile, busy: profileBusy, status: profileStatus }}
     previewCanEdit={snapshot.state === 'LOCAL' && canSwitchInput} {t} {locale} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceDirectoryDlg.close()}>{t('close')}</button></div>
 </dialog>
@@ -949,6 +975,9 @@
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head"><h2 id="clipboard-consent-title">{t('clipboard')}</h2></div>
   <div class="dlg-body">
+    {#if previousScope}
+      <p>{t('last_scope')} · {t(previousScope === 'text' ? 'clipboard_saved_text' : previousScope === 'images' ? 'clipboard_saved_images' : 'clipboard_all_formats')}</p>
+    {/if}
     <p>{linux ? t('clipboard_linux_consent') : t('clipboard_consent')}</p>
     <div style="display:grid;gap:8px">
       {#each [['session','clipboard_text_session'],['text','clipboard_saved_text'],['images','clipboard_saved_images'],[true,'clipboard_all_formats']] as choice}

@@ -1,6 +1,7 @@
 <script>
   import { visibleWorkspaceIds, workspaceModes, workspaceName, recommendWorkspace, deviceName } from './workspace-profiles.js';
-  let { profiles, peers, change, busy, status, t } = $props();
+  import ProfileBackup from "./ProfileBackup.svelte";
+  let { profiles, digest, preview, peers, change, busy, status, t } = $props();
   let draft = $state(null);
   let removing = $state(false);
   const active = $derived(profiles?.active);
@@ -43,6 +44,7 @@
   <h3 id="workspace-profile-title">{t('workspace_profile')}</h3>
   {#if profiles}
     {#if !draft}
+      <p>{t('ws_defaults_hint')}</p>
       <div class="row">
         <select aria-label={t('workspace_profile_active')} value={active} disabled={busy} onchange={event => {
           const mode = event.currentTarget.value;
@@ -60,6 +62,9 @@
           <button disabled={busy} onclick={() => removing = !removing}>{t('ws_delete')}</button>
         {/if}
       </div>
+      {#if digest && preview}
+        {#key digest}<ProfileBackup {digest} {preview} {change} {busy} {t} {peers} />{/key}
+      {/if}
       {#if removing}
         <p>{t('ws_confirm')}</p>
         <button disabled={busy} onclick={async () => { if (await change('remove',active)) removing=false; }}>{t('ws_delete')}</button>

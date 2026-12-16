@@ -32,3 +32,20 @@ before that milestone can ship. Effort is relative and includes verification.
 - Reverting the branch should require no database migration. Use the existing signed distribution
   process for any installed-version changes. Record OS, build, test conditions and aggregate
   findings without clipboard data or private network identifiers.
+
+## Follow-up review
+
+The following changes are under review on top of the migration preview.
+Milestone numbers are planning labels. Shipping versions and gates are unchanged.
+
+| Target | Implemented here | Remaining evidence or work |
+| --- | --- | --- |
+| 0.10 | Intersect file features with generation, split CLI parsing and output, extract network composition, check APT version agreement | Installed mixed-generation pairs, update and downgrade trials |
+| 0.11 | Optional OS-resolved .local candidate, peer-specific preferences and endpoint deduplication | DHCP, blocked broadcast and multi-adapter trials on physical PCs |
+| 0.12 | Windows projection invalidations, fallback polling and workspace defaults guidance | Linux notifications, measured idle IPC and UI latency |
+| 0.13 | Reader-owned decoded frame and queue barrier regression checks | End-to-end timing and 24-hour sleep, lock and failure testing |
+| 0.14 | Separate consent persistence, previous scope reminder, text filter | Cross-OS revocation tests, global shortcut and timed items |
+| 0.15 | Prioritize a pending file and back off after a verified offset regression | Wireless throughput and concurrent input measurements |
+| 0.16 | Reject geometry changes between desktop review and selection | Physical mixed-DPI and unplug checks before lifting preview gates |
+| 0.17 | Indexed peer lookup and table-driven edge conflict checks behind existing limits | Four physical PCs and simultaneous requests |
+| 0.18 | Explicit profile backup, review and digest-checked restore | Real device rollback drills and v1 release gates in [transition plan](v1-transition.md) |

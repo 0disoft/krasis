@@ -158,3 +158,12 @@ The response schema is `krasis.migration/v1`. Inspect `code` on HTTP 200.
 Malformed requests receive 400. An unsupported operations backend returns 404.
 No response contains peer addresses, aliases, keys or screen coordinates.
 The plan digest and operation ID are local correlation data. Avoid publishing them.
+
+## Pending transfer order
+
+The existing authenticated device-files operation accepts `QUEUE_NEXT` with a
+pending item ID and no peer or path, under the same input restrictions as
+`QUEUE_REMOVE`. It makes that item the next pending file without moving active
+or terminal items. It leaves a paused queue paused. Unknown or terminal IDs
+return `stale_offer`. A preparation in flight returns `busy`. A persistence
+failure returns `queue_unavailable`. No new peer transfer message is needed.

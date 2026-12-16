@@ -30,3 +30,18 @@ The g136 unchanged-address case is described in the [physical test record](../ex
 ### Recovery before a first successful listen
 
 PIN pairing on the listener and an explicit local connection edit now attempt to save the adapter hint immediately. If the hint is missing after an address change, the desktop can offer **Restore listening on this network** during a bind failure. Use it only on the original trusted LAN. This opt-in operation only writes an adapter hint for the current session peer when exactly one eligible address matches the saved private subnet. It does not grant input permission, change the remote identity, or change firewall settings. The next ordinary retry must bind before it can persist the address. If selection fails, reconnect the original adapter or use the existing manual connection settings while disconnected. Older agents may lack the confirmation action.
+
+## Optional local name on the connecting PC
+
+In Device list, expand the details of the listening peer. Enter its single-label
+`.local` hostname and save. Clear and save to forget it. The connecting PC stores
+the hint per paired fingerprint under its protected local preferences. The name
+is passed to the OS resolver only during recovery and can be visible to the LAN.
+OS support for local name resolution varies. No service is installed.
+
+After a saved endpoint fails, the connector also allows 750 ms within the existing
+attempt deadline for resolution. One unambiguous, private IPv4 address on a local
+subnet containing the previous address is eligible. The port stays fixed. Discovery
+still works without a hint. The connector requires the paired TLS principal and
+listener role and rechecks the old endpoint before saving. The listener must still
+be able to bind. A workspace selection does not fix a failed bind.

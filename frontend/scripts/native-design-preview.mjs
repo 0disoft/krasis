@@ -19,7 +19,8 @@ export const Window={IsMaximised:async()=>false,IsFocused:async()=>true};
 const linux=${linux};
 const second='b'.repeat(64), third='c'.repeat(64);
 const edges={[peer]:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',[second]:'TOP',[third]:'RIGHT'};
-let pair={}, keys={}, monitors={};
+let pair={}, keys={}, monitors={}, recoveryHost='', backup, previousScope='';
+const profileView=(p)=>({code:'ok',digest:(p.active==='ALL'?'a':'b').repeat(64),profiles:structuredClone(p)});
 let packageStatus={state:'IDLE',generation:0};
 const files=[{id:'1',folder:'Photos/Room',name:'sample.png',bytes:1048576},{id:'2',folder:'Photos',name:'demo.bin',bytes:1073741824}];
 const batch={id:'review',peer,files,bytes:1074790400,state:'WAITING'};
@@ -54,10 +55,16 @@ export const Call={ByName:async(name,...args)=>{
  case 'SetThreeDeviceLayout':pair={first:args[0],second:args[1]};return {code:'ok',layout:pair,fourAvailable:!linux};
  case 'SwitchInput':state='CONNECTED';return snapshot();
  case 'DeviceGroups':return {code:'ok',groups:{}};
- case 'WorkspaceProfiles':return {code:'ok',profiles:structuredClone(profiles)};
+ case 'RecoveryName':return {code:'ok',host:recoveryHost};
+ case 'SaveRecoveryName':recoveryHost=args[1];return {code:'ok',host:recoveryHost};
+ case 'ClipboardChoice':return previousScope;
+ case 'BackupWorkspace':backup=structuredClone(profiles);return profileView(profiles);
+ case 'WorkspaceBackup':return backup?profileView(backup):{code:'unavailable'};
+ case 'RestoreWorkspace':Object.assign(profiles,structuredClone(backup));return profileView(profiles);
+ case 'WorkspaceProfiles':return profileView(profiles);
  case 'SaveWorkspace':profiles.active=args[0]||'c'.repeat(32);profiles.spaces[profiles.active]=args[1];return {code:'ok',profiles:structuredClone(profiles)};
  case 'DeleteWorkspace':delete profiles.spaces[args[0]];profiles.active='ALL';return {code:'ok',profiles:structuredClone(profiles)};
- case 'SelectWorkspaceProfile':profiles.active=args[0];return {code:'ok',profiles:structuredClone(profiles)};
+ case 'SelectWorkspaceProfile':profiles.active=args[0];return profileView(profiles);
  case 'DeviceFileLimits':return !params.has('legacy');
  case 'DeviceFolderPreview':return {code:'ok',id:'review',files,bytes:batch.bytes};
  case 'DeviceFolderSend':transfers.queue={peer,id:'queue',items:files.map(f=>({...f,state:'QUEUED'}))};return {code:'ok',transfers};
@@ -69,7 +76,7 @@ export const Call={ByName:async(name,...args)=>{
  case 'ConfirmNetwork':confirmed=args[0]===alias&&args[1]===peer;return confirmed;
  case 'MonitorMap':return params.has('dual')?[{left:-1920,top:0,width:1920,height:1080,slot:linux?'':'LEFT',auto:!linux},{left:0,top:0,width:2560,height:1440,slot:linux?'RIGHT':'',auto:linux}]:[];
  case 'MonitorSlot':return params.has('dual')?(monitors[args[0]]||''):'disabled';
- case 'SetMonitorSlot':if(params.has('saveError'))return false;monitors[args[0]]=args[1];return true;
+ case 'SetReviewedMonitorSlot':case 'SetMonitorSlot':if(params.has('saveError'))return false;monitors[args[0]]=args[1];return true;
  case 'WindowVersion':return 634;
  case 'ClipboardShelfList':return {code:'ok',items:structuredClone(shelf.filter(i=>[i.title,i.preview,i.folder,...(i.tags||[])].join(' ').includes(args[0])))};
  case 'ClipboardShelfThumbnail':return 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
@@ -87,7 +94,7 @@ export const Call={ByName:async(name,...args)=>{
  case 'Refresh':return snapshot();
  case 'Disconnect':state='LOCAL';return snapshot();
  case 'Connect':state='CONNECTED';return snapshot();
- case 'ClipboardRestricted':textOnly=false;scope=args[1];clipboardPeer=args[0];return {peer:clipboardPeer,code:'ok',scope};
+ case 'ClipboardRestricted':previousScope=args[1];textOnly=false;scope=args[1];clipboardPeer=args[0];return {peer:clipboardPeer,code:'ok',scope};
  case 'ClipboardSessionText':scope='';textOnly=true;clipboardPeer=args[0];return {peer:clipboardPeer,code:'ok',textOnly};
  case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,textOnly,scope,code:'ok',access:'READY',peerAccess:'READY',
    ...(params.has('receipt')?{transfer:{format:'png',direction:'SEND',state:params.get('receipt'),bytes:2097152,total:2097152},

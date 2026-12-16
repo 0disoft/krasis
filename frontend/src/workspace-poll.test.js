@@ -117,3 +117,18 @@ test('background windows slow down only while the connection is stable',()=>{
   assert.equal(workspaceCadence('CONNECTED',false,false).connection,4000);
   assert.equal(workspaceCadence('CONNECTED',false,true).connection,1500);
 });
+
+test('coalesced native invalidations discard an in-flight stale read and fetch once', async () => {
+  const q = deferred(), applied = [];
+  let reads = 0;
+  const poll = createWorkspacePoll({read:()=> ++reads===1 ? q.promise : Promise.resolve(2), ready:()=>true,
+    apply:v=>applied.push(v), failed:()=>assert.fail()});
+  const first = poll.refresh();
+  await poll.refresh(true);
+  await poll.refresh(true);
+  q.resolve(1);
+  await first;
+  assert.deepEqual(applied,[2]);
+  assert.equal(reads,2);
+  assert.equal(workspaceCadence('LOCAL',false,false,true).connection,10000);
+});
