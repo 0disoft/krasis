@@ -1,9 +1,13 @@
 package peerupdate
 
-import "time"
+import (
+	"github.com/0disoft/krasis/internal/peerupdate/filetransfer"
+	"time"
+)
 
 const (
 	filePacingGeneration    = 604
+	fileBoostHeader         = "X-Krasis-Verified-Pacing"
 	filePacingHeader        = "X-Krasis-File-Pacing"
 	filePacingFast          = "fast"
 	fileControlInterval     = 250 * time.Millisecond
@@ -15,6 +19,8 @@ const (
 // Each connector owns its own samples. A slow or missing authenticated
 // response withdraws acceleration immediately; three fresh replies earn it.
 type filePacing struct {
+	progress     filetransfer.Progress
+	boosted      bool
 	healthy      int
 	active, slow bool
 	samples      [2]chunkSample
@@ -22,6 +28,8 @@ type filePacing struct {
 
 func (p *filePacing) observe(ready bool, elapsed time.Duration) bool {
 	if !ready || elapsed < 0 || elapsed > fileHealthyRTT {
+		p.boosted = false
+		p.progress = filetransfer.Progress{}
 		p.healthy = 0
 		return false
 	}
@@ -64,6 +72,9 @@ func (p filePacing) interval(normal time.Duration) time.Duration {
 	}
 	if p.active {
 		return 500 * time.Millisecond
+	}
+	if p.boosted && normal == fileFastControlInterval {
+		return normal / 2
 	}
 	return normal
 }

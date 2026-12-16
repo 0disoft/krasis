@@ -93,24 +93,25 @@ type fileJob struct {
 }
 
 type deviceFiles struct {
-	mu                                      sync.Mutex
-	closed                                  bool
-	preparing                               bool
-	receiving                               bool
-	out                                     *fileJob
-	in                                      map[string]*fileJob
-	history                                 receivedHistory
-	queue                                   fileQueue
-	batchOut                                sendFileBatch
-	batchIn                                 receiveFileBatch
-	batchSendBlocked, batchReceiveBlocked   bool
-	resumeReady                             bool
-	pendingReceiveCompletion                *FileTransferJob
-	pendingSendCompletion                   bool
-	maintenance                             atomic.Bool
-	sendingChunk, receivingChunk            bool
-	nextSendChunk, nextReceiveChunk         time.Time
-	nextFastSendChunk, nextFastReceiveChunk time.Time
+	mu                                        sync.Mutex
+	closed                                    bool
+	preparing                                 bool
+	receiving                                 bool
+	out                                       *fileJob
+	in                                        map[string]*fileJob
+	history                                   receivedHistory
+	queue                                     fileQueue
+	batchOut                                  sendFileBatch
+	batchIn                                   receiveFileBatch
+	batchSendBlocked, batchReceiveBlocked     bool
+	resumeReady                               bool
+	pendingReceiveCompletion                  *FileTransferJob
+	pendingSendCompletion                     bool
+	maintenance                               atomic.Bool
+	sendingChunk, receivingChunk              bool
+	nextSendChunk, nextReceiveChunk           time.Time
+	nextFastSendChunk, nextFastReceiveChunk   time.Time
+	nextBoostSendChunk, nextBoostReceiveChunk time.Time
 }
 
 func (f *deviceFiles) close() {

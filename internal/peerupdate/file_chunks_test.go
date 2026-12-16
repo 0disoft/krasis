@@ -602,3 +602,35 @@ func TestFileChunkImmediatelyReturnsToStandardPacingWhenInputIsActive(t *testing
 		}
 	})
 }
+
+func TestVerifiedBoostDoesNotShortenOrdinaryOrActiveDeadline(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	synctest.Test(t, func(t *testing.T) {
+		j := &fileJob{FileTransferJob: FileTransferJob{State: fileSending, Bytes: 3 * fileChunkSize, ID: "id", Peer: "peer"}, file: f, resumable: true, deadline: time.Now().Add(time.Minute)}
+		files := deviceFiles{out: j}
+		reserve := func(fast, boost bool) bool {
+			_, ok := files.reservePacedChunk("peer", "id", j.offset, false, fast, boost)
+			if ok {
+				files.releaseChunk(false)
+			}
+			return ok
+		}
+		if !reserve(true, true) {
+			t.Fatal("initial reservation")
+		}
+		j.offset += fileChunkSize
+		time.Sleep(fileFastControlInterval / 2)
+		if reserve(false, true) || reserve(true, false) || !reserve(true, true) {
+			t.Fatal("boost escaped negotiated mode")
+		}
+		j.offset += fileChunkSize
+		time.Sleep(fileFastControlInterval)
+		if reserve(false, false) || !reserve(true, false) {
+			t.Fatal("active-input limit changed")
+		}
+	})
+}
