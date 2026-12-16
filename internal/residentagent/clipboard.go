@@ -18,8 +18,9 @@ func (o *Operations) DesktopClipboard(ctx context.Context, retryPeer string) loc
 	}
 	now := time.Now()
 	peer, access, transfer, observation := o.updates.DesktopClipboardStatus(now)
+	scope := o.updates.ClipboardScope(peer)
 	return localapi.ClipboardAccessStatus{
-		Code: "ok", Peer: peer, Access: access, TextOnly: o.updates.SessionTextOnly(peer),
+		Code: "ok", Peer: peer, Access: access, Scope: scope, TextOnly: scope == "session",
 		PeerAccess:  o.updates.InspectWorkspace(peer, now).Capabilities.ClipboardAccess,
 		Transfer:    localapi.ClipboardTransferStatus(transfer),
 		Observation: observation,
@@ -94,6 +95,16 @@ func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest,
 	}
 	if ownsImage {
 		if o.updates.QueueOwnedClipboardImage(ctx, r.Peer, r.Format, r.Data) == nil {
+			v.Code = "ok"
+		}
+		return v, nil, nil
+	}
+	if r.Action == "ENABLE_TEXT" || r.Action == "ENABLE_IMAGES" {
+		scope := "text"
+		if r.Action == "ENABLE_IMAGES" {
+			scope = "images"
+		}
+		if enabled, err := o.updates.EnableRestrictedClipboard(r.Peer, scope); err == nil && enabled {
 			v.Code = "ok"
 		}
 		return v, nil, nil

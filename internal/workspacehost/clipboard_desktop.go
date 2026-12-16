@@ -59,6 +59,17 @@ func (s *WorkspaceService) ClipboardRetryPermission(peer string) ClipboardSettin
 	return status
 }
 
+func (s *WorkspaceService) ClipboardRestricted(peer, scope string) ClipboardSettings {
+	switch scope {
+	case "text":
+		return s.setClipboardConsent(peer, "ENABLE_TEXT")
+	case "images":
+		return s.setClipboardConsent(peer, "ENABLE_IMAGES")
+	default:
+		return ClipboardSettings{Code: "rejected"}
+	}
+}
+
 func (s *WorkspaceService) ClipboardSessionText(peer string) ClipboardSettings {
 	return s.setClipboardConsent(peer, "ENABLE_TEXT_SESSION")
 }

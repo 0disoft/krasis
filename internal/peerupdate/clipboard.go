@@ -55,6 +55,7 @@ type clipboardState struct {
 	prepareMu    syncgate.Mutex // Bound media preparation; departed requests need not wait for its owner.
 	receiving    bool
 	peer         string
+	scope        string
 	imageAllowed bool
 	filesAllowed bool
 	out, in      *ClipboardValue
@@ -112,31 +113,72 @@ func (m *Manager) EnableSessionText(peer string) (bool, error) {
 	m.clipboard.mu.Lock()
 	defer m.clipboard.mu.Unlock()
 	if m.clipboard.peer != "" {
-		return m.clipboard.peer == peer && !m.clipboard.imageAllowed, nil
+		return m.clipboard.peer == peer && m.clipboard.scope == "session", nil
 	}
 	if err := m.setClipboardPeerLocked(""); err != nil {
 		return false, err
 	}
 	m.clipboard.peer = peer
+	m.clipboard.scope = "session"
 	return true, nil
 }
 
 func (m *Manager) SessionTextOnly(peer string) bool {
 	m.clipboard.mu.Lock()
 	defer m.clipboard.mu.Unlock()
-	return peer != "" && peer == m.clipboard.peer && !m.clipboard.imageAllowed
+	return peer != "" && peer == m.clipboard.peer && m.clipboard.scope == "session"
 }
 
 func (m *Manager) setClipboardPeerLocked(peer string) error {
-	if err := m.persistClipboardSelection(peer, m.writeClipboardSetting); err != nil {
+	return m.setScopedClipboardLocked(peer, "")
+}
+
+func (m *Manager) EnableRestrictedClipboard(peer, scope string) (bool, error) {
+	if !validID(peer, 64) || m.generation < 634 || (scope != "text" && scope != "images") {
+		return false, ErrDenied
+	}
+	m.clipboard.mu.Lock()
+	defer m.clipboard.mu.Unlock()
+	if m.clipboard.peer != "" {
+		return m.clipboard.peer == peer && m.clipboard.scope == scope, nil
+	}
+	err := m.setScopedClipboardLocked(peer, scope)
+	return err == nil, err
+}
+
+func (m *Manager) ClipboardScope(peer string) string {
+	m.clipboard.mu.Lock()
+	defer m.clipboard.mu.Unlock()
+	if peer == "" || peer != m.clipboard.peer {
+		return ""
+	}
+	return m.clipboard.scope
+}
+
+func (m *Manager) setScopedClipboardLocked(peer, scope string) error {
+	write := m.writeClipboardSetting
+	if scope != "" {
+		marker := restrictedMarker(peer, scope)
+		if marker == peer {
+			return ErrDenied
+		}
+		write = func(name, value string) error {
+			if name == clipboardSettings[2] || (scope == "text" && name == clipboardSettings[1]) {
+				value = marker
+			}
+			return m.writeClipboardSetting(name, value)
+		}
+	}
+	if err := m.persistClipboardSelection(peer, write); err != nil {
 		return err
 	}
 	m.clipboard.peer = peer
 	m.clipboard.localEpoch++
 	m.clipboard.accessRevision++
 	m.clipboard.access = ""
-	m.clipboard.imageAllowed = peer != "" && m.generation >= 69
-	m.clipboard.filesAllowed = peer != "" && m.generation >= 70
+	m.clipboard.scope = scope
+	m.clipboard.imageAllowed = peer != "" && scope != "text" && m.generation >= 69
+	m.clipboard.filesAllowed = peer != "" && scope == "" && m.generation >= 70
 	m.clipboard.in = nil
 	m.clipboard.out = nil
 	m.clipboard.seen = nil

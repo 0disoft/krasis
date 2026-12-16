@@ -1,4 +1,7 @@
 {
+  "clipboard_saved_text": "Siempre solo texto",
+  "clipboard_saved_images": "Siempre solo texto e imágenes",
+  "clipboard_all_formats": "Todos los formatos compatibles",
   "switch_board": "Mapa de dispositivos",
   "switch_board_hint": "Elige un dispositivo para cambiar la entrada. Usa atajos para distinguir los del mismo lado.",
   "clipboard_text_session": "Solo texto hasta reiniciar el agente",

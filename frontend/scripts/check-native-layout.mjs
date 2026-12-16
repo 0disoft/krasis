@@ -97,6 +97,14 @@ async function checkDesktopChanges(port) {
   await page.locator('.clipboard-strip [role=switch]').click();
   await page.getByText('Text only until agent restart',{exact:true}).click();
   await page.locator('#clipboard-state').filter({hasText:'Text only'}).waitFor();
+  for (const label of ['Always text only','Always text and images only']) {
+    const toggle = page.locator('.clipboard-strip [role=switch]');
+    await toggle.click();
+    await page.waitForSelector('.clipboard-strip [aria-checked=false]');
+    await toggle.click();
+    await page.getByText(label,{exact:true}).click();
+    await page.locator('#clipboard-state').filter({hasText:label}).waitFor();
+  }
   await page.keyboard.press('Control+Shift+y');
   await page.waitForSelector('.shelf-dialog[open]');
   await page.close();

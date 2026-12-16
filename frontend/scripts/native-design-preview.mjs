@@ -26,7 +26,7 @@ const batch={id:'review',peer,files,bytes:1074790400,state:'WAITING'};
 const transfers={queue:{items:[]},batch:params.has('folder')?batch:null};
 const waiting=params.get('state')==='permission';
 let state=waiting?'CONNECTING':params.get('state')==='LOCAL'?'LOCAL':params.get('state')==='fault'?'FAULTED':'CONNECTED';
-let textOnly=false, confirmed=false;
+let scope='', textOnly=false, confirmed=false;
 if(params.has('bindFailure')) state='RECONNECTING';
 let clipboardPeer=params.get('clipboard')==='on'?peer:'';
 const clipboardAvailable=params.get('clipboard')!=='unknown';
@@ -85,14 +85,15 @@ export const Call={ByName:async(name,...args)=>{
  case 'Refresh':return snapshot();
  case 'Disconnect':state='LOCAL';return snapshot();
  case 'Connect':state='CONNECTED';return snapshot();
- case 'ClipboardSessionText':textOnly=true;clipboardPeer=args[0];return {peer:clipboardPeer,code:'ok',textOnly};
- case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,textOnly,code:'ok',access:'READY',peerAccess:'READY',
+ case 'ClipboardRestricted':textOnly=false;scope=args[1];clipboardPeer=args[0];return {peer:clipboardPeer,code:'ok',scope};
+ case 'ClipboardSessionText':scope='';textOnly=true;clipboardPeer=args[0];return {peer:clipboardPeer,code:'ok',textOnly};
+ case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,textOnly,scope,code:'ok',access:'READY',peerAccess:'READY',
    ...(params.has('receipt')?{transfer:{format:'png',direction:'SEND',state:params.get('receipt'),bytes:2097152,total:2097152},
    observation:{elapsedMillis:1300,stateAgeMillis:200}}:{})}:{peer:'',code:'unavailable'};
  case 'ClipboardSet':
   if(!clipboardAvailable)return {peer:'',code:'unavailable'};
   if(params.get('clipboard')==='reject')return {peer:'',code:'rejected'};
-  textOnly=false;clipboardPeer=args[1]?args[0]:'';
+  textOnly=false;scope='';clipboardPeer=args[1]?args[0]:'';
   return {peer:clipboardPeer,code:'ok',access:'READY',peerAccess:'READY'};
  case 'PairStatus':return {schema:'krasis.pairing/v1',code:'ok',pin:'',job:'',alias:'',candidates:[]};
  case 'LayoutSet':edges[args[0]]=args[1];

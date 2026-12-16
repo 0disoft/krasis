@@ -1,12 +1,21 @@
 package peerupdate
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 )
+
+// The restricted marker is deliberately not the peer fingerprint. Older
+// readers require identical markers and therefore never grant extra formats.
+func restrictedMarker(peer, scope string) string {
+	digest := sha256.Sum256([]byte("krasis/clipboard/" + scope + "/" + peer))
+	return hex.EncodeToString(digest[:])
+}
 
 const clipboardUndo = "clipboard-selection.undo"
 

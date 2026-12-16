@@ -15,6 +15,7 @@ const clipboardObservationPath = "/v2/clipboard/access"
 // ClipboardAccessStatus is opt-in because older local clients strictly decode
 // the established clipboard and update responses.
 type ClipboardAccessStatus struct {
+	Scope       string                                   `json:"scope,omitempty"`
 	TextOnly    bool                                     `json:"textOnly,omitempty"`
 	Code        string                                   `json:"code"`
 	Peer        string                                   `json:"peer"`
@@ -83,6 +84,7 @@ func (h *handler) clipboardAccess(w http.ResponseWriter, r *http.Request) {
 	status := op.DesktopClipboard(r.Context(), retry.Peer)
 	if r.URL.Path != clipboardPolicyPath {
 		status.TextOnly = false
+		status.Scope = ""
 	}
 	if r.URL.Path == clipboardAccessPath {
 		status.Observation = nil

@@ -157,3 +157,48 @@ func TestTextSessionCannotReplacePeerOrPersistMedia(t *testing.T) {
 		t.Fatal("session consent persisted")
 	}
 }
+
+func TestPersistentClipboardScopes(t *testing.T) {
+	for _, scope := range []string{"text", "images"} {
+		t.Run(scope, func(t *testing.T) {
+			m := testManager(t)
+			m.generation = 634
+			peer := strings.Repeat("a", 64)
+			if ok, err := m.EnableRestrictedClipboard(peer, scope); !ok || err != nil {
+				t.Fatal(err)
+			}
+			if ok, _ := m.EnableRestrictedClipboard(strings.Repeat("b", 64), scope); ok {
+				t.Fatal("replaced active selection")
+			}
+			for _, gen := range []int{633, 634, 635} {
+				var restored clipboardState
+				if err := restored.loadConsent(m.root, gen); err != nil {
+					t.Fatal(err)
+				}
+				if gen == 633 {
+					if restored.peer != "" || restored.imageAllowed || restored.filesAllowed {
+						t.Fatal("legacy consent widened")
+					}
+				} else if restored.scope != scope || restored.peer != peer || restored.imageAllowed != (scope == "images") || restored.filesAllowed {
+					t.Fatal("restored wrong grant", gen)
+				}
+			}
+			if _, err := m.reserveClipboardLocal(peer, "files"); err == nil {
+				t.Fatal("files allowed")
+			}
+			if ok, err := m.ClearClipboardPeer(peer); !ok || err != nil {
+				t.Fatal(err)
+			}
+			var restored clipboardState
+			if err := restored.loadConsent(m.root, 634); err != nil || restored.peer != "" {
+				t.Fatal("grant survived revocation", err)
+			}
+			if err := m.SetClipboardPeer(peer); err != nil {
+				t.Fatal(err)
+			}
+			if err := restored.loadConsent(m.root, 634); err != nil || !restored.filesAllowed || !restored.imageAllowed || restored.scope != "" {
+				t.Fatal("ordinary consent broken", err)
+			}
+		})
+	}
+}

@@ -1,4 +1,7 @@
 {
+  "clipboard_saved_text": "हमेशा सिर्फ़ टेक्स्ट",
+  "clipboard_saved_images": "हमेशा सिर्फ़ टेक्स्ट और चित्र",
+  "clipboard_all_formats": "सभी समर्थित प्रारूप",
   "switch_board": "डिवाइस स्विच मानचित्र",
   "switch_board_hint": "इनपुट बदलने के लिए डिवाइस चुनें। एक ही दिशा के डिवाइस शॉर्टकट से भी चुन सकते हैं।",
   "clipboard_text_session": "एजेंट के पुनरारंभ तक सिर्फ़ टेक्स्ट",

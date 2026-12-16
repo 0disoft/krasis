@@ -9,6 +9,9 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    clipboard_saved_text: "항상 텍스트만",
+    clipboard_saved_images: "항상 텍스트와 이미지만",
+    clipboard_all_formats: "지원하는 모든 형식",
     switch_board: "기기 전환 지도",
     switch_board_hint: "기기를 눌러 입력 연결을 전환합니다. 같은 방향에 있는 기기는 단축키로도 선택할 수 있습니다.",
     clipboard_text_session: "이번 세션에 텍스트만 공유",
@@ -667,6 +670,9 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    clipboard_saved_text: "Always text only",
+    clipboard_saved_images: "Always text and images only",
+    clipboard_all_formats: "All supported formats",
     switch_board: "Device switch map",
     switch_board_hint: "Select a device to switch input. Devices on the same edge can also be selected by shortcut.",
     clipboard_text_session: "Text only until agent restart",

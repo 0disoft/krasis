@@ -19,7 +19,7 @@ type clipboardAccessStub struct {
 
 func (s *clipboardAccessStub) DesktopClipboard(_ context.Context, peer string) ClipboardAccessStatus {
 	s.got = append(s.got, peer)
-	return ClipboardAccessStatus{Code: "ok", TextOnly: true, Peer: peer, Access: peerupdate.ClipboardRecovering,
+	return ClipboardAccessStatus{Code: "ok", TextOnly: true, Scope: "session", Peer: peer, Access: peerupdate.ClipboardRecovering,
 		Observation: &peerupdate.ClipboardTransferObservation{ElapsedMillis: 42}}
 }
 
@@ -107,7 +107,7 @@ func TestClipboardPolicyDoesNotChangeStrictOlderSchemas(t *testing.T) {
 		r.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"textOnly":true`) != (path == clipboardPolicyPath) {
+		if strings.Contains(w.Body.String(), `"scope":"session"`) != (path == clipboardPolicyPath) || w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"textOnly":true`) != (path == clipboardPolicyPath) {
 			t.Fatal(path, w.Code, w.Body)
 		}
 	}

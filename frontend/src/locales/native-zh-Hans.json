@@ -1,4 +1,7 @@
 {
+  "clipboard_saved_text": "始终仅限文本",
+  "clipboard_saved_images": "始终仅限文本和图片",
+  "clipboard_all_formats": "所有支持的格式",
   "switch_board": "设备切换图",
   "switch_board_hint": "选择设备以切换输入。同一方向的设备也可以用快捷键选择。",
   "clipboard_text_session": "仅共享文本，直到代理重启",
