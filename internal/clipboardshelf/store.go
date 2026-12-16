@@ -47,6 +47,7 @@ type item struct {
 }
 
 type Summary struct {
+	Expires  int64    `json:"expires,omitempty"`
 	Folder   string   `json:"folder,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
 	Category string   `json:"category,omitempty"`
@@ -348,13 +349,16 @@ func DeleteSelected(base string, selection []string) error {
 			}
 			ids[id] = true
 		}
-		before := len(doc.Items)
-		doc.Items = slices.DeleteFunc(doc.Items, func(v item) bool { return ids[v.ID] })
-		if before-len(doc.Items) != len(ids) {
-			return os.ErrNotExist
-		}
-		return deleteManyWithLabels(dir, ids, func() error { return write(dir, doc) })
+		return deleteEntries(dir, doc, ids)
 	})
+}
+func deleteEntries(dir *securefs.Directory, doc *document, ids map[string]bool) error {
+	before := len(doc.Items)
+	doc.Items = slices.DeleteFunc(doc.Items, func(v item) bool { return ids[v.ID] })
+	if before-len(doc.Items) != len(ids) {
+		return os.ErrNotExist
+	}
+	return deleteManyWithLabels(dir, ids, func() error { return write(dir, doc) })
 }
 
 func Duplicate(base string, draft Draft) (bool, error) {

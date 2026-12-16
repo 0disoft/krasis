@@ -93,6 +93,8 @@ async function checkDesktopChanges(port) {
     await gesture.selectOption('double');
     await page.waitForFunction(() => [...document.querySelectorAll('select')].some(s => s.value === 'double'));
   }
+  await directory.getByLabel('Pointer speed · next connection').first().selectOption('125');
+  await page.waitForFunction(() => [...document.querySelectorAll('select')].some(s => s.value === '125'));
   await recovery.press('Enter');
   await directory.getByText('Saved.', {exact:true}).first().waitFor();
   await directory.getByRole('button',{name:'Organize devices'}).click();
@@ -153,6 +155,10 @@ async function checkDesktopChanges(port) {
   const binding = page.getByRole('checkbox',{name:/Open shelf system-wide/});
   await binding.check();
   await binding.uncheck();
+  await page.getByRole('button',{name:'Select items',exact:true}).click();
+  await page.getByRole('button',{name:'Delete on shelf visit after 24 hours'}).first().click();
+  await page.getByRole('button',{name:'Cancel auto-delete'}).click();
+  await page.getByRole('button',{name:'Delete on shelf visit after 24 hours'}).first().waitFor();
   await page.close();
 }
 

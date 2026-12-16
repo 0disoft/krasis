@@ -2,6 +2,15 @@
   import { onMount } from 'svelte';
   let { bridge, fp, t } = $props();
   let host = $state(''), original = $state(''), status = $state(''), busy = $state(false);
+  let speed = $state(0);
+  async function updateSpeed(next) {
+    gestureBusy = true;
+    try {
+      gestureFailed = !await bridge.setSpeed(fp,next);
+      if (!gestureFailed) speed = next;
+    } catch { gestureFailed = true; }
+    finally { gestureBusy = false; }
+  }
   let gesture = $state('unsupported'), gestureBusy = $state(false), gestureFailed = $state(false);
   let report = $state(''), feedback = $state('');
   async function inspect(action) {
@@ -36,6 +45,7 @@
   }
   onMount(() => {
     let active = true;
+    bridge.speed(fp).then(value => { if (active) speed = value; }).catch(() => {});
     bridge.gesture(fp).then(value => {
       if (active && ['','double','hold'].includes(value)) gesture = value;
     }).catch(() => {});
@@ -80,6 +90,17 @@
   {#if report}<p role="status">{t(report)}</p>{/if}
   {#if feedback}<p role="status">{t(feedback)}</p>{/if}
 {/if}
+{#if speed}
+  <label>{t('speed_next')}
+    <select value={speed} disabled={gestureBusy} onchange={e => {
+      const next = Number(e.currentTarget.value);
+      e.currentTarget.value = String(speed);
+      void updateSpeed(next);
+    }}>
+      {#each [50,75,100,125,150,175,200] as value}<option {value}>{value}%</option>{/each}
+    </select>
+  </label>
+{/if}
 {#if gesture !== 'unsupported'}
   <label>{t('gesture_next')}
     <select value={gesture} disabled={gestureBusy} onchange={e => {
@@ -92,8 +113,8 @@
       <option value="hold">{t('gesture_hold')}</option>
     </select>
   </label>
-  {#if gestureFailed}<p role="alert">{t('unavailable')}</p>{/if}
 {/if}
+{#if gestureFailed}<p role="alert">{t('prefs_unavailable')}</p>{/if}
 <style>
  form { display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin-block:10px }
  label { display:grid; flex:1; min-width:min(180px,100%); gap:5px }

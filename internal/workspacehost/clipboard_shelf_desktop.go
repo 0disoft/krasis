@@ -176,3 +176,7 @@ func (s *WorkspaceService) ClipboardShelfCheck(draft clipboardshelf.Draft) strin
 	}
 	return "ok"
 }
+
+func (s *WorkspaceService) ClipboardShelfTemporary(id string, enabled bool) string {
+	return shelfCode(clipboardshelf.SetTemporary(s.base, id, enabled))
+}

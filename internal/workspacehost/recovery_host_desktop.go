@@ -93,3 +93,13 @@ func (s *WorkspaceService) inspectCapability(fp, action string) localapi.UpdateR
 	}
 	return localapi.UpdateResult{}
 }
+
+func (s *WorkspaceService) PointerPercent(fp string) int {
+	if !s.live() {
+		return 100
+	}
+	return appsettings.PointerPercent(s.base, fp)
+}
+func (s *WorkspaceService) SavePointerPercent(fp string, percent int) bool {
+	return s.live() && s.checkWorkspaceMembers(map[string]string{fp: ""}) == "" && appsettings.SavePointerPercent(s.base, fp, percent) == nil
+}

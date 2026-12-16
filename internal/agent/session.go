@@ -40,6 +40,7 @@ type Connection interface {
 }
 
 type Config struct {
+	PointerPercent            int
 	Boundary                  control.BoundaryConfig
 	EdgeOverlap               control.EdgeOverlap
 	QueueCapacity             int
@@ -127,6 +128,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	if err != nil {
 		return Result{}, err
 	}
+	actionSink.PointerPercent = config.PointerPercent
 	var sourceSink wininput.SourceSink = actionSink
 	if config.SourceObserver != nil {
 		sourceSink = &observedSourceSink{delegate: actionSink, observer: config.SourceObserver}

@@ -76,6 +76,23 @@ func SetFavorite(base, id string, favorite bool) error {
 	if err != nil {
 		return err
 	}
+	// Starring an item cancels an active timer even after later unpinning.
+	if favorite || favorites[id] {
+		deadlines, err := readExpiry(dir)
+		if err != nil {
+			return err
+		}
+		if deadlines[id] != 0 {
+			delete(deadlines, id)
+			data, err := json.Marshal(deadlines)
+			if err != nil {
+				return err
+			}
+			if err := writePrivate(dir, expiryFile, data); err != nil {
+				return err
+			}
+		}
+	}
 	favorites[id] = favorite
 	doc := favoritesDocument{Version: 1, IDs: []string{}}
 	// Ignore IDs deleted by either version. This also keeps the sidecar bounded.

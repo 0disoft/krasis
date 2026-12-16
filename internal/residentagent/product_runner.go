@@ -401,6 +401,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		defer func() { cancel(); <-protectedDone }()
 		config := agent.DefaultConfig(control.BoundaryConfig{Edge: prepared.edge, ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, ScreenTop: diagnostics.Display.Top, ScreenHeight: diagnostics.Display.Height, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true, EdgeSpan: prepared.overlap.Local})
 		config.EdgeOverlap = prepared.overlap
+		if route, ok := observer.(*sessionObserver); ok && route.operations.localAppData != "" {
+			config.PointerPercent = appsettings.PointerPercent(route.operations.localAppData, prepared.peer.CertificateSHA256)
+		}
 		windowsPortable := runtime.GOOS == "windows" && worker == nil
 		gesture := func(fp string) (string, error) {
 			if route, ok := observer.(*sessionObserver); ok && windowsPortable && route.operations.localAppData != "" {

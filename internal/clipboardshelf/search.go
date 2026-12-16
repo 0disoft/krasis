@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/0disoft/krasis/internal/productidentity"
@@ -52,12 +53,27 @@ func List(base, query string) (SearchResult, error) {
 		return SearchResult{}, err
 	}
 	favorites, err := readFavorites(dir)
+	deadlines, expiryErr := readExpiry(dir)
+	if expiryErr == nil && err == nil {
+		changed, cleanupErr := expireSelected(dir, entries, deadlines, favorites, time.Now())
+		if cleanupErr != nil {
+			return SearchResult{}, cleanupErr
+		}
+		if changed {
+			var reloadErr error
+			entries, reloadErr = searchEntries(base, dir)
+			if reloadErr != nil {
+				return SearchResult{}, reloadErr
+			}
+		}
+	}
 	labels, labelErr := readLabels(dir)
 	result := SearchResult{LabelsUnavailable: labelErr != nil, Items: make([]Summary, 0, len(entries)), FavoritesUnavailable: err != nil}
 	for _, entry := range entries {
 		result.Count++
 		result.Bytes += entry.bytes
 		summary := entry.summary
+		summary.Expires = deadlines[summary.ID]
 		titleKey := entry.titleKey
 		if l, ok := labels[summary.ID]; ok {
 			summary.Title, summary.Folder, summary.Tags, summary.Category = l.Name, l.Folder, l.Tags, l.Category

@@ -62,6 +62,8 @@ export const Call={ByName:async(name,...args)=>{
  case 'OfferRecoveryName':return true;
  case 'SuggestedName':return 'desk.local';
  case 'PeerFeatures':return {files:'supported'};
+ case 'PointerPercent':return 100;
+ case 'SavePointerPercent':return true;
  case 'EdgeGesture':return linux?'unsupported':gesture;
  case 'SaveEdgeGesture':gesture=args[1];return true;
  case 'ClipboardLimit':return ceiling;
@@ -87,6 +89,8 @@ export const Call={ByName:async(name,...args)=>{
  case 'MonitorSlot':return params.has('dual')?(monitors[args[0]]||''):'disabled';
  case 'SetReviewedMonitorSlot':case 'SetMonitorSlot':if(params.has('saveError'))return false;monitors[args[0]]=args[1];return true;
  case 'WindowVersion':return 634;
+ case 'ClipboardShelfTemporary':shelf.find(i=>i.id===args[0]).expires=args[1]?Date.now()+86400000:0;return 'ok';
+ case 'ClipboardShelfCheck':return 'ok';
  case 'ClipboardShelfList':return {code:'ok',items:structuredClone(shelf.filter(i=>[i.title,i.preview,i.folder,...(i.tags||[])].join(' ').includes(args[0])))};
  case 'ClipboardShelfThumbnail':return 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
  case 'ClipboardShelfLabels':Object.assign(shelf.find(i=>i.id===args[0]),args[1],{title:args[1].name});return 'ok';

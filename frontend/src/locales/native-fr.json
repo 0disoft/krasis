@@ -1,4 +1,8 @@
 {
+  "shelf_expires": "Suppression prévue",
+  "shelf_keep": "Annuler la suppression automatique",
+  "shelf_24h": "Supprimer à la prochaine ouverture après 24 h",
+  "speed_next": "Vitesse du pointeur · prochaine connexion",
   "shelf_select": "Sélectionner des éléments",
   "shelf_confirm_many": "Confirmer la suppression",
   "shelf_duplicate": "Déjà enregistré. Enregistrez à nouveau pour créer une copie.",

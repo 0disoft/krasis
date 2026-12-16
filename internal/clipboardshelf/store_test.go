@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/0disoft/krasis/internal/productidentity"
 )
@@ -112,4 +114,32 @@ func TestSelectedShelfDeletionProtectsFavorites(t *testing.T) {
 	if left, err := List(base, ""); err != nil || left.Count != 1 || left.Items[0].ID != a {
 		t.Fatal(left, err)
 	}
+}
+
+func TestTemporaryShelfCleanup(t *testing.T) {
+	base := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		for _, v := range []string{"one", "two", "three"} {
+			if err := Add(base, Draft{Text: v}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		items, err := List(base, "")
+		if err != nil || len(items.Items) != 3 {
+			t.Fatal(err)
+		}
+		for _, item := range items.Items[:2] {
+			if err := SetTemporary(base, item.ID, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := SetFavorite(base, items.Items[0].ID, true); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(25 * time.Hour)
+		result, err := List(base, "")
+		if err != nil || result.Count != 2 || !result.Items[0].Favorite || result.Items[0].Expires != 0 || result.Items[1].ID != items.Items[2].ID {
+			t.Fatal(result, err)
+		}
+	})
 }

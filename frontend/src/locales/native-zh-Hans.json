@@ -1,4 +1,8 @@
 {
+  "shelf_expires": "计划清理",
+  "shelf_keep": "取消自动删除",
+  "shelf_24h": "24 小时后打开时删除",
+  "speed_next": "指针速度 · 下次连接生效",
   "shelf_select": "多选",
   "shelf_confirm_many": "确认删除所选项",
   "shelf_duplicate": "已保存。再次保存将创建副本。",

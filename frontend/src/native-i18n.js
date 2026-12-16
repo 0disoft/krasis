@@ -9,6 +9,10 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    shelf_expires: "정리 예정",
+    shelf_keep: "자동 삭제 취소",
+    shelf_24h: "24시간 후 보관함을 열면 삭제",
+    speed_next: "포인터 속도 · 다음 연결부터",
     shelf_select: "여러 항목 선택",
     shelf_confirm_many: "선택한 항목 삭제 확인",
     shelf_duplicate: "같은 내용이 있습니다. 한 번 더 저장하면 사본을 만듭니다.",
@@ -714,6 +718,10 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    shelf_expires: "Cleanup due",
+    shelf_keep: "Cancel auto-delete",
+    shelf_24h: "Delete on shelf visit after 24 hours",
+    speed_next: "Pointer speed · next connection",
     shelf_select: "Select items",
     shelf_confirm_many: "Confirm deletion of selected items",
     shelf_duplicate: "Already saved. Save again to create a copy.",

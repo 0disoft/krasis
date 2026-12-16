@@ -86,6 +86,9 @@
   let selected = $state([]), selecting = $state(false), confirming = $state(false), reviewedIDs = $state("");
   let duplicate = $state.raw();
   const checked = $derived(visibleItems.filter(item => !item.favorite && selected.includes(item.id)).map(item => item.id));
+  async function toggleExpiry(item) {
+    if (await act(() => bridge.temporary(item.id,!item.expires),'shelf_saved')) await refresh();
+  }
   async function deleteSelection() {
     if (!confirming || reviewedIDs !== checked.join()) { reviewedIDs = checked.join(); confirming = true; return; }
     const ids = [...checked];
@@ -377,12 +380,16 @@
             {/if}
             <div class="shelf-item-summary" class:snippet={item.category === 'code'}>
               <strong>{name}</strong>
+              {#if item.expires}<span>{t('shelf_expires')} · {new Date(item.expires).toLocaleString()}</span>{/if}
               {#if item.title}<span>{item.kind === 'png' ? t('shelf_image') : item.preview}</span>{/if}
               {#if item.folder || item.tags?.length || item.category}
                 <span>{[item.folder, item.category && t('shelf_' + item.category), ...(item.tags ?? []).map(tag => '#'+tag)].filter(Boolean).join(' · ')}</span>
               {/if}
             </div>
             {#if item.kind === 'png'}<button disabled={busy} aria-pressed={preview === item.id} onclick={() => { pendingShare = null; showPreview(preview === item.id ? '' : item.id); }}>{t('shelf_preview')}</button>{/if}
+            {#if (selecting && !item.favorite || item.expires) && !favoritesUnavailable}
+              <button disabled={busy} onclick={() => toggleExpiry(item)}>{t(item.expires ? 'shelf_keep' : 'shelf_24h')}</button>
+            {/if}
             <button disabled={busy || labelsUnavailable} onclick={() => { pendingShare = null; editing = item.id; }}>{t('shelf_organize')}</button>
             <button type="button" class="shelf-star" aria-pressed={!!item.favorite} title={t('shelf_favorite')} aria-label={t('shelf_favorite') + ' · ' + name} disabled={busy || favoritesUnavailable} onclick={() => favorite(item)}>{item.favorite ? '★' : '☆'}</button>
             <button type="button" data-shelf-copy={item.id} aria-disabled={busy} aria-label={t('shelf_copy') + ' · ' + name} onkeydown={resultKeys} onclick={() => copyResult(item.id)}>{t('shelf_copy')}</button>
