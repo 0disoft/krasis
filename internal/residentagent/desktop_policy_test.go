@@ -1,0 +1,44 @@
+//go:build linux || windows
+
+package residentagent
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
+)
+
+func TestDesktopPolicyThroughLocalAPI(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	a, b := newFlowNode(t, ctx), newFlowNode(t, ctx)
+	ports := newDeviceFilePorts()
+	ports.link(t, a, b, "base", "right", ports.reserve(t).Addr().String())
+	m, err := peerupdate.Open(filepath.Dir(a.control), localapi.AgentGeneration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	a.operations.updates = m
+	a.operations.localAppData = t.TempDir()
+	peer := deviceFileTestPeer(t, a, "right")
+	c := deviceFileTestClient(t, a)
+	for _, tc := range []struct{ action, want string }{
+		{"LIMIT_TEXT", "ok"}, {"ENABLE", "rejected"}, {"ENABLE_IMAGES", "rejected"}, {"ENABLE_TEXT", "ok"}, {"LIMIT_ALL", "rejected"}, {"DISABLE", "ok"}, {"LIMIT_IMAGES", "ok"}, {"ENABLE", "rejected"}, {"ENABLE_TEXT_SESSION", "ok"}, {"DISABLE", "ok"},
+	} {
+		v, err := c.Clipboard(ctx, localapi.ClipboardRequest{Action: tc.action, Peer: peer})
+		if err != nil || v.Code != tc.want {
+			t.Fatal(tc.action, v.Code, err)
+		}
+	}
+	for _, action := range []string{"INSPECT", "INSPECT_FEATURES"} {
+		v, err := c.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: action, Peer: peer})
+		if err != nil || (v.Features != nil) != (action == "INSPECT_FEATURES") || v.RecoveryName != "" {
+			t.Fatal(action, v.Code, err)
+		}
+	}
+}

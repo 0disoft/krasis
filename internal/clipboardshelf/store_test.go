@@ -87,3 +87,29 @@ func TestShelfRejectsInvalidInputAndPreservesUnknownFileVersion(t *testing.T) {
 		t.Fatal("the new schema file was overwritten", err)
 	}
 }
+
+func TestSelectedShelfDeletionProtectsFavorites(t *testing.T) {
+	base := t.TempDir()
+	for _, text := range []string{"one", "two", "three"} {
+		if err := Add(base, Draft{Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found, err := Duplicate(base, Draft{Text: "two"}); err != nil || !found {
+		t.Fatal(err)
+	}
+	list, err := List(base, "")
+	if err != nil || list.Count != 3 || list.Bytes != 11 {
+		t.Fatal(err, list)
+	}
+	a, b, c := list.Items[0].ID, list.Items[1].ID, list.Items[2].ID
+	if SetFavorite(base, a, true) != nil || DeleteSelected(base, []string{a, b}) == nil {
+		t.Fatal("removed favorite")
+	}
+	if err := DeleteSelected(base, []string{b, c}); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := List(base, ""); err != nil || left.Count != 1 || left.Items[0].ID != a {
+		t.Fatal(left, err)
+	}
+}

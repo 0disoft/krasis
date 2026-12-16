@@ -4,6 +4,7 @@
 package clipboardshelf
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -138,9 +139,20 @@ func Delete(base, id string) error {
 }
 
 func deleteWithLabels(dir *securefs.Directory, id string, commit func() error) error {
+	return deleteManyWithLabels(dir, map[string]bool{id: true}, commit)
+}
+
+func deleteManyWithLabels(dir *securefs.Directory, ids map[string]bool, commit func() error) error {
 	// A missing or unreadable sidecar must not block content removal.
 	labels, err := readLabels(dir)
-	if _, exists := labels[id]; err != nil || !exists {
+	changed := false
+	for id := range ids {
+		if _, ok := labels[id]; ok {
+			changed = true
+			break
+		}
+	}
+	if err != nil || !changed {
 		return commit()
 	}
 
@@ -156,7 +168,9 @@ func deleteWithLabels(dir *securefs.Directory, id string, commit func() error) e
 		return err
 	}
 	defer dir.Remove(backup)
-	delete(labels, id)
+	for id := range ids {
+		delete(labels, id)
+	}
 	if err := writeLabels(dir, doc); err != nil {
 		return err
 	}
@@ -314,4 +328,43 @@ func stagePrivate(dir *securefs.Directory, data []byte) (string, error) {
 		return "", err
 	}
 	return name, nil
+}
+
+// Batch removal rechecks the complete selection under the shelf lock.
+// A stale selection or an unreadable favorites file aborts the whole edit.
+func DeleteSelected(base string, selection []string) error {
+	if len(selection) == 0 || len(selection) > maxItems {
+		return ErrInvalid
+	}
+	return withDocument(base, func(dir *securefs.Directory, doc *document) error {
+		favorites, err := readFavorites(dir)
+		if err != nil {
+			return err
+		}
+		ids := map[string]bool{}
+		for _, id := range selection {
+			if !validID(id) || ids[id] || favorites[id] {
+				return ErrInvalid
+			}
+			ids[id] = true
+		}
+		before := len(doc.Items)
+		doc.Items = slices.DeleteFunc(doc.Items, func(v item) bool { return ids[v.ID] })
+		if before-len(doc.Items) != len(ids) {
+			return os.ErrNotExist
+		}
+		return deleteManyWithLabels(dir, ids, func() error { return write(dir, doc) })
+	})
+}
+
+func Duplicate(base string, draft Draft) (bool, error) {
+	if err := validate(draft, payload.ValidPNG); err != nil {
+		return false, err
+	}
+	found := false
+	err := withDocument(base, func(_ *securefs.Directory, doc *document) error {
+		found = slices.ContainsFunc(doc.Items, func(i item) bool { return draft.Text == i.Text && bytes.Equal(draft.PNG, i.PNG) })
+		return nil
+	})
+	return found, err
 }

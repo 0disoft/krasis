@@ -51,3 +51,16 @@ func SaveInputShortcuts(base string, keys InputShortcuts) error {
 	defer lock.Close()
 	return write(base, inputShortcutsName, keys)
 }
+
+func ShelfShortcut(base string) bool {
+	var enabled bool
+	return read(base, "shelf-shortcut.json", &enabled) == nil && enabled
+}
+func SaveShelfShortcut(base string, enabled bool) error {
+	lock, err := LockPreferences(base)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	return write(base, "shelf-shortcut.json", enabled)
+}

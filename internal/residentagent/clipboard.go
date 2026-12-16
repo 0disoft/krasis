@@ -3,8 +3,10 @@ package residentagent
 import (
 	"bytes"
 	"context"
+	"strings"
 	"time"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
@@ -67,6 +69,19 @@ func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest,
 	}
 	if !o.updateAuthorized(ctx, "", r.Peer) {
 		return v, nil, nil
+	}
+	if strings.HasPrefix(r.Action, "LIMIT_") || strings.HasPrefix(r.Action, "ENABLE") {
+		o.consentMu.Lock()
+		defer o.consentMu.Unlock()
+		if strings.HasPrefix(r.Action, "LIMIT_") {
+			if o.localAppData != "" && o.updates.ClipboardPeer() == "" && appsettings.SetClipboardLimit(o.localAppData, r.Peer, strings.ToLower(strings.TrimPrefix(r.Action, "LIMIT_"))) == nil {
+				v.Code = "ok"
+			}
+			return v, nil, nil
+		}
+		if o.localAppData != "" && !appsettings.AllowsClipboard(appsettings.ClipboardLimit(o.localAppData, r.Peer), r.Action) {
+			return v, nil, nil
+		}
 	}
 	if r.Action == "SHELF_OFFER" {
 		v.Code = o.offerShelfItem(ctx, r.Peer, r.ShelfID)

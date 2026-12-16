@@ -123,7 +123,7 @@ func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
 	o.mu.Lock()
 	disabled := &sessionObserver{operations: o, done: o.sessionDone}
 	o.mu.Unlock()
-	if disabled.alternatePeers(prepared)[0].edge.Valid() {
+	if len(disabled.alternatePeers(prepared)) != 0 {
 		t.Fatal("disabled preview armed the alternate edge")
 	}
 }
@@ -202,14 +202,17 @@ func TestFourDeviceRoutesCheckEverySourceAndEdge(t *testing.T) {
 	b := layoutPeer{fingerprint: "b", edge: "TOP"}
 	c := layoutPeer{fingerprint: "c", edge: "RIGHT"}
 	p := layoutPair{a, b, c}
+	if len((layoutPair{a, b, a}).routes("a", a.edge)) != 0 {
+		t.Fatal("duplicate source")
+	}
 	for _, tc := range []struct {
 		source        layoutPeer
 		first, second layoutPeer
 	}{{a, b, c}, {b, a, c}, {c, a, b}} {
-		if got := p.routes(tc.source.fingerprint, tc.source.edge); got != [2]layoutPeer{tc.first, tc.second} {
+		if got := p.routes(tc.source.fingerprint, tc.source.edge); len(got) != 2 || got[0] != tc.first || got[1] != tc.second {
 			t.Fatal(got)
 		}
-		if got := p.routes(tc.source.fingerprint, tc.first.edge); got != [2]layoutPeer{} {
+		if got := p.routes(tc.source.fingerprint, tc.first.edge); len(got) != 0 {
 			t.Fatal("stale source", got)
 		}
 	}

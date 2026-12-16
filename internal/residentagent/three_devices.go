@@ -32,25 +32,24 @@ func (p layoutPair) edgeAt(i int) control.ScreenEdge {
 
 // Resolve routes from an exact current identity and edge. No route can
 // silently substitute for a missing, moved or revoked source.
-func (p layoutPair) routes(fingerprint string, edge control.ScreenEdge) (targets [2]layoutPeer) {
+func (p layoutPair) routes(fingerprint string, edge control.ScreenEdge) layoutPair {
+	var targets layoutPair
 	found := false
-	n := 0
+	ids := map[string]bool{}
+	edges := map[control.ScreenEdge]bool{}
 	for _, member := range p {
-		if member.fingerprint == "" {
-			continue
+		if member.fingerprint == "" || !member.edge.Valid() || ids[member.fingerprint] || edges[member.edge] {
+			return nil
 		}
+		ids[member.fingerprint], edges[member.edge] = true, true
 		if member.fingerprint == fingerprint && member.edge == edge {
 			found = true
 			continue
 		}
-		if n == len(targets) {
-			return [2]layoutPeer{}
-		}
-		targets[n] = member
-		n++
+		targets = append(targets, member)
 	}
 	if !found {
-		return [2]layoutPeer{}
+		return nil
 	}
 	return targets
 }
@@ -150,18 +149,18 @@ type boundarySwitch struct {
 	interrupted func() bool
 }
 
-func (observer *sessionObserver) alternatePeers(current productConnection) [2]layoutPeer {
+func (observer *sessionObserver) alternatePeers(current productConnection) layoutPair {
 	o := observer.operations
 	if o.localAppData == "" || !verticalLayoutSupported() {
-		return [2]layoutPeer{}
+		return nil
 	}
 	layout, err := appsettings.LoadThreeDeviceLayout(o.localAppData)
 	if err != nil || !layout.Enabled() {
-		return [2]layoutPeer{}
+		return nil
 	}
 	pair, code := o.layoutPair(layout)
 	if code != "ok" {
-		return [2]layoutPeer{}
+		return nil
 	}
 	return pair.routes(current.peer.CertificateSHA256, current.edge)
 }

@@ -392,13 +392,14 @@ func Run() {
 			window.Show()
 			window.Focus()
 		})
-		shelfItem := menu.Add(labels.shelf).OnClick(func(*application.Context) {
+		service.shortcuts.showShelf = func() {
 			window.Restore()
 			fitWorkspaceWindow(window, false)
 			window.Show()
 			window.Focus()
 			service.openClipboardShelf(app)
-		})
+		}
+		shelfItem := menu.Add(labels.shelf).OnClick(func(*application.Context) { service.shortcuts.showShelf() })
 		disconnectItem := menu.Add(labels.disconnect).OnClick(func(*application.Context) {
 			service.disconnectAsync()
 		})

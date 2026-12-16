@@ -33,6 +33,7 @@ type watchClient interface {
 type FaultRecovery func(context.Context, appsettings.Resume) bool
 
 type watchDependencies struct {
+	changed        func()
 	recoverFault   FaultRecovery
 	restartOnly    bool
 	mayRecover     func() bool
@@ -77,7 +78,7 @@ func runLinuxWatch(ctx context.Context, localData string, _ bool, ensure func(co
 
 // WatchPackagedAgent handles missing agents and eligible terminal faults.
 // A running session owns its transport retries and explicit disconnects.
-func WatchPackagedAgent(ctx context.Context, localData, executable string, mayRecover func() bool, waitingForDesktop func(bool), recoverFault FaultRecovery) error {
+func WatchPackagedAgent(ctx context.Context, localData, executable string, mayRecover func() bool, waitingForDesktop func(bool), recoverFault FaultRecovery, changed func()) error {
 	lease, err := agentinstance.AcquireWatch()
 	if err != nil {
 		return err
@@ -85,6 +86,7 @@ func WatchPackagedAgent(ctx context.Context, localData, executable string, mayRe
 	defer lease.Close()
 	dependencies := defaultWatchDependencies(EnsureAgent)
 	dependencies.restartOnly = true
+	dependencies.changed = changed
 	dependencies.recoverFault = recoverFault
 	dependencies.mayRecover = mayRecover
 	dependencies.available = func(ctx context.Context) (bool, error) {
@@ -103,6 +105,7 @@ func runWatchLoop(ctx context.Context, localData, executable string, dependencie
 	if ctx == nil || localData == "" || executable == "" || !validWatchDependencies(dependencies) {
 		return errors.New("Linux watch dependencies are incomplete")
 	}
+	lastState := ""
 	safe := false
 	resumeArmed := true
 	resumeRetryPending := false
@@ -129,6 +132,12 @@ func runWatchLoop(ctx context.Context, localData, executable string, dependencie
 				safe, resumeArmed = true, true
 			}
 			state, resumed, actionErr := reconcileWatch(ctx, localData, executable, resumeArmed, dependencies, &restarted)
+			// Reuse the existing watcher observation. A notification carries no
+			// authority or peer data and never starts another recovery attempt.
+			if state != lastState && dependencies.changed != nil {
+				dependencies.changed()
+			}
+			lastState = state
 			if resumed {
 				resumeArmed = false
 				resumeAttempts++

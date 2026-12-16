@@ -35,11 +35,21 @@ func monitorTiles(pair [2]control.MonitorRect, edge control.ScreenEdge) []Monito
 // Decline a stale choice after docking or a DPI change. Enumeration order
 // can change without a change in geometry.
 func reviewedSlot(current, reviewed []MonitorTile, slot string) bool {
-	if len(current) != 2 || len(reviewed) != 2 {
+	if len(current) < 2 || len(current) > 16 || len(current) != len(reviewed) {
 		return false
 	}
-	if !(current[0] == reviewed[0] && current[1] == reviewed[1] || current[1] == reviewed[0] && current[0] == reviewed[1]) {
-		return false
+	seen := map[MonitorTile]bool{}
+	for _, tile := range reviewed {
+		if seen[tile] {
+			return false
+		}
+		seen[tile] = true
+	}
+	for _, tile := range current {
+		if !seen[tile] {
+			return false
+		}
+		delete(seen, tile)
 	}
 	for _, tile := range current {
 		if slot == "" && tile.Auto || slot != "" && tile.Slot == slot {

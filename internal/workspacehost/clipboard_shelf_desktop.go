@@ -16,6 +16,8 @@ import (
 )
 
 type ClipboardShelfResult struct {
+	Count                int                      `json:"count"`
+	Bytes                int                      `json:"bytes"`
 	LabelsUnavailable    bool                     `json:"labelsUnavailable,omitempty"`
 	Code                 string                   `json:"code"`
 	Items                []clipboardshelf.Summary `json:"items,omitempty"`
@@ -33,7 +35,7 @@ func (s *WorkspaceService) TakeClipboardShelfRequest() bool {
 
 func (s *WorkspaceService) ClipboardShelfList(query string) ClipboardShelfResult {
 	result, err := clipboardshelf.List(s.base, query)
-	return ClipboardShelfResult{Code: shelfCode(err), Items: result.Items, LabelsUnavailable: result.LabelsUnavailable, FavoritesUnavailable: result.FavoritesUnavailable}
+	return ClipboardShelfResult{Code: shelfCode(err), Items: result.Items, Count: result.Count, Bytes: result.Bytes, LabelsUnavailable: result.LabelsUnavailable, FavoritesUnavailable: result.FavoritesUnavailable}
 }
 
 func (s *WorkspaceService) ClipboardShelfSave(draft clipboardshelf.Draft) string {
@@ -159,4 +161,18 @@ func (s *WorkspaceService) ClipboardShelfDecide(peer, id string, accept bool) st
 		return s.writeShelfClipboard(clipboardshelf.Draft{Text: reply.Value.Text})
 	}
 	return "rejected"
+}
+
+func (s *WorkspaceService) ClipboardShelfDeleteSelected(ids []string) string {
+	return shelfCode(clipboardshelf.DeleteSelected(s.base, ids))
+}
+func (s *WorkspaceService) ClipboardShelfCheck(draft clipboardshelf.Draft) string {
+	found, err := clipboardshelf.Duplicate(s.base, draft)
+	if err != nil {
+		return shelfCode(err)
+	}
+	if found {
+		return "duplicate"
+	}
+	return "ok"
 }

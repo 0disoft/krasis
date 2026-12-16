@@ -64,7 +64,7 @@ func (r ClipboardRequest) Valid() bool {
 	if r.Report != "" {
 		return false
 	}
-	if r.Action == "ENABLE_TEXT" || r.Action == "ENABLE_IMAGES" || r.Action == "ENABLE_TEXT_SESSION" || r.Action == "ENABLE" || r.Action == "DISABLE" {
+	if r.Action == "LIMIT_TEXT" || r.Action == "LIMIT_IMAGES" || r.Action == "LIMIT_ALL" || r.Action == "ENABLE_TEXT" || r.Action == "ENABLE_IMAGES" || r.Action == "ENABLE_TEXT_SESSION" || r.Action == "ENABLE" || r.Action == "DISABLE" {
 		return r.Text == nil && r.Format == "" && len(r.Data) == 0 && r.Ack == ""
 	}
 	if r.Action != "SYNC" || (r.Ack != "" && !validPairingID(r.Ack)) {

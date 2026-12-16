@@ -140,11 +140,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if reporter, ok := observer.(interface{ ObserveInputPermission(string, bool) }); ok {
 			permission = func(waiting bool) { reporter.ObserveInputPermission(fingerprint, waiting) }
 		}
-		var alternate, extra layoutPeer
+		var targets layoutPair
 		var slot control.ScreenEdge
 		if route, ok := observer.(*sessionObserver); ok {
-			targets := route.alternatePeers(prepared)
-			alternate, extra = targets[0], targets[1]
+			targets = route.alternatePeers(prepared)
 			if wininput.DualMonitorPreview && route.operations.localAppData != "" {
 				slot, err = appsettings.MonitorSlot(route.operations.localAppData, prepared.edge)
 				if err != nil {
@@ -153,16 +152,17 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}
 		var alt wininput.WaylandAlternate
-		if alternate.edge.Valid() {
+		if len(targets) > 0 {
+			alternate := targets[0]
 			alt = wininput.WaylandAlternate{Edge: alternate.edge, Rearm: alternate.rearm, Band: alternate.overlap.Local}
 		}
 		pointer, err := wininput.OpenWaylandMonitor(parent, prepared.edge, prepared.profile.Rearm(), prepared.overlap.Local, permission, alt, slot)
 		if err != nil {
 			return err
 		}
-		if pointer != nil && alternate.edge.Valid() && !pointer.HasAlternate() {
+		if pointer != nil && len(targets) > 0 && !pointer.HasAlternate() {
 			log.Event("alternate_boundary_unavailable")
-			alternate = layoutPeer{}
+			targets = nil
 		}
 		var receiver *wininput.WaylandReceiver
 		if pointer != nil {
@@ -214,7 +214,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		}
 		dualMonitor := geometry.Count == 2
 		if dualMonitor {
-			alternate, extra = layoutPeer{}, layoutPeer{}
+			targets = nil
 		}
 		diagnostics.Display.Left, diagnostics.Display.Top = geometry.Left, geometry.Top
 		diagnostics.Display.Width, diagnostics.Display.Height = geometry.Width, geometry.Height
@@ -402,23 +402,37 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		config := agent.DefaultConfig(control.BoundaryConfig{Edge: prepared.edge, ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, ScreenTop: diagnostics.Display.Top, ScreenHeight: diagnostics.Display.Height, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true, EdgeSpan: prepared.overlap.Local})
 		config.EdgeOverlap = prepared.overlap
 		windowsPortable := runtime.GOOS == "windows" && worker == nil
-		if route, ok := observer.(*sessionObserver); ok && windowsPortable && !dualMonitor && route.edgeSwitch {
+		gesture := func(fp string) (string, error) {
+			if route, ok := observer.(*sessionObserver); ok && windowsPortable && route.operations.localAppData != "" {
+				return appsettings.EdgeGesture(route.operations.localAppData, fp)
+			}
+			return "", nil
+		}
+		config.Boundary.Gesture, err = gesture(prepared.peer.CertificateSHA256)
+		if err != nil {
+			return err
+		}
+		if route, ok := observer.(*sessionObserver); ok && windowsPortable && !dualMonitor && route.edgeSwitch && config.Boundary.Gesture == "" {
 			config.RearmOnStart = true
 			config.BoundaryContinuation = route.gesture
 		}
-		for _, alternate := range [...]layoutPeer{alternate, extra} {
+		for _, alternate := range targets {
 			if !alternate.edge.Valid() {
 				continue
 			}
 			boundary := config.Boundary
+			boundary.Gesture, err = gesture(alternate.fingerprint)
+			if err != nil {
+				return err
+			}
 			boundary.Edge, boundary.RearmDistance, boundary.EdgeSpan = alternate.edge, alternate.rearm, alternate.overlap.Local
 			var continuationConfig control.BoundaryConfig
-			if windowsPortable {
+			if windowsPortable && boundary.Gesture == "" {
 				continuationConfig = boundary
 			}
 			if _, err := control.NewBoundaryDetector(boundary); err == nil {
 				config.AlternateBoundaries = append(config.AlternateBoundaries, agent.AlternateBoundary{
-					Config: boundary, Portal: pointer != nil, Continuous: windowsPortable,
+					Config: boundary, Portal: pointer != nil, Continuous: windowsPortable && boundary.Gesture == "",
 					Route: func(intent control.BoundaryIntent, pause func(func()) bool, interrupted func() bool) {
 						observer.(*sessionObserver).routeBoundary(prepared, alternate, pause, continuationConfig, intent, interrupted)
 					},

@@ -13,6 +13,7 @@ import (
 )
 
 type searchEntry struct {
+	bytes             int
 	summary           Summary
 	titleKey, textKey string
 	originalText      string
@@ -28,6 +29,7 @@ type shelfSearchCache struct {
 var searchCache shelfSearchCache
 
 type SearchResult struct {
+	Count, Bytes         int
 	LabelsUnavailable    bool
 	Items                []Summary
 	FavoritesUnavailable bool
@@ -53,6 +55,8 @@ func List(base, query string) (SearchResult, error) {
 	labels, labelErr := readLabels(dir)
 	result := SearchResult{LabelsUnavailable: labelErr != nil, Items: make([]Summary, 0, len(entries)), FavoritesUnavailable: err != nil}
 	for _, entry := range entries {
+		result.Count++
+		result.Bytes += entry.bytes
 		summary := entry.summary
 		titleKey := entry.titleKey
 		if l, ok := labels[summary.ID]; ok {
@@ -108,7 +112,7 @@ func searchEntries(base string, dir *securefs.Directory) ([]searchEntry, error) 
 				offset += size
 			}
 		}
-		entries = append(entries, searchEntry{summary: summary, originalText: item.Text, titleKey: strings.ToLower(item.Title), textKey: strings.ToLower(item.Text)})
+		entries = append(entries, searchEntry{bytes: len(item.Text) + len(item.PNG), summary: summary, originalText: item.Text, titleKey: strings.ToLower(item.Title), textKey: strings.ToLower(item.Text)})
 	}
 	if after, err := file.Stat(); err == nil && sameShelfFile(info, after) {
 		searchCache = shelfSearchCache{base: base, file: info, entries: entries}

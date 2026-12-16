@@ -119,3 +119,14 @@ func (s *WorkspaceService) setClipboardConsent(peer, action string) ClipboardSet
 	}
 	return s.ClipboardStatus()
 }
+
+func (s *WorkspaceService) ClipboardLimit(peer string) string {
+	if !s.live() {
+		return ""
+	}
+	return appsettings.ClipboardLimit(s.base, peer)
+}
+func (s *WorkspaceService) SaveClipboardLimit(peer, limit string) bool {
+	action := map[string]string{"text": "LIMIT_TEXT", "images": "LIMIT_IMAGES", "all": "LIMIT_ALL"}[limit]
+	return action != "" && s.setClipboardConsent(peer, action).Code == "ok" && s.ClipboardLimit(peer) == limit
+}

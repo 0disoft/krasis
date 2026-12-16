@@ -1,6 +1,9 @@
 package control
 
-import "math"
+import (
+	"math"
+	"math/bits"
+)
 
 // MonitorRect uses the local backend's desktop units. Right and bottom are
 // exclusive. Only normalized EdgeHeight values leave the local session.
@@ -56,20 +59,62 @@ func SelectMonitorEdge(monitors [2]MonitorRect, edge, slot ScreenEdge) (int, boo
 		}
 		return 1, true
 	}
-	an, bn := a.Left, b.Left
-	switch edge {
-	case ScreenEdgeRight:
-		an, bn = ar, br
-	case ScreenEdgeTop:
-		an, bn = a.Top, b.Top
-	case ScreenEdgeBottom:
-		an, bn = ab, bb
-	}
-	if an == bn {
+	return ExteriorMonitor(monitors[:], edge)
+}
+
+// ExteriorMonitor chooses a unique extreme on a connected desktop. Work in
+// backend units, rejecting overlaps, disconnected islands and point contacts.
+func ExteriorMonitor(monitors []MonitorRect, edge ScreenEdge) (int, bool) {
+	if len(monitors) == 0 || len(monitors) > 16 || !edge.Valid() {
 		return 0, false
 	}
-	if (an < bn) == edge.Low() {
-		return 0, true
+	var joins [16]uint16
+	best, tied := 0, false
+	coordinate := func(r MonitorRect) int32 {
+		switch edge {
+		case ScreenEdgeRight:
+			return r.Left + r.Width
+		case ScreenEdgeBottom:
+			return r.Top + r.Height
+		case ScreenEdgeTop:
+			return r.Top
+		}
+		return r.Left
 	}
-	return 1, true
+	for i, r := range monitors {
+		if !r.Valid() {
+			return 0, false
+		}
+		for j, q := range monitors[:i] {
+			x := int64(min(r.Left+r.Width, q.Left+q.Width)) - int64(max(r.Left, q.Left))
+			y := int64(min(r.Top+r.Height, q.Top+q.Height)) - int64(max(r.Top, q.Top))
+			if x > 0 && y > 0 {
+				return 0, false
+			}
+			if x == 0 && y > 0 || y == 0 && x > 0 {
+				joins[i] |= 1 << j
+				joins[j] |= 1 << i
+			}
+		}
+		if i == 0 {
+			continue
+		}
+		a, b := coordinate(r), coordinate(monitors[best])
+		if a == b {
+			tied = true
+		} else if (a < b) == edge.Low() {
+			best, tied = i, false
+		}
+	}
+	seen := uint16(1)
+	for todo := seen; todo != 0; {
+		i := bits.TrailingZeros16(todo)
+		todo &^= 1 << i
+		todo |= joins[i] &^ seen
+		seen |= joins[i]
+	}
+	if tied || bits.OnesCount16(seen) != len(monitors) {
+		return 0, false
+	}
+	return best, true
 }
