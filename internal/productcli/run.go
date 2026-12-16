@@ -14,6 +14,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/launchrecord"
 	"github.com/0disoft/krasis/internal/localapi"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
 const (
@@ -220,6 +221,8 @@ func dispatch(ctx context.Context, client apiClient, args []string, executable s
 		return openPeerApp(ctx, client, args[1:])
 	case "credential":
 		return dispatchCredential(ctx, client, args[1:])
+	case "migration":
+		return dispatchMigration(ctx, client, args[1:])
 	case "connection":
 		return dispatchConnection(ctx, client, args[1:])
 	case "doctor":
@@ -377,6 +380,9 @@ func validateCommandArgs(args []string) error {
 	case "credential":
 		_, err := parseCredential(args[1:])
 		return err
+	case "migration":
+		_, err := parseMigration(args[1:])
+		return err
 	case "connection":
 		_, err := parseConnection(args[1:])
 		return err
@@ -510,7 +516,7 @@ func writeUsageError(stderr io.Writer, err error) {
 	if err != nil {
 		fmt.Fprintln(stderr, "usage_error:", err)
 	}
-	fmt.Fprintln(stderr, "usage: krasis-cli [--json] [--control-dir DIR] help|version|doctor|update|clipboard|status|diagnostics|topology|credential|connection|connect|disconnect|pair|trust|safe-stop")
+	fmt.Fprintln(stderr, "usage: krasis-cli [--json] [--control-dir DIR] help|version|doctor|update|clipboard|status|diagnostics|topology|migration|credential|connection|connect|disconnect|pair|trust|safe-stop")
 }
 
 func writeHuman(output io.Writer, value any) {
@@ -647,6 +653,14 @@ func writeHuman(output io.Writer, value any) {
 		fmt.Fprintf(output, "Trust revision: %d\n", item.Revision)
 		for _, peer := range item.Peers {
 			fmt.Fprintf(output, "%s %s inbound=%t revoked=%t fingerprint=%s\n", peer.Alias, peer.Role, peer.AllowInboundControl, peer.Revoked, peer.Fingerprint)
+		}
+	case v1.Report:
+		fmt.Fprintf(output, "Migration %s, revision %d, staged=%t\nDevices %d, spaces %d, proposed routes %d, conflicts %d, missing %d, permissions to review %d, revoked %d\n", item.Code, item.Revision, item.Staged, item.Devices, item.Spaces, item.Routes, item.Conflicts, item.Missing, item.Review, item.Revoked)
+		if item.Plan != "" {
+			fmt.Fprintln(output, "Plan", item.Plan)
+		}
+		if item.Operation != "" {
+			fmt.Fprintln(output, "Operation", item.Operation)
 		}
 	case localapi.Topology:
 		fmt.Fprintf(output, "State: %s\nLayout: %s\n", item.State, item.Layout)

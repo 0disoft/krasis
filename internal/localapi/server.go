@@ -224,6 +224,8 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		return
 	}
 	switch request.URL.Path {
+	case migrationPath:
+		handler.migration(response, request)
 	case deviceFilesPath:
 		handler.deviceFiles(response, request)
 	case "/v1/app-open":

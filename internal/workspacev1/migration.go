@@ -1,0 +1,73 @@
+package workspacev1
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+)
+
+const MigrationSchema = "krasis.migration/v1"
+
+type Request struct {
+	Action    string `json:"action"`
+	Expected  uint64 `json:"expectedRevision,omitempty"`
+	Operation string `json:"operationId,omitempty"`
+	Plan      string `json:"plan,omitempty"`
+}
+
+func (r Request) Valid() bool {
+	switch r.Action {
+	case "check", "status":
+		return r.Expected == 0 && r.Operation == "" && r.Plan == ""
+	case "stage":
+		return ValidHex(r.Operation, 32) && ValidHex(r.Plan, 64)
+	case "rollback":
+		return ValidHex(r.Operation, 32) && r.Expected > 0 && r.Plan == ""
+	}
+	return false
+}
+
+type Report struct {
+	Schema    string `json:"schemaVersion"`
+	Code      string `json:"code"`
+	Revision  uint64 `json:"revision"`
+	Plan      string `json:"plan,omitempty"`
+	Operation string `json:"operationId,omitempty"`
+	Devices   int    `json:"devices"`
+	Spaces    int    `json:"spaces"`
+	Routes    int    `json:"proposedRoutes"`
+	Conflicts int    `json:"conflicts"`
+	Missing   int    `json:"missingReferences"`
+	Revoked   int    `json:"revoked"`
+	Review    int    `json:"reviewPermissions"`
+	Staged    bool   `json:"staged"`
+}
+type Proposal struct {
+	Workspace Document `json:"workspace"`
+	// All legacy placement hints are retained, including ambiguous ones.
+	Hints     map[string]Route `json:"hints"`
+	Review    map[string]bool  `json:"review"`
+	Missing   int              `json:"missing"`
+	Conflicts int              `json:"conflicts"`
+}
+
+func (p Proposal) Digest() string {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+func (p Proposal) Report() Report {
+	d := p.Workspace
+	r := Report{Schema: MigrationSchema, Code: "checked", Plan: p.Digest(), Spaces: len(d.Spaces), Routes: len(p.Hints), Review: len(p.Review), Missing: p.Missing, Conflicts: p.Conflicts}
+	for id, v := range d.Devices {
+		if v.Revoked {
+			r.Revoked++
+		} else if id != d.Local {
+			r.Devices++
+		}
+	}
+	return r
+}

@@ -199,6 +199,9 @@ func read(base, name string, value any) error {
 		return err
 	}
 	limit := settingsMaxBytes
+	if name == previewName {
+		limit = previewLimit
+	}
 	if name == workspaceV2Name {
 		limit = workspaceMaxBytes
 	}
