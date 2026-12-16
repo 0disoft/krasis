@@ -38,7 +38,7 @@
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
   import { createPairingController } from './pairing-controller.js';
-  import { createWorkspacePoll, createPollLanes, workspacePeerSelection } from './workspace-poll.js';
+  import { createWorkspacePoll, createPollLanes, workspaceCadence, workspacePeerSelection } from './workspace-poll.js';
   import { inputSwitchInProgress, inputSwitchNotice, readInputSwitchStatus } from './input-switch-status.js';
   import { createTrayLocaleSync } from './tray-locale.js';
   import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceDisplaySnapshot, workspaceInputDisplay, workspacePlacementNotice } from './workspace-input.js';
@@ -591,10 +591,8 @@
     function poll(force = false) {
       if (disposed) return;
       clearTimeout(timer);
-      const changing = switchingInput || ['CONNECTING','RECONNECTING','DISCONNECTING'].includes(snapshot.state);
-      const idle = !windowFocused && !changing;
-      const cadence = changing ? 250 : idle ? 4000 : 1500;
-      lane('connection', cadence, async () => {
+      const {idle, connection, tick: interval} = workspaceCadence(snapshot.state, switchingInput, windowFocused);
+      lane('connection', connection, async () => {
         await run('refresh', true);
         if (disposed || !layoutController || !selected) return;
         // Selection is populated by the first snapshot. A slow layout read
@@ -615,11 +613,11 @@
       if (diagnosticsDlg?.open || ['PENDING','SAVING'].includes(diagnostics.collection?.state) || force) {
         lane('diagnostics', 1500, () => runDiagnostics('status', true), force);
       }
-      lane('replacement', 1500, pollUIReplacement);
-      lane('files', 1000, pollDeviceFiles);
-      lane('offers', idle ? 5000 : 1500, pollOffers);
+      lane('replacement', idle ? 5000 : 1500, pollUIReplacement, force);
+      lane('files', deviceFilesOpen ? 1000 : 4000, () => pollDeviceFiles(force), force);
+      lane('offers', idle ? 5000 : 1500, pollOffers, force);
       if (switchingInput) lane('switch', 250, refreshSwitchRequest);
-      timer = setTimeout(poll, changing ? 250 : 500);
+      timer = setTimeout(poll, interval);
     }
     const wake = () => poll(true);
     async function startPolling() {

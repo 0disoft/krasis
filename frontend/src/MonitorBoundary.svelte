@@ -17,16 +17,20 @@
   });
 
   onMount(() => {
-    let active = true;
+    let active = true, pending = false;
     async function refresh() {
+      if (pending || document.hidden) return;
+      pending = true;
       try {
         const next = await bridge.map(edge);
         if (active) tiles = next ?? [];
       } catch { if (active) tiles = []; }
+      finally { pending=false; }
     }
     void refresh();
+    const timer = setInterval(() => { if (document.hasFocus() && slot !== 'disabled') void refresh(); },2000);
     window.addEventListener('focus', refresh);
-    return () => { active = false; window.removeEventListener('focus', refresh); };
+    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', refresh); };
   });
   onMount(async () => {
     try { slot = await bridge.load(edge); }
@@ -35,6 +39,7 @@
 
   async function save(next) {
     if (disabled || busy || next === slot) return;
+    if (next && !tiles.some(tile => tile.slot === next)) return;
     busy = true;
     try {
       failed = !await bridge.save(edge, next);
@@ -66,7 +71,7 @@
         <select value={slot} disabled={disabled || busy} onchange={event => { const next = event.currentTarget.value; event.currentTarget.value = slot; void save(next); }}>
           <option value="">{t('monitor_auto')}</option>
           {#each Object.entries(choices) as [position, key]}
-            {#if position !== opposite[edge] && (!bounds || tiles.some(tile => tile.slot === position) || slot === position)}<option value={position}>{t(key)}</option>{/if}
+            {#if position !== opposite[edge] && (tiles.some(tile => tile.slot === position) || slot === position)}<option disabled={!tiles.some(tile => tile.slot === position)} value={position}>{t(key)}</option>{/if}
           {/each}
         </select>
       </label>

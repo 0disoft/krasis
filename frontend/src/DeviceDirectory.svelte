@@ -48,8 +48,10 @@
       inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
   {/if}
   {#if organize}<WorkspaceProfiles {...profileModel} {peers} {t} />{/if}
-  {#if previewBridge}<ThreeDeviceLayout peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
-  <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
+  {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
+  {#if organize || peers.length >= 2 || Object.keys(shortcutModel.keys ?? {}).length}
+    <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
+  {/if}
   {#each sections as [name, items] (name)}
     <section>
       {#if organize}<h3><bdi>{name === null ? t('ws_here') : name || t('device_ungrouped')}</bdi></h3>{/if}

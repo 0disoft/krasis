@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkspacePoll, createPollLanes, pollStatus, workspacePeerSelection } from './workspace-poll.js';
+import { workspaceCadence, createWorkspacePoll, createPollLanes, pollStatus, workspacePeerSelection } from './workspace-poll.js';
 import { createOperationGate } from './operation-gate.js';
 import { createBridge } from './bridge.js';
 
@@ -107,4 +107,13 @@ test('slow lanes are isolated and a shorter active interval takes effect immedia
   await waiting;
   await poll('files', 0, read);
   assert.deepEqual(calls, [0, 250, 260, 260]);
+});
+
+test('background windows slow down only while the connection is stable',()=>{
+  for (const state of ['CONNECTING','RECONNECTING','DISCONNECTING']) {
+    assert.equal(workspaceCadence(state,false,false).connection,250);
+  }
+  assert.equal(workspaceCadence('LOCAL',true,false).tick,250);
+  assert.equal(workspaceCadence('CONNECTED',false,false).connection,4000);
+  assert.equal(workspaceCadence('CONNECTED',false,true).connection,1500);
 });

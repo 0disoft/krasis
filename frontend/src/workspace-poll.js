@@ -46,3 +46,9 @@ export function createPollLanes(now = () => performance.now()) {
     return pollStatus([task]).finally(() => { lane.pending = false; });
   };
 }
+
+export function workspaceCadence(state, switching, focused) {
+  const changing = switching || ['CONNECTING','RECONNECTING','DISCONNECTING'].includes(state);
+  const idle = !focused && !changing;
+  return {idle, connection: changing ? 250 : idle ? 4000 : 1500, tick: changing ? 250 : idle ? 1000 : 500};
+}
