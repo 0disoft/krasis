@@ -153,7 +153,7 @@ func (observer *sessionObserver) observeX11LocalSamples(read func() uint64) {
 
 func (observer *sessionObserver) observeListener(code string) {
 	switch code {
-	case "address_listener_bind_failed", "address_listener_ready", "address_listener_rebound", "address_advertisement_unavailable", "address_save_failed":
+	case "address_listener_bind_failed", "address_listener_ready", "address_listener_rebound", "address_advertisement_unavailable", "address_save_failed", "address_discovery_exhausted", "address_discovery_unavailable", "address_discovery_confirmed", "address_discovery_started":
 		o := observer.operations
 		o.mu.Lock()
 		defer o.mu.Unlock()

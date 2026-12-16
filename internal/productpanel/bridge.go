@@ -185,7 +185,7 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 			diagnostics, err := probe.Diagnostics(query)
 			done()
 			if err == nil {
-				for _, stage := range []string{"address_listener_bind_failed", "address_listener_rebound", "address_advertisement_unavailable", "address_save_failed"} {
+				for _, stage := range []string{"address_listener_bind_failed", "address_listener_rebound", "address_advertisement_unavailable", "address_save_failed", "address_discovery_exhausted", "address_discovery_unavailable"} {
 					if diagnostics.Counters[stage] == 1 {
 						result.ListenerStage = stage
 						break

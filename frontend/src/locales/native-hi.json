@@ -1,4 +1,8 @@
 {
+  "address_discovery_unavailable": "खोज उपलब्ध नहीं है। दोनों नेटवर्क कनेक्शन जाँचें।",
+  "address_discovery_exhausted": "पीसी नहीं मिला। जाँचें कि Krasis उसी नेटवर्क पर चल रहा है।",
+  "file_resume_window": "फिर शुरू करने का समय ≈ {time}",
+  "file_time_left": "लगभग {time} शेष",
   "preview_third": "तीसरा डिवाइस (वैकल्पिक)",
   "preview_four": "स्क्रीन किनारे से बदलें · 4 पीसी तक (पूर्वावलोकन)",
   "preview_four_help": "इस Windows पीसी की एक स्क्रीन का अलग किनारा हर डिवाइस को दें। इनपुट एक समय में एक पीसी को जाता है।",

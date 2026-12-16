@@ -1,4 +1,8 @@
 {
+  "address_discovery_unavailable": "无法发现设备。请检查两台电脑的网络连接。",
+  "address_discovery_exhausted": "未找到匹配的电脑。请检查 Krasis 是否在同一网络中运行。",
+  "file_resume_window": "可恢复时间约 {time}",
+  "file_time_left": "剩余约 {time}",
   "preview_third": "第三台对端设备（可选）",
   "preview_four": "屏幕边缘切换 · 最多 4 台电脑（预览）",
   "preview_four_help": "请在这台 Windows 电脑的单个屏幕上为每台设备分配不同的边缘。一次只能控制一台电脑。",

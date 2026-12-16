@@ -637,6 +637,11 @@ func productNetworkSource(ctx context.Context, alias string, prepared productCon
 			_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
 			return err
 		},
-		observe: log.Event,
+		observe: func(code string) {
+			log.Event(code)
+			if session, ok := observer.(*sessionObserver); ok {
+				session.observeListener(code)
+			}
+		},
 	}, nil
 }

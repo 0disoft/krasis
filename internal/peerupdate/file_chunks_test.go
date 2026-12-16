@@ -634,3 +634,18 @@ func TestVerifiedBoostDoesNotShortenOrdinaryOrActiveDeadline(t *testing.T) {
 		}
 	})
 }
+
+func TestFileResumeWindowUsesLiveDeadline(t *testing.T) {
+	now := time.Now()
+	j := fileJob{FileTransferJob: FileTransferJob{State: fileSending}, resumable: true, deadline: now.Add(45 * time.Second)}
+	if got := j.view(true, true, now).ResumeSeconds; got != 45 {
+		t.Fatal(got)
+	}
+	if j.view(false, true, now).ResumeSeconds != 0 || j.view(true, true, now.Add(time.Minute)).ResumeSeconds != 0 {
+		t.Fatal("invalid resume window")
+	}
+	j.State = fileDone
+	if j.view(true, true, now).ResumeSeconds != 0 {
+		t.Fatal("completed transfer showed resume window")
+	}
+}

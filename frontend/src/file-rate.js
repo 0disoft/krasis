@@ -8,5 +8,6 @@ export function verifiedRate(previous, job, now) {
   const elapsed = now - previous.at;
   if (elapsed > 0 && elapsed < 10000 && sample.bytes > previous.bytes)
     sample.rate = (sample.bytes - previous.bytes) * 1000 / elapsed;
+  if (sample.rate > 0) sample.remaining = Math.ceil((job.bytes - job.verified) / sample.rate);
   return sample;
 }

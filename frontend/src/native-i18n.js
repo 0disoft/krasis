@@ -9,6 +9,10 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    address_discovery_unavailable: "기기 검색을 사용할 수 없습니다. 두 PC의 네트워크 연결을 확인하세요.",
+    address_discovery_exhausted: "연결할 기기를 찾지 못했습니다. 상대 PC에서 Krasis가 실행 중이고 같은 네트워크인지 확인하세요.",
+    file_resume_window: "재개 가능 시간 약 {time}",
+    file_time_left: "약 {time} 남음",
     preview_third: "세 번째 상대 (선택)",
     preview_four: "최대 4대 화면 경계 전환 · 실험용",
     preview_four_help: "이 Windows PC의 단일 화면에서 각 상대를 서로 다른 가장자리에 배치하세요. 한 번에 한 대만 제어합니다.",
@@ -673,6 +677,10 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    address_discovery_unavailable: "Discovery unavailable. Check both network connections.",
+    address_discovery_exhausted: "No matching PC found. Check that Krasis is running on the same network.",
+    file_resume_window: "Resume window ≈ {time}",
+    file_time_left: "≈ {time} left",
     preview_third: "Third peer (optional)",
     preview_four: "Switch at screen edges · up to 4 PCs (preview)",
     preview_four_help: "Assign a different edge of this Windows PC’s single screen to each peer. Only one PC receives input at a time.",

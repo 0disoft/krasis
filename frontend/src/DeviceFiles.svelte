@@ -107,7 +107,7 @@
   {#if Number.isSafeInteger(job.verified) && job.verified >= 0 && job.bytes > 0}
     <progress max={job.bytes} value={job.verified} aria-label={t('device_file_verified_label')}></progress>
     <span>{t('device_file_verified_amount').replace('{received}', () => size(job.verified)).replace('{total}', () => size(job.bytes))}</span>
-    <VerifiedRate {job} {size} />
+    <VerifiedRate {job} {size} {locale} {t} />
   {/if}
 {/snippet}
 

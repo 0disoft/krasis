@@ -58,14 +58,15 @@ func validDeviceFileName(name string) bool {
 }
 
 type FileTransferJob struct {
-	ID        string `json:"id"`
-	Peer      string `json:"peer"`
-	Name      string `json:"name"`
-	Bytes     int64  `json:"bytes"`
-	State     string `json:"state"`
-	Directory string `json:"directory,omitempty"`
-	Verified  *int64 `json:"verified,omitempty"`
-	Link      string `json:"link,omitempty"`
+	ResumeSeconds int64  `json:"resumeSeconds,omitempty"`
+	ID            string `json:"id"`
+	Peer          string `json:"peer"`
+	Name          string `json:"name"`
+	Bytes         int64  `json:"bytes"`
+	State         string `json:"state"`
+	Directory     string `json:"directory,omitempty"`
+	Verified      *int64 `json:"verified,omitempty"`
+	Link          string `json:"link,omitempty"`
 }
 
 type FileTransfers struct {
@@ -286,6 +287,9 @@ func (j *fileJob) view(progress, showLink bool, now time.Time) FileTransferJob {
 	if progress && j.resumable {
 		offset := j.offset
 		result.Verified = &offset
+		if j.active() && !j.deadline.IsZero() {
+			result.ResumeSeconds = max(0, int64(j.deadline.Sub(now)/time.Second))
+		}
 		if showLink && j.waitingForLink(now) {
 			result.Link = fileWaitingLink
 		} else if showLink && j.resuming && (j.State == fileSending || j.acceptedReceive()) {
