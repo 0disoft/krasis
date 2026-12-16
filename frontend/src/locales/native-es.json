@@ -1,4 +1,7 @@
 {
+  "migration_check": "Comprobar migración a v1",
+  "migration_summary": "Dispositivos {devices} · Conflictos {conflicts} · Referencias ausentes {missing} · Permisos por revisar {review}. Sin cambios.",
+  "migration_outdated": "El plan guardado está desactualizado.",
   "address_discovery_unavailable": "No se puede buscar. Revise ambas conexiones de red.",
   "address_discovery_exhausted": "No se encontró el equipo. Compruebe que Krasis esté en la misma red.",
   "file_resume_window": "Reanudación durante ≈ {time}",

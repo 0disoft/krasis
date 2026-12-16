@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/json"
+	"net"
+	"time"
 
 	"github.com/0disoft/krasis/internal/control"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
@@ -13,7 +16,7 @@ import (
 
 const WorkspaceALPN = "krasis/2"
 
-// WorkspaceChannel requires verified certificate chains. Peer authentication
+// WorkspaceChannel accepts verified chains or explicit product pins. Authentication
 // alone never grants control. Callers must separately authorize each binding.
 type WorkspaceChannel struct {
 	Peer   AuthenticatedPeerContext
@@ -29,10 +32,50 @@ func NewWorkspaceChannel(ctx context.Context, conn *tls.Conn) (WorkspaceChannel,
 	if conn.ConnectionState().DidResume {
 		return WorkspaceChannel{}, ErrPeerAuthentication
 	}
+	return workspaceChannel(conn, peer), nil
+}
+
+// OpenPinnedWorkspace performs a fresh handshake using the product's paired
+// role anchor, including when the live leaf has renewed. The caller owns raw.
+func OpenPinnedWorkspace(ctx context.Context, raw net.Conn, local func() (tls.Certificate, error), anchor *x509.Certificate, listener bool, authorize func() error) (WorkspaceChannel, error) {
+	if ctx == nil || raw == nil {
+		return WorkspaceChannel{}, ErrPeerAuthentication
+	}
+	pin, err := CloneProductKeyAnchor(anchor)
+	if err != nil {
+		return WorkspaceChannel{}, err
+	}
+	cfg, err := NewProductKeyTLSConfig(local, pin, listener, authorize)
+	if err != nil {
+		return WorkspaceChannel{}, err
+	}
+	cfg.NextProtos = []string{WorkspaceALPN}
+	wrap := tls.Client
+	if listener {
+		wrap = tls.Server
+	}
+	conn := wrap(raw, cfg)
+	if err = conn.HandshakeContext(ctx); err != nil {
+		return WorkspaceChannel{}, err
+	}
+	state := conn.ConnectionState()
+	if state.NegotiatedProtocol != WorkspaceALPN {
+		return WorkspaceChannel{}, ErrPeerALPN
+	}
+	peer, err := AuthenticateProductKey(state, pin, time.Now())
+	if err != nil {
+		return WorkspaceChannel{}, err
+	}
+	if err = authorize(); err != nil {
+		return WorkspaceChannel{}, err
+	}
+	return workspaceChannel(conn, peer), nil
+}
+func workspaceChannel(conn *tls.Conn, peer AuthenticatedPeerContext) WorkspaceChannel {
 	r, _ := NewReader(conn)
 	w, _ := NewWriter(conn)
 	r.version, w.version = 2, 2
-	return WorkspaceChannel{peer, r, w}, nil
+	return WorkspaceChannel{peer, r, w}
 }
 
 // WorkspaceControl has a single canonical JSON representation. Comparing the

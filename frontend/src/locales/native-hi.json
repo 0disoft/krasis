@@ -1,4 +1,7 @@
 {
+  "migration_check": "v1 माइग्रेशन जाँचें",
+  "migration_summary": "डिवाइस {devices} · टकराव {conflicts} · गुम संदर्भ {missing} · अनुमतियों की समीक्षा {review}। सेटिंग नहीं बदली।",
+  "migration_outdated": "सहेजी गई योजना पुरानी है।",
   "address_discovery_unavailable": "खोज उपलब्ध नहीं है। दोनों नेटवर्क कनेक्शन जाँचें।",
   "address_discovery_exhausted": "पीसी नहीं मिला। जाँचें कि Krasis उसी नेटवर्क पर चल रहा है।",
   "file_resume_window": "फिर शुरू करने का समय ≈ {time}",

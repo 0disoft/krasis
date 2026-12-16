@@ -1,4 +1,7 @@
 {
+  "migration_check": "Vérifier la migration v1",
+  "migration_summary": "Appareils {devices} · Conflits {conflicts} · Références manquantes {missing} · Autorisations à revoir {review}. Réglages inchangés.",
+  "migration_outdated": "Le plan enregistré est obsolète.",
   "address_discovery_unavailable": "Détection indisponible. Vérifiez les deux connexions réseau.",
   "address_discovery_exhausted": "Aucun PC correspondant. Vérifiez que Krasis fonctionne sur le même réseau.",
   "file_resume_window": "Reprise pendant ≈ {time}",

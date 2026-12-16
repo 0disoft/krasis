@@ -33,6 +33,7 @@
   import EdgeOverlap from './EdgeOverlap.svelte';
   import { overlapNotice, validOverlap } from './edge-overlap.js';
   import { createLayoutController, hasSavedLayout } from './layout-controller.js';
+  import { migrationSummary } from './migration-summary.js';
   import { createDiagnosticsBridge, diagnosticNoticeCode } from './diagnostics-bridge.js';
   import { languageNames, resolveLocale } from './locales.js';
   import { nativeText } from './native-i18n.js';
@@ -74,6 +75,23 @@
   let diagNotice = $state('');
   let diagFolderFailed = $state(false);
   let diagnosticsDlg;
+  let migrationCheck = $state.raw();
+  let migrationResult = $state.raw();
+  let migrationBusy = $state(false);
+  let migrationRun = 0;
+  async function checkMigration() {
+    if (migrationBusy || !migrationCheck || disposed) return;
+    const run = ++migrationRun;
+    migrationBusy = true;
+    try {
+      const value = await migrationCheck();
+      if (!disposed && run === migrationRun) migrationResult = value ?? {};
+    } catch {
+      if (!disposed && run === migrationRun) migrationResult = {};
+    } finally {
+      if (!disposed && run === migrationRun) migrationBusy = false;
+    }
+  }
   let updateSettingsBridge = $state.raw();
   let appOpenBridge = $state.raw();
   let updatesDlg;
@@ -760,6 +778,7 @@
           canChange: () => snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !inputBusy,
           apply: (value, peer) => { layout = value; layoutPeer = peer; },
         });
+        migrationCheck = () => Call.ByName(name+'MigrationCheck');
         diagnosticsBridge=createDiagnosticsBridge({
           DiagnosticsStatus:()=>Call.ByName(name+'DiagnosticsStatus'),
           DiagnosticsCollect:()=>Call.ByName(name+'DiagnosticsCollect'),
@@ -892,7 +911,7 @@
   {#if updatesOpen}<UpdateSettings ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
   <div class="dlg-foot"><button class="primary" onclick={() => updatesDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={restoreDialogFocus}>
+<dialog bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head"><h2 id="diagnostics-title">{t('diag_title')}</h2><p>{t('diag_help')}</p></div>
   <div class="dlg-body">
@@ -901,6 +920,8 @@
       <button disabled={diagBusy || !diagnosticsBridge} onclick={() => runDiagnostics('open')}>{t('diag_open')}</button>
     </div>
     <p role="status">{#if !diagAction && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnosticNoticeCode(diagnostics))}{t('diag_local_saved')} {/if}{diagAction ? t('diag_busy') : diagNotice ? t(diagNotice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>
+    <button disabled={migrationBusy || !migrationCheck} onclick={checkMigration}>{t('migration_check')}</button>
+    <p role="status">{migrationBusy ? t('diag_busy') : migrationResult ? migrationSummary(migrationResult, t) : ''}</p>
     {#if diagFolderFailed}<p role="alert">{t('diag_open_failed')}</p>{/if}
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => diagnosticsDlg.close()}>{t('close')}</button></div>

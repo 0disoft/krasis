@@ -9,6 +9,9 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    migration_check: "v1 전환 사전 검사",
+    migration_summary: "기기 {devices}대 · 경로 충돌 {conflicts}건 · 누락 {missing}건 · 권한 재검토 {review}건. 설정은 변경되지 않았습니다.",
+    migration_outdated: "저장한 전환 계획과 현재 설정이 다릅니다.",
     address_discovery_unavailable: "기기 검색을 사용할 수 없습니다. 두 PC의 네트워크 연결을 확인하세요.",
     address_discovery_exhausted: "연결할 기기를 찾지 못했습니다. 상대 PC에서 Krasis가 실행 중이고 같은 네트워크인지 확인하세요.",
     file_resume_window: "재개 가능 시간 약 {time}",
@@ -677,6 +680,9 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    migration_check: "Check v1 migration",
+    migration_summary: "Devices {devices} · Conflicts {conflicts} · Missing references {missing} · Permissions to review {review}. Settings unchanged.",
+    migration_outdated: "The staged plan is outdated.",
     address_discovery_unavailable: "Discovery unavailable. Check both network connections.",
     address_discovery_exhausted: "No matching PC found. Check that Krasis is running on the same network.",
     file_resume_window: "Resume window ≈ {time}",

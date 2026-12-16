@@ -1,0 +1,39 @@
+//go:build desktop && (linux || windows)
+
+package workspacehost
+
+import (
+	"context"
+	"time"
+
+	"github.com/0disoft/krasis/internal/localapi"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+)
+
+// MigrationCheck only exposes aggregate counts to the webview.
+type MigrationSummary struct {
+	Code      string `json:"code"`
+	Devices   int    `json:"devices"`
+	Conflicts int    `json:"conflicts"`
+	Missing   int    `json:"missing"`
+	Review    int    `json:"review"`
+	Outdated  bool   `json:"outdated"`
+}
+
+func (s *WorkspaceService) MigrationCheck() MigrationSummary {
+	fail := MigrationSummary{Code: "unavailable"}
+	if !s.live() {
+		return fail
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 4*time.Second)
+	defer cancel()
+	client, err := localapi.OpenClient(s.control)
+	if err != nil {
+		return fail
+	}
+	r, err := client.Migration(ctx, v1.Request{Action: "check"})
+	if err != nil || r.Code != "checked" && r.Code != "review_required" {
+		return fail
+	}
+	return MigrationSummary{r.Code, r.Devices, r.Conflicts, r.Missing, r.Review, r.Outdated}
+}

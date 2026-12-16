@@ -4,6 +4,8 @@ Status — experimental, opt-in staging only. No release or live protocol change
 
 ## What runs today
 
+Desktop Diagnostics exposes a read-only migration check with counts only.
+
 The authenticated [migration API](../agent/management-contract.md#workspace-migration-preview)
 and [CLI](../cli/command-contract.md#workspace-migration-preview) join saved peer
 profiles, display hints, shortcuts, groups and workspace preferences by pairing
@@ -24,7 +26,7 @@ physical display confirmation are required before any peer can use a route.
 
 | Target | Implemented isolation boundary | Required before shipping |
 | --- | --- | --- |
-| 1.0 | Device and display document, staging, separate TLS and frame codecs | Cross-host ID agreement, active store cutover and downgrade drills on both platforms |
+| 1.0 | Device and display document, staging, separate TLS and frame codecs with renewable product pins | Cross-host ID agreement, active store cutover and downgrade drills on both platforms |
 | 1.1 | Atomic proposal and bounded operation history | Versioned active snapshots, verified restore after crash |
 | 1.2 | Local replacement retires old keys and removes grants | Signed continuity and explicit reinstall review UI |
 | 1.3 | Confirmed display spans, inclusive conflict detection and mapping | OS display discovery, editor and hot-plug trials |
