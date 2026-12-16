@@ -684,6 +684,7 @@
           queueRemove: (_peer, id) => Call.ByName(name+'DeviceFileQueueRemove', id),
         };
         monitorBridge = {
+          map: edge => Call.ByName(name+'MonitorMap', edge),
           load: edge => Call.ByName(name+'MonitorSlot', edge),
           save: (edge, slot) => Call.ByName(name+'SetMonitorSlot', edge, slot),
         };

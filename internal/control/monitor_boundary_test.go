@@ -74,7 +74,7 @@ func TestMonitorPositionIsIndependentOfEnumerationAndNeverSelectsSeam(t *testing
 func TestMixedScaleCrossingRoundTrip(t *testing.T) {
 	// Logical GNOME coordinates and physical Windows pixels. No second DPI conversion.
 	for _, extent := range []int32{1080, 1920, 2160} {
-		for _, dpi := range []int32{96, 120, 144} {
+		for _, dpi := range []int32{96, 120, 144, 192} {
 			remote := extent * dpi / 96
 			overlap := EdgeOverlap{EdgeSpan{15, 85}, EdgeSpan{20, 90}}
 			lo, hi, ok := overlap.Local.PixelBounds(extent)

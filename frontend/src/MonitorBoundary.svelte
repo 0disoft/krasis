@@ -7,15 +7,33 @@
   const choices = { LEFT:'left', RIGHT:'right', TOP:'above', BOTTOM:'below' };
   const opposite = { LEFT:'RIGHT', RIGHT:'LEFT', TOP:'BOTTOM', BOTTOM:'TOP' };
 
+  let tiles = $state.raw([]);
+  const bounds = $derived.by(() => {
+    if (tiles.length !== 2) return null;
+    const x = Math.min(...tiles.map(t => t.left)), y = Math.min(...tiles.map(t => t.top));
+    const width = Math.max(...tiles.map(t => t.left + t.width)) - x;
+    const height = Math.max(...tiles.map(t => t.top + t.height)) - y;
+    return {x,y,width,height};
+  });
+
+  onMount(() => {
+    let active = true;
+    async function refresh() {
+      try {
+        const next = await bridge.map(edge);
+        if (active) tiles = next ?? [];
+      } catch { if (active) tiles = []; }
+    }
+    void refresh();
+    window.addEventListener('focus', refresh);
+    return () => { active = false; window.removeEventListener('focus', refresh); };
+  });
   onMount(async () => {
     try { slot = await bridge.load(edge); }
     catch { slot = 'unavailable'; }
   });
 
-  async function save(event) {
-    const field = event.currentTarget;
-    const next = field.value;
-    field.value = slot;
+  async function save(next) {
     if (disabled || busy || next === slot) return;
     busy = true;
     try {
@@ -28,11 +46,27 @@
 {#if slot !== 'disabled'}
   <div class="monitor-slot">
     {#if slot !== 'unavailable'}
+      {#if bounds}
+        <div class="screens" style:aspect-ratio={bounds.width + ' / ' + bounds.height}>
+          {#each tiles as tile}
+            <button type="button" disabled={disabled || busy || !tile.slot}
+              aria-pressed={slot ? slot === tile.slot : tile.auto}
+              style:left={100 * (tile.left - bounds.x) / bounds.width + '%'}
+              style:top={100 * (tile.top - bounds.y) / bounds.height + '%'}
+              style:width={100 * tile.width / bounds.width + '%'}
+              style:height={100 * tile.height / bounds.height + '%'}
+              onclick={() => save(tile.slot)}>
+              {tile.width} × {tile.height}
+              {#if tile.slot}<br />{t(choices[tile.slot])}{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
       <label>{t('monitor_label')}
-        <select value={slot} disabled={disabled || busy} onchange={save}>
+        <select value={slot} disabled={disabled || busy} onchange={event => { const next = event.currentTarget.value; event.currentTarget.value = slot; void save(next); }}>
           <option value="">{t('monitor_auto')}</option>
           {#each Object.entries(choices) as [position, key]}
-            {#if position !== opposite[edge]}<option value={position}>{t(key)}</option>{/if}
+            {#if position !== opposite[edge] && (!bounds || tiles.some(tile => tile.slot === position) || slot === position)}<option value={position}>{t(key)}</option>{/if}
           {/each}
         </select>
       </label>
@@ -42,6 +76,10 @@
   </div>
 {/if}
 <style>
+  .screens { position:relative; width:min(100%,360px); max-height:200px; margin:0 auto 12px; }
+  .screens button { position:absolute; min-height:0; min-width:0; overflow:hidden; font-size:.85em; padding:2px; }
+  .screens button[aria-pressed=true] { border:2px solid var(--accent,#bb9aff); }
+
   .monitor-slot { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; }
   label { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
   select { max-width:100%; }
