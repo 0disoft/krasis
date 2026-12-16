@@ -655,6 +655,13 @@ func writeHuman(output io.Writer, value any) {
 			fmt.Fprintf(output, "%s %s inbound=%t revoked=%t fingerprint=%s\n", peer.Alias, peer.Role, peer.AllowInboundControl, peer.Revoked, peer.Fingerprint)
 		}
 	case v1.Report:
+		if item.Outdated {
+			fmt.Fprintln(output, "Staged proposal is outdated. Review the new plan.")
+		}
+		if strings.HasPrefix(item.Code, "previous_") {
+			fmt.Fprintf(output, "Historical receipt %s, revision %d, operation %s, plan %s\n", item.Code, item.Revision, item.Operation, item.Plan)
+			return
+		}
 		fmt.Fprintf(output, "Migration %s, revision %d, staged=%t\nDevices %d, spaces %d, proposed routes %d, conflicts %d, missing %d, permissions to review %d, revoked %d\n", item.Code, item.Revision, item.Staged, item.Devices, item.Spaces, item.Routes, item.Conflicts, item.Missing, item.Review, item.Revoked)
 		if item.Plan != "" {
 			fmt.Fprintln(output, "Plan", item.Plan)

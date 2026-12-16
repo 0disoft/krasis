@@ -311,3 +311,5 @@ The optional Protected Input service with an installed agent of the matching bui
 ## Phase 0 assumptions
 
 At the start of Phase 0, the only confirmed device fact was that the target computers ran Windows. Windows 11 x64, administrative rights, an alternate network for public Wi-Fi, and disallowing handoff while a key is held were proposed by the external design package and were assumptions to verify, not product guarantees.
+
+See the [isolated v1 transition](v1-transition.md) for the preview boundary and release gates.
