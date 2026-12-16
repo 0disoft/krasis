@@ -19,3 +19,20 @@ export function shortcutTarget(target, peers, bindings) {
   if (!Object.values(bindings).includes(target)) return null;
   return peers.find(p => p.fingerprint === target && p.online && !p.inputConnected) ?? null;
 }
+
+// Manual routes may share an edge; implicit boundary switching still requires
+// the agent's distinct-edge pair. No alias or position can authorize input.
+export function manualRoutes(peers, layouts, bindings) {
+  const seen = new Set();
+  const routes = [];
+  for (const peer of peers) {
+    const id = peer.fingerprint;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const layout = layouts[id];
+    const edge = layout?.code === 'ok' && Object.hasOwn(edges, layout.edge) ? layout.edge : '';
+    const key = Object.entries(bindings ?? {}).find(([digit, target]) => /^[1-9]$/.test(digit) && target === id)?.[0];
+    routes.push({peer, edge, key, selectable: !!edge && peer.online === true && !peer.inputConnected});
+  }
+  return routes;
+}

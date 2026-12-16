@@ -1,4 +1,6 @@
 {
+  "switch_board": "设备切换图",
+  "switch_board_hint": "选择设备以切换输入。同一方向的设备也可以用快捷键选择。",
   "clipboard_text_session": "仅共享文本，直到代理重启",
   "confirm_network": "在此网络恢复侦听",
   "network_selected": "下次重试将使用新地址。",

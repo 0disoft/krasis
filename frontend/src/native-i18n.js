@@ -9,6 +9,8 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    switch_board: "기기 전환 지도",
+    switch_board_hint: "기기를 눌러 입력 연결을 전환합니다. 같은 방향에 있는 기기는 단축키로도 선택할 수 있습니다.",
     clipboard_text_session: "이번 세션에 텍스트만 공유",
     confirm_network: "현재 네트워크에서 수신 다시 설정",
     network_selected: "다음 재시도 때 새 주소로 연결합니다.",
@@ -665,6 +667,8 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    switch_board: "Device switch map",
+    switch_board_hint: "Select a device to switch input. Devices on the same edge can also be selected by shortcut.",
     clipboard_text_session: "Text only until agent restart",
     confirm_network: "Restore listening on this network",
     network_selected: "The next retry will use the new address.",

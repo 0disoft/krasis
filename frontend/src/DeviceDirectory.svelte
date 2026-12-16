@@ -3,11 +3,13 @@
   import InputShortcuts from './InputShortcuts.svelte';
   import ThreeDeviceLayout from './ThreeDeviceLayout.svelte';
   import DeviceStatus from './DeviceStatus.svelte';
-  import { deviceName } from './workspace-profiles.js';
+  import SwitchBoard from './SwitchBoard.svelte';
+  import { deviceName, recommendWorkspace, workspaceName } from './workspace-profiles.js';
   import WorkspaceProfiles from './WorkspaceProfiles.svelte';
 
   let { displayPeers, shortcutModel, clipboard, inspect, peers, groups, groupsUnavailable, groupsLoading, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
   let organize = $state(false);
+  const suggestion = $derived(recommendWorkspace(profileModel.profiles, peers));
   const members = $derived(profileModel.profiles?.spaces?.[profileModel.profiles.active]?.members);
   const local = $derived(peers.filter(p => members && Object.hasOwn(members,p.fingerprint)));
   const grouped = $derived(groupDevices(peers.filter(p => !local.includes(p)), groups, locale));
@@ -36,6 +38,15 @@
   {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
   <button type="button" aria-pressed={organize} disabled={groupsLoading || saving || profileModel.busy}
     onclick={() => { organize = !organize; editing = ''; status = ''; }}>{t('device_organize')}</button>
+  {#if !organize && suggestion}
+    <button disabled={profileModel.busy || !!switching} onclick={() => profileModel.change('select',suggestion)}>
+      {t('ws_suggest')} · {workspaceName(profileModel.profiles,suggestion,t)} →
+    </button>
+  {/if}
+  {#if peers.length >= 2 && previewBridge}
+    <SwitchBoard {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
+      inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
+  {/if}
   {#if organize}<WorkspaceProfiles {...profileModel} {peers} {t} />{/if}
   {#if previewBridge}<ThreeDeviceLayout peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
   <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />

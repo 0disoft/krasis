@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validPair, canMove, shortcutTarget } from './switch-layout.js';
+import { validPair, canMove, shortcutTarget, manualRoutes } from './switch-layout.js';
 
 const peers = [{fingerprint:'a',online:true},{fingerprint:'b',online:false}];
 const a = {code:'ok',edge:'LEFT',verticalAvailable:true};
@@ -28,4 +28,15 @@ test('shortcuts match current peers by fingerprint and require an online target'
   assert.equal(shortcutTarget('a',peers,{2:'b'}),null);
   assert.equal(shortcutTarget('a',[],keys),null);
   assert.equal(shortcutTarget('a',[{...peers[0],inputConnected:true}],keys),null);
+});
+
+test('four-PC manual routes keep same-edge devices distinct and only one input owner', () => {
+  const devices = [{fingerprint:'a',online:true,inputConnected:true},
+    {fingerprint:'b',online:true},{fingerprint:'c',online:false}];
+  const bindings = {1:'c',2:'b'};
+  const routes = manualRoutes(devices,{a,b:a,c:b},bindings);
+  assert.deepEqual(routes.map(r => [r.edge, r.key, r.selectable]),
+    [['LEFT',undefined,false],['LEFT','2',true],['TOP','1',false]]);
+  assert.equal(manualRoutes(devices,{},bindings).some(r => r.selectable),false);
+  assert.equal(manualRoutes(devices.slice(1),{a},bindings).some(r=>r.key==='1' && r.selectable),false);
 });

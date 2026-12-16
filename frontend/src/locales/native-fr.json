@@ -1,4 +1,6 @@
 {
+  "switch_board": "Plan de bascule",
+  "switch_board_hint": "Sélectionnez un appareil pour basculer. Les raccourcis distinguent les appareils du même côté.",
   "clipboard_text_session": "Texte seul jusqu’au redémarrage de l’agent",
   "confirm_network": "Rétablir l’écoute sur ce réseau",
   "network_selected": "La prochaine tentative utilisera la nouvelle adresse.",
