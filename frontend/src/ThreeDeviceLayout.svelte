@@ -70,7 +70,7 @@
       const result = await save(disable ? '' : first, disable ? '' : second,disable || !four ? '' : third);
       if (result.code === 'ok') {
         apply(result);
-        status = disable ? 'preview_disabled' : 'preview_enabled';
+        status = four ? '' : disable ? 'preview_disabled' : 'preview_enabled';
       } else status = codes.includes(result.code) ? result.code : 'unavailable';
     } catch { status = 'unavailable'; }
     finally { saving = false; revision++; }

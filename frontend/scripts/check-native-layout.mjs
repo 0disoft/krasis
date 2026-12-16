@@ -82,6 +82,16 @@ async function checkDesktopChanges(port) {
   await open('bindFailure=1');
   await page.getByRole('button',{name:'Restore listening on this network'}).click();
   await page.getByText('The next retry will use the new address.').waitFor();
+  if (port === 4181) {
+    await open('state=LOCAL&three=1&four=1');
+    await page.locator('.workspace-actions>button').first().click();
+    await page.getByText('Switch at screen edges',{exact:false}).click();
+    const pickers = page.locator('.pair select');
+    for (const [i,key] of ['a','b','c'].entries()) await pickers.nth(i).selectOption(key.repeat(64));
+    await page.getByRole('button',{name:'Enable edge switching'}).click();
+    await page.getByRole('button',{name:'Disable edge switching'}).click();
+    await page.getByRole('button',{name:'Enable edge switching'}).waitFor();
+  }
   await open('state=LOCAL&three=1&dual=1');
   await page.waitForSelector('.screens .screen');
   await page.locator('.workspace-actions>button').first().click();

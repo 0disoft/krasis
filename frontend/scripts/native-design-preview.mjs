@@ -17,8 +17,8 @@ export const Events={On:(name,handler)=>{
 }};
 export const Window={IsMaximised:async()=>false,IsFocused:async()=>true};
 const linux=${linux};
-const second='b'.repeat(64);
-const edges={[peer]:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',[second]:'TOP'};
+const second='b'.repeat(64), third='c'.repeat(64);
+const edges={[peer]:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',[second]:'TOP',[third]:'RIGHT'};
 let pair={}, keys={}, monitors={};
 let packageStatus={state:'IDLE',generation:0};
 const files=[{id:'1',folder:'Photos/Room',name:'sample.png',bytes:1048576},{id:'2',folder:'Photos',name:'demo.bin',bytes:1073741824}];
@@ -38,7 +38,8 @@ const profiles={schema:2,active:'ALL',spaces:{
 const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:['CONNECTED','RECONNECTING'].includes(state)?alias:'',
  ...(params.has('bindFailure')?{listenerStage:'address_listener_bind_failed'}:{}),inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',
  peers:params.has("solo")?[]:[{alias,fingerprint:peer,online:true,lastSeenMillis:Date.now(),inputConnected:state==="CONNECTED",deviceFiles:true,imageClipboard:true,verticalLayout:true,platform:linux?'windows':'ubuntu',inputState:waiting&&!linux?'WAITING_PERMISSION':'SEND_RECEIVE'},
- ...(params.has('three')?[{alias:'Desk',fingerprint:second,platform:'windows',lastSeenMillis:Date.now()-9000,online:false}]:[])],
+ ...(params.has('three')?[{alias:'Desk',fingerprint:second,platform:'windows',lastSeenMillis:Date.now()-9000,online:false}]:[]),
+ ...(params.has('four')?[{alias:'Study',fingerprint:third,platform:'windows',online:true}]:[])],
  updatePhase:params.has('update')?'WAITING_SAFE_APPLY':'',code:state==='FAULTED'?'recovery_exhausted':'ok',notice:''});
 const shelf=[{id:'e'.repeat(32),title:'QA sample',kind:'text',preview:'Example'}, {id:'d'.repeat(32),title:'Photo',kind:'png'}];
 let offers=params.has('inbox')?[{peer,id:'f'.repeat(32),kind:'text',size:21}]:[];
@@ -48,8 +49,9 @@ export const Call={ByName:async(name,...args)=>{
  case 'SetTrayLocale':return ${JSON.stringify(Object.keys(languageNames))}.includes(args[0]);
  case 'InputShortcuts':return {code:'ok',keys};
  case 'SetInputShortcuts':keys=args[0];return {code:linux?'portal':'ok',keys};
- case 'ThreeDeviceLayout':return {code:'ok',layout:pair};
- case 'SetThreeDeviceLayout':pair={first:args[0],second:args[1]};return {code:'ok',layout:pair};
+ case 'ThreeDeviceLayout':return {code:'ok',layout:pair,fourAvailable:!linux};
+ case 'SetFourDeviceLayout':pair={first:args[0],second:args[1],third:args[2]};return {code:'ok',layout:pair,fourAvailable:!linux};
+ case 'SetThreeDeviceLayout':pair={first:args[0],second:args[1]};return {code:'ok',layout:pair,fourAvailable:!linux};
  case 'SwitchInput':state='CONNECTED';return snapshot();
  case 'DeviceGroups':return {code:'ok',groups:{}};
  case 'WorkspaceProfiles':return {code:'ok',profiles:structuredClone(profiles)};

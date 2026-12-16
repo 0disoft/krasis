@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClipboardSelectionWriteFailurePreservesSelection(t *testing.T) {
@@ -136,8 +137,11 @@ func TestTextSessionCannotReplacePeerOrPersistMedia(t *testing.T) {
 	m := testManager(t)
 	m.generation = 634
 	p := strings.Repeat("a", 64)
-	if ok, err := m.EnableSessionText(p); !ok || err != nil || !m.SessionTextOnly(p) {
+	if ok, err := m.EnableSessionText(p); !ok || err != nil {
 		t.Fatal(ok, err)
+	}
+	if selected, _, _, _, scope := m.DesktopClipboardPolicy(time.Now()); selected != p || scope != "session" {
+		t.Fatal("wrong active scope", scope)
 	}
 	if ok, _ := m.EnableSessionText(strings.Repeat("b", 64)); ok {
 		t.Fatal("peer replaced")

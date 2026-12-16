@@ -17,8 +17,7 @@ func (o *Operations) DesktopClipboard(ctx context.Context, retryPeer string) loc
 		return localapi.ClipboardAccessStatus{Code: "rejected"}
 	}
 	now := time.Now()
-	peer, access, transfer, observation := o.updates.DesktopClipboardStatus(now)
-	scope := o.updates.ClipboardScope(peer)
+	peer, access, transfer, observation, scope := o.updates.DesktopClipboardPolicy(now)
 	return localapi.ClipboardAccessStatus{
 		Code: "ok", Peer: peer, Access: access, Scope: scope, TextOnly: scope == "session",
 		PeerAccess:  o.updates.InspectWorkspace(peer, now).Capabilities.ClipboardAccess,

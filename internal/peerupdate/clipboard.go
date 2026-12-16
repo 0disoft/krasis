@@ -123,12 +123,6 @@ func (m *Manager) EnableSessionText(peer string) (bool, error) {
 	return true, nil
 }
 
-func (m *Manager) SessionTextOnly(peer string) bool {
-	m.clipboard.mu.Lock()
-	defer m.clipboard.mu.Unlock()
-	return peer != "" && peer == m.clipboard.peer && m.clipboard.scope == "session"
-}
-
 func (m *Manager) setClipboardPeerLocked(peer string) error {
 	return m.setScopedClipboardLocked(peer, "")
 }
@@ -144,15 +138,6 @@ func (m *Manager) EnableRestrictedClipboard(peer, scope string) (bool, error) {
 	}
 	err := m.setScopedClipboardLocked(peer, scope)
 	return err == nil, err
-}
-
-func (m *Manager) ClipboardScope(peer string) string {
-	m.clipboard.mu.Lock()
-	defer m.clipboard.mu.Unlock()
-	if peer == "" || peer != m.clipboard.peer {
-		return ""
-	}
-	return m.clipboard.scope
 }
 
 func (m *Manager) setScopedClipboardLocked(peer, scope string) error {

@@ -4,7 +4,7 @@
 
   import ShelfOrganizer from './ShelfOrganizer.svelte';
 
-  let { bridge, t, peer = '', alias = '', peers, offers, pollOffers, quickAction, canSwitchInput, canDisconnect } = $props();
+  let { bridge, t, textOnly = false, peer = '', alias = '', peers, offers, pollOffers, quickAction, canSwitchInput, canDisconnect } = $props();
   let destination = $state('');
   let pendingShare = $state(null);
   let editing = $state('');
@@ -23,8 +23,9 @@
   const recipient = $derived(direct ? alias : chosen?.alias);
   const canSend = $derived(!!recipient && (direct || chosen?.online));
 
+  function allowed(item) { return canSend && !(direct && textOnly && item.kind === 'png'); }
   $effect(() => {
-    if (pendingShare && (!canSend || pendingShare.peer !== destination ||
+    if (pendingShare && (!allowed(pendingShare) || pendingShare.peer !== destination ||
         pendingShare.alias !== recipient || pendingShare.direct !== direct)) pendingShare = null;
   });
 
@@ -48,14 +49,15 @@
   }
 
   function review(item) {
-    pendingShare = { id:item.id, peer:destination, alias:recipient, direct };
+    if (!allowed(item)) return;
+    pendingShare = { kind:item.kind, id:item.id, peer:destination, alias:recipient, direct };
     if (item.kind === 'png' && preview !== item.id) void showPreview(item.id);
   }
 
   function confirmShare() {
     const target = pendingShare;
     pendingShare = null;
-    if (!target || !canSend || target.peer !== destination || target.alias !== recipient || target.direct !== direct) return;
+    if (!target || !allowed(target) || target.peer !== destination || target.alias !== recipient || target.direct !== direct) return;
     return direct ? act(() => bridge.share(target.id, target.peer), 'shelf_queued')
                   : act(() => bridge.offer(target.id, target.peer), 'shelf_offered');
   }
@@ -325,7 +327,7 @@
             <button disabled={busy || labelsUnavailable} onclick={() => { pendingShare = null; editing = item.id; }}>{t('shelf_organize')}</button>
             <button type="button" class="shelf-star" aria-pressed={!!item.favorite} title={t('shelf_favorite')} aria-label={t('shelf_favorite') + ' · ' + name} disabled={busy || favoritesUnavailable} onclick={() => favorite(item)}>{item.favorite ? '★' : '☆'}</button>
             <button type="button" data-shelf-copy={item.id} aria-disabled={busy} aria-label={t('shelf_copy') + ' · ' + name} onkeydown={resultKeys} onclick={() => copyResult(item.id)}>{t('shelf_copy')}</button>
-            {#if canSend}
+            {#if allowed(item)}
               <button type="button" disabled={busy} aria-label={t('shelf_share') + ' · ' + name}
                 onclick={() => review(item)}>{t('shelf_share')}</button>
             {/if}
