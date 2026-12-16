@@ -16,6 +16,7 @@ import (
 // stay off input, reader and heartbeat paths. Counters are diagnostic hints, not
 // lease authority; snapshots across atomics are deliberately approximate.
 type runtimeDiagnostics struct {
+	queueTimes, injectionTimes, inputDispatchTimes          latencyHistogram
 	heartbeatSend, heartbeatReceive                         heartbeatProgressLeg
 	captureTrace                                            func()
 	sampleTrace                                             func()
@@ -109,6 +110,9 @@ func (d *runtimeDiagnostics) ObserveDispatchCompleted(t time.Time) {
 	start := d.dispatchStart.Swap(0)
 	if start > 0 {
 		observeMaximum(&d.dispatchMax, max(0, d.stamp(t)-start))
+		if transport.MessageKind(d.kind.Load()) == transport.MessageInput {
+			d.inputDispatchTimes.record(max(0, d.stamp(t)-start))
+		}
 		d.observeSlowDispatch(start, d.stamp(t))
 	}
 	d.dispatches.Add(1)
@@ -143,6 +147,7 @@ func (d *runtimeDiagnostics) ObserveDestinationInjectionCompleted(t time.Time) {
 	start := d.injectionStart.Swap(0)
 	if start > 0 {
 		elapsed := max(0, d.stamp(t)-start)
+		d.injectionTimes.record(elapsed)
 		observeMaximum(&d.injectionMax, elapsed)
 		d.injections.Add(1)
 		if dispatch := d.dispatchStart.Load(); dispatch > 0 && start >= dispatch {
@@ -161,6 +166,7 @@ func (d *runtimeDiagnostics) ObserveSourceQueueEnqueued(depth uint64) {
 	}
 }
 func (d *runtimeDiagnostics) ObserveSourceQueueDequeued(residence time.Duration) {
+	d.queueTimes.record(residence.Microseconds())
 	d.queueDequeued.Add(1)
 	observeMaximum(&d.queueResidenceMax, max(0, residence.Microseconds()))
 }
@@ -209,6 +215,9 @@ func (d *runtimeDiagnostics) snapshot(now time.Time) productlog.RuntimeSummary {
 	s.HookTimingDroppedTotal = wininput.HookTimingDroppedTotal()
 	s.SourceObservationDroppedTotal = wininput.SourceObservationDroppedTotal()
 	s.RawInputs = d.rawInputs.Swap(0)
+	s.QueueTimes = d.queueTimes.drain()
+	s.InputDispatchTimes = d.inputDispatchTimes.drain()
+	s.InjectionTimes = d.injectionTimes.drain()
 	s.QueueHighWatermark = d.queueHigh.Swap(0)
 	s.QueueEnqueued = d.queueEnqueued.Swap(0)
 	s.QueueDequeued = d.queueDequeued.Swap(0)

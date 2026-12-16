@@ -210,3 +210,30 @@ func TestHookTimingDistinguishesIdleFromRawProgressDuringCallback(t *testing.T) 
 		t.Fatalf("completed callback=%+v", s)
 	}
 }
+
+func TestInputIntervalHistogramStages(t *testing.T) {
+	d := newRuntimeDiagnostics()
+	at := time.Now().Add(time.Millisecond)
+	for _, us := range []int{0, 250, 251, 1000, 1001, 8000, 15000, 30000, 100000, 100001} {
+		d.ObserveSourceQueueDequeued(time.Duration(us) * time.Microsecond)
+	}
+	d.ObserveDispatchStarted(transport.MessageInput, at)
+	d.ObserveDestinationInjectionStarted(at.Add(time.Millisecond))
+	d.ObserveDestinationInjectionCompleted(at.Add(3 * time.Millisecond))
+	d.ObserveDispatchCompleted(at.Add(7 * time.Millisecond))
+	s := d.snapshot(at.Add(time.Second))
+	if s.QueueTimes != [8]uint64{2, 2, 1, 1, 1, 1, 1, 1} || s.InjectionTimes[2] != 1 || s.InputDispatchTimes[3] != 1 {
+		t.Fatal(s)
+	}
+	if next := d.snapshot(at.Add(2 * time.Second)); next.QueueTimes != [8]uint64{} || next.InjectionTimes != [8]uint64{} || next.InputDispatchTimes != [8]uint64{} {
+		t.Fatal("reused old samples")
+	}
+}
+
+func BenchmarkInputLatencyBucket(b *testing.B) {
+	var h latencyHistogram
+	b.ReportAllocs()
+	for b.Loop() {
+		h.record(15000)
+	}
+}

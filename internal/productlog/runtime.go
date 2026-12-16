@@ -5,7 +5,11 @@ package productlog
 // runnable histograms use upper-bound buckets <=100us,1ms,10ms,100ms,1s,>1s.
 // An idle socket can have a large read age without being faulty.
 type RuntimeSummary struct {
-	SourceObservationDroppedTotal uint64 `json:"sourceObservationDroppedTotal,omitempty"`
+	// Stage histograms, in microseconds: <=250, 1000, 4000, 8000, 15000, 30000, 100000, >100000.
+	QueueTimes                    [8]uint64 `json:"queueTimes"`
+	InputDispatchTimes            [8]uint64 `json:"inputDispatchTimes"`
+	InjectionTimes                [8]uint64 `json:"injectionTimes"`
+	SourceObservationDroppedTotal uint64    `json:"sourceObservationDroppedTotal,omitempty"`
 
 	HookCalls                 uint64          `json:"hookCalls"`
 	HookTimingDroppedTotal    uint64          `json:"hookTimingDroppedTotal,omitempty"`
