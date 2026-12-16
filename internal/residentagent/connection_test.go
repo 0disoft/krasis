@@ -3,6 +3,7 @@ package residentagent
 import (
 	"bytes"
 	"context"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -178,5 +179,61 @@ func TestConnectionCLIThroughAuthenticatedResidentAPI(t *testing.T) {
 	rearmed, err := client.Connection(ctx, rearmRequest)
 	if err != nil || rearmed.Profile == nil || rearmed.Profile.Rearm() != 64 || rearmed.Profile.Edge != "LEFT" || rearmed.Profile.Address != "192.168.1.2:4567" {
 		t.Fatalf("rearm API: %+v %v", rearmed, err)
+	}
+}
+
+func TestConfirmNetworkPreservesSessionAndOnlyWakesSelectedListener(t *testing.T) {
+	now := time.Now().UTC()
+	paths, _, _, err := productidentity.BootstrapWindows(t.TempDir(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust, err := truststore.New(paths.Trust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := strings.Repeat("a", 64)
+	if _, err = trust.Import(transport.AuthenticatedPeerContext{CertificateSHA256: fp, Role: transport.AuthenticatedPeerConnector}, "peer", false, now); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := trust.SetConnection("peer", truststore.ConnectionSettings{Address: "192.168.5.9:45872", Edge: "RIGHT", RearmDistance: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wake := 0
+	o := Operations{trust: trust, root: context.Background(), sessionDone: make(chan struct{}), sessionState: "RECONNECTING", listenerStage: "address_listener_bind_failed", peerAlias: "peer", sessionFingerprint: fp, sessionOutcome: &sessionOutcome{retryNetwork: func() { wake++ }}}
+	r := localapi.ConnectionRequest{SchemaVersion: localapi.ConnectionSchemaVersion, Action: "CONFIRM_NETWORK", PeerAlias: "peer", Fingerprint: fp}
+	if !r.Valid() {
+		t.Fatal("invalid confirmation request")
+	}
+	nic := net.Interface{Index: 2, Flags: net.FlagUp, Name: "test", HardwareAddr: net.HardwareAddr{2, 3, 4, 5, 6, 7}}
+	apply := func() localapi.ConnectionResult {
+		return o.confirmAdapter(r, localapi.ConnectionResult{Status: "REJECTED"}, func() ([]net.Interface, error) { return []net.Interface{nic}, nil }, func(*net.Interface) ([]net.Addr, error) {
+			return []net.Addr{&net.IPNet{IP: net.ParseIP("192.168.5.27"), Mask: net.CIDRMask(24, 32)}}, nil
+		})
+	}
+	o.manualStop = true
+	if apply().Status != "REJECTED" {
+		t.Fatal("manual stop ignored")
+	}
+	o.manualStop = false
+	o.sessionState = "CONNECTED"
+	if apply().Status != "REJECTED" {
+		t.Fatal("changed a live connection")
+	}
+	o.sessionState = "RECONNECTING"
+	r.Fingerprint = strings.Repeat("b", 64)
+	if apply().Status != "REJECTED" || wake != 0 {
+		t.Fatal("stale target accepted")
+	}
+	r.Fingerprint = fp
+	if apply().Status != "COMPLETED" || wake != 1 {
+		t.Fatal("expected one wake", wake)
+	}
+	if _, err := trust.ListenerHint("peer", profile, nil); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := trust.Connection("peer"); err != nil || after != profile {
+		t.Fatal("address changed before successful bind", after, err)
 	}
 }

@@ -159,16 +159,7 @@ func (m *Monitor) observe(s Snapshot, at time.Time) {
 	}
 	wifiRestored := m.observeWiFi(s.wifi, at)
 	if wifiRestored || s.Link == LinkUsable && (m.lastLink == LinkDown || changed) {
-		// Keep the newest notification if a prior active-session change was
-		// never consumed. Queue capacity is always one.
-		select {
-		case <-m.restored:
-		default:
-		}
-		select {
-		case m.restored <- at:
-		default:
-		}
+		m.signalRetry(at)
 	}
 	if s.Link != LinkUnknown {
 		m.lastLink = s.Link
@@ -213,5 +204,21 @@ func (m *Monitor) Wait(ctx context.Context, delay time.Duration) error {
 				return nil
 			}
 		}
+	}
+}
+
+// RetryNow interrupts one pending backoff after an explicit local adapter
+// confirmation. It does not create a connection or assert link availability.
+func (m *Monitor) RetryNow() { m.signalRetry(time.Now()) }
+
+func (m *Monitor) signalRetry(at time.Time) {
+	// Coalesce repeated notifications. Wait ignores stale or canceled signals.
+	select {
+	case <-m.restored:
+	default:
+	}
+	select {
+	case m.restored <- at:
+	default:
 	}
 }

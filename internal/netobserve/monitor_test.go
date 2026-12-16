@@ -150,3 +150,19 @@ func TestInterfaceSamplingHasStablePrivateComparisonAndUnknownFailure(t *testing
 		t.Fatal("known offline interface not observed")
 	}
 }
+
+func TestConfirmedAdapterWakesOnlyOneWait(t *testing.T) {
+	m := &Monitor{ctx: context.Background(), restored: make(chan time.Time, 1)}
+	m.RetryNow()
+	m.RetryNow()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := m.Wait(ctx, time.Minute); err != nil || len(m.restored) != 0 {
+		t.Fatal(err)
+	}
+	m.RetryNow()
+	cancel()
+	if err := m.Wait(ctx, time.Minute); err != context.Canceled {
+		t.Fatal(err)
+	}
+}

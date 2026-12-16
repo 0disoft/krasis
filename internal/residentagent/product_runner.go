@@ -250,6 +250,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}, log.WiFi)
 		defer network.Close()
+		if session, ok := observer.(*sessionObserver); ok {
+			session.setNetworkRetry(network.RetryNow)
+			defer session.setNetworkRetry(nil)
+		}
 		dialMonitor := netobserve.StartDial(ctx, log.Dial)
 		defer dialMonitor.Close()
 		worker := installedProductInput(prepared.deadline, cancelCause)
@@ -605,7 +609,6 @@ func (pointerSourceOnly) AuthorizeLease(context.Context, transport.Authenticated
 }
 
 func productNetworkSource(ctx context.Context, alias string, prepared productConnection, sessionTLS *tls.Config, trust *truststore.Store, log *productlog.Logger, observer agent.SupervisorObserver, dialMonitor *netobserve.DialMonitor) (agent.ConnectionSource, error) {
-
 	if prepared.peer.Role == transport.AuthenticatedPeerConnector {
 		return newProductListen(ctx, prepared.profile, sessionTLS, func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) }, func(p truststore.ConnectionProfile, address string) error {
 			_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)

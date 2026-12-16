@@ -15,11 +15,12 @@ import (
 )
 
 type sessionOutcome struct {
-	failed      bool
-	inputSwitch *inputSwitchProgress
-	switchTimer *time.Timer
-	connected   bool
-	faultCodes  map[string]bool
+	retryNetwork func()
+	failed       bool
+	inputSwitch  *inputSwitchProgress
+	switchTimer  *time.Timer
+	connected    bool
+	faultCodes   map[string]bool
 }
 
 func displayChangeOnly(err error) bool {
@@ -286,4 +287,13 @@ func (operations *Operations) stateLocked() string {
 		return "DISCONNECTING"
 	}
 	return operations.sessionState
+}
+
+func (observer *sessionObserver) setNetworkRetry(wake func()) {
+	o := observer.operations
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.sessionDone == observer.done && o.sessionOutcome != nil {
+		o.sessionOutcome.retryNetwork = wake
+	}
 }

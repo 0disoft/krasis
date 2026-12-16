@@ -204,8 +204,12 @@ func (s *productListen) listenerForAttempt(ctx context.Context) (agent.Connectio
 	if p.Address != s.address {
 		index = interfaceForAddress(p.Address)
 	}
-	if index == 0 {
-		index = s.restoredAdapter(p)
+	// An interface index is only valid for one OS enumeration. After
+	// suspend or a failed bind, re-evaluate a saved or locally confirmed hint.
+	if index == 0 || s.invalidated || s.listener == nil {
+		if restored := s.restoredAdapter(p); restored != 0 {
+			index = restored
+		}
 	}
 	address, err := s.resolve(p.Address, index)
 	if err != nil {
