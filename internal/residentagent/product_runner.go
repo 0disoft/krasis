@@ -337,41 +337,11 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			sessionTLS = sessionTLS.Clone()
 			transport.LimitDualMonitorPreview(sessionTLS, prepared.peer.Role == transport.AuthenticatedPeerConnector)
 		}
-		var source agent.ConnectionSource
-		if prepared.peer.Role == transport.AuthenticatedPeerConnector {
-			source, err = newProductListen(ctx, prepared.profile, sessionTLS, func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) }, func(p truststore.ConnectionProfile, address string) error {
-				_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
-				return err
-			}, func(code string) {
-				log.Event(code)
-				if session, ok := observer.(*sessionObserver); ok {
-					session.observeListener(code)
-				}
-			}, func(p truststore.ConnectionProfile, save *[32]byte) ([32]byte, error) {
-				return trust.ListenerHint(alias, p, save)
-			}, prepared.anchor)
-		} else {
-			source = &boundedProductDial{
-				observeDial: dialMonitor.Observe,
-				load:        func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) },
-				fingerprint: prepared.peer.CertificateSHA256,
-				tlsConfig:   sessionTLS,
-				anchor:      prepared.anchor,
-				discover:    peerdiscovery.Discover,
-				save: func(p truststore.ConnectionProfile, address string) error {
-					_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
-					return err
-				},
-				observe: log.Event,
-			}
-		}
+		source, err := productNetworkSource(ctx, alias, prepared, sessionTLS, trust, log, observer, dialMonitor)
 		if err != nil {
 			return err
 		}
 		defer func() { err = errors.Join(err, source.Close()) }()
-		if listener, ok := source.(*agent.ListenSource); ok {
-			listener.SetAuthenticationFailureObserver(func(code string) { log.Event("preauth_" + code) })
-		}
 		source = &disconnectSource{ConnectionSource: source, intent: parent, log: log}
 		executable, err := os.Executable()
 		if err != nil {
@@ -632,4 +602,34 @@ type pointerSourceOnly struct{}
 
 func (pointerSourceOnly) AuthorizeLease(context.Context, transport.AuthenticatedPeerContext, string, string, time.Time) (string, bool, error) {
 	return "", false, nil
+}
+
+func productNetworkSource(ctx context.Context, alias string, prepared productConnection, sessionTLS *tls.Config, trust *truststore.Store, log *productlog.Logger, observer agent.SupervisorObserver, dialMonitor *netobserve.DialMonitor) (agent.ConnectionSource, error) {
+
+	if prepared.peer.Role == transport.AuthenticatedPeerConnector {
+		return newProductListen(ctx, prepared.profile, sessionTLS, func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) }, func(p truststore.ConnectionProfile, address string) error {
+			_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
+			return err
+		}, func(code string) {
+			log.Event(code)
+			if session, ok := observer.(*sessionObserver); ok {
+				session.observeListener(code)
+			}
+		}, func(p truststore.ConnectionProfile, save *[32]byte) ([32]byte, error) {
+			return trust.ListenerHint(alias, p, save)
+		}, prepared.anchor)
+	}
+	return &boundedProductDial{
+		observeDial: dialMonitor.Observe,
+		load:        func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) },
+		fingerprint: prepared.peer.CertificateSHA256,
+		tlsConfig:   sessionTLS,
+		anchor:      prepared.anchor,
+		discover:    peerdiscovery.Discover,
+		save: func(p truststore.ConnectionProfile, address string) error {
+			_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
+			return err
+		},
+		observe: log.Event,
+	}, nil
 }
