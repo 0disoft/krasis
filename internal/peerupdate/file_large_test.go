@@ -337,3 +337,21 @@ func TestNegotiatedFileFeaturesRequireEarlierLayers(t *testing.T) {
 		}
 	}
 }
+
+func TestReadmeTransferLimitsFollowCapabilities(t *testing.T) {
+	b, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		fmt.Sprintf("up to %d MiB", LegacyFileBytes>>20),
+		fmt.Sprintf("g%d large batches", LargeFileGeneration),
+		fmt.Sprintf("up to %d files of up to %d GiB", MaxQueuedFiles, MaxDeviceFileBytes>>30),
+		fmt.Sprintf("%d-minute window", int(fileResumeLifetime/time.Minute)),
+		fmt.Sprintf("%d-hour checkpoint window", int((FileOffer{Bytes: LegacyFileBytes + 1}).lifetime()/time.Hour)),
+	} {
+		if !strings.Contains(string(b), expected) {
+			t.Errorf("update transfer limits in README.md for %q", expected)
+		}
+	}
+}

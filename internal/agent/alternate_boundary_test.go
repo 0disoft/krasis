@@ -130,3 +130,42 @@ func TestAlternateBoundaryRequiresLocalLeaseAndNativeAdmission(t *testing.T) {
 		})
 	}
 }
+
+func TestFourDeviceObserversRouteOnePhysicalEdgeAtATime(t *testing.T) {
+	main := control.BoundaryConfig{Edge: "RIGHT", ScreenWidth: 1600, ScreenHeight: 900, RearmDistance: 32, AvoidCorners: true}
+	primary, _ := control.NewBoundaryDetector(main)
+	emitter, _ := control.NewBoundaryIntentEmitter(primary)
+	target := main
+	target.Edge = "LEFT"
+	left, err := newAlternateBoundaryObserver(emitter, main, AlternateBoundary{Config: target, Route: func(control.BoundaryIntent, func(func()) bool, func() bool) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.Edge = "TOP"
+	top, err := newAlternateBoundaryObserver(left, main, AlternateBoundary{Config: target, Route: func(control.BoundaryIntent, func(func()) bool, func() bool) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		x, y, dx, dy int32
+		edge         control.ScreenEdge
+	}{{0, 450, -1, 0, "LEFT"}, {800, 0, 0, -1, "TOP"}, {1599, 450, 1, 0, "RIGHT"}} {
+		if err := top.ObserveHeight(control.InputAction{Kind: control.InputPointerMove, DeltaX: tc.dx, DeltaY: tc.dy}, tc.x, control.NormalizeEdgeHeight(tc.y, 0, 900)); err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, watch := range []*control.BoundaryIntentEmitter{emitter, left.watch, top.watch} {
+			select {
+			case intent := <-watch.Intents():
+				count++
+				if intent.Edge != tc.edge {
+					t.Fatal(intent)
+				}
+			default:
+			}
+		}
+		if count != 1 {
+			t.Fatal("expected one route", tc.edge, count)
+		}
+	}
+}

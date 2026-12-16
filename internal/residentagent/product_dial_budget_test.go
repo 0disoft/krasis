@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -315,5 +316,53 @@ func TestProductDialFailureNeverPublishesCandidate(t *testing.T) {
 				t.Fatal("cleanup lost native cause", err)
 			}
 		})
+	}
+}
+
+func TestHundredSameAdapterAddressMigrations(t *testing.T) {
+	f := newProductDialFixture()
+	p := truststore.ConnectionProfile{Fingerprint: f.source.fingerprint, ConnectionSettings: truststore.ConnectionSettings{Address: "192.168.5.10:4242", Edge: "RIGHT"}}
+	nic := net.Interface{Name: "test-adapter", HardwareAddr: net.HardwareAddr{2, 1, 2, 3, 4, 5}, Index: 1, Flags: net.FlagUp}
+	network := func(ip string) *net.IPNet { return &net.IPNet{IP: net.ParseIP(ip), Mask: net.CIDRMask(24, 32)} }
+	f.source.load = func() (truststore.ConnectionProfile, error) { return p, nil }
+	f.source.save = func(prev truststore.ConnectionProfile, addr string) error {
+		if prev.Address != p.Address || prev.Fingerprint != p.Fingerprint {
+			return errors.New("stale profile")
+		}
+		p.Address = addr
+		return nil
+	}
+	for i := 0; i < 100; i++ {
+		previous, _, _ := net.SplitHostPort(p.Address)
+		digest, ok := adapterDigest(p, nic, network(previous))
+		if !ok {
+			t.Fatal("missing hint", i)
+		}
+		nic.Index++
+		host := fmt.Sprintf("192.168.5.%d", i+11)
+		current := []net.Addr{network(host)}
+		if matchAdapter(p, digest, []net.Interface{nic}, func(*net.Interface) ([]net.Addr, error) { return current, nil }) != nic.Index {
+			t.Fatal("lost adapter", i)
+		}
+		target, err := chooseInterfaceAddress(p.Address, current)
+		if err != nil || target != host+":4242" {
+			t.Fatal(i, target, err)
+		}
+		f.source.discover = func(context.Context) ([]string, error) { return []string{p.Address, host + ":1111", target}, nil }
+		f.options.dial = func(_ context.Context, addr string, _ time.Duration) (agent.Connection, error) {
+			if addr == p.Address {
+				return nil, errors.New("expired address")
+			}
+			if addr != target {
+				t.Fatal("unexpected candidate", addr)
+			}
+			return f.connection, nil
+		}
+		f.now = f.now.Add(16 * time.Second)
+		conn, err := f.source.next(t.Context(), f.options)
+		if err != nil || conn != f.connection || p.Address != target || p.Edge != "RIGHT" {
+			t.Fatal(i, p.Address, err)
+		}
+		_ = conn.Close()
 	}
 }
