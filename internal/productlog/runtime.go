@@ -5,6 +5,11 @@ package productlog
 // runnable histograms use upper-bound buckets <=100us,1ms,10ms,100ms,1s,>1s.
 // An idle socket can have a large read age without being faulty.
 type RuntimeSummary struct {
+	// Each pair holds p95 and p99 upper bounds in microseconds.
+	// 0 means no samples and -1 denotes a value over 100 ms.
+	QueuePercentileCaps     [2]int64 `json:"queuePercentileCaps"`
+	DispatchPercentileCaps  [2]int64 `json:"dispatchPercentileCaps"`
+	InjectionPercentileCaps [2]int64 `json:"injectionPercentileCaps"`
 	// Stage histograms, in microseconds: <=250, 1000, 4000, 8000, 15000, 30000, 100000, >100000.
 	QueueTimes                    [8]uint64 `json:"queueTimes"`
 	InputDispatchTimes            [8]uint64 `json:"inputDispatchTimes"`

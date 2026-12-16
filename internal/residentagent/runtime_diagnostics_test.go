@@ -237,3 +237,19 @@ func BenchmarkInputLatencyBucket(b *testing.B) {
 		h.record(15000)
 	}
 }
+
+func TestIntervalPercentileCaps(t *testing.T) {
+	for _, tc := range []struct {
+		counts [8]uint64
+		want   [2]int64
+	}{
+		{[8]uint64{}, [2]int64{}},
+		{[8]uint64{95, 4, 0, 0, 0, 0, 0, 1}, [2]int64{250, 1000}},
+		{[8]uint64{94, 4, 0, 0, 0, 0, 0, 2}, [2]int64{1000, -1}},
+		{[8]uint64{0, 0, 0, 0, 0, 0, 0, 1}, [2]int64{-1, -1}},
+	} {
+		if got := percentileCaps(tc.counts); got != tc.want {
+			t.Fatal(tc, got)
+		}
+	}
+}
