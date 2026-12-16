@@ -88,7 +88,7 @@ func TestWorkspaceV1Fences(t *testing.T) {
 				t.Fatal()
 			}
 		case 2:
-			if x.Renew(p, now.Add(leaseTTL)) == nil {
+			if x.Renew(p, now.Add(LeaseTTL)) == nil {
 				t.Fatal()
 			}
 		case 3:

@@ -125,7 +125,7 @@ func (c *Coordinator) Commit(b Binding, now time.Time, ready, released bool) err
 		c.stop(true)
 		return err
 	}
-	c.deadline = now.Add(leaseTTL)
+	c.deadline = now.Add(LeaseTTL)
 	c.term, c.active, c.stream = b.Term, b, stream
 	return nil
 }
@@ -146,7 +146,7 @@ func (c *Coordinator) Release(confirmed bool) {
 func (c *Coordinator) Accept(b Binding, seq uint64, now time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.fault || b != c.active || !b.Valid() {
+	if c.fault || b != c.active || c.active.Term == 0 {
 		return ErrDenied
 	}
 	if now.IsZero() || !now.Before(c.deadline) {
@@ -190,7 +190,7 @@ func (c *Coordinator) RecoverLeader(term uint64, leader string, acks map[string]
 	return nil
 }
 
-const leaseTTL = 2 * time.Second
+const LeaseTTL = 2 * time.Second
 
 func (c *Coordinator) Renew(b Binding, now time.Time) error {
 	c.mu.Lock()
@@ -202,7 +202,7 @@ func (c *Coordinator) Renew(b Binding, now time.Time) error {
 		c.stop(true)
 		return ErrDenied
 	}
-	c.deadline = now.Add(leaseTTL)
+	c.deadline = now.Add(LeaseTTL)
 	return nil
 }
 

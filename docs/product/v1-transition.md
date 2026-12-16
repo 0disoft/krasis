@@ -30,7 +30,7 @@ physical display confirmation are required before any peer can use a route.
 | 1.1 | Atomic proposal and bounded operation history | Versioned active snapshots, verified restore after crash |
 | 1.2 | Local replacement retires old keys and removes grants | Signed continuity and explicit reinstall review UI |
 | 1.3 | Confirmed display spans, inclusive conflict detection and mapping | OS display discovery, editor and hot-plug trials |
-| 1.4 | Single coordinator with direct physical-source authorization | Authenticated remote release and OS ReleaseAll evidence |
+| 1.4 | Direct physical-source authorization, serialized receiver and timed ReleaseAll | Authenticated remote release and OS ReleaseAll evidence |
 | 1.5 | Expiring route reservations without input authority | Network preparation and measured handoff latency |
 | 1.6 | Full control binding, 38-byte input referencing one binding | Live stream negotiation, measurements and fault injection |
 | 1.7 | Checkpoint admission checks both endpoints, content, grants and expiry | Persist verified offsets, file scope and transfer integration |
@@ -38,6 +38,7 @@ physical display confirmation are required before any peer can use a route.
 | 1.9 | Unanimous release model and stale-term rejection | Persistent terms, authenticated votes, partition and suspend trials |
 
 The coordinator consumes trusted local decisions. Its booleans and acknowledgement
-maps are never wire authority. A supervisor must enforce expiry even while idle,
+maps are never wire authority. The receiver expires idle leases and retries outstanding key releases on Stop.
+A supervisor must persist the term floor,
 clear pressed state on every loss and fence injection against concurrent revocation.
 Keep live g-series control and update channels unchanged until these gates pass.

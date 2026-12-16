@@ -6,9 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"github.com/0disoft/krasis/internal/control"
 	"net/netip"
-	"strings"
+
+	"github.com/0disoft/krasis/internal/control"
 )
 
 const Schema = "krasis.workspace/v1"
@@ -23,11 +23,16 @@ func SeedID(kind, source string) string {
 	return hex.EncodeToString(digest[:16])
 }
 func ValidHex(s string, n int) bool {
-	if len(s) != n || s != strings.ToLower(s) {
+	if n <= 0 || n%2 != 0 || len(s) != n {
 		return false
 	}
-	_, err := hex.DecodeString(s)
-	return err == nil
+	for i := 0; i < n; i++ {
+		ch := s[i]
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 type Device struct {
