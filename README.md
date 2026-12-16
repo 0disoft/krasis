@@ -46,6 +46,23 @@ Choose a paired PC directly from the connection or file destination list. Open *
 
 On Windows and Linux, open **More → Settings → Language** to select English, Korean, Simplified Chinese, Hindi, Spanish, or French. The desktop app remembers the choice on this computer and updates the tray menu without a restart. Before you choose a language, Krasis uses the first supported language in the webview’s preferences and falls back to English.
 
+## Changes under review after g634
+
+These controls require the corresponding desktop and agent from the preview branch.
+
+- If discovery fails, the workspace distinguishes an unavailable search from no matching
+  PC. See [address recovery](docs/desktop/address-recovery.md) before editing a connection.
+- To restrict automatic clipboard sharing, turn it off and choose a scope when enabling it.
+  Text until agent restart leaves no saved grant. Saved choices include text only, text
+  with images, and all supported formats. Only one peer can be selected at a time.
+  Ctrl+Shift+Y opens the shelf while the workspace has focus outside an editor or dialog.
+- File transfer estimates use newly verified bytes. A disconnected resumable job can
+  show the remaining local resume window. It can expire while the other PC is offline.
+- On a single-display Windows host with three paired PCs, disconnect input and open
+  **Device list** to configure experimental switching. Choose a distinct edge for each
+  PC. Return to the host before crossing to another PC. Turn off the preview before
+  editing the layout or rolling back. Multi-monitor switching stays separately gated.
+
 ## Development
 
 The Go resident agent owns input, networking, pairing, and recovery. The Wails/Svelte desktop app and the CLI use the same authenticated local API. See [Architecture](ARCHITECTURE.md), [Development](DEVELOPMENT.md), and the [documentation index](docs/README.md).
