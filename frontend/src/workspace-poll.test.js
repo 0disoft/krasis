@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
+import { createWorkspacePoll, createPollLanes, pollStatus, workspacePeerSelection } from './workspace-poll.js';
 import { createOperationGate } from './operation-gate.js';
 import { createBridge } from './bridge.js';
 
@@ -87,4 +87,24 @@ test('independent status lanes start together and settle despite one failed lane
   const results = await cycle;
   assert.equal(calls.at(-1), 'layout');
   assert.deepEqual(results.map(v=>v.status), ['fulfilled','rejected','fulfilled','fulfilled','fulfilled']);
+});
+
+test('slow lanes are isolated and a shorter active interval takes effect immediately', async () => {
+  let now = 0;
+  const poll = createPollLanes(() => now);
+  const blocked = deferred();
+  const waiting = poll('files', 1500, () => blocked.promise);
+  const calls = [];
+  const read = () => calls.push(now);
+  await poll('state', 1500, read);
+  now = 250;
+  assert.equal(poll('state', 1500, read), undefined);
+  await poll('state', 250, read);
+  assert.equal(poll('files', 0, read, true), undefined);
+  now = 260;
+  await poll('state', 1500, read, true);
+  blocked.reject(Error('unavailable'));
+  await waiting;
+  await poll('files', 0, read);
+  assert.deepEqual(calls, [0, 250, 260, 260]);
 });

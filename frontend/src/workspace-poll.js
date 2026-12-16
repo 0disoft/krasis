@@ -31,3 +31,18 @@ export function createWorkspacePoll({ read, ready, apply, failed }) {
 export function pollStatus(tasks) {
   return Promise.allSettled(tasks.map(async task => task()));
 }
+
+// Each feature has one outstanding read at most. A slow or failed auxiliary
+// bridge must not delay the next connection snapshot or create a retry storm.
+export function createPollLanes(now = () => performance.now()) {
+  const lanes = new Map();
+  return (key, interval, task, force = false) => {
+    const lane = lanes.get(key) ?? { pending: false, last: -Infinity };
+    const start = now();
+    if (lane.pending || (!force && start - lane.last < interval)) return;
+    lanes.set(key, lane);
+    lane.pending = true;
+    lane.last = start;
+    return pollStatus([task]).finally(() => { lane.pending = false; });
+  };
+}

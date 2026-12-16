@@ -38,7 +38,7 @@
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
   import { createPairingController } from './pairing-controller.js';
-  import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
+  import { createWorkspacePoll, createPollLanes, workspacePeerSelection } from './workspace-poll.js';
   import { inputSwitchInProgress, inputSwitchNotice, readInputSwitchStatus } from './input-switch-status.js';
   import { createTrayLocaleSync } from './tray-locale.js';
   import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceDisplaySnapshot, workspaceInputDisplay, workspacePlacementNotice } from './workspace-input.js';
@@ -586,34 +586,46 @@
   }
   onMount(() => {
     let timer;
-    async function poll() {
+    const lane = createPollLanes();
+    function poll(force = false) {
+      if (disposed) return;
+      clearTimeout(timer);
+      const changing = switchingInput || ['CONNECTING','RECONNECTING','DISCONNECTING'].includes(snapshot.state);
+      const idle = !windowFocused && !changing;
+      const cadence = changing ? 250 : idle ? 4000 : 1500;
+      lane('connection', cadence, () => run('refresh', true), force);
+      lane('layout', idle ? 8000 : 3000, () => layoutController && selected && layoutController.status(selected), force);
+      lane('clipboard', idle ? 5000 : 1500, async () => {
+        if (clipBusy || !clipboardBridge) return;
+        await clipboardOperation(async () => {
+          if (disposed) return;
+          const value = await clipboardBridge.status();
+          if (!disposed) clipboard = value;
+        }, true);
+      }, force);
+      if (pairingDlg?.open || pairing.job || force) lane('pairing', 1500, () => {
+        if (!pairBusy && pairingController) return runPair('status', true);
+      }, force);
+      if (diagnosticsDlg?.open || ['PENDING','SAVING'].includes(diagnostics.collection?.state) || force) {
+        lane('diagnostics', 1500, () => runDiagnostics('status', true), force);
+      }
+      lane('replacement', 1500, pollUIReplacement);
+      lane('files', 1000, pollDeviceFiles);
+      lane('offers', idle ? 5000 : 1500, pollOffers);
+      if (switchingInput) lane('switch', 250, refreshSwitchRequest);
+      timer = setTimeout(poll, changing ? 250 : 500);
+    }
+    const wake = () => poll(true);
+    async function startPolling() {
       if (new URLSearchParams(location.search).get('smoke') === '1') {
         await run('refresh', true);
         const { Call } = await import(/* @vite-ignore */ '/wails/runtime.js');
         await Call.ByName('github.com/0disoft/krasis/internal/workspacehost.WorkspaceSmoke.Report', snapshot.schema ?? '', snapshot.state, snapshot.code);
         return;
       }
-      await pollStatus([
-        async () => {
-          await run('refresh', true);
-          if (!disposed && layoutController && selected) await layoutController.status(selected);
-        },
-        async () => {
-          if (clipBusy || disposed || !clipboardBridge) return;
-          await clipboardOperation(async () => {
-            if (disposed) return;
-            const value=await clipboardBridge.status();
-            if(!disposed) clipboard=value;
-          }, true);
-        },
-        async () => { if (!pairBusy && !disposed && pairingController) await runPair('status', true); },
-        async () => { if (!disposed && !diagBusy && diagnosticsBridge) await runDiagnostics('status', true); },
-        async () => { if (!disposed) await pollUIReplacement(); },
-        async () => { await pollDeviceFiles(); },
-        () => { void pollOffers(); },
-        refreshSwitchRequest,
-      ]);
-      if (!disposed) timer = setTimeout(poll, 1500);
+      window.addEventListener('focus', wake);
+      window.addEventListener('online', wake);
+      poll(true);
     }
     void (async () => {
       try {
@@ -767,10 +779,10 @@
         void Call.ByName(name+'InputShortcuts').then(v => {
           if (!disposed && v?.code) shortcuts=v;
         }).catch(() => { if (!disposed) shortcuts={keys:{},code:'unavailable'}; });
-        await poll();
+        await startPolling();
       } catch { if (!disposed) error = 'unavailable'; }
     })();
-    return () => { disposed = true; clearTimeout(noticeTimer); clearTimeout(timer); windowEvents.forEach(off => off()); };
+    return () => { disposed = true; window.removeEventListener('focus', wake); window.removeEventListener('online', wake); clearTimeout(noticeTimer); clearTimeout(timer); windowEvents.forEach(off => off()); };
   });
   $effect(() => {
     document.documentElement.lang = locale;
