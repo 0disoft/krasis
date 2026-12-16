@@ -179,6 +179,8 @@
                 <button disabled={!!busy || queue.unavailable} onclick={() => run('queueNext', queue.peer, item.id)}>{t('queue_first')}</button>
               {/if}
               <button disabled={!!busy || queue.unavailable} onclick={() => run('queueRemove', queue.peer, item.id)}>{t('device_file_queue_remove')}</button>
+            {:else if !item.folder && ['FAILED','EXPIRED'].includes(item.state) && !queueActive && queue.peer === target && !queue.unavailable}
+              <button disabled={!!busy || reviewing || !!preview || outgoingActive} onclick={() => run('queueRetry', queue.peer, item.id)}>{t('file_reselect')}</button>
             {:else if current && (current.state === 'WAITING' || current.verified !== undefined)}
               <button disabled={!!busy} onclick={() => run('cancel', current.peer, current.id)}>{t('cancel')}</button>
             {/if}

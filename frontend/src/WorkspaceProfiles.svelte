@@ -1,13 +1,12 @@
 <script>
-  import { visibleWorkspaceIds, workspaceModes, workspaceName, recommendWorkspace, deviceName } from './workspace-profiles.js';
+  import { visibleWorkspaceIds, workspaceModes, workspaceName, deviceName } from './workspace-profiles.js';
   import ProfileBackup from "./ProfileBackup.svelte";
-  let { profiles, digest, preview, peers, change, busy, status, t } = $props();
+  let { suggestion, dismiss, profiles, digest, preview, peers, change, busy, status, t } = $props();
   let draft = $state(null);
   let removing = $state(false);
   const active = $derived(profiles?.active);
   const space = $derived(profiles?.spaces?.[active]);
   const custom = $derived(Object.keys(profiles?.spaces ?? {}).filter(id => !workspaceModes.some(([key]) => id === key)));
-  const suggestion = $derived(recommendWorkspace(profiles, peers));
   const name = id => workspaceName(profiles,id,t);
   const available = $derived(peers.filter(p => draft && draft.members[p.fingerprint] !== undefined));
 
@@ -63,7 +62,7 @@
         {/if}
       </div>
       {#if digest && preview}
-        {#key digest}<ProfileBackup {digest} {preview} {change} {busy} {t} {peers} />{/key}
+        {#key digest}<ProfileBackup {profiles} {digest} {preview} {change} {busy} {t} {peers} />{/key}
       {/if}
       {#if removing}
         <p>{t('ws_confirm')}</p>
@@ -71,6 +70,7 @@
         <button disabled={busy} onclick={() => removing=false}>{t('cancel')}</button>
       {:else if suggestion}
         <button class="suggest" disabled={busy} onclick={() => change('select',suggestion)}>{t('ws_suggest')} · {name(suggestion)} →</button>
+        <button onclick={dismiss}>{t("cancel")}</button>
       {/if}
       {#if space}
         {#each ['inputPeer','filePeer'] as key}

@@ -1,4 +1,5 @@
 <script>
+  import * as services from './workspace-services.js';
   import { shortcutTarget } from './switch-layout.js';
   import { onMount, tick } from 'svelte';
   import { inputMaintenanceNotice, inputSetupNotice } from './input-maintenance-notice.js';
@@ -66,7 +67,18 @@
   let bridge = $state.raw();
   let clipboardBridge;
   let previousScope = $state('');
-  let readScope;
+  let readScope, readLimit, saveLimit;
+  let ceiling = $state(''), savingLimit = $state(false), limitFailed = $state(false);
+  async function updateLimit(value) {
+    if (savingLimit) return;
+    const request = scopeRequest;
+    savingLimit = true;
+    try {
+      if (!await saveLimit(consentPeer,value)) throw new Error();
+      if (request === scopeRequest) { ceiling = value; limitFailed = false; }
+    } catch { if (request === scopeRequest) limitFailed = true; }
+    finally { savingLimit = false; }
+  }
   let scopeRequest = 0;
   let pairingController;
   let layoutBridge;
@@ -537,6 +549,11 @@
     consentPeer=selectedPeer.fingerprint;
     previousScope = '';
     const request = ++scopeRequest;
+    ceiling = '';
+    limitFailed = false;
+    readLimit?.(consentPeer).then(value => {
+      if (!disposed && request === scopeRequest) ceiling = value;
+    }).catch(() => { if (request === scopeRequest) limitFailed = true; });
     readScope?.(consentPeer).then(scope => {
       if (!disposed && request === scopeRequest && ['text','images','all'].includes(scope)) previousScope = scope;
     }).catch(() => {});
@@ -669,6 +686,11 @@
         if (disposed) return;
         const name = 'github.com/0disoft/krasis/internal/workspacehost.WorkspaceService.';
         recoveryNames = {
+          offer: fp => Call.ByName(name+'OfferRecoveryName',fp),
+          suggest: fp => Call.ByName(name+'SuggestedName',fp),
+          features: fp => Call.ByName(name+'PeerFeatures',fp),
+          gesture: fp => Call.ByName(name+'EdgeGesture',fp),
+          setGesture: (fp,value) => Call.ByName(name+'SaveEdgeGesture',fp,value),
           load: fp => Call.ByName(name+'RecoveryName',fp),
           save: (fp,host) => Call.ByName(name+'SaveRecoveryName',fp,host),
         };
@@ -698,41 +720,14 @@
           save: (first, second, third) => third ? Call.ByName(name+'SetFourDeviceLayout',first,second,third) : Call.ByName(name+'SetThreeDeviceLayout', first, second),
         };
         void loadDeviceGroups();
-        profileBridge = {
-          list: () => Call.ByName(name+'WorkspaceProfiles'),
-          preview: () => Call.ByName(name+'WorkspaceBackup'),
-          backup: expected => Call.ByName(name+'BackupWorkspace',expected),
-          restore: (expected,reviewed) => Call.ByName(name+'RestoreWorkspace',expected,reviewed),
-          select: mode => Call.ByName(name+'SelectWorkspaceProfile', mode),
-          save: (mode, space) => Call.ByName(name+'SaveWorkspace',mode,space),
-          remove: mode => Call.ByName(name+'DeleteWorkspace',mode),
-        };
+        profileBridge = services.profileBridge(Call, name);
         void changeProfile('list');
-        fileBridge = {
-          status: history => Call.ByName(name + (history ? 'DeviceFilesHistory' : 'DeviceFilesStatus')),
-          limits: peer => Call.ByName(name+'DeviceFileLimits',peer),
-          preview: (peer,retry) => Call.ByName(name+'DeviceFolderPreview',peer,retry,locale),
-          folderSend: (peer,id) => Call.ByName(name+'DeviceFolderSend',peer,id),
-          batchCopy: (peer,id) => Call.ByName(name+'DeviceFileBatchCopy',peer,id),
-          send: peer => Call.ByName(name+'DeviceFileSend', peer, locale),
-          accept: (peer, id) => Call.ByName(name+'DeviceFileAccept', peer, id, locale),
-          decline: (peer, id) => Call.ByName(name+'DeviceFileDecline', peer, id),
-          batchFolder: (peer, id) => Call.ByName(name+'DeviceFileBatchFolder', peer, id, locale),
-          batchAccept: (peer, id) => Call.ByName(name+'DeviceFileBatchAccept', peer, id),
-          batchDecline: (peer, id) => Call.ByName(name+'DeviceFileBatchDecline', peer, id),
-          cancel: (peer, id) => Call.ByName(name+'DeviceFileCancel', peer, id),
-          openFolder: (peer, id) => Call.ByName(name+'DeviceFileOpenFolder', peer, id),
-          queuePause: (_peer, id) => Call.ByName(name+'DeviceFileQueuePause', id),
-          queueResume: (_peer, id) => Call.ByName(name+'DeviceFileQueueResume', id),
-          queueNext: (_peer, id) => Call.ByName(name+'DeviceFileQueueNext', id),
-          queueRemove: (_peer, id) => Call.ByName(name+'DeviceFileQueueRemove', id),
-        };
-        monitorBridge = {
-          map: edge => Call.ByName(name+'MonitorMap', edge),
-          load: edge => Call.ByName(name+'MonitorSlot', edge),
-          save: (edge, slot, tiles) => Call.ByName(name+'SetReviewedMonitorSlot', edge, slot, tiles),
-        };
+        fileBridge = services.fileBridge(Call, name, () => locale);
+        monitorBridge = services.monitorBridge(Call, name);
+        const shortcutStatus = Call.ByName(name+'ShelfShortcut').catch(() => 'unavailable');
         shelfBridge = {
+          shortcutStatus,
+          shortcut: enabled => Call.ByName(name+'SetShelfShortcut',enabled),
           labels: (id, labels) => Call.ByName(name+'ClipboardShelfLabels', id, labels),
           thumbnail: id => Call.ByName(name+'ClipboardShelfThumbnail', id),
           offer: (id, peer) => Call.ByName(name+'ClipboardShelfOffer', id, peer),
@@ -742,6 +737,8 @@
           openFolder: (peer, id) => fileBridge.openFolder(peer, id),
           list: query => Call.ByName(name+'ClipboardShelfList', query),
           save: draft => Call.ByName(name+'ClipboardShelfSave', draft),
+          removeSelected: ids => Call.ByName(name+'ClipboardShelfDeleteSelected',ids),
+          check: draft => Call.ByName(name+'ClipboardShelfCheck',draft),
           remove: id => Call.ByName(name+'ClipboardShelfDelete', id),
           copy: id => Call.ByName(name+'ClipboardShelfCopy', id),
           share: (id, peer) => Call.ByName(name+'ClipboardShelfShare', id, peer),
@@ -769,6 +766,8 @@
           Restart: () => Call.ByName(name + 'Restart'),
           InputRefresh: () => Call.ByName(name + 'InputRefresh'),
         });
+        readLimit = fp => Call.ByName(name+'ClipboardLimit',fp);
+        saveLimit = (fp,value) => Call.ByName(name+'SaveClipboardLimit',fp,value);
         readScope = fp => Call.ByName(name+'ClipboardChoice',fp);
         clipboardBridge=createClipboardBridge({
           ClipboardStatus:()=>Call.ByName(name+'ClipboardStatus'),
@@ -978,10 +977,23 @@
     {#if previousScope}
       <p>{t('last_scope')} · {t(previousScope === 'text' ? 'clipboard_saved_text' : previousScope === 'images' ? 'clipboard_saved_images' : 'clipboard_all_formats')}</p>
     {/if}
+    <label>{t('clipboard_ceiling')}
+      <select value={ceiling} disabled={savingLimit} onchange={e => {
+        const next = e.currentTarget.value;
+        e.currentTarget.value = ceiling;
+        void updateLimit(next);
+      }}>
+        {#if !ceiling}<option disabled value="">—</option>{/if}
+        <option value="text">{t('clipboard_saved_text')}</option>
+        <option value="images">{t('clipboard_saved_images')}</option>
+        <option value="all">{t('clipboard_all_formats')}</option>
+      </select>
+    </label>
+    {#if limitFailed}<p role="alert">{t('unavailable')}</p>{/if}
     <p>{linux ? t('clipboard_linux_consent') : t('clipboard_consent')}</p>
     <div style="display:grid;gap:8px">
       {#each [['session','clipboard_text_session'],['text','clipboard_saved_text'],['images','clipboard_saved_images'],[true,'clipboard_all_formats']] as choice}
-        <button onclick={()=>{consent.close();void setClipboard(consentPeer,choice[0]);}}>{t(choice[1])}</button>
+        <button disabled={savingLimit || !(ceiling === 'all' || ceiling === choice[0] || (['text','images'].includes(ceiling) && ['text','session'].includes(choice[0])))} onclick={()=>{consent.close();void setClipboard(consentPeer,choice[0]);}}>{t(choice[1])}</button>
       {/each}
     </div>
   </div>

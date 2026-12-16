@@ -9,7 +9,10 @@
 
   let { recoveryNames, displayPeers, shortcutModel, clipboard, inspect, peers, groups, groupsUnavailable, groupsLoading, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
   let organize = $state(false);
-  const suggestion = $derived(recommendWorkspace(profileModel.profiles, peers));
+  let dismissed = $state('');
+  const candidate = $derived(recommendWorkspace(profileModel.profiles, peers));
+  const suggestion = $derived(candidate && dismissed !== profileModel.digest + candidate ? candidate : '');
+  function dismiss() { dismissed = profileModel.digest + candidate; }
   const members = $derived(profileModel.profiles?.spaces?.[profileModel.profiles.active]?.members);
   const local = $derived(peers.filter(p => members && Object.hasOwn(members,p.fingerprint)));
   const grouped = $derived(groupDevices(peers.filter(p => !local.includes(p)), groups, locale));
@@ -42,12 +45,13 @@
     <button disabled={profileModel.busy || !!switching} onclick={() => profileModel.change('select',suggestion)}>
       {t('ws_suggest')} · {workspaceName(profileModel.profiles,suggestion,t)} →
     </button>
+    <button onclick={dismiss}>{t("cancel")}</button>
   {/if}
   {#if peers.length >= 2 && previewBridge}
     <SwitchBoard {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
       inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
   {/if}
-  {#if organize}<WorkspaceProfiles {...profileModel} {peers} {t} />{/if}
+  {#if organize}<WorkspaceProfiles {...profileModel} {suggestion} {dismiss} {peers} {t} />{/if}
   {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
   {#if organize || peers.length >= 2 || Object.keys(shortcutModel.keys ?? {}).length}
     <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
