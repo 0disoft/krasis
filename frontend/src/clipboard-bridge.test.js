@@ -136,3 +136,15 @@ test('only a matching sender projection describes the remote clipboard, without 
  assert.equal(projectClipboardTransfer({...transfer,state:'PEER_READY',direction:'RECEIVE'}),null);
  assert.equal(projectClipboardTransfer({...transfer,state:'PEER_READY',format:'files'}),null);
 });
+
+test('temporary text sharing requires explicit acknowledgement for the target', async () => {
+  const peer = 'a'.repeat(64);
+  let calls = 0;
+  const bridge = createClipboardBridge({ClipboardSessionText: async target => {
+    calls++;
+    return {peer:target,code:'ok',textOnly:true,text:'private'};
+  }});
+  assert.equal((await bridge.sessionText('invalid')).code, 'invalid_peer');
+  assert.deepEqual(await bridge.sessionText(peer), {peer,code:'ok',textOnly:true});
+  assert.equal(calls,1);
+});

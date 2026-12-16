@@ -22,7 +22,7 @@ func (s *WorkspaceService) ClipboardStatus() ClipboardSettings {
 	if err != nil {
 		return ClipboardSettings{Code: "unavailable"}
 	}
-	status, err := client.DesktopClipboardStatus(ctx)
+	status, err := client.ClipboardPolicyStatus(ctx)
 	if err == nil {
 		return status
 	}
@@ -53,19 +53,29 @@ func (s *WorkspaceService) ClipboardRetryPermission(peer string) ClipboardSettin
 	if err != nil {
 		return ClipboardSettings{Code: "rejected"}
 	}
+	if status.Code == "ok" {
+		return s.ClipboardStatus()
+	}
 	return status
 }
 
+func (s *WorkspaceService) ClipboardSessionText(peer string) ClipboardSettings {
+	return s.setClipboardConsent(peer, "ENABLE_TEXT_SESSION")
+}
+
 func (s *WorkspaceService) ClipboardSet(peer string, enable bool) ClipboardSettings {
+	action := "DISABLE"
+	if enable {
+		action = "ENABLE"
+	}
+	return s.setClipboardConsent(peer, action)
+}
+func (s *WorkspaceService) setClipboardConsent(peer, action string) ClipboardSettings {
 	if !s.live() {
 		return ClipboardSettings{Code: "unavailable"}
 	}
 	s.clipGate.Lock()
 	defer s.clipGate.Unlock()
-	action := "DISABLE"
-	if enable {
-		action = "ENABLE"
-	}
 	req := localapi.ClipboardRequest{Action: action, Peer: peer}
 	if !req.Valid() {
 		return ClipboardSettings{Code: "invalid_peer"}

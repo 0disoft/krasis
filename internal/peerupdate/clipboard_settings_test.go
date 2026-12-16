@@ -131,3 +131,29 @@ func TestOpenRecoversInterruptedClipboardSelection(t *testing.T) {
 		})
 	}
 }
+
+func TestTextSessionCannotReplacePeerOrPersistMedia(t *testing.T) {
+	m := testManager(t)
+	m.generation = 634
+	p := strings.Repeat("a", 64)
+	if ok, err := m.EnableSessionText(p); !ok || err != nil || !m.SessionTextOnly(p) {
+		t.Fatal(ok, err)
+	}
+	if ok, _ := m.EnableSessionText(strings.Repeat("b", 64)); ok {
+		t.Fatal("peer replaced")
+	}
+	if m.clipboard.imageAllowed || m.clipboard.filesAllowed {
+		t.Fatal("media consent granted")
+	}
+	if _, err := m.reserveClipboardLocal(p, "png"); err == nil {
+		t.Fatal("image allowed")
+	}
+	other, err := Open(filepath.Dir(m.path), 634)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if other.ClipboardPeer() != "" {
+		t.Fatal("session consent persisted")
+	}
+}

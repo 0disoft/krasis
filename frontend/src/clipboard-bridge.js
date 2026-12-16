@@ -82,6 +82,7 @@ export function createClipboardBridge(binding, now=()=>performance.now()) {
    const transfer=notice(value.code==='ok'?value.peer:'',projectClipboardTransfer(value.transfer),value.observation);
    const result={peer:value.peer,code:value.code,...(transfer?{transfer}:{})};
    if (value.code==='ok' && value.peer) {
+    if (value.textOnly === true) result.textOnly = true;
     if (clipboardAccessStates.has(value.access)) result.access=value.access;
     if (clipboardAccessStates.has(value.peerAccess)) result.peerAccess=value.peerAccess;
    }
@@ -94,6 +95,7 @@ export function createClipboardBridge(binding, now=()=>performance.now()) {
  return Object.freeze({
   status:()=>call('ClipboardStatus'),
   retry:peer=>/^[a-f0-9]{64}$/i.test(peer) ? call('ClipboardRetryPermission',peer) : Promise.resolve({peer:'',code:'invalid_peer'}),
+  sessionText:peer=>/^[a-f0-9]{64}$/i.test(peer) ? call('ClipboardSessionText',peer) : Promise.resolve({peer:'',code:'invalid_peer'}),
   set:(peer,enable)=>{
    if (!/^[a-f0-9]{64}$/i.test(peer) || typeof enable!=='boolean') return Promise.resolve({peer:'',code:'invalid_peer'});
    return call('ClipboardSet',peer,enable);

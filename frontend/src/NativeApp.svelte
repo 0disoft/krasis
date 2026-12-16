@@ -486,7 +486,7 @@
     if (!clipboardBridge || clipBusy || disposed) return;
     await clipboardOperation(async () => {
       if (disposed) return;
-      const value=await clipboardBridge.set(peer,enable);
+      const value=await (enable === 'text' ? clipboardBridge.sessionText(peer) : clipboardBridge.set(peer,enable));
       if(!disposed) {clipboard=value;clipNotice=value.code==='ok'?'':value.code==='rejected'?'clipboard_rejected':value.code; if(clipNotice) { await tick(); clipError?.focus(); }}
     });
   }
@@ -726,6 +726,7 @@
         });
         clipboardBridge=createClipboardBridge({
           ClipboardStatus:()=>Call.ByName(name+'ClipboardStatus'),
+          ClipboardSessionText:peer=>Call.ByName(name+'ClipboardSessionText',peer),
           ClipboardSet:(peer,enable)=>Call.ByName(name+'ClipboardSet',peer,enable),
           ClipboardRetryPermission:peer=>Call.ByName(name+'ClipboardRetryPermission',peer),
         });
@@ -920,7 +921,7 @@
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head"><h2 id="clipboard-consent-title">{t('clipboard')}</h2></div>
   <div class="dlg-body"><p>{linux ? (t('clipboard_linux_consent')) : t('clipboard_consent')}</p></div>
-  <div class="dlg-foot"><button onclick={()=>consent.close()}>{t('cancel')}</button><button onclick={()=>{consent.close();void setClipboard(consentPeer,true);}}>{t('clipboard_enable')}</button></div>
+  <div class="dlg-foot"><button onclick={()=>consent.close()}>{t('cancel')}</button><button onclick={()=>{consent.close();void setClipboard(consentPeer,'text');}}>{t('clipboard_text_session')}</button><button onclick={()=>{consent.close();void setClipboard(consentPeer,true);}}>{t('clipboard_enable')}</button></div>
 </dialog>
 <dialog bind:this={pairingDlg} aria-labelledby="pair-title" onclose={restoreDialogFocus}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />

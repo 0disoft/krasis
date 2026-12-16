@@ -64,7 +64,7 @@ func (r ClipboardRequest) Valid() bool {
 	if r.Report != "" {
 		return false
 	}
-	if r.Action == "ENABLE" || r.Action == "DISABLE" {
+	if r.Action == "ENABLE_TEXT_SESSION" || r.Action == "ENABLE" || r.Action == "DISABLE" {
 		return r.Text == nil && r.Format == "" && len(r.Data) == 0 && r.Ack == ""
 	}
 	if r.Action != "SYNC" || (r.Ack != "" && !validPairingID(r.Ack)) {

@@ -9,6 +9,7 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    clipboard_text_session: "이번 세션에 텍스트만 공유",
     confirm_network: "현재 네트워크에서 수신 다시 설정",
     network_selected: "다음 재시도 때 새 주소로 연결합니다.",
     network_selection_unavailable: "네트워크를 확인할 수 없습니다. 원래 Wi-Fi에 연결하고 다시 시도하세요.",
@@ -664,6 +665,7 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    clipboard_text_session: "Text only until agent restart",
     confirm_network: "Restore listening on this network",
     network_selected: "The next retry will use the new address.",
     network_selection_unavailable: "Cannot confirm this network. Rejoin the original Wi-Fi and retry.",

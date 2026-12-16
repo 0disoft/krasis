@@ -103,6 +103,30 @@ func (m *Manager) ClearClipboardPeer(expected string) (bool, error) {
 	return true, m.setClipboardPeerLocked("")
 }
 
+// EnableSessionText never upgrades persisted consent. A restart must leave
+// sharing off, including when an older agent reads the same settings.
+func (m *Manager) EnableSessionText(peer string) (bool, error) {
+	if !validID(peer, 64) {
+		return false, ErrDenied
+	}
+	m.clipboard.mu.Lock()
+	defer m.clipboard.mu.Unlock()
+	if m.clipboard.peer != "" {
+		return m.clipboard.peer == peer && !m.clipboard.imageAllowed, nil
+	}
+	if err := m.setClipboardPeerLocked(""); err != nil {
+		return false, err
+	}
+	m.clipboard.peer = peer
+	return true, nil
+}
+
+func (m *Manager) SessionTextOnly(peer string) bool {
+	m.clipboard.mu.Lock()
+	defer m.clipboard.mu.Unlock()
+	return peer != "" && peer == m.clipboard.peer && !m.clipboard.imageAllowed
+}
+
 func (m *Manager) setClipboardPeerLocked(peer string) error {
 	if err := m.persistClipboardSelection(peer, m.writeClipboardSetting); err != nil {
 		return err

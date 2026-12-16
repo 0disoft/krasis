@@ -1,4 +1,5 @@
 {
+  "clipboard_text_session": "仅共享文本，直到代理重启",
   "confirm_network": "在此网络恢复侦听",
   "network_selected": "下次重试将使用新地址。",
   "network_selection_unavailable": "无法确认网络，请重新连接原来的 Wi-Fi 后重试。",

@@ -18,6 +18,13 @@
 </script>
 
 <svelte:window onpointerdown={dismiss} onfocusin={dismiss} onkeydown={event => {
+  if (shelfReady && !event.defaultPrevented && !event.repeat && !event.isComposing &&
+      event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === 'KeyY' &&
+      !document.querySelector('dialog[open]') && !event.target?.closest?.('input, textarea, [contenteditable]')) {
+    event.preventDefault();
+    expanded = false;
+    openShelf();
+  }
   if (expanded && event.key === 'Escape') { event.preventDefault(); close(); }
 }} />
 <section class="workspace-actions" aria-label={t('workspace_actions')}>
@@ -28,7 +35,7 @@
     <Icon name="paper-plane-tilt" size={19} />{t('device_files')}
     {#if incomingFileCount}<span class="badge">{incomingFileCount}</span>{/if}
   </button>
-  <button aria-haspopup="dialog" disabled={!shelfReady} onclick={openShelf}>
+  <button aria-haspopup="dialog" title="Ctrl+Shift+Y" aria-keyshortcuts="Control+Shift+Y" disabled={!shelfReady} onclick={openShelf}>
     <Icon name="file-text" size={19} />{t('shelf_short')}{#if offerCount}<span class="badge">{offerCount}</span>{/if}
   </button>
   <button aria-haspopup="dialog" onclick={openUpdates}>

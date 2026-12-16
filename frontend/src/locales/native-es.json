@@ -1,4 +1,5 @@
 {
+  "clipboard_text_session": "Solo texto hasta reiniciar el agente",
   "confirm_network": "Restablecer la escucha en esta red",
   "network_selected": "El próximo intento usará la nueva dirección.",
   "network_selection_unavailable": "Red sin confirmar. Vuelve a la Wi-Fi original.",
