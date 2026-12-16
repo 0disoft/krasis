@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/0disoft/krasis/internal/peerupdate/filetransfer"
 )
 
 func (q fileQueue) next() int {
@@ -98,21 +100,17 @@ func (m *Manager) EditFileQueue(action, id string) string {
 	if q.blocked {
 		return "queue_unavailable"
 	}
-	switch action {
-	case "QUEUE_PAUSE", "QUEUE_RESUME":
-		if id != q.ID || q.next() < 0 {
-			return "stale_offer"
-		}
-		q.Paused = action == "QUEUE_PAUSE"
-	case "QUEUE_REMOVE":
-		index := slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.ID == id && item.State == fileQueued })
-		if index < 0 {
-			return "stale_offer"
-		}
+	plan, code := filetransfer.PlanEdit(action, id, q.ID, q.next() >= 0, func(id string) int {
+		return slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.ID == id && item.State == fileQueued })
+	})
+	if code != "ok" {
+		return code
+	}
+	if plan.Remove >= 0 {
 		q.Items = slices.Clone(q.Items)
-		q.Items[index].State, q.Items[index].Source = fileCanceled, nil
-	default:
-		return "invalid_request"
+		q.Items[plan.Remove].State, q.Items[plan.Remove].Source = fileCanceled, nil
+	} else {
+		q.Paused = plan.Pause
 	}
 	if !f.saveFileQueue(q) {
 		return "queue_unavailable"
