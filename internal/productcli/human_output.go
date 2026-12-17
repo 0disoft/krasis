@@ -19,7 +19,11 @@ func writeHuman(output io.Writer, value any) {
 			fmt.Fprintf(output, "단계: %s\n", item.Stage)
 		}
 	case appOpenResult:
-		fmt.Fprintf(output, "상대 앱 열기: %s\n", item.Code)
+		if item.SchemaVersion == peerConnectSchema {
+			fmt.Fprintf(output, "상대 기기 연결 요청 %s\n", item.Code)
+		} else {
+			fmt.Fprintf(output, "상대 앱 열기: %s\n", item.Code)
+		}
 		if item.ID != "" {
 			fmt.Fprintf(output, "Request: %s\n", item.ID)
 		}

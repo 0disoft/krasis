@@ -7,6 +7,8 @@ import (
 	"github.com/0disoft/krasis/internal/localapi"
 )
 
+const peerConnectSchema = "krasis.cli.peer-connect/v1"
+
 // Native I/O is supplied by client. Optional clock/ticker/abort dependencies keep
 // deadline admission testable without changing the existing command callers.
 type peerConnectOptions struct {
@@ -38,7 +40,7 @@ func connectPeerApp(ctx context.Context, client apiClient, args []string, option
 		defer func() { stop(); abort() }()
 		ctx = observed
 	}
-	result := appOpenResult{SchemaVersion: "krasis.cli.peer-connect/v1", PeerAlias: args[1]}
+	result := appOpenResult{SchemaVersion: peerConnectSchema, PeerAlias: args[1]}
 	statusOnly := args[0] == "connect-status"
 	if statusOnly {
 		result.ID = args[2]

@@ -308,3 +308,37 @@ func TestCLIConnectUnknownDeliveryAndStatusNeverSubmitAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIHumanOutputIdentifiesPeerAction(t *testing.T) {
+	id := strings.Repeat("b", 32)
+	for _, tc := range []struct {
+		command, action, code, label string
+		exit                         int
+	}{
+		{"connect", "CONNECT", "busy", "상대 기기 연결 요청", ExitUnsafeState},
+		{"connect-status", "CONNECT_STATUS", "connected", "상대 기기 연결 요청", ExitOK},
+		{"open", "START", "busy", "상대 앱 열기", ExitUnsafeState},
+		{"open-status", "STATUS", "window_ready", "상대 앱 열기", ExitOK},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			args := []string{"app", tc.command, "B"}
+			requestID := ""
+			if strings.HasSuffix(tc.command, "-status") {
+				requestID = id
+				args = append(args, id)
+			}
+			client := scriptedAppOpenClient(func(_ context.Context, r localapi.AppOpenRequest) (localapi.AppOpenResult, error) {
+				if r.Action != tc.action || r.ID != requestID {
+					t.Fatalf("unexpected request: %+v", r)
+				}
+				return localapi.AppOpenResult{Code: tc.code, ID: requestID}, nil
+			})
+			var out, stderr bytes.Buffer
+			exit := run(t.Context(), args, &out, &stderr, testDependencies(client))
+			if exit != tc.exit || client.calls != 1 || !strings.Contains(out.String(), tc.label) ||
+				!strings.Contains(out.String(), tc.code) || !strings.Contains(out.String(), requestID) {
+				t.Fatalf("exit=%d calls=%d output=%q stderr=%q", exit, client.calls, out.String(), stderr.String())
+			}
+		})
+	}
+}
