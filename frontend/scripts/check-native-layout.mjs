@@ -176,6 +176,40 @@ async function checkDesktopChanges(port) {
   await page.waitForSelector('.monitor-slot .screens button');
   assert.equal(await page.locator('.monitor-slot .screens button[aria-pressed=true]').count(),1);
   await page.keyboard.press('Escape');
+  await page.locator('.monitor-slot').waitFor({state:'detached'});
+  await page.locator('.more>button').click();
+  await page.locator('#more-actions button').nth(1).click();
+  await page.waitForSelector('.monitor-slot .screens button');
+  const lostPanels = await page.evaluate(async () => {
+    const lost = [];
+    for (const [title, content, trigger] of [
+      ['workspace-settings-title', '.monitor-slot', '#more-actions button:nth-child(2)'],
+      ['update-settings-title', '#update-settings-title', '.workspace-actions>button:nth-child(4)'],
+      ['clipboard-shelf-title', '.shelf-body', '.workspace-actions>button[aria-keyshortcuts]'],
+    ]) {
+      const dialog = document.querySelector('dialog[aria-labelledby="'+title+'"]');
+      const open = () => {
+        if (trigger.startsWith('#more-actions')) document.querySelector('.more>button').click();
+        document.querySelector(trigger).click();
+      };
+      const close = () => {
+        const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
+        dialog.querySelector('.dlg-foot button').click();
+        return closed;
+      };
+      if (!dialog.open) open();
+      await new Promise(requestAnimationFrame);
+      if (!dialog.querySelector(content)) throw new Error('Missing initial panel '+title);
+      const closing = close();
+      open();
+      await closing;
+      await new Promise(requestAnimationFrame);
+      if (!dialog.open || !dialog.querySelector(content)) lost.push(title);
+      await close();
+    }
+    return lost;
+  });
+  assert.deepEqual(lostPanels, [], 'A late close event removed a reopened panel');
   await page.locator('.clipboard-strip [role=switch]').click();
   const ceiling = page.getByLabel('Sync limit for this device');
   await ceiling.selectOption('text');
