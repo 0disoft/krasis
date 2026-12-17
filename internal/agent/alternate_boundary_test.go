@@ -169,3 +169,63 @@ func TestFourDeviceObserversRouteOnePhysicalEdgeAtATime(t *testing.T) {
 		}
 	}
 }
+
+func TestAlternateGestureIgnoresHeldInput(t *testing.T) {
+	for _, mode := range []string{"double", "hold"} {
+		for _, input := range []struct {
+			down, up control.InputActionKind
+			code     uint32
+		}{
+			{control.InputKeyDown, control.InputKeyUp, 30},
+			{control.InputButtonDown, control.InputButtonUp, 1},
+		} {
+			t.Run(mode+"/"+string(input.down), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					main := control.BoundaryConfig{Edge: control.ScreenEdgeLeft, ScreenWidth: 100, ScreenHeight: 100, RearmDistance: 12}
+					target := main
+					target.Edge, target.Gesture = control.ScreenEdgeRight, mode
+					primary, err := control.NewBoundaryDetector(main)
+					if err != nil {
+						t.Fatal(err)
+					}
+					emitter, err := control.NewBoundaryIntentEmitter(primary)
+					if err != nil {
+						t.Fatal(err)
+					}
+					b, err := newAlternateBoundaryObserver(emitter, main, AlternateBoundary{Config: target, Route: func(control.BoundaryIntent, func(func()) bool, func() bool) {}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					move := func(x, dx int32) {
+						t.Helper()
+						if err := b.ObserveHeight(control.InputAction{Kind: control.InputPointerMove, DeltaX: dx}, x, 32768); err != nil {
+							t.Fatal(err)
+						}
+					}
+					push := func() {
+						if mode == "double" {
+							move(70, -1)
+						}
+						time.Sleep(200 * time.Millisecond)
+						move(99, 1)
+					}
+					if err := b.Observe(control.InputAction{Kind: input.down, Code: input.code}, 0); err != nil {
+						t.Fatal(err)
+					}
+					move(99, 1)
+					if err := b.Observe(control.InputAction{Kind: input.up, Code: input.code}, 0); err != nil {
+						t.Fatal(err)
+					}
+					push()
+					if len(b.watch.Intents()) != 0 {
+						t.Fatal("a push while pressed counted toward the alternate gesture")
+					}
+					push()
+					if len(b.watch.Intents()) != 1 || len(emitter.Intents()) != 0 || primary.PressedCount() != 0 {
+						t.Fatal("expected only the fresh alternate gesture after release")
+					}
+				})
+			})
+		}
+	}
+}

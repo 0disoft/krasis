@@ -53,7 +53,11 @@ func (b *alternateBoundaryObserver) Observe(action control.InputAction, normal i
 
 func (b *alternateBoundaryObserver) ObserveHeight(action control.InputAction, normal int32, height control.EdgeHeight) error {
 	continuing := false
-	if !b.settings.Portal && height != 0 && action.Kind == control.InputPointerMove {
+	// Key and button events have no edge coordinate. They still interrupt a
+	// pending gesture and exclude pushes until the physical release.
+	if _, _, discrete := action.PressedToken(); discrete && !b.settings.Portal {
+		_ = b.watch.Observe(action, 0)
+	} else if !b.settings.Portal && height != 0 && action.Kind == control.InputPointerMove {
 		main, target := b.main, b.settings.Config
 		alongOrigin, alongSize := main.ScreenTop, main.ScreenHeight
 		if main.Edge.Vertical() {
