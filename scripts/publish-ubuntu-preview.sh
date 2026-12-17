@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 publisher=$PWD/scripts/publish-channel.sh
+keyring=$PWD/assets/linux/ubuntu-preview.gpg
 repo=0disoft/krasis
 tag=ubuntu-preview-apt
 generation=$(sed -n 's/^const AgentGeneration = //p' internal/localapi/runtime.go)
@@ -48,6 +49,8 @@ gzip -n -c Packages > Packages.gz
  for file in Packages Packages.gz; do printf ' %s %s %s\n' "$(sha256sum "$file"|cut -d' ' -f1)" "$(stat -c %s "$file")" "$file"; done
 } > Release
 gpg --homedir "$keydir" --batch --local-user "$key" --digest-algo SHA256 --clearsign --output InRelease Release
+gpgv --keyring "$keyring" --output checked InRelease
+cmp Release checked
 if grep -Fxq "$name" current; then
  mkdir existing; gh release download "$tag" -R "$repo" -p "$name" -D existing
  cmp "$name" "existing/$name"

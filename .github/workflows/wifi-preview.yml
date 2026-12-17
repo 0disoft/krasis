@@ -1,73 +1,134 @@
-name: Publish signed Wi-Fi preview
+name: Publish Windows and Ubuntu Wi-Fi preview
 on:
   workflow_dispatch:
     inputs:
       generation:
-        description: Monotonically increasing portable Windows generation
+        description: AgentGeneration on main with English release notes
         required: true
         type: string
-      revision:
-        description: Full build revision (local source may be unpublished)
-        required: true
-        type: string
-      sha256:
-        description: SHA-256 of the reviewed Windows ZIP
-        required: true
-        type: string
+
 permissions:
   contents: read
 concurrency:
   group: wifi-preview-feed
   cancel-in-progress: false
+env:
+  GEN: ${{ inputs.generation }}
+  REV: ${{ github.sha }}
 jobs:
-  publish:
+  build:
     if: github.ref == 'refs/heads/main' && github.repository == '0disoft/krasis'
-    environment: wifi-preview
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      GEN: ${{ inputs.generation }}
-      REV: ${{ inputs.revision }}
-      DIGEST: ${{ inputs.sha256 }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Check out publication tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install native packaging tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential git ca-certificates curl jq zip unzip xz-utils pkg-config binutils-mingw-w64-x86-64 libgtk-4-dev libwebkitgtk-6.0-dev libportal-dev libei-dev libx11-dev
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify immutable version inputs and fetch bounded artifact
-        shell: bash
+      - id: toolchain
         run: |
-          set -eu
-          [[ "$GEN" =~ ^[1-9][0-9]{0,5}$ && "$REV" =~ ^[0-9a-f]{40}$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
-          gh release view "wifi-g$GEN" --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft|not)' | grep -x true
-          curl --fail --silent --show-error --location --proto '=https' --max-filesize 100663296 -o preview.zip "https://github.com/0disoft/krasis/releases/download/wifi-g$GEN/krasis-wifi-windows-x64.zip"
-          echo "$DIGEST  preview.zip" | sha256sum -c -
-          gh release view wifi-preview-feed --json assets --jq '.assets[].name' > assets.txt
-          if grep -Fxq latest.json assets.txt; then
-            gh release download wifi-preview-feed -p latest.json
-            cp latest.json previous.json
-          fi
-      - name: Sign channel-specific manifest
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          [[ "$GEN" =~ ^[1-9][0-9]{0,5}$ ]]
+          grep -Fx "const AgentGeneration = $GEN" internal/localapi/runtime.go
+          test -s "docs/releases/wifi-g$GEN.md"
+          echo "version=$(jq -r '.toolchain|ltrimstr("go")' scripts/runtime/stw-retake.json)" >> "$GITHUB_OUTPUT"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+          cache: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and check both packages
         env:
-          PRIVATE_KEY: ${{ secrets.KRASIS_RELEASE_PRIVATE_KEY }}
-          PUBLIC_KEY: ${{ vars.KRASIS_RELEASE_PUBLIC_KEY }}
+          KRASIS_RELEASE_PUBLIC_KEY: ${{ vars.KRASIS_PREVIEW_BUILD_PUBLIC_KEY }}
         run: |
-          node --input-type=module <<'JS'
-          import fs from 'node:fs';
-          import {createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';
-          const {GEN,REV,DIGEST,PRIVATE_KEY,PUBLIC_KEY}=process.env;
-          const key=createPrivateKey(PRIVATE_KEY), pub=createPublicKey(key);
-          if(key.asymmetricKeyType!=='ed25519'||pub.export({format:'der',type:'spki'}).subarray(-32).toString('base64')!==PUBLIC_KEY) throw Error('Key mismatch');
-          if(fs.existsSync('latest.json')){
-            const old=JSON.parse(fs.readFileSync('latest.json')), data=Buffer.from(old.payload,'base64');
-            if(!verify(null,data,pub,Buffer.from(old.signature,'base64')) || JSON.parse(data).generation>=Number(GEN)) throw Error('Invalid or newer previous feed');
-          }
-          const payload=Buffer.from(JSON.stringify({schema:'krasis.wifi-preview/v1',generation:Number(GEN),revision:REV,platform:'windows/amd64',url:'https://github.com/0disoft/krasis/releases/download/wifi-g'+GEN+'/krasis-wifi-windows-x64.zip',sha256:DIGEST,size:fs.statSync('preview.zip').size}));
-          fs.writeFileSync('latest.json',JSON.stringify({payload:payload.toString('base64'),signature:sign(null,payload,key).toString('base64')})+'\n');
-          JS
-      - name: Publish verified manifest
-        run: sh scripts/publish-channel.sh wifi-preview-feed
+          sh scripts/test-publish-channel.sh
+          sh scripts/build-linux-deb.sh
+          export GOFLAGS="$(node scripts/runtime-stw-overlay.mjs | jq -er .GOFLAGS)"
+          sh scripts/build-wifi-windows.sh
+          mkdir dist/preview
+          cp "dist/linux/krasis-workspace-g${GEN}_amd64.deb" dist/windows/krasis-wifi-windows-x64.zip dist/preview/
+          cd dist/preview
+          sha256sum *.zip *.deb > SHA256SUMS.txt
+          unzip -q *.zip -d ../windows-check
+          dpkg-deb -x *.deb ../linux-check
+          (cd ../windows-check && sha256sum -c SHA256SUMS.txt)
+          for f in ../windows-check/*.exe ../linux-check/usr/lib/krasis/krasis{,-agent,-cli}; do
+            go version -m "$f" > ../metadata
+            grep -F "vcs.revision=$REV" ../metadata
+            grep -F 'vcs.modified=false' ../metadata
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: preview-${{ github.run_id }}
+          path: dist/preview/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+  ci:
+    if: github.ref == 'refs/heads/main' && github.repository == '0disoft/krasis'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Require successful main push CI for both platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          id=$(gh run list -w ci.yml -b main -e push --commit "$REV" --json databaseId --jq '.[0].databaseId')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh run watch "$id" --interval 20 --exit-status
+          gh run view "$id" --json headSha,jobs | jq -e --arg rev "$REV" '.headSha==$rev and ([.jobs[]|select(.conclusion=="success")|.name]|sort)==["linux","windows"]'
+  publish:
+    needs: [build, ci]
+    environment: wifi-preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: preview-${{ github.run_id }}
+          path: dist/preview
+      - name: Save current public metadata for interrupted-run recovery
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/channel/old
+          gh release download wifi-preview-feed -p latest.json -D dist/channel/old
+          gh release download ubuntu-preview-apt -p Packages -p Packages.gz -p InRelease -D dist/channel/old
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: previous-metadata-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/channel/old/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify and publish both signed channels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUBLIC_KEY: ${{ vars.KRASIS_RELEASE_PUBLIC_KEY }}
+          BUILD_KEY: ${{ vars.KRASIS_PREVIEW_BUILD_PUBLIC_KEY }}
+          PRIVATE_KEY: ${{ secrets.KRASIS_RELEASE_PRIVATE_KEY }}
+          APT_KEY: ${{ secrets.KRASIS_APT_PRIVATE_KEY_B64 }}
+        run: bash scripts/publish-preview.sh

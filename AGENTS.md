@@ -57,3 +57,7 @@ This scaffold does not generate implementation source code; any existing source 
 - List executed validations, passed validations, skipped validations, skip reasons, and remaining risk.
 - Name any source-of-truth documents changed.
 - Call out API, DB, repository hygiene, and runner changes explicitly.
+
+## Publishing a Wi-Fi preview
+
+When asked to commit, push and deploy (including “커밋 푸시 배포해줘”), publish **both** the Windows automatic update feed and Ubuntu APT channel. Preserve unrelated changes. Set a new AgentGeneration, add English notes in docs/releases/wifi-gN.md, commit and push main. Dispatch wifi-preview.yml on main with generation=N and follow it to completion. Require successful Linux and Windows push CI for that exact commit before publication. Verify the release tag, checksums, signed Windows manifest and signed Ubuntu package candidate. Report any incomplete channel explicitly. See docs/desktop/auto-update.md for recovery. Never print signing secrets.

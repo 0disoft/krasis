@@ -54,7 +54,7 @@ Repeated delivery of the same public update reuses its directory. Cleanup preser
 
 At startup, the g190 agent also checks direct children of `updates` whose names are 32 lowercase hexadecimal characters. It preserves at least the two most recent folders, folders less than 24 hours old, product folders in use in any session, current and previous recovery paths, published folders in release history, and READY, STAGED, or APPLYING folders. It inspects at most 1,024 candidates and never follows links or junctions. It skips removal if network workers have begun or if process or record inspection fails. Failures appear as bounded `cleanup` or `cleanupIncomplete` diagnostics, without paths or raw errors.
 
-The publisher uses the environment's `KRASIS_RELEASE_PUBLIC_KEY` variable and `KRASIS_RELEASE_PRIVATE_KEY` secret. Without the registered key, the app reports that release updates are not configured and does not run the ZIP. The regular release workflow uses a selected existing generation tag and `scripts/sign-release.mjs`. The [Wi-Fi preview workflow](../../.github/workflows/wifi-preview.yml) signs the channel-specific manifest for an explicitly selected generation, source revision, and artifact digest. A normal push does not itself publish either release.
+The publisher uses the environment's `KRASIS_RELEASE_PUBLIC_KEY` variable and `KRASIS_RELEASE_PRIVATE_KEY` secret. Without the registered key, the app reports that release updates are not configured and does not run the ZIP. The regular release workflow uses a selected existing generation tag and `scripts/sign-release.mjs`. The [Wi-Fi preview workflow](../../.github/workflows/wifi-preview.yml) builds both preview packages on GitHub and signs their update metadata for the selected main generation. A normal push does not itself publish either release.
 
 ## Ubuntu APT
 
@@ -96,3 +96,12 @@ The desktop samples its launch record on Windows or the installed dpkg version a
 For each preview channel, verify the immutable artifact before replacing metadata. Run scripts/publish-channel.sh only from the prepared staging directory through the respective publisher. It saves existing metadata, checks the previous Windows feed against the verified input, publishes the entry point last and downloads each asset for byte comparison. On ordinary failure it attempts to restore and verify touched assets. Run sh scripts/test-publish-channel.sh for offline fault injection.
 
 GitHub asset replacement is not atomic. A hard runner stop, lost write access or network outage can interrupt rollback. If restoration is unconfirmed, stop publication, recover the previous signed metadata from the backup while the runner is available, verify the remote assets against it and recheck the signed channel before retrying. Windows and Ubuntu are independent publications.
+
+
+## Unified preview release
+
+Set AgentGeneration, commit English notes under `docs/releases/wifi-gN.md` and push main. From any authorized machine run `gh workflow run wifi-preview.yml -R 0disoft/krasis --ref main -f generation=N`, replacing N with the number. A fresh runner builds both packages. Publication requires successful Windows and Linux push CI for that exact main commit. Verify the tag and download checksums, the signed Windows feed and the APT candidate before announcing success.
+
+The main-only wifi-preview environment owns KRASIS_RELEASE_PRIVATE_KEY, KRASIS_RELEASE_PUBLIC_KEY and KRASIS_APT_PRIVATE_KEY_B64 (base64-encoded binary GPG export). KRASIS_PREVIEW_BUILD_PUBLIC_KEY is a repository variable matching the environment public key. Build jobs receive only that public value. Keep offline backups. If a secret leaks, stop publication, revoke access and plan a trusted client key transition before resuming.
+
+On APT failure the workflow attempts to restore the Windows manifest after the APT publisher rolls back its own changes. Retry failed jobs to reuse the same immutable packages. Never move a published tag or overwrite a package. For interrupted publication inspect the previous-metadata artifact (14 days), verify signatures and confirm no newer channel exists before restoring affected assets with the entry point last. A restored channel cannot undo an installed update. Ship a higher generation for client corrections.

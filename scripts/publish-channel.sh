@@ -51,6 +51,8 @@ done
 if [ "$tag" = wifi-preview-feed ]; then
   if [ -f previous.json ]; then cmp previous.json "$backup/old/latest.json"
   else test ! -e "$backup/old/latest.json"; fi
+elif [ -n "${KRASIS_PREVIOUS_INRELEASE:-}" ]; then
+  cmp "$KRASIS_PREVIOUS_INRELEASE" "$backup/old/InRelease"
 fi
 for name in "$@"; do
   changed="$changed $name"
