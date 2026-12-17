@@ -169,14 +169,22 @@ func TestDiagnosticNetworkWaitCannotBlockBundleLane(t *testing.T) {
 	defer finish()
 	remote.ExportDiagnostic = func(string, string) error { close(entered); <-release; return nil }
 	handler := remote.handler(caller, func() bool { return true })
+	var control sync.Mutex
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// App and bundle workers poll status on the same cadence. Serialize
+		// only control requests so a busy preflight cannot mask lane isolation.
+		if auxiliaryLaneForPath(r.URL.Path) == auxiliaryControlLane {
+			control.Lock()
+			defer control.Unlock()
+		}
 		if r.URL.Path == "/v1/bundle" && r.Method == http.MethodGet {
+			// An earlier GET must not count as progress during the export.
 			select {
 			case <-entered:
 				bundleOnce.Do(func() { close(bundle) })
-				w.WriteHeader(http.StatusNoContent)
-			case <-r.Context().Done():
+			default:
 			}
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		handler.ServeHTTP(w, r)
