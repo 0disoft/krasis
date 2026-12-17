@@ -588,3 +588,45 @@ func TestScaledPointerPreservesFractionAcrossWheel(t *testing.T) {
 		}
 	}
 }
+
+func TestScaledPointerSplitsOversizedMotion(t *testing.T) {
+	r := newOutboundRuntime(t)
+	if _, err := r.GrantOutbound(t.Context(), "session-1", "lease-1", "epoch-1", time.Unix(100, 0)); err != nil {
+		t.Fatal(err)
+	}
+	writer := &recordingFrameWriter{}
+	sink, err := NewOutboundActionSink(testWriteCoordinator(t, writer), r, &recordingCloser{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink.PointerPercent = 200
+	for _, tc := range []struct {
+		x, y   int32
+		frames int
+	}{
+		{20000, -3, 2},
+		{-control.MaxInputDelta, control.MaxInputDelta, 2},
+		{1, -16384, 2},
+		{16383, 0, 1},
+	} {
+		start := len(writer.frames)
+		move := control.InputAction{Kind: control.InputPointerMove, DeltaX: tc.x, DeltaY: tc.y}
+		if err := sink.SendAction(t.Context(), move, func() bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+		var x, y int32
+		for i, frame := range writer.frames[start:] {
+			env, got, err := transport.DecodeInputPayload(frame.Payload)
+			if err != nil || env.Sequence != uint64(start+i+1) || got.Kind != move.Kind ||
+				got.DeltaX < -control.MaxInputDelta || got.DeltaX > control.MaxInputDelta ||
+				got.DeltaY < -control.MaxInputDelta || got.DeltaY > control.MaxInputDelta {
+				t.Fatal(env, got, err)
+			}
+			x += got.DeltaX
+			y += got.DeltaY
+		}
+		if x != 2*tc.x || y != 2*tc.y || len(writer.frames)-start != tc.frames {
+			t.Fatalf("200%% of (%d,%d) produced (%d,%d) in %d frames", tc.x, tc.y, x, y, len(writer.frames)-start)
+		}
+	}
+}

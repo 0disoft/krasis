@@ -179,27 +179,43 @@ func sendInputAction(
 			if action.Kind == control.InputPointerMove && action.DeltaX == 0 && action.DeltaY == 0 {
 				return nil
 			}
+			if action.Kind == control.InputPointerMove && (action.DeltaX < -control.MaxInputDelta || action.DeltaX > control.MaxInputDelta ||
+				action.DeltaY < -control.MaxInputDelta || action.DeltaY > control.MaxInputDelta) {
+				// Split both axes proportionally under the same coordinator lock.
+				first := action
+				first.DeltaX /= 2
+				first.DeltaY /= 2
+				if err := writeInputFrame(ctx, writer, runtime, first); err != nil {
+					return err
+				}
+				action.DeltaX -= first.DeltaX
+				action.DeltaY -= first.DeltaY
+			}
 		}
-		envelope, err := runtime.NextOutboundEnvelope(ctx)
-		if err != nil {
-			return err
-		}
-		payload, err := transport.EncodeInputPayload(envelope, action)
-		if err != nil {
-			return failRuntime(ctx, runtime, err)
-		}
-		started := time.Now()
-		err = writer.WriteFrameContext(ctx, transport.Frame{Kind: transport.MessageInput, Payload: payload})
-		handoff.Record(ctx, handoff.InputWrite, time.Since(started))
-		if err != nil {
-			return failRuntime(ctx, runtime, err)
-		}
-		return nil
+		return writeInputFrame(ctx, writer, runtime, action)
 	})
 	if !recorded {
 		complete(err)
 	}
 	return err
+}
+
+func writeInputFrame(ctx context.Context, writer FrameWriter, runtime *application.SessionRuntime, action control.InputAction) error {
+	envelope, err := runtime.NextOutboundEnvelope(ctx)
+	if err != nil {
+		return err
+	}
+	payload, err := transport.EncodeInputPayload(envelope, action)
+	if err != nil {
+		return failRuntime(ctx, runtime, err)
+	}
+	started := time.Now()
+	err = writer.WriteFrameContext(ctx, transport.Frame{Kind: transport.MessageInput, Payload: payload})
+	handoff.Record(ctx, handoff.InputWrite, time.Since(started))
+	if err != nil {
+		return failRuntime(ctx, runtime, err)
+	}
+	return nil
 }
 
 func SendHeartbeat(
