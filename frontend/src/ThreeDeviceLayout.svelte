@@ -2,12 +2,13 @@
   import { onMount } from 'svelte';
   import { edges, canMove, validPair } from './switch-layout.js';
 
-  let { peers, canEdit, read, save, inspect, move, t } = $props();
+  import MonitorBoundary from './MonitorBoundary.svelte';
+  let { monitors, bindings, peers, canEdit, read, save, inspect, move, t } = $props();
   let loaded = $state(false), saving = $state(false), open = $state(false);
   let status = $state(''), saved = $state({}), layouts = $state.raw({});
   let first = $state(''), second = $state(''), third = $state(''), moving = $state('');
   let revision = $state(0);
-  let dragging = '';
+  let dragging = '', proposal = $state.raw();
   const four = $derived(saved.fourAvailable && (peers.length>=3 || !!third));
   const ids = $derived(four ? [first,second,third] : [first,second]);
   const chosen = $derived(ids.slice(0,third && four ? 3 : 2));
@@ -16,7 +17,7 @@
   const valid = $derived(validPair(chosen,layouts,peers));
   const byId = id => peers.find(p => p.fingerprint === id);
   const allowed = (id,edge) => editable && !!byId(id) && canMove(layouts[id],null,edge) && !ids.some(other=>other!==id && layouts[other]?.edge===edge);
-  const codes = ['preview_unsupported','preview_upgrade','preview_missing_layout','preview_same_edge','preview_disconnect_first','unavailable','preview_enabled','preview_disabled','edge_saved'];
+  const codes = ['preview_unsupported','preview_upgrade','preview_missing_layout','preview_same_edge','preview_disconnect_first','unavailable','preview_enabled','preview_disabled','edge_saved','preview_changed'];
 
   function apply(result) {
     saved = result;
@@ -39,10 +40,11 @@
   });
 
   $effect(() => {
-    if (!open || !loaded) return;
+    if (!open || !loaded) { proposal = undefined; return; }
     const selected = ids.filter(Boolean);
     void revision;
     moving = '';
+    proposal = undefined;
     layouts = {};
     let current = true;
     Promise.all(selected.map(async id => [id,await inspect(id)])).then(rows => {
@@ -51,11 +53,22 @@
     return () => { current = false; };
   });
 
-  async function place(edge) {
-    const id = moving;
-    if (!allowed(id,edge)) return;
+  function preview(edge) {
+    if (!allowed(moving,edge)) return;
+    proposal = {id:moving, from:layouts[moving].edge, edge};
+  }
+  async function place() {
+    if (!proposal || !allowed(proposal.id,proposal.edge)) return;
+    const {id,from,edge} = proposal;
     saving = true;
     try {
+      // Re-read all participating edges before committing the preview.
+      const fresh = Object.fromEntries(await Promise.all(ids.filter(Boolean).map(async key => [key, await inspect(key)])));
+      if (!canEdit || !open || proposal?.id !== id || fresh[id]?.edge !== from ||
+        !canMove(fresh[id],null,edge) || ids.some(key => key && key !== id && (fresh[key]?.code !== 'ok' || fresh[key]?.edge === edge))) {
+        status = 'preview_changed';
+        return;
+      }
       const result = await move(id,edge);
       status = result?.code === 'ok' && result.edge === edge ? 'edge_saved' : 'unavailable';
     } catch { status = 'unavailable'; }
@@ -63,7 +76,7 @@
   }
 
   async function change() {
-    if (!loaded || !canEdit || saving || (!enabled && (!editable || !valid))) return;
+    if (!loaded || !canEdit || saving || proposal || (!enabled && (!editable || !valid))) return;
     saving = true;
     const disable = enabled;
     try {
@@ -107,20 +120,23 @@
             <div class="slot" data-edge={edge} class:available={allowed(moving,edge)}
               role="group" aria-label={t(edges[edge])}
               ondragover={e => { if (dragging && dragging===moving && allowed(moving,edge)) e.preventDefault(); }}
-              ondrop={e => { e.preventDefault(); if (dragging && dragging===moving) void place(edge); }}>
+              ondrop={e => { e.preventDefault(); if (dragging && dragging===moving) preview(edge); }}>
               {#if !occupied.length}
-                <button disabled={!allowed(moving,edge)} onclick={() => place(edge)}>{t(edges[edge])}</button>
+                <button disabled={!allowed(moving,edge)} onclick={() => preview(edge)}>{t(edges[edge])}
+                  {#if proposal?.edge === edge}<br /><bdi>{byId(proposal.id)?.alias}</bdi>{/if}</button>
               {:else}
                 {#each occupied as id}
                   {@const info = layouts[id]}
                   {@const peer = byId(id)}
                   {@const band = info.overlap?.local}
+                  {@const key = Object.keys(bindings ?? {}).find(k => bindings[k] === id)}
                   <button class="screen" class:chosen={moving===id} disabled={!editable}
                     draggable={editable} aria-pressed={moving===id}
                     ondragend={() => dragging=''}
-                    ondragstart={e => {dragging=id; moving=id; e.dataTransfer.setData('text/plain','Krasis');}}
-                    onclick={() => moving = moving===id ? '' : id}>
+                    ondragstart={e => {proposal=undefined; dragging=id; moving=id; e.dataTransfer.setData('text/plain','Krasis');}}
+                    onclick={() => {proposal=undefined; moving = moving===id ? '' : id}}>
                     <bdi>{peer?.alias ?? '—'}</bdi>
+                    {#if key}<small>Ctrl + Alt + {key}</small>{/if}
                     <small class:online={peer?.online}>{t(peer?.online ? 'device_online' : peer?.lastSeenMillis ? 'ws_offline' : 'ws_unknown')}</small>
                     <span class="band"><i style:left={(band?.start ?? 0)+'%'} style:width={band ? (band.end-band.start)+'%' : '100%'}></i></span>
                     {#if band}<small>{band.start}–{band.end}%</small>{/if}
@@ -130,10 +146,17 @@
             </div>
           {/each}
         </div>
+        {#if proposal && editable}
+          <p role="status"><bdi>{byId(proposal.id)?.alias}</bdi> · {t(edges[proposal.from])} → {t(edges[proposal.edge])}</p>
+          <button onclick={place}>{t('apply_edge')}</button>
+          <button onclick={() => proposal = undefined}>{t('cancel')}</button>
+        {:else if open && moving && layouts[moving]?.edge && monitors}
+          {#key moving}<MonitorBoundary bridge={monitors} edge={layouts[moving].edge} disabled={!editable} {t} />{/key}
+        {/if}
         {#if ids.some(id=>layouts[id] && layouts[id].code!=='ok')}<p>{t('preview_missing_layout')}</p>
         {:else if chosen.every(id=>layouts[id]?.edge) && !valid}<p>{t('preview_same_edge')}</p>{/if}
       {/if}
-      <button class="primary" disabled={!canEdit || !loaded || saving || (!enabled && (!editable || !valid))} onclick={change}>{t(enabled ? 'preview_disable' : 'preview_enable')}</button>
+      <button class="primary" disabled={!canEdit || !loaded || saving || !!proposal || (!enabled && (!editable || !valid))} onclick={change}>{t(enabled ? 'preview_disable' : 'preview_enable')}</button>
     {/if}
     {#if codes.includes(status)}<p role="status">{t(status)}</p>{/if}
   </details>

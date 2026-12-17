@@ -1,3 +1,8 @@
+import { createBridge } from './bridge.js';
+import { createClipboardBridge } from './clipboard-bridge.js';
+import { createDiagnosticsBridge } from './diagnostics-bridge.js';
+import { createUpdateSettingsBridge } from './update-settings-bridge.js';
+
 export function profileBridge(Call, name) {
   return {
     list: () => Call.ByName(name+'WorkspaceProfiles'),
@@ -39,4 +44,84 @@ export function monitorBridge(Call, name) {
     load: edge => Call.ByName(name+'MonitorSlot', edge),
     save: (edge, slot, tiles) => Call.ByName(name+'SetReviewedMonitorSlot', edge, slot, tiles),
   };
+}
+
+export function recoveryNames(Call, name, linux) {
+  return {
+    linux,
+    timings: () => Call.ByName(name+'HandoffTimings'),
+    offer: fp => Call.ByName(name+'OfferRecoveryName',fp),
+    suggest: fp => Call.ByName(name+'SuggestedName',fp),
+    features: fp => Call.ByName(name+'PeerFeatures',fp),
+    speed: fp => Call.ByName(name+'PointerPercent',fp),
+    setSpeed: (fp,percent) => Call.ByName(name+'SavePointerPercent',fp,percent),
+    gesture: fp => Call.ByName(name+'EdgeGesture',fp),
+    setGesture: (fp,value) => Call.ByName(name+'SaveEdgeGesture',fp,value),
+    load: fp => Call.ByName(name+'RecoveryName',fp),
+    save: (fp,host) => Call.ByName(name+'SaveRecoveryName',fp,host),
+  };
+}
+
+export function shelfBridge(Call, name, fileBridge) {
+  return {
+    shortcutStatus: Call.ByName(name+'ShelfShortcut').catch(() => 'unavailable'),
+    shortcut: enabled => Call.ByName(name+'SetShelfShortcut',enabled),
+    labels: (id, labels) => Call.ByName(name+'ClipboardShelfLabels', id, labels),
+    thumbnail: id => Call.ByName(name+'ClipboardShelfThumbnail', id),
+    offer: (id, peer) => Call.ByName(name+'ClipboardShelfOffer', id, peer),
+    offers: () => Call.ByName(name+'ClipboardShelfOffers'),
+    decide: (peer, id, accept) => Call.ByName(name+'ClipboardShelfDecide', peer, id, accept),
+    history: () => fileBridge.status(true),
+    openFolder: (peer, id) => fileBridge.openFolder(peer, id),
+    list: query => Call.ByName(name+'ClipboardShelfList', query),
+    save: draft => Call.ByName(name+'ClipboardShelfSave', draft),
+    temporary: (id,enabled) => Call.ByName(name+'ClipboardShelfTemporary',id,enabled),
+    removeSelected: ids => Call.ByName(name+'ClipboardShelfDeleteSelected',ids),
+    check: draft => Call.ByName(name+'ClipboardShelfCheck',draft),
+    remove: id => Call.ByName(name+'ClipboardShelfDelete', id),
+    copy: id => Call.ByName(name+'ClipboardShelfCopy', id),
+    share: (id, peer) => Call.ByName(name+'ClipboardShelfShare', id, peer),
+    setFavorite: (id, favorite) => Call.ByName(name+'ClipboardShelfSetFavorite', id, favorite),
+    copyPlain: text => Call.ByName(name+'ClipboardShelfCopyPlainText', text),
+  };
+}
+
+export function bridge(Call, name) {
+  return createBridge({
+    Refresh: () => Call.ByName(name + 'Refresh'),
+    RefreshNow: () => Call.ByName(name + 'RefreshNow'),
+    Connect: (alias, fingerprint) => Call.ByName(name + 'Connect', alias, fingerprint),
+    SwitchInput: (alias, fingerprint) => Call.ByName(name + 'SwitchInput', alias, fingerprint),
+    Disconnect: () => Call.ByName(name + 'Disconnect'),
+    Restart: () => Call.ByName(name + 'Restart'),
+    InputRefresh: () => Call.ByName(name + 'InputRefresh'),
+  });
+}
+
+export function clipboardBridge(Call, name) {
+  return createClipboardBridge({
+    ClipboardStatus:()=>Call.ByName(name+'ClipboardStatus'),
+    ClipboardRestricted:(peer,scope)=>Call.ByName(name+'ClipboardRestricted',peer,scope),
+    ClipboardSessionText:peer=>Call.ByName(name+'ClipboardSessionText',peer),
+    ClipboardSet:(peer,enable)=>Call.ByName(name+'ClipboardSet',peer,enable),
+    ClipboardRetryPermission:peer=>Call.ByName(name+'ClipboardRetryPermission',peer),
+  });
+}
+
+export function diagnosticsBridge(Call, name) {
+  return createDiagnosticsBridge({
+    DiagnosticsStatus:()=>Call.ByName(name+'DiagnosticsStatus'),
+    DiagnosticsCollect:()=>Call.ByName(name+'DiagnosticsCollect'),
+    DiagnosticsExport:peer=>Call.ByName(name+'DiagnosticsExport',peer),
+    DiagnosticsOpen:()=>Call.ByName(name+'DiagnosticsOpen'),
+  });
+}
+
+export function updateSettingsBridge(Call, name) {
+  return createUpdateSettingsBridge({
+    SendUpdate:peer=>Call.ByName(name+'SendUpdate',peer),
+    UpdateTransfer:peer=>Call.ByName(name+'UpdateTransfer',peer),
+    UpdateSettings:peer=>Call.ByName(name+'UpdateSettings',peer),
+    UpdatePermission:(peer,allow)=>Call.ByName(name+'UpdatePermission',peer,allow),
+  });
 }

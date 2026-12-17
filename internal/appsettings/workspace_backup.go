@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+
+	"github.com/0disoft/krasis/internal/productidentity"
+	"github.com/0disoft/krasis/internal/securefs"
 )
 
 const workspaceBackupName = "workspace-backup-v2.json"
@@ -37,6 +40,10 @@ func ReadWorkspaceBackup(base string) (WorkspaceProfiles, error) {
 
 // Backup and restore both compare what was displayed against current disk state.
 func BackupWorkspace(base, expected string) (WorkspaceProfiles, error) {
+	return backupWorkspace(base, expected, stageSetting)
+}
+
+func backupWorkspace(base, expected string, stage func(*securefs.Directory, any) (string, error)) (WorkspaceProfiles, error) {
 	lock, err := LockPreferences(base)
 	if err != nil {
 		return WorkspaceProfiles{}, err
@@ -53,16 +60,43 @@ func BackupWorkspace(base, expected string) (WorkspaceProfiles, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return WorkspaceProfiles{}, err
 	}
-	if len(previous) > 0 {
-		if ProfileDigest(previous[0]) == expected {
-			return p, nil
-		}
-		if err := write(base, workspaceHistoryName, previous[:min(4, len(previous))]); err != nil {
-			return WorkspaceProfiles{}, err
-		}
+	if len(previous) > 0 && ProfileDigest(previous[0]) == expected {
+		return p, nil
 	}
-	return p, write(base, workspaceBackupName, p)
+	dir, err := productidentity.PrepareLaunch(base)
+	if err != nil {
+		return WorkspaceProfiles{}, err
+	}
+	defer dir.Close()
+	// Reserve and sync all content before replacing anything. A full disk
+	// during staging must not evict even the oldest retained snapshot.
+	primary, err := stage(dir, p)
+	if err != nil {
+		return WorkspaceProfiles{}, err
+	}
+	defer dir.Remove(primary)
+	if len(previous) == 0 {
+		return p, dir.Replace(primary, workspaceBackupName)
+	}
+	history, err := stage(dir, previous[:min(4, len(previous))])
+	if err != nil {
+		return WorkspaceProfiles{}, err
+	}
+	defer dir.Remove(history)
+	rollback, err := stage(dir, previous[1:])
+	if err != nil {
+		return WorkspaceProfiles{}, err
+	}
+	defer dir.Remove(rollback)
+	if err := dir.Replace(history, workspaceHistoryName); err != nil {
+		return WorkspaceProfiles{}, err
+	}
+	if err := dir.Replace(primary, workspaceBackupName); err != nil {
+		return WorkspaceProfiles{}, errors.Join(err, dir.Replace(rollback, workspaceHistoryName))
+	}
+	return p, nil
 }
+
 func RestoreWorkspace(base, expected, reviewed string) (WorkspaceProfiles, error) {
 	return updateWorkspaceProfiles(base, func(p *WorkspaceProfiles) error {
 		if expected == "" || expected != ProfileDigest(*p) {

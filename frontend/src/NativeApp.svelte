@@ -8,13 +8,14 @@
   import AppSettings from './AppSettings.svelte';
   import { emptyAppSettings } from './app-settings-bridge.js';
   import DeviceFiles from './DeviceFiles.svelte';
+  import DiagnosticOverview from './DiagnosticOverview.svelte';
   import DeviceDirectory from './DeviceDirectory.svelte';
-  import { workspaceInputDefault, deviceName, workspaceTargets } from './workspace-profiles.js';
+  import { workspaceInputDefault, deviceName, workspaceTargets, rememberWorkspace, displayContext } from './workspace-profiles.js';
   import ClipboardShelf from './ClipboardShelf.svelte';
   import KeyboardPanel from './KeyboardPanel.svelte';
   import { createAppOpenBridge } from './app-open-bridge.js';
   import { createUIReplacementBridge, emptyUIReplacement } from './ui-replacement-bridge.js';
-  import { createUpdateSettingsBridge } from './update-settings-bridge.js';
+
   import Icon from './Icon.svelte';
   import ConnectionToolbar from './ConnectionToolbar.svelte';
   import DeviceCanvas from './DeviceCanvas.svelte';
@@ -25,9 +26,9 @@
   import ClipboardStatus from './ClipboardStatus.svelte';
 
   import WindowTitlebar from './WindowTitlebar.svelte';
-  import { createBridge } from './bridge.js';
+
   import { workspaceUpdateNotice, workspaceUpdatePhase } from './update-progress.js';
-  import { createClipboardBridge, clipboardAccessNeedsApproval, clipboardTransferLabelKey } from './clipboard-bridge.js';
+  import { clipboardAccessNeedsApproval, clipboardTransferLabelKey } from './clipboard-bridge.js';
   import { createPairingBridge, pairingStatusKey } from './pairing-bridge.js';
   import { createLayoutBridge } from './layout-bridge.js';
   import MonitorBoundary from './MonitorBoundary.svelte';
@@ -35,7 +36,7 @@
   import { overlapNotice, validOverlap } from './edge-overlap.js';
   import { createLayoutController, hasSavedLayout } from './layout-controller.js';
   import { migrationSummary } from './migration-summary.js';
-  import { createDiagnosticsBridge, diagnosticNoticeCode } from './diagnostics-bridge.js';
+  import { diagnosticNoticeCode } from './diagnostics-bridge.js';
   import { languageNames, resolveLocale } from './locales.js';
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
@@ -133,7 +134,7 @@
   let deviceGroupsLoading = $state(true);
   let deviceGroupsBridge = $state.raw();
   let shortcuts = $state.raw({keys:{}, code:''});
-  let shortcutSave = $state.raw();
+  let shortcutSave = $state.raw(), shortcutMode = $state.raw();
   let shortcutNotice = $state('');
   let noticeTimer;
   function shortcutMessage(key) {
@@ -180,6 +181,7 @@
         const changed = result.profiles.active !== profiles?.active ||
           workspaceTargets(result.profiles)?.inputPeer !== workspaceTargets(profiles)?.inputPeer;
         profiles = result.profiles;
+        if (action === 'select') rememberWorkspace(displayContext(),profiles.active,false);
         profileDigest = result.digest ?? '';
         if (changed) {
           pendingInputDefault = true;
@@ -685,17 +687,7 @@
         const { Call, Window, Events } = await import(/* @vite-ignore */ '/wails/runtime.js');
         if (disposed) return;
         const name = 'github.com/0disoft/krasis/internal/workspacehost.WorkspaceService.';
-        recoveryNames = {
-          offer: fp => Call.ByName(name+'OfferRecoveryName',fp),
-          suggest: fp => Call.ByName(name+'SuggestedName',fp),
-          features: fp => Call.ByName(name+'PeerFeatures',fp),
-          speed: fp => Call.ByName(name+'PointerPercent',fp),
-          setSpeed: (fp,percent) => Call.ByName(name+'SavePointerPercent',fp,percent),
-          gesture: fp => Call.ByName(name+'EdgeGesture',fp),
-          setGesture: (fp,value) => Call.ByName(name+'SaveEdgeGesture',fp,value),
-          load: fp => Call.ByName(name+'RecoveryName',fp),
-          save: (fp,host) => Call.ByName(name+'SaveRecoveryName',fp,host),
-        };
+        recoveryNames = services.recoveryNames(Call, name, linux);
         confirmNetwork = (alias, fingerprint) => Call.ByName(name+'ConfirmNetwork', alias, fingerprint);
         if (linux) inboundControl = (fp, allow) => Call.ByName(name + 'SetInboundControl', fp, allow);
         syncTrayLocale = createTrayLocaleSync(value => Call.ByName(name+'SetTrayLocale', value), failed => { if (!disposed) trayLocaleFailed = failed; });
@@ -708,6 +700,7 @@
           save: (peer, group) => Call.ByName(name+'SetDeviceGroup', peer, group),
         };
         previewBridge = {
+          monitors: services.monitorBridge(Call,name),
           read: () => Call.ByName(name+'ThreeDeviceLayout'),
           inspect: id => layoutBridge.status(id),
           move: async (id,edge) => {
@@ -725,29 +718,8 @@
         profileBridge = services.profileBridge(Call, name);
         void changeProfile('list');
         fileBridge = services.fileBridge(Call, name, () => locale);
-        monitorBridge = services.monitorBridge(Call, name);
-        const shortcutStatus = Call.ByName(name+'ShelfShortcut').catch(() => 'unavailable');
-        shelfBridge = {
-          shortcutStatus,
-          shortcut: enabled => Call.ByName(name+'SetShelfShortcut',enabled),
-          labels: (id, labels) => Call.ByName(name+'ClipboardShelfLabels', id, labels),
-          thumbnail: id => Call.ByName(name+'ClipboardShelfThumbnail', id),
-          offer: (id, peer) => Call.ByName(name+'ClipboardShelfOffer', id, peer),
-          offers: () => Call.ByName(name+'ClipboardShelfOffers'),
-          decide: (peer, id, accept) => Call.ByName(name+'ClipboardShelfDecide', peer, id, accept),
-          history: () => fileBridge.status(true),
-          openFolder: (peer, id) => fileBridge.openFolder(peer, id),
-          list: query => Call.ByName(name+'ClipboardShelfList', query),
-          save: draft => Call.ByName(name+'ClipboardShelfSave', draft),
-          temporary: (id,enabled) => Call.ByName(name+'ClipboardShelfTemporary',id,enabled),
-          removeSelected: ids => Call.ByName(name+'ClipboardShelfDeleteSelected',ids),
-          check: draft => Call.ByName(name+'ClipboardShelfCheck',draft),
-          remove: id => Call.ByName(name+'ClipboardShelfDelete', id),
-          copy: id => Call.ByName(name+'ClipboardShelfCopy', id),
-          share: (id, peer) => Call.ByName(name+'ClipboardShelfShare', id, peer),
-          setFavorite: (id, favorite) => Call.ByName(name+'ClipboardShelfSetFavorite', id, favorite),
-          copyPlain: text => Call.ByName(name+'ClipboardShelfCopyPlainText', text),
-        };
+        monitorBridge = previewBridge.monitors;
+        shelfBridge = services.shelfBridge(Call, name, fileBridge);
         async function openShelfFromTray() {
           try {
             if (await Call.ByName(name+'TakeClipboardShelfRequest') && !disposed) await openShelf();
@@ -760,25 +732,11 @@
           if (!disposed && Number.isSafeInteger(version) && version > 0) windowVersion = 'g'+version;
         }).catch(() => {});
         readSwitchProgress = () => Call.ByName(name+'InputSwitchProgress');
-        bridge = createBridge({
-          Refresh: () => Call.ByName(name + 'Refresh'),
-          RefreshNow: () => Call.ByName(name + 'RefreshNow'),
-          Connect: (alias, fingerprint) => Call.ByName(name + 'Connect', alias, fingerprint),
-          SwitchInput: (alias, fingerprint) => Call.ByName(name + 'SwitchInput', alias, fingerprint),
-          Disconnect: () => Call.ByName(name + 'Disconnect'),
-          Restart: () => Call.ByName(name + 'Restart'),
-          InputRefresh: () => Call.ByName(name + 'InputRefresh'),
-        });
+        bridge = services.bridge(Call, name);
         readLimit = fp => Call.ByName(name+'ClipboardLimit',fp);
         saveLimit = (fp,value) => Call.ByName(name+'SaveClipboardLimit',fp,value);
         readScope = fp => Call.ByName(name+'ClipboardChoice',fp);
-        clipboardBridge=createClipboardBridge({
-          ClipboardStatus:()=>Call.ByName(name+'ClipboardStatus'),
-          ClipboardRestricted:(peer,scope)=>Call.ByName(name+'ClipboardRestricted',peer,scope),
-          ClipboardSessionText:peer=>Call.ByName(name+'ClipboardSessionText',peer),
-          ClipboardSet:(peer,enable)=>Call.ByName(name+'ClipboardSet',peer,enable),
-          ClipboardRetryPermission:peer=>Call.ByName(name+'ClipboardRetryPermission',peer),
-        });
+        clipboardBridge = services.clipboardBridge(Call, name);
         const pairingBridge=createPairingBridge({
           PairStatus:()=>Call.ByName(name+'PairStatus'),
           PairInvite:()=>Call.ByName(name+'PairInvite'),
@@ -804,20 +762,19 @@
           apply: (value, peer) => { layout = value; layoutPeer = peer; },
         });
         migrationCheck = () => Call.ByName(name+'MigrationCheck');
-        diagnosticsBridge=createDiagnosticsBridge({
-          DiagnosticsStatus:()=>Call.ByName(name+'DiagnosticsStatus'),
-          DiagnosticsCollect:()=>Call.ByName(name+'DiagnosticsCollect'),
-          DiagnosticsExport:peer=>Call.ByName(name+'DiagnosticsExport',peer),
-          DiagnosticsOpen:()=>Call.ByName(name+'DiagnosticsOpen'),
-        });
-        updateSettingsBridge=createUpdateSettingsBridge({
-          SendUpdate:peer=>Call.ByName(name+'SendUpdate',peer),
-          UpdateTransfer:peer=>Call.ByName(name+'UpdateTransfer',peer),
-          UpdateSettings:peer=>Call.ByName(name+'UpdateSettings',peer),
-          UpdatePermission:(peer,allow)=>Call.ByName(name+'UpdatePermission',peer,allow),
-        });
+        diagnosticsBridge = services.diagnosticsBridge(Call, name);
+        updateSettingsBridge = services.updateSettingsBridge(Call, name);
         appOpenBridge=createAppOpenBridge({PeerAppOpen:(peer,id)=>Call.ByName(name+'PeerAppOpen',peer,id)});
         if (!linux) uiReplacementBridge=createUIReplacementBridge({UIReplacementStatus:()=>Call.ByName(name+'UIReplacementStatus'),RetryUIReplacement:()=>Call.ByName(name+'RetryUIReplacement')});
+        shortcutMode = async enabled => {
+          try {
+            if (await Call.ByName(name+'SetShortcutOnly',enabled)) {
+              shortcuts = {...shortcuts,only:enabled};
+              return true;
+            }
+          } catch {}
+          return false;
+        };
         shortcutSave = async keys => {
           try {
             const result = await Call.ByName(name+'SetInputShortcuts',keys);
@@ -947,6 +904,8 @@
       <button class="primary" disabled={diagBusy || !diagnosticsBridge || ['SAVING','PENDING'].includes(diagnostics.collection?.state)} onclick={() => runDiagnostics('collect')}>{t(['SAVING','PENDING'].includes(diagnostics.collection?.state) ? 'diag_collecting' : 'diag_save')}</button>
       <button disabled={diagBusy || !diagnosticsBridge} onclick={() => runDiagnostics('open')}>{t('diag_open')}</button>
     </div>
+    <DiagnosticOverview peer={selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
+      queue={fileResult.transfers?.queue} networkNotice={snapshot.listenerStage === 'address_listener_bind_failed' ? t('address_listener_bind_failed') : ''} {recoveryNames} />
     <p role="status">{#if !diagAction && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnosticNoticeCode(diagnostics))}{t('diag_local_saved')} {/if}{diagAction ? t('diag_busy') : diagNotice ? t(diagNotice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>
     <button disabled={migrationBusy || !migrationCheck} onclick={checkMigration}>{t('migration_check')}</button>
     <p role="status">{migrationBusy ? t('diag_busy') : migrationResult ? migrationSummary(migrationResult, t) : ''}</p>
@@ -956,7 +915,7 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { if (!deviceDirectoryDlg?.open) { deviceDirectoryOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceDirectoryOpen}<DeviceDirectory {recoveryNames} {displayPeers} shortcutModel={{...shortcuts,save:shortcutSave}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} groupsLoading={deviceGroupsLoading} save={saveDeviceGroup}
+  {#if deviceDirectoryOpen}<DeviceDirectory {recoveryNames} {displayPeers} shortcutModel={{...shortcuts,save:shortcutSave,setOnly:shortcutMode}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} groupsLoading={deviceGroupsLoading} save={saveDeviceGroup}
     switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activeDirectoryPeer}
     switching={switchingInput} {requestReleasing} switchNotice={directorySwitchNotice} {previewBridge}
     profileModel={{ profiles, digest:profileDigest, preview:() => profileBridge.preview(), change: changeProfile, busy: profileBusy, status: profileStatus }}

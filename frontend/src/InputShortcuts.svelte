@@ -1,7 +1,13 @@
 <script>
   let { peers, model, t } = $props();
   let rows = $state(null);
-  let saving = $state(false);
+  let saving = $state(false), modeFailed = $state(false);
+  async function setMode() {
+    if (saving) return;
+    saving = true;
+    try { modeFailed = !await model.setOnly(!model.only); }
+    finally { saving = false; }
+  }
   const duplicate = $derived(rows?.some((r,i) => r.peer && rows.some((x,j) => i!==j && x.peer && (x.peer===r.peer || x.key===r.key))));
   function edit() {
     const next = Object.entries(model.keys ?? {}).map(([key,peer]) => ({key,peer}));
@@ -19,6 +25,10 @@
 <details>
   <summary>{t('keys_title')}</summary>
   <p>{t('keys_help')}</p>
+  <label><input type="checkbox" checked={!!model.only}
+    disabled={saving || !!rows || !model.setOnly || (!model.only && !Object.keys(model.keys ?? {}).length)}
+    onchange={e => { e.currentTarget.checked = !!model.only; void setMode(); }} /> {t('shortcut_mode')}</label>
+  {#if modeFailed}<p role="alert">{t('keys_failed')}</p>{/if}
   {#if rows}
     {#each rows as row}
       <div>Ctrl + Alt +
@@ -33,7 +43,7 @@
       </div>
     {/each}
     {#if duplicate}<p>{t('keys_duplicate')}</p>{/if}
-    <button class="primary" disabled={saving || duplicate} onclick={save}>{t('device_group_save')}</button>
+    <button class="primary" disabled={saving || duplicate || (model.only && !rows.some(r => r.peer))} onclick={save}>{t('device_group_save')}</button>
     <button disabled={saving} onclick={() => rows=null}>{t('cancel')}</button>
   {:else}
     {#each Object.entries(model.keys ?? {}) as [key,id]}

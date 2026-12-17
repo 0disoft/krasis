@@ -406,7 +406,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		}
 		windowsPortable := runtime.GOOS == "windows" && worker == nil
 		gesture := func(fp string) (string, error) {
-			if route, ok := observer.(*sessionObserver); ok && windowsPortable && route.operations.localAppData != "" {
+			if route, ok := observer.(*sessionObserver); ok && route.operations.localAppData != "" {
 				return appsettings.EdgeGesture(route.operations.localAppData, fp)
 			}
 			return "", nil
@@ -414,6 +414,12 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		config.Boundary.Gesture, err = gesture(prepared.peer.CertificateSHA256)
 		if err != nil {
 			return err
+		}
+		if pointer != nil {
+			if config.Boundary.Gesture == "double" {
+				pointer.RequireDoublePush()
+			}
+			config.Boundary.Gesture = ""
 		}
 		if route, ok := observer.(*sessionObserver); ok && windowsPortable && !dualMonitor && route.edgeSwitch && config.Boundary.Gesture == "" {
 			config.RearmOnStart = true
@@ -427,6 +433,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			boundary.Gesture, err = gesture(alternate.fingerprint)
 			if err != nil {
 				return err
+			}
+			if pointer != nil && boundary.Gesture == "hold" {
+				boundary.Gesture = ""
 			}
 			boundary.Edge, boundary.RearmDistance, boundary.EdgeSpan = alternate.edge, alternate.rearm, alternate.overlap.Local
 			var continuationConfig control.BoundaryConfig

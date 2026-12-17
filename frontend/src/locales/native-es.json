@@ -1,4 +1,8 @@
 {
+  "grant_timing": "De solicitud a autorización en este PC · todos los equipos",
+  "preview_changed": "La posición cambió. Revísala.",
+  "apply_edge": "Aplicar posición",
+  "shortcut_mode": "Cambiar de PC solo con atajo o selección manual",
   "shelf_expires": "Eliminación prevista",
   "shelf_keep": "Cancelar borrado automático",
   "shelf_24h": "Eliminar al abrir tras 24 h",
@@ -224,7 +228,7 @@
   "preview_same_edge": "Asigna un borde distinto a cada dispositivo.",
   "preview_missing_layout": "Revisa la vinculación y posición de ambos equipos.",
   "preview_unsupported": "Disponible en Windows y Ubuntu GNOME Wayland.",
-  "edge_edit": "Arrastra el dispositivo a un borde libre o selecciónalo y pulsa un borde. Se guarda al instante en este PC. Elige el borde opuesto en el otro equipo.",
+  "edge_edit": "Arrastra a un borde libre o elige un equipo y un borde y aplica. Configura el borde opuesto en el otro PC.",
   "edge_saved": "Posición guardada en este PC.",
   "keys_title": "Atajos de entrada",
   "keys_help": "Asigna hasta tres equipos. Ctrl + Alt + Home desconecta y devuelve el control aquí. Borra las asignaciones para desactivar los atajos.",

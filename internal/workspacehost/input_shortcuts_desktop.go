@@ -15,6 +15,7 @@ import (
 )
 
 type ShortcutResult struct {
+	Only bool                       `json:"only"`
 	Code string                     `json:"code"`
 	Keys appsettings.InputShortcuts `json:"keys"`
 }
@@ -112,13 +113,16 @@ func (s *WorkspaceService) SetInputShortcuts(keys appsettings.InputShortcuts) Sh
 }
 
 func (s *WorkspaceService) applyShortcuts(keys appsettings.InputShortcuts, save bool) ShortcutResult {
-	result := ShortcutResult{Code: "unavailable", Keys: keys}
+	result := ShortcutResult{Code: "unavailable", Keys: keys, Only: appsettings.ShortcutOnly(s.base)}
 	app := application.Get()
 	if !s.live() || app == nil || app.GlobalShortcut == nil {
 		return result
 	}
 	if !s.shortcuts.install(app.GlobalShortcut, keys, func() error {
 		if save {
+			if len(keys) == 0 && appsettings.ShortcutOnly(s.base) {
+				return os.ErrInvalid
+			}
 			return appsettings.SaveInputShortcuts(s.base, keys)
 		}
 		return nil
@@ -183,4 +187,16 @@ func (s *WorkspaceService) shelfBinding(enabled, save bool) string {
 		return "portal"
 	}
 	return "ok"
+}
+
+func (s *WorkspaceService) SetShortcutOnly(enabled bool) bool {
+	if !s.live() {
+		return false
+	}
+	s.shortcuts.mu.Lock()
+	defer s.shortcuts.mu.Unlock()
+	if enabled && s.shortcuts.active.Load() == nil {
+		return false
+	}
+	return appsettings.SaveShortcutOnly(s.base, enabled) == nil
 }

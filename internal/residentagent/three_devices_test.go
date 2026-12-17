@@ -72,6 +72,18 @@ func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
 			t.Fatal(err)
 		}
 		target := current.alternatePeers(prepared)[0]
+		if err := appsettings.SaveInputShortcuts(o.localAppData, appsettings.InputShortcuts{"1": step.id}); err != nil {
+			t.Fatal(err)
+		}
+		if err := appsettings.SaveShortcutOnly(o.localAppData, true); err != nil {
+			t.Fatal(err)
+		}
+		if len(current.alternatePeers(prepared)) != 0 || o.boundarySwitchTargetCurrent(&boundarySwitch{source: layoutPeer{fingerprint: prepared.peer.CertificateSHA256, edge: prepared.edge}, target: target}) {
+			t.Fatal("implicit handoff while shortcut-only")
+		}
+		if err := appsettings.SaveShortcutOnly(o.localAppData, false); err != nil {
+			t.Fatal(err)
+		}
 		ok := target.edge.Valid()
 		if !ok || target.fingerprint != step.id {
 			t.Fatal("wrong saved peer", target)

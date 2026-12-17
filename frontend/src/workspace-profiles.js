@@ -35,14 +35,47 @@ export function deviceName(peer, profiles) {
   return label && label !== peer.alias ? label + ' · ' + peer.alias : peer.alias;
 }
 
-// Only authenticated management observations count. Never choose on a tie.
-export function recommendWorkspace(profiles, peers) {
+// Only fresh authenticated peers qualify. An explicit recent choice on the
+// same display can resolve a tie, but never outranks more online members.
+export function recommendWorkspace(profiles, peers, preferred = '') {
   const online = new Set(peers.filter(p => p.online === true).map(p => p.fingerprint));
-  let best = 0, winner = '';
+  let best = 0, winners = [];
   for (const [id, space] of Object.entries(profiles?.spaces ?? {})) {
     const count = Object.keys(space.members).filter(fp => online.has(fp)).length;
-    if (count > best) { best = count; winner = id; }
-    else if (count === best) winner = '';
+    if (!count || count < best) continue;
+    if (count > best) { winners = []; best = count; }
+    winners.push(id);
   }
-  return winner === profiles?.active ? '' : winner;
+  if (winners.includes(profiles?.active)) return '';
+  if (winners.length === 1) return winners[0];
+  return winners.includes(preferred) ? preferred : '';
+}
+
+// Store no aliases, network addresses, clipboard contents or peer identifiers.
+const contextKey = 'krasis.workspace.recommendations.v1';
+export function displayContext() {
+  return [screen.width,screen.height,window.devicePixelRatio].join('/');
+}
+export function recommendationMemory(display, now = Date.now(), storage) {
+  try {
+    const data = JSON.parse((storage ?? localStorage).getItem(contextKey) || '[]');
+    if (!Array.isArray(data)) return [];
+    return data.slice(0,8).filter(v => v && typeof v.id === 'string' && v.id.length <= 32 &&
+      v.display === display && Number.isSafeInteger(v.at) && now >= v.at &&
+      now - v.at < (v.dismissed ? 86400000 : 30 * 86400000));
+  } catch { return []; }
+}
+export function rememberWorkspace(display, id, dismissed, now = Date.now(), storage) {
+  if (!id || id === 'ALL') return;
+  try {
+    const store = storage ?? localStorage;
+    const data = JSON.parse(store.getItem(contextKey) || '[]');
+    const others = (Array.isArray(data) ? data : []).filter(v => v && !(v.display === display && v.id === id));
+    store.setItem(contextKey, JSON.stringify([{id,display,dismissed,at:now},...others].slice(0,8)));
+  } catch { /* Suggestions still work without persistence. */ }
+}
+export function contextualWorkspace(profiles, peers, history) {
+  const recent = history.find(v => !v.dismissed && profiles?.spaces?.[v.id]);
+  const winner = recommendWorkspace(profiles,peers,recent?.id);
+  return history.some(v => v.dismissed && v.id === winner) ? '' : winner;
 }

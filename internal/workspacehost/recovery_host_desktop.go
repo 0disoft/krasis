@@ -59,7 +59,7 @@ func (s *WorkspaceService) recoveryName(fp string, value *string) RecoveryName {
 }
 
 func (s *WorkspaceService) EdgeGesture(fp string) string {
-	if runtime.GOOS != "windows" || !s.live() {
+	if !s.live() {
 		return "unsupported"
 	}
 	value, err := appsettings.EdgeGesture(s.base, fp)
@@ -69,7 +69,7 @@ func (s *WorkspaceService) EdgeGesture(fp string) string {
 	return value
 }
 func (s *WorkspaceService) SaveEdgeGesture(fp, value string) bool {
-	return runtime.GOOS == "windows" && s.live() && s.checkWorkspaceMembers(map[string]string{fp: ""}) == "" && appsettings.SaveEdgeGesture(s.base, fp, value) == nil
+	return (runtime.GOOS == "windows" || value != "hold") && s.live() && s.checkWorkspaceMembers(map[string]string{fp: ""}) == "" && appsettings.SaveEdgeGesture(s.base, fp, value) == nil
 }
 
 func (s *WorkspaceService) PeerFeatures(fp string) *peerupdate.FeatureReport {

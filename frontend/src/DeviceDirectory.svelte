@@ -4,15 +4,23 @@
   import ThreeDeviceLayout from './ThreeDeviceLayout.svelte';
   import DeviceStatus from './DeviceStatus.svelte';
   import SwitchBoard from './SwitchBoard.svelte';
-  import { deviceName, recommendWorkspace, workspaceName } from './workspace-profiles.js';
+  import { deviceName, contextualWorkspace, displayContext, recommendationMemory, rememberWorkspace, workspaceName } from './workspace-profiles.js';
   import WorkspaceProfiles from './WorkspaceProfiles.svelte';
 
   let { recoveryNames, displayPeers, shortcutModel, clipboard, inspect, peers, groups, groupsUnavailable, groupsLoading, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
   let organize = $state(false);
   let dismissed = $state('');
-  const candidate = $derived(recommendWorkspace(profileModel.profiles, peers));
+  let display = $state(displayContext());
+  const history = $derived.by(() => {
+    void profileModel.digest;
+    return recommendationMemory(display);
+  });
+  const candidate = $derived(contextualWorkspace(profileModel.profiles, peers, history));
   const suggestion = $derived(candidate && dismissed !== profileModel.digest + candidate ? candidate : '');
-  function dismiss() { dismissed = profileModel.digest + candidate; }
+  function dismiss() {
+    dismissed = profileModel.digest + candidate;
+    rememberWorkspace(display,candidate,true);
+  }
   const members = $derived(profileModel.profiles?.spaces?.[profileModel.profiles.active]?.members);
   const local = $derived(peers.filter(p => members && Object.hasOwn(members,p.fingerprint)));
   const grouped = $derived(groupDevices(peers.filter(p => !local.includes(p)), groups, locale));
@@ -33,6 +41,7 @@
     if (status === 'ok') editing = '';
   }
 </script>
+<svelte:window onresize={() => display = displayContext()} />
 
 <div class="dlg-head"><h2 id="device-directory-title">{t('device_directory')}</h2></div>
 <div class="dlg-body">
@@ -52,7 +61,7 @@
       inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
   {/if}
   {#if organize}<WorkspaceProfiles {...profileModel} {suggestion} {dismiss} {peers} {t} />{/if}
-  {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
+  {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout monitors={previewBridge.monitors} bindings={shortcutModel.keys} peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
   {#if organize || peers.length >= 2 || Object.keys(shortcutModel.keys ?? {}).length}
     <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
   {/if}

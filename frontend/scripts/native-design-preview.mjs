@@ -48,6 +48,7 @@ export const Call={ByName:async(name,...args)=>{
  const method=name.split('.').at(-1);
  switch(method){
  case 'SetTrayLocale':return ${JSON.stringify(Object.keys(languageNames))}.includes(args[0]);
+ case 'SetShortcutOnly':return true;
  case 'InputShortcuts':return {code:'ok',keys};
  case 'SetInputShortcuts':keys=args[0];return {code:linux?'portal':'ok',keys};
  case 'ThreeDeviceLayout':return {code:'ok',layout:pair,fourAvailable:!linux};
@@ -61,10 +62,11 @@ export const Call={ByName:async(name,...args)=>{
  case 'SetShelfShortcut':return args[0]?'ok':'off';
  case 'OfferRecoveryName':return true;
  case 'SuggestedName':return 'desk.local';
+ case 'HandoffTimings':return {count:32,p50Micros:4100,p95Micros:8900,p99Micros:13300};
  case 'PeerFeatures':return {files:'supported'};
  case 'PointerPercent':return 100;
  case 'SavePointerPercent':return true;
- case 'EdgeGesture':return linux?'unsupported':gesture;
+ case 'EdgeGesture':return gesture;
  case 'SaveEdgeGesture':gesture=args[1];return true;
  case 'ClipboardLimit':return ceiling;
  case 'SaveClipboardLimit':ceiling=args[1];return true;

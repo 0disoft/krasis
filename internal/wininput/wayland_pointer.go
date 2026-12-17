@@ -25,6 +25,8 @@ type WaylandAlternate struct {
 // WaylandPointer owns a compositor-approved input source session.
 // The helper owns the EIS fd. Closing it also removes its pointer barrier.
 type WaylandPointer struct {
+	doublePush      bool
+	firstPush       time.Time
 	slot            control.ScreenEdge
 	size            DisplayGeometry
 	geometryChanged atomic.Bool
@@ -59,6 +61,10 @@ func parsePointerMessage(line string) (pointerMessage, error) {
 	y, e2 := strconv.ParseInt(fields[2], 10, 64)
 	return pointerMessage{fields[0], x, y}, errors.Join(e1, e2)
 }
+
+// Configure before RunWithBoundary. A portal must release its first
+// activation immediately so the compositor can deliver a second push.
+func (p *WaylandPointer) RequireDoublePush() { p.doublePush = true }
 
 func (p *WaylandPointer) Close() {
 	p.stop()
@@ -248,7 +254,19 @@ func (p *WaylandPointer) observe(s *SourceSession, b BoundaryObserver, m pointer
 		}
 		along := int32(m.y)
 		anchor := control.NormalizeEdgeHeight(along, 0, span)
-		if !(control.BoundaryConfig{Edge: p.edge, ScreenWidth: p.size.Width, ScreenHeight: p.size.Height, AvoidCorners: true, EdgeSpan: p.band}).AllowsEntryHeight(anchor) {
+		allowed := (control.BoundaryConfig{Edge: p.edge, ScreenWidth: p.size.Width, ScreenHeight: p.size.Height, AvoidCorners: true, EdgeSpan: p.band}).AllowsEntryHeight(anchor)
+		if p.doublePush {
+			now := time.Now()
+			if !allowed {
+				p.firstPush = time.Time{}
+			} else if p.firstPush.IsZero() || now.Sub(p.firstPush) > 650*time.Millisecond {
+				p.firstPush = now
+				allowed = false
+			} else {
+				p.firstPush = time.Time{}
+			}
+		}
+		if !allowed {
 			// A diagonal movement may be reported just outside the configured
 			// barrier segment. Return the compositor grab without a lease.
 			if _, err := fmt.Fprintf(p.input, "release %d %d\n", m.x, along); err != nil {

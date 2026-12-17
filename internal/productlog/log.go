@@ -119,6 +119,7 @@ type record struct {
 	Dial          *DialSummary       `json:"dial,omitempty"`
 }
 type Logger struct {
+	timings         handoff.TimingWindow
 	mu              sync.Mutex
 	closed          bool
 	queue           chan record

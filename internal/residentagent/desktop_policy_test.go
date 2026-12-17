@@ -27,6 +27,9 @@ func TestDesktopPolicyThroughLocalAPI(t *testing.T) {
 	a.operations.localAppData = t.TempDir()
 	peer := deviceFileTestPeer(t, a, "right")
 	c := deviceFileTestClient(t, a)
+	if report, err := c.HandoffTimings(ctx); err != nil || report.Count != 0 {
+		t.Fatal(report, err)
+	}
 	for _, tc := range []struct{ action, want string }{
 		{"LIMIT_TEXT", "ok"}, {"ENABLE", "rejected"}, {"ENABLE_IMAGES", "rejected"}, {"ENABLE_TEXT", "ok"}, {"LIMIT_ALL", "rejected"}, {"DISABLE", "ok"}, {"LIMIT_IMAGES", "ok"}, {"ENABLE", "rejected"}, {"ENABLE_TEXT_SESSION", "ok"}, {"DISABLE", "ok"},
 	} {

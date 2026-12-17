@@ -151,7 +151,7 @@ type boundarySwitch struct {
 
 func (observer *sessionObserver) alternatePeers(current productConnection) layoutPair {
 	o := observer.operations
-	if o.localAppData == "" || !verticalLayoutSupported() {
+	if o.localAppData == "" || !verticalLayoutSupported() || appsettings.ShortcutOnly(o.localAppData) {
 		return nil
 	}
 	layout, err := appsettings.LoadThreeDeviceLayout(o.localAppData)
@@ -186,6 +186,9 @@ func (observer *sessionObserver) routeBoundary(current productConnection, target
 }
 
 func (o *Operations) boundarySwitchTargetCurrent(trigger *boundarySwitch) bool {
+	if appsettings.ShortcutOnly(o.localAppData) {
+		return false
+	}
 	layout, err := appsettings.LoadThreeDeviceLayout(o.localAppData)
 	if err != nil || !layout.Enabled() {
 		return false

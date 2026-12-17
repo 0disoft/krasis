@@ -1,4 +1,8 @@
 {
+  "grant_timing": "De la demande à l’accord sur ce PC · tous les appareils",
+  "preview_changed": "Disposition modifiée. Vérifiez-la de nouveau.",
+  "apply_edge": "Appliquer la disposition",
+  "shortcut_mode": "Changer de PC uniquement par raccourci ou sélection",
   "shelf_expires": "Suppression prévue",
   "shelf_keep": "Annuler la suppression automatique",
   "shelf_24h": "Supprimer à la prochaine ouverture après 24 h",
@@ -224,7 +228,7 @@
   "preview_same_edge": "Attribuez un bord différent à chaque appareil.",
   "preview_missing_layout": "Vérifiez l’association et la position des deux appareils.",
   "preview_unsupported": "Disponible sous Windows et Ubuntu GNOME Wayland.",
-  "edge_edit": "Glissez l’appareil sur un bord libre ou sélectionnez-le puis cliquez sur un bord. La position est enregistrée aussitôt sur ce PC. Choisissez le bord opposé sur l’autre appareil.",
+  "edge_edit": "Glissez vers un bord libre ou sélectionnez un appareil puis un bord et validez. Réglez le bord opposé sur l’autre PC.",
   "edge_saved": "Position enregistrée sur ce PC.",
   "keys_title": "Raccourcis de saisie",
   "keys_help": "Attribuez jusqu’à trois appareils. Ctrl + Alt + Home déconnecte et ramène la saisie ici. Effacez les affectations pour désactiver les raccourcis.",

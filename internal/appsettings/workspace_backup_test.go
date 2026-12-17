@@ -1,8 +1,12 @@
 package appsettings
 
 import (
+	"errors"
 	"strings"
+	"syscall"
 	"testing"
+
+	"github.com/0disoft/krasis/internal/securefs"
 )
 
 func TestProfileBackupReview(t *testing.T) {
@@ -62,6 +66,52 @@ func TestWorkspaceHistoryRetention(t *testing.T) {
 		t.Fatal("evicted snapshot restored")
 	}
 	if p, err := RestoreWorkspace(base, ids[5], ids[1]); err != nil || ProfileDigest(p) != ids[1] {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkspaceDiskFullPreservesHistory(t *testing.T) {
+	base := t.TempDir()
+	var p WorkspaceProfiles
+	for _, letter := range "abcdef" {
+		var err error
+		p, err = SetWorkspaceTargets(base, WorkspaceStudy, WorkspaceTargets{InputPeer: strings.Repeat(string(letter), 64)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if letter != 'f' {
+			if _, err = BackupWorkspace(base, ProfileDigest(p)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	before, err := WorkspaceHistory(base)
+	if err != nil || len(before) != 5 {
+		t.Fatal(err)
+	}
+	for fail := 1; fail <= 3; fail++ {
+		n := 0
+		_, err := backupWorkspace(base, ProfileDigest(p), func(dir *securefs.Directory, value any) (string, error) {
+			n++
+			if n == fail {
+				return "", syscall.ENOSPC
+			}
+			return stageSetting(dir, value)
+		})
+		if !errors.Is(err, syscall.ENOSPC) {
+			t.Fatal(err)
+		}
+		after, err := WorkspaceHistory(base)
+		if err != nil || len(after) != len(before) {
+			t.Fatal(err)
+		}
+		for i := range before {
+			if ProfileDigest(before[i]) != ProfileDigest(after[i]) {
+				t.Fatal("eviction on staging failure")
+			}
+		}
+	}
+	if _, err = BackupWorkspace(base, ProfileDigest(p)); err != nil {
 		t.Fatal(err)
 	}
 }

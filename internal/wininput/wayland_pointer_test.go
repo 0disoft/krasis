@@ -191,3 +191,35 @@ func TestWaylandAlternateEdgeDoesNotAcquireOrExportInput(t *testing.T) {
 		t.Fatal("even a stale helper event must not change an active lease", err)
 	}
 }
+
+func TestWaylandDoublePushReleasesFirstActivation(t *testing.T) {
+	commands := &pointerCommands{}
+	p := &WaylandPointer{input: commands, edge: control.ScreenEdgeRight, size: DisplayGeometry{Count: 1, Width: 1920, Height: 1080}, rearm: 32}
+	p.RequireDoublePush()
+	d, err := control.NewBoundaryDetector(control.BoundaryConfig{Edge: p.edge, ScreenWidth: 1920, ScreenHeight: 1080, RearmDistance: 32})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := control.NewBoundaryIntentEmitter(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	push := func(id int64) {
+		if err := p.observe(nil, b, pointerMessage{"edge", id, 400}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	push(1)
+	if commands.String() != "release 1 400\n" || p.id != 0 || len(b.Intents()) != 0 {
+		t.Fatal(commands.String(), p.id)
+	}
+	p.firstPush = time.Now().Add(-time.Second)
+	push(2)
+	if p.id != 0 || len(b.Intents()) != 0 {
+		t.Fatal("expired activation")
+	}
+	push(3)
+	if p.id != 3 || len(b.Intents()) != 1 {
+		t.Fatal("no second activation")
+	}
+}

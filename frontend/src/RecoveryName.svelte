@@ -110,7 +110,7 @@
     }}>
       <option value="">{t('gesture_push')}</option>
       <option value="double">{t('gesture_double')}</option>
-      <option value="hold">{t('gesture_hold')}</option>
+      {#if !bridge.linux}<option value="hold">{t('gesture_hold')}</option>{/if}
     </select>
   </label>
 {/if}

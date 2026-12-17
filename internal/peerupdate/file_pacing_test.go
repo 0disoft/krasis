@@ -115,3 +115,31 @@ func TestVerifiedThroughputWithdrawsBoost(t *testing.T) {
 		t.Fatal("recovered rate")
 	}
 }
+
+func TestPacingRateThreshold(t *testing.T) {
+	now := time.Now()
+	for _, bytes := range []int64{65535, 65536, 65537} {
+		var p filePacing
+		offset := int64(0)
+		ack := &fileReceipt{ID: "one", Offset: &offset}
+		p.track(true, time.Millisecond, now, nil, ack)
+		offset = bytes
+		p.track(true, time.Millisecond, now.Add(250*time.Millisecond), nil, ack)
+		if p.congested != (bytes < 65536) {
+			t.Fatal(bytes, p.congested)
+		}
+	}
+}
+
+func BenchmarkPacingSample(b *testing.B) {
+	now := time.Now()
+	var p filePacing
+	offset := int64(0)
+	ack := &fileReceipt{ID: "one", Offset: &offset}
+	b.ReportAllocs()
+	for b.Loop() {
+		offset += 65536
+		now = now.Add(250 * time.Millisecond)
+		p.track(true, time.Millisecond, now, nil, ack)
+	}
+}

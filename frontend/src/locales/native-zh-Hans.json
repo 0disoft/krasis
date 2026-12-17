@@ -1,4 +1,8 @@
 {
+  "grant_timing": "本机请求到授权 · 所有设备",
+  "preview_changed": "布局已更改，请重新确认。",
+  "apply_edge": "应用布局",
+  "shortcut_mode": "仅通过快捷键或手动选择切换电脑",
   "shelf_expires": "计划清理",
   "shelf_keep": "取消自动删除",
   "shelf_24h": "24 小时后打开时删除",
@@ -224,7 +228,7 @@
   "preview_same_edge": "请将两台设备分配到不同的屏幕边缘。",
   "preview_missing_layout": "请检查两台设备的配对和已保存的位置。",
   "preview_unsupported": "支持 Windows 和 Ubuntu GNOME Wayland。",
-  "edge_edit": "将设备拖到空闲边缘，或选择设备后点击边缘。更改立即在本机保存。请在对方设备设置相反的边缘。",
+  "edge_edit": "拖到空闲边缘，或依次选择设备和边缘后应用。在对方电脑设置相反边缘。",
   "edge_saved": "位置已在本机保存。",
   "keys_title": "输入快捷键",
   "keys_help": "最多指定三台设备。Ctrl + Alt + Home 断开连接并将输入切回本机。清除全部分配即可禁用快捷键。",

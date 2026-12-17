@@ -60,3 +60,22 @@ test('empty compatibility slots stay hidden without losing saved defaults or lab
   assert.equal(workspaceTargets(configured).inputPeer,'a');
   assert.deepEqual(visibleWorkspaceIds({...profiles,active:'STUDY'}), ['ALL','STUDY']);
 });
+
+import { contextualWorkspace, rememberWorkspace, recommendationMemory } from './workspace-profiles.js';
+test('explicit display preference breaks only an online tie and respects dismissal, active choice and expiry', () => {
+  const profiles = {active:'ALL',spaces:{HOME:{members:{a:''}},STUDY:{members:{b:''}},office:{members:{c:''}}}};
+  const peers = ['a','b','c'].map(fingerprint => ({fingerprint,online:true}));
+  let data;
+  const storage = {getItem:()=>data,setItem:(_,v)=>data=v};
+  rememberWorkspace('screen','HOME',false,100,storage);
+  const history = recommendationMemory('screen',101,storage);
+  assert.equal(contextualWorkspace(profiles,peers,history),'HOME');
+  assert.equal(contextualWorkspace({...profiles,active:'office'},peers,history),'');
+  assert.equal(contextualWorkspace(profiles,peers.slice(1),history),'');
+  assert.deepEqual(recommendationMemory('other',101,storage),[]);
+  assert.deepEqual(recommendationMemory('screen',100+30*86400000,storage),[]);
+  rememberWorkspace('screen','HOME',true,101,storage);
+  assert.equal(contextualWorkspace(profiles,peers.slice(0,1),recommendationMemory('screen',102,storage)),'');
+  assert.deepEqual(recommendationMemory('screen',101+86400000,storage),[]);
+  assert.deepEqual(recommendationMemory('screen',99,storage),[]);
+});

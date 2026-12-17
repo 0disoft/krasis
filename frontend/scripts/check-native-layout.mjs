@@ -88,7 +88,7 @@ async function checkDesktopChanges(port) {
   await page.waitForFunction(() => document.querySelector('input[placeholder="laptop.local"]')?.value==='desk.local');
   await directory.getByRole('button',{name:'Check file compatibility'}).first().click();
   await directory.getByText('Both devices support file transfer.').first().waitFor();
-  if (port === 4181) {
+  {
     const gesture = directory.getByLabel('Edge gesture · next connection').first();
     await gesture.selectOption('double');
     await page.waitForFunction(() => [...document.querySelectorAll('select')].some(s => s.value === 'double'));
@@ -98,6 +98,14 @@ async function checkDesktopChanges(port) {
   await recovery.press('Enter');
   await directory.getByText('Saved.', {exact:true}).first().waitFor();
   await directory.getByRole('button',{name:'Organize devices'}).click();
+  const keySection = directory.locator('details').filter({has:page.getByText('Input shortcuts',{exact:true})}).last();
+  await keySection.locator('summary').first().click();
+  await keySection.getByRole('button',{name:'Edit',exact:true}).click();
+  await keySection.locator('select').nth(1).selectOption('a'.repeat(64));
+  await keySection.getByRole('button',{name:'Save group'}).click();
+  const only = keySection.getByRole('checkbox');
+  await only.check();
+  await only.uncheck();
   const backup = directory.getByText('Workspace backup and restore',{exact:true});
   await backup.click();
   await directory.getByRole('button',{name:'Back up current settings'}).click();
@@ -108,6 +116,12 @@ async function checkDesktopChanges(port) {
   await directory.getByRole('button',{name:'Review backup'}).click();
   await directory.getByRole('button',{name:'Restore this backup'}).click();
   await page.waitForFunction(() => document.querySelector('section[aria-labelledby=workspace-profile-title] select')?.value==='ALL');
+  await page.keyboard.press('Escape');
+  await page.locator('.more>button').click();
+  await page.locator('#more-actions button').first().click();
+  const overview = page.locator('dialog[aria-labelledby=diagnostics-title] details').first();
+  await overview.locator('summary').click();
+  await overview.getByText(/p95 · 8.90 ms/).waitFor();
   await open('bindFailure=1');
   await page.getByRole('button',{name:'Restore listening on this network'}).click();
   await page.getByText('The next retry will use the new address.').waitFor();
@@ -117,6 +131,13 @@ async function checkDesktopChanges(port) {
     await page.getByText('Switch at screen edges',{exact:false}).click();
     const pickers = page.locator('.pair select');
     for (const [i,key] of ['a','b','c'].entries()) await pickers.nth(i).selectOption(key.repeat(64));
+    const source = page.locator('.board [data-edge=LEFT] .screen');
+    const dest = page.locator('.board [data-edge=BOTTOM]');
+    await source.dragTo(dest);
+    await page.getByRole('button',{name:'Apply placement'}).waitFor();
+    assert.equal(await source.count(),1);
+    await page.getByRole('button',{name:'Apply placement'}).click();
+    await dest.locator('.screen').waitFor();
     await page.getByRole('button',{name:'Enable edge switching'}).click();
     await page.getByRole('button',{name:'Disable edge switching'}).click();
     await page.getByRole('button',{name:'Enable edge switching'}).waitFor();
