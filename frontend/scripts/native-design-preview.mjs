@@ -20,7 +20,7 @@ const linux=${linux};
 const second='b'.repeat(64), third='c'.repeat(64);
 const edges={[peer]:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',[second]:'TOP',[third]:'RIGHT'};
 let pair={}, keys={}, monitors={}, recoveryHost='', backup, previousScope='', ceiling='all', gesture='';
-const profileView=(p)=>({code:'ok',digest:(p.active==='ALL'?'a':'b').repeat(64),profiles:structuredClone(p)});
+const profileView=(p)=>({code:'ok',digest:(p.active==='ALL'?'a':p.active.length===32?p.active[0]:'b').repeat(64),profiles:structuredClone(p)});
 let packageStatus={state:'IDLE',generation:0};
 const files=[{id:'1',folder:'Photos/Room',name:'sample.png',bytes:1048576},{id:'2',folder:'Photos',name:'demo.bin',bytes:1073741824}];
 const batch={id:'review',peer,files,bytes:1074790400,state:'WAITING'};
@@ -36,6 +36,9 @@ const profiles={schema:2,active:'ALL',spaces:{
  HOME:{name:'',members:{[peer]:'Primary'},targets:{inputPeer:peer,filePeer:peer}},
  STUDY:{name:'',members:{},targets:{inputPeer:'',filePeer:''}}
 }};
+if(params.has('customSpaces')){
+ for(const id of ['c','d']) profiles.spaces[id.repeat(32)]={name:'Desk '+id,members:{},targets:{inputPeer:'',filePeer:''}};
+}
 const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:['CONNECTED','RECONNECTING'].includes(state)?alias:'',
  ...(params.has('bindFailure')?{listenerStage:'address_listener_bind_failed'}:{}),inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',
  peers:params.has("solo")?[]:[{alias,fingerprint:peer,online:true,lastSeenMillis:Date.now(),inputConnected:state==="CONNECTED",deviceFiles:true,imageClipboard:true,verticalLayout:true,platform:linux?'windows':'ubuntu',inputState:waiting&&!linux?'WAITING_PERMISSION':'SEND_RECEIVE'},

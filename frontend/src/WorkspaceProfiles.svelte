@@ -3,7 +3,8 @@
   import ProfileBackup from "./ProfileBackup.svelte";
   let { suggestion, dismiss, profiles, digest, preview, peers, change, busy, status, t } = $props();
   let draft = $state(null);
-  let removing = $state(false);
+  let removal = $state.raw(null);
+  const removing = $derived(removal !== null && removal === profiles);
   const active = $derived(profiles?.active);
   const space = $derived(profiles?.spaces?.[active]);
   const custom = $derived(Object.keys(profiles?.spaces ?? {}).filter(id => !workspaceModes.some(([key]) => id === key)));
@@ -18,7 +19,7 @@
       id !== draft.id && name(id).toLowerCase() === label);
   });
   function edit(existing) {
-    removing = false;
+    removal = null;
     const source = existing ? space : null;
     draft = { id:existing ? active : '', name:source?.name ?? '',
       members:{...source?.members}, targets:{inputPeer:'',filePeer:'', ...source?.targets} };
@@ -48,7 +49,7 @@
         <select aria-label={t('workspace_profile_active')} value={active} disabled={busy} onchange={event => {
           const mode = event.currentTarget.value;
           event.currentTarget.value = active;
-          removing = false;
+          removal = null;
           void change('select',mode);
         }}>
           {#each visibleWorkspaceIds(profiles) as id}
@@ -58,7 +59,7 @@
         <button disabled={busy || custom.length >= 16} onclick={() => edit(false)}>＋ {t('ws_add')}</button>
         {#if space}<button disabled={busy} onclick={() => edit(true)}>{t('ws_edit')}</button>{/if}
         {#if custom.includes(active)}
-          <button disabled={busy} onclick={() => removing = !removing}>{t('ws_delete')}</button>
+          <button disabled={busy} onclick={() => removal = removing ? null : profiles}>{t('ws_delete')}</button>
         {/if}
       </div>
       {#if digest && preview}
@@ -66,8 +67,8 @@
       {/if}
       {#if removing}
         <p>{t('ws_confirm')}</p>
-        <button disabled={busy} onclick={async () => { if (await change('remove',active)) removing=false; }}>{t('ws_delete')}</button>
-        <button disabled={busy} onclick={() => removing=false}>{t('cancel')}</button>
+        <button disabled={busy} onclick={async () => { if (removing && await change('remove',removal.active)) removal = null; }}>{t('ws_delete')}</button>
+        <button disabled={busy} onclick={() => removal = null}>{t('cancel')}</button>
       {:else if suggestion}
         <button class="suggest" disabled={busy} onclick={() => change('select',suggestion)}>{t('ws_suggest')} · {name(suggestion)} →</button>
         <button onclick={dismiss}>{t("cancel")}</button>

@@ -79,7 +79,7 @@ async function checkDesktopChanges(port) {
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
   const open = params => page.goto('http://127.0.0.1:' + port + '/?' + params);
-  await open('state=LOCAL');
+  await open('state=LOCAL&customSpaces=1');
   await page.locator('.workspace-actions>button').first().click();
   const directory = page.locator('dialog[aria-labelledby=device-directory-title]');
   await directory.locator('.device-row + details > summary').first().click();
@@ -116,6 +116,28 @@ async function checkDesktopChanges(port) {
   await directory.getByRole('button',{name:'Review backup'}).click();
   await directory.getByRole('button',{name:'Restore this backup'}).click();
   await page.waitForFunction(() => document.querySelector('section[aria-labelledby=workspace-profile-title] select')?.value==='ALL');
+  const panel = directory.locator('section[aria-labelledby=workspace-profile-title]');
+  const remove = panel.getByRole('button',{name:'Delete',exact:true});
+  const selectSpace = async id => {
+    await selector.selectOption(id);
+    await page.waitForFunction(value => document.querySelector('section[aria-labelledby=workspace-profile-title] select')?.value === value,id);
+  };
+  await selectSpace('d'.repeat(32));
+  await backup.click();
+  await panel.getByRole('button',{name:'Back up current settings'}).click();
+  await selectSpace('c'.repeat(32));
+  await remove.click();
+  assert.equal(await remove.count(),2);
+  await backup.click();
+  await panel.getByRole('button',{name:'Review backup'}).click();
+  await panel.getByRole('button',{name:'Restore this backup'}).click();
+  await page.waitForFunction(() => document.querySelector('section[aria-labelledby=workspace-profile-title] select')?.value==='d'.repeat(32));
+  assert.equal(await remove.count(),1,'Restoring another profile must cancel the previous delete confirmation');
+  await remove.click();
+  await remove.last().click();
+  await page.waitForFunction(() => document.querySelector('section[aria-labelledby=workspace-profile-title] select')?.value==='ALL');
+  assert.equal(await selector.locator('option[value="'+'d'.repeat(32)+'"]').count(),0);
+  assert.equal(await selector.locator('option[value="'+'c'.repeat(32)+'"]').count(),1);
   await page.keyboard.press('Escape');
   await page.locator('.more>button').click();
   await page.locator('#more-actions button').first().click();
