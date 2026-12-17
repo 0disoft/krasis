@@ -156,7 +156,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			alternate := targets[0]
 			alt = wininput.WaylandAlternate{Edge: alternate.edge, Rearm: alternate.rearm, Band: alternate.overlap.Local}
 		}
-		pointer, err := wininput.OpenWaylandMonitor(parent, prepared.edge, prepared.profile.Rearm(), prepared.overlap.Local, permission, alt, slot)
+		route, _ := observer.(*sessionObserver)
+		captureCtx := wininput.CapturePeer(parent, fingerprint, route != nil && route.automaticResume)
+		pointer, err := wininput.OpenWaylandMonitor(captureCtx, prepared.edge, prepared.profile.Rearm(), prepared.overlap.Local, permission, alt, slot)
 		if err != nil {
 			return err
 		}
@@ -193,7 +195,13 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		var geometry wininput.DisplayGeometry
 		readGeometry := wininput.CurrentDisplayGeometry
 		if pointer != nil {
-			defer pointer.Close()
+			defer func() {
+				cause := context.Cause(parent)
+				if (cause == agent.ErrIdleMaintenance || cause == errMaintenancePause) && cancellationOnly(err, cause) && pointer.PauseForPackage(captureCtx) {
+					return
+				}
+				pointer.Close()
+			}()
 			readGeometry = pointer.Geometry
 			geometry = readGeometry()
 			diagnostics.Display = lab.DisplayInfo{MonitorCount: geometry.Count, MouseButtons: 5}

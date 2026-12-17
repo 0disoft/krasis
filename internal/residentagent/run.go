@@ -17,6 +17,7 @@ import (
 	"github.com/0disoft/krasis/internal/productlog"
 	"github.com/0disoft/krasis/internal/runtimestall"
 	"github.com/0disoft/krasis/internal/truststore"
+	"github.com/0disoft/krasis/internal/wininput"
 	"github.com/0disoft/krasis/internal/winlifecycle"
 )
 
@@ -74,6 +75,11 @@ func Run(ctx context.Context, localAppData string, recovery ...string) error {
 func run(ctx context.Context, localAppData string, dependencies runDependencies) (err error) {
 	// This function owns the supplied logger, including failed startup paths.
 	var instance instanceLease
+	var upgrade bool
+	var finishCapture func(bool)
+	if dependencies.productAdapters && ctx != nil {
+		ctx, finishCapture = wininput.PackageCapture(ctx)
+	}
 	dependencies.log.Event("process_started")
 	defer func() {
 		// Drain logs before releasing agent ownership so an upgrade cannot race
@@ -84,6 +90,10 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			dependencies.log.Event("process_stopped")
 		}
 		dependencies.log.Close()
+		// All session owners have retired. The single-instance lock closes on exec.
+		if finishCapture != nil {
+			finishCapture(upgrade && err == nil && ctx.Err() == nil)
+		}
 		if instance != nil {
 			err = errors.Join(err, instance.Close())
 		}
@@ -233,6 +243,7 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 	if err := serveUntilInputRetired(operations.Context(), server, operations.Close); err != nil {
 		return fmt.Errorf("run resident agent local API: %w", err)
 	}
+	upgrade = context.Cause(operations.Context()) == errAgentUpgrade
 	return nil
 }
 

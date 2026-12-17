@@ -25,6 +25,7 @@ type WaylandAlternate struct {
 // WaylandPointer owns a compositor-approved input source session.
 // The helper owns the EIS fd. Closing it also removes its pointer barrier.
 type WaylandPointer struct {
+	packagePause    func(context.Context) bool
 	doublePush      bool
 	firstPush       time.Time
 	slot            control.ScreenEdge

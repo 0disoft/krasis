@@ -132,12 +132,13 @@ func unprovenCancellationOnly(err, cause error) bool {
 // Each observer belongs to exactly one runner generation, identified by its
 // completion channel. Retained callbacks cannot update a later session.
 type sessionObserver struct {
-	operations *Operations
-	done       chan struct{}
-	retrying   bool
-	routing    atomic.Bool
-	edgeSwitch bool
-	gesture    *wininput.BoundaryContinuation
+	automaticResume bool
+	operations      *Operations
+	done            chan struct{}
+	retrying        bool
+	routing         atomic.Bool
+	edgeSwitch      bool
+	gesture         *wininput.BoundaryContinuation
 }
 
 const x11LocalSamplesCode = "x11_local_samples"

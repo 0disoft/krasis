@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -48,6 +49,9 @@ func OpenWaylandMonitor(ctx context.Context, edge control.ScreenEdge, rearm int3
 		return nil, fmt.Errorf("open Wayland pointer helper: %w", err)
 	}
 	defer image.Close()
+	if p := resumePackagePointer(ctx, image, edge, rearm, band, alternate, slot); p != nil {
+		return p, nil
+	}
 	return openWaylandPointerConfigured(ctx, image, edge, rearm, permission, band, alternate, slot)
 }
 
@@ -106,8 +110,21 @@ func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge cont
 		return nil, fmt.Errorf("start Wayland pointer helper: %w", err)
 	}
 	p := &WaylandPointer{slot: slot, edge: edge, band: band, alternate: alternate, rearm: rearm, input: in, events: make(chan pointerMessage), done: make(chan struct{}), stop: stop}
+	p.watchHelper(root, in, out, cmd.Wait, cmd.Process.Pid)
+	timer := time.NewTimer(2 * time.Minute)
+	defer timer.Stop()
+	if err := p.waitForWaylandReady(ctx, timer.C, permission); err != nil {
+		p.Close()
+		return nil, err
+	}
+	return p, nil
+}
+
+func (p *WaylandPointer) watchHelper(root context.Context, in io.WriteCloser, out io.ReadCloser, wait func() error, pid int) {
+	p.packagePause = func(ctx context.Context) bool { return parkPackagePointer(ctx, p, pid, in, out) }
 	go func() {
 		defer close(p.done)
+		defer out.Close()
 		defer in.Close()
 		scanner := bufio.NewScanner(out)
 	read:
@@ -115,7 +132,7 @@ func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge cont
 			m, e := parsePointerMessage(scanner.Text())
 			if e != nil {
 				p.err = e
-				stop()
+				p.stop()
 				break
 			}
 			if m == (pointerMessage{kind: "geometry_changed"}) && DualMonitorPreview {
@@ -128,15 +145,8 @@ func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge cont
 				break read
 			}
 		}
-		p.err = errors.Join(p.err, scanner.Err(), cmd.Wait())
+		p.err = errors.Join(p.err, scanner.Err(), wait())
 	}()
-	timer := time.NewTimer(2 * time.Minute)
-	defer timer.Stop()
-	if err := p.waitForWaylandReady(ctx, timer.C, permission); err != nil {
-		p.Close()
-		return nil, err
-	}
-	return p, nil
 }
 
 func (p *WaylandPointer) waitForWaylandReady(ctx context.Context, timeout <-chan time.Time, permission func(bool)) error {

@@ -21,6 +21,8 @@ Ubuntu may show separate prompts for input capture, remote keyboard and pointer 
 
 Starting with g619, the packaged Ubuntu workspace distinguishes a down network link from a terminal input fault. Network retries stay with the running agent. After a previously connected input session faults, the workspace attempts to save local diagnostics and can replace the agent up to three times for the saved connection. It checks desktop readiness, transfer activity and the trusted device identity before resuming. A brief reconnection does not renew the retry budget.
 
+Starting with an already running g638 agent, a package upgrade can keep an approved Wayland input capture session paused for up to 20 seconds while the agent restarts. This requires one display, one active edge, the same saved peer and capture layout, and an unchanged capture helper. Only automatic resume can reuse it. Upgrading from an older agent, losing the portal session or changing the helper can require approval again. Remote input and clipboard permissions are separate.
+
 If **Recovery needed** persists, open **Diagnostics** or choose **Recover agent**, then reconnect to the saved device. A manual disconnect or an expired permission prompt requires an explicit action.
 
 ## Share the clipboard

@@ -7,6 +7,8 @@ import (
 	"github.com/0disoft/krasis/internal/localapi"
 )
 
+var errAgentUpgrade = errors.New("idle agent upgrade requested")
+
 // The idle check and root cancellation share Connect/Pair/Credential's lock.
 func (operations *Operations) StopForUpgrade(ctx context.Context, generation int, revision string) (localapi.OperationResult, error) {
 	operations.mu.Lock()
@@ -30,7 +32,7 @@ func (operations *Operations) StopForUpgrade(ctx context.Context, generation int
 		return rejected("file_transfer_busy"), nil
 	}
 	operations.log.Event("upgrade_stop_requested")
-	operations.stopAgent(errors.New("idle agent upgrade requested"))
+	operations.stopAgent(errAgentUpgrade)
 	return completed("upgrade_stop_requested"), nil
 }
 

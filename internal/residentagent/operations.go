@@ -414,7 +414,7 @@ func (operations *Operations) startConnectionLocked(request localapi.OperationRe
 	operations.switchHold = progress != nil
 	operations.recordLocked("connect_started")
 	resumeSaved := progress != nil || operations.rememberConnectionLocked(request.PeerAlias, request.Fingerprint)
-	observer := &sessionObserver{operations: operations, done: done, edgeSwitch: boundary != nil}
+	observer := &sessionObserver{operations: operations, done: done, edgeSwitch: boundary != nil, automaticResume: request.AutomaticResume}
 	if boundary != nil {
 		observer.gesture = boundary.gesture
 	}
