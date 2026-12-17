@@ -8,12 +8,15 @@ type pointerRemainder struct {
 }
 
 func (p *pointerRemainder) scale(a control.InputAction, stream control.OutboundStream, percent int) control.InputAction {
-	if a.Kind != control.InputPointerMove || percent < 50 || percent > 200 {
+	if percent < 50 || percent > 200 {
 		*p = pointerRemainder{}
 		return a
 	}
 	if stream.SessionID != p.session || stream.Epoch != p.epoch {
 		*p = pointerRemainder{session: stream.SessionID, epoch: stream.Epoch}
+	}
+	if a.Kind != control.InputPointerMove {
+		return a
 	}
 	axis := func(delta int32, remainder *int64) int32 {
 		amount := int64(delta)*int64(percent) + *remainder

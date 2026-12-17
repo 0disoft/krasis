@@ -559,3 +559,32 @@ func TestScaledPointerPreservesSequenceAndLease(t *testing.T) {
 		}
 	}
 }
+
+func TestScaledPointerPreservesFractionAcrossWheel(t *testing.T) {
+	r := newOutboundRuntime(t)
+	if _, err := r.GrantOutbound(t.Context(), "session-1", "lease-1", "epoch-1", time.Unix(100, 0)); err != nil {
+		t.Fatal(err)
+	}
+	writer := &recordingFrameWriter{}
+	sink, err := NewOutboundActionSink(testWriteCoordinator(t, writer), r, &recordingCloser{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink.PointerPercent = 50
+	move := control.InputAction{Kind: control.InputPointerMove, DeltaX: 1, DeltaY: -1}
+	wheel := control.InputAction{Kind: control.InputWheel, DeltaY: 120}
+	for _, action := range []control.InputAction{move, wheel, move} {
+		if err := sink.SendAction(t.Context(), action, func() bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(writer.frames) != 2 {
+		t.Fatalf("expected wheel and accumulated move, got %d frames", len(writer.frames))
+	}
+	for i, want := range []control.InputAction{wheel, move} {
+		env, got, err := transport.DecodeInputPayload(writer.frames[i].Payload)
+		if err != nil || env.Sequence != uint64(i+1) || got != want {
+			t.Fatalf("frame %d: envelope=%v action=%v error=%v", i, env, got, err)
+		}
+	}
+}
