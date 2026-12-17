@@ -21,6 +21,7 @@ const second='b'.repeat(64), third='c'.repeat(64);
 const edges={[peer]:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',[second]:'TOP',[third]:'RIGHT'};
 let pair={}, keys={}, monitors={}, recoveryHost='', backup, previousScope='', ceiling='all', gesture='';
 const profileView=(p)=>({code:'ok',digest:(p.active==='ALL'?'a':p.active.length===32?p.active[0]:'b').repeat(64),profiles:structuredClone(p)});
+let releaseStatus=params.has('releaseReady') ? {state:'READY',generation:635,readyGeneration:635} : {state:'CURRENT',generation:634};
 let packageStatus={state:'IDLE',generation:0};
 const files=[{id:'1',folder:'Photos/Room',name:'sample.png',bytes:1048576},{id:'2',folder:'Photos',name:'demo.bin',bytes:1073741824}];
 const batch={id:'review',peer,files,bytes:1074790400,state:'WAITING'};
@@ -41,7 +42,7 @@ if(params.has('customSpaces')){
 }
 const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:['CONNECTED','RECONNECTING'].includes(state)?alias:'',
  ...(params.has('bindFailure')?{listenerStage:'address_listener_bind_failed'}:{}),inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',
- peers:params.has("solo")?[]:[{alias,fingerprint:peer,online:true,lastSeenMillis:Date.now(),inputConnected:state==="CONNECTED",deviceFiles:true,imageClipboard:true,verticalLayout:true,platform:linux?'windows':'ubuntu',inputState:waiting&&!linux?'WAITING_PERMISSION':'SEND_RECEIVE'},
+ peers:params.has("solo")?[]:[{alias,fingerprint:peer,online:true,lastSeenMillis:Date.now(),inputConnected:state==="CONNECTED",deviceFiles:true,imageClipboard:true,verticalLayout:true,platform:linux?'windows':'ubuntu',releaseUpdates:linux?'APP':'APT',inputState:waiting&&!linux?'WAITING_PERMISSION':'SEND_RECEIVE'},
  ...(params.has('three')?[{alias:'Desk',fingerprint:second,platform:'windows',lastSeenMillis:Date.now()-9000,online:false}]:[]),
  ...(params.has('four')?[{alias:'Study',fingerprint:third,platform:'windows',online:true}]:[])],
  updatePhase:params.has('update')?'WAITING_SAFE_APPLY':'',code:state==='FAULTED'?'recovery_exhausted':'ok',notice:''});
@@ -106,8 +107,9 @@ export const Call={ByName:async(name,...args)=>{
  case 'DeviceFileOpenFolder':return {code:'ok'};
  case 'ClipboardShelfShare':return args[1]===clipboardPeer && args[0]==='e'.repeat(32)?'ok':'rejected';
  case 'AppSettings':return {schema:'krasis.app-settings/v1',code:'ok',startAtLogin:true,autoUpdate:true};
- case 'CheckRelease':return {state:'READY',generation:635,readyGeneration:635};
- case 'ReleaseStatus':return {state:'CURRENT',generation:634};
+ case 'CheckRelease':return releaseStatus={state:'READY',generation:635,readyGeneration:635};
+ case 'ReleaseStatus':return releaseStatus;
+ case 'InstallRelease':return releaseStatus=releaseStatus.state==='READY'?{...releaseStatus,state:'APPLYING'}:releaseStatus;
  case 'RefreshNow':
  case 'Refresh':return snapshot();
  case 'Disconnect':state='LOCAL';return snapshot();

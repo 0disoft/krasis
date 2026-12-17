@@ -84,6 +84,14 @@ async function checkDesktopChanges(port) {
   const updates = page.locator('dialog[aria-labelledby=update-settings-title]');
   await updates.getByRole('button',{name:'Check for updates',exact:true}).click();
   await updates.getByText(port === 4181 ? /Applies automatically when input/ : /Update available.*g635/).first().waitFor();
+  if (port === 4181) {
+    await open('state=CONNECTED&clipboard=on&update=1&releaseReady=1');
+    await page.waitForSelector('.both-ready');
+    await page.locator('.workspace-actions>button').nth(3).click();
+    await updates.getByText('The Ubuntu peer updates through APT.').waitFor();
+    await updates.getByRole('button',{name:'Disconnect briefly and update now'}).click();
+    await updates.getByText('Installing update',{exact:true}).waitFor();
+  }
   await open('state=LOCAL&customSpaces=1');
   await page.locator('.workspace-actions>button').first().click();
   const directory = page.locator('dialog[aria-labelledby=device-directory-title]');

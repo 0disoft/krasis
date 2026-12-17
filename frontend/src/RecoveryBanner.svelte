@@ -33,7 +33,7 @@
   {#if snapshot.boundaryBlocked}<p class="placement-hint" role="status">{t(`boundary_${snapshot.boundaryBlocked}`)}</p>{/if}
   {#if !['ok','checking'].includes(appSettingsCode)}<p class="fault-banner" role="alert">{t(['startup_failed','start_menu_failed','recovery_failed','save_failed','rollback_failed'].includes(appSettingsCode) ? `settings_${appSettingsCode}` : 'settings_failed')} <button onclick={settings}>{t('settings')}</button></p>{/if}
   {#if releaseState === 'AVAILABLE' ||
-    (releaseState === 'READY' && (updatePhase !== 'WAITING_SAFE_APPLY' || releasePreferences.autoUpdate !== true)) ||
+    (releaseState === 'READY' && (updatePhase !== 'WAITING_SAFE_APPLY' || releasePreferences?.autoUpdate !== true)) ||
     ((!snapshot.updatePhase || readyReleaseGeneration > 0) && ['CHECKING','DOWNLOADING','FAILED','INSTALL_FAILED','CANCELLED'].includes(releaseState))}<p class="release-notice" role="status">{appReleaseNotice(releaseState, releasePreferences, locale, readyReleaseGeneration)}</p>{/if}
   {#if layoutError}<p role="status">{t(layoutError)}</p>{/if}
 </div>

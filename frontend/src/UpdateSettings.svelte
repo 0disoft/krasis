@@ -108,13 +108,13 @@
   </label>
   <section class="upd-send" aria-label={t('upd_send')}>
     <UpdateOverview {current} {selectedName} {t} />
-    {#if progress && !ubuntu}<p role="status">{progress}</p>{/if}
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     {#if ubuntu}
       {#if !current.localDesktop}<p>{t('upd_platform_routes')}</p>{/if}
       <PackageUpdate {locale} {progress} />
     {:else}
       <div class="upd-send-row">{@render windowsControls?.()}</div>
+      {#if progress}<p role="status">{progress}</p>{/if}
     {/if}
     {#if !ubuntu && peerUsesAPT}
       <p role="status">{t('upd_peer_apt')}</p>
