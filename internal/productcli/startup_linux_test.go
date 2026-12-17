@@ -70,3 +70,23 @@ func makeProtectedTestRoot(path string) error {
 	_, err := peercredentials.ProtectSecurityDirectory(path)
 	return err
 }
+
+func TestLinuxHelpIncludesWatch(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if exit := RunWithAgentStartup(t.Context(), []string{"help", "--json"}, &stdout, &stderr, t.TempDir(), nil); exit != ExitOK {
+		t.Fatalf("help exit %d: %s", exit, stderr.String())
+	}
+	var result helpResult
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range result.Commands {
+		if command.Usage == "watch" {
+			if command.RequiresAgent || !command.ChangesState {
+				t.Fatalf("wrong watch effects: %+v", command)
+			}
+			return
+		}
+	}
+	t.Fatal("Linux help omitted watch")
+}

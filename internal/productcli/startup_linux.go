@@ -22,6 +22,7 @@ func RunWithAgentStartup(ctx context.Context, args []string, stdout, stderr io.W
 			helpCommand{"start", "Start the per-user Linux agent", false, true},
 			helpCommand{"listen", "Start the Linux agent for paired incoming sessions", false, true},
 			helpCommand{"agent start", "Start the per-user Linux agent", false, true},
+			helpCommand{"watch", "Monitor the Linux session and resume the saved connection when safe", false, true},
 		)
 		return writeOutput(stdout, stderr, value, ExitOK, parsed.json)
 	}
