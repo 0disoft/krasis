@@ -216,8 +216,16 @@ func Run() error {
 	menu := app.NewMenu()
 	labels := desktopLocales["en"]
 	open := menu.Add(labels.open).OnClick(func(*application.Context) { show() })
-	shelf := menu.Add(labels.shelf).OnClick(func(*application.Context) { show(); s.openClipboardShelf(app) })
-	disconnect := menu.Add(labels.disconnect).OnClick(func(*application.Context) { go s.Disconnect() })
+	s.shortcuts.showShelf = func() { show(); s.openClipboardShelf(app) }
+	shelf := menu.Add(labels.shelf).OnClick(func(*application.Context) { s.shortcuts.showShelf() })
+	disconnect := menu.Add(labels.disconnect).OnClick(func(*application.Context) {
+		go func() {
+			s.Disconnect()
+			if ctx.Err() == nil {
+				app.Event.Emit("krasis:workspace-changed")
+			}
+		}()
+	})
 	menu.AddSeparator()
 	quit := menu.Add(labels.quit).OnClick(func(*application.Context) { app.Quit() })
 	s.updateTrayLabels = func(labels desktopLabels) {
@@ -232,7 +240,15 @@ func Run() error {
 	go func() {
 		s.preparePackagedAgent()
 		if s.self == packagedWorkspace {
-			err := launcher.WatchPackagedAgent(ctx, s.base, s.self, s.mayRecoverAgent, s.waitingForDesktop.Store, s.recoverFault)
+			err := launcher.WatchPackagedAgent(ctx, s.base, s.self, s.mayRecoverAgent, func(waiting bool) {
+				if s.waitingForDesktop.Swap(waiting) != waiting && ctx.Err() == nil {
+					app.Event.Emit("krasis:workspace-changed")
+				}
+			}, s.recoverFault, func() {
+				if ctx.Err() == nil {
+					app.Event.Emit("krasis:workspace-changed")
+				}
+			})
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "Krasis desktop recovery watcher unavailable:", err)
 			}

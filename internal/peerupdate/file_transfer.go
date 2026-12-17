@@ -58,14 +58,15 @@ func validDeviceFileName(name string) bool {
 }
 
 type FileTransferJob struct {
-	ID        string `json:"id"`
-	Peer      string `json:"peer"`
-	Name      string `json:"name"`
-	Bytes     int64  `json:"bytes"`
-	State     string `json:"state"`
-	Directory string `json:"directory,omitempty"`
-	Verified  *int64 `json:"verified,omitempty"`
-	Link      string `json:"link,omitempty"`
+	ResumeSeconds int64  `json:"resumeSeconds,omitempty"`
+	ID            string `json:"id"`
+	Peer          string `json:"peer"`
+	Name          string `json:"name"`
+	Bytes         int64  `json:"bytes"`
+	State         string `json:"state"`
+	Directory     string `json:"directory,omitempty"`
+	Verified      *int64 `json:"verified,omitempty"`
+	Link          string `json:"link,omitempty"`
 }
 
 type FileTransfers struct {
@@ -93,24 +94,26 @@ type fileJob struct {
 }
 
 type deviceFiles struct {
-	mu                                      sync.Mutex
-	closed                                  bool
-	preparing                               bool
-	receiving                               bool
-	out                                     *fileJob
-	in                                      map[string]*fileJob
-	history                                 receivedHistory
-	queue                                   fileQueue
-	batchOut                                sendFileBatch
-	batchIn                                 receiveFileBatch
-	batchSendBlocked, batchReceiveBlocked   bool
-	resumeReady                             bool
-	pendingReceiveCompletion                *FileTransferJob
-	pendingSendCompletion                   bool
-	maintenance                             atomic.Bool
-	sendingChunk, receivingChunk            bool
-	nextSendChunk, nextReceiveChunk         time.Time
-	nextFastSendChunk, nextFastReceiveChunk time.Time
+	queueWake                                 chan struct{}
+	mu                                        sync.Mutex
+	closed                                    bool
+	preparing                                 bool
+	receiving                                 bool
+	out                                       *fileJob
+	in                                        map[string]*fileJob
+	history                                   receivedHistory
+	queue                                     fileQueue
+	batchOut                                  sendFileBatch
+	batchIn                                   receiveFileBatch
+	batchSendBlocked, batchReceiveBlocked     bool
+	resumeReady                               bool
+	pendingReceiveCompletion                  *FileTransferJob
+	pendingSendCompletion                     bool
+	maintenance                               atomic.Bool
+	sendingChunk, receivingChunk              bool
+	nextSendChunk, nextReceiveChunk           time.Time
+	nextFastSendChunk, nextFastReceiveChunk   time.Time
+	nextBoostSendChunk, nextBoostReceiveChunk time.Time
 }
 
 func (f *deviceFiles) close() {
@@ -285,6 +288,9 @@ func (j *fileJob) view(progress, showLink bool, now time.Time) FileTransferJob {
 	if progress && j.resumable {
 		offset := j.offset
 		result.Verified = &offset
+		if j.active() && !j.deadline.IsZero() {
+			result.ResumeSeconds = max(0, int64(j.deadline.Sub(now)/time.Second))
+		}
 		if showLink && j.waitingForLink(now) {
 			result.Link = fileWaitingLink
 		} else if showLink && j.resuming && (j.State == fileSending || j.acceptedReceive()) {
@@ -369,7 +375,8 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 		f.mu.Unlock()
 		return "busy"
 	}
-	if batchFile != nil && (m.generation < FileBatchGeneration || !caps.DeviceFileBatch || !caps.DeviceFileResume) {
+	support := m.fileSupport(caps)
+	if batchFile != nil && !support.batch {
 		f.mu.Unlock()
 		return "peer_unavailable"
 	}
@@ -381,7 +388,7 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 			return code
 		}
 	}
-	resumable := m.generation >= FileResumeGeneration && caps.DeviceFileResume
+	resumable := support.resume
 	if resumable && !f.readyForResumableFile() {
 		f.finishQueueFile(id, fileFailed, "resume_unavailable")
 		f.mu.Unlock()
@@ -401,7 +408,7 @@ func (m *Manager) offerFile(ctx context.Context, peer, source string, queued *qu
 			return "resume_unavailable"
 		}
 	}
-	file, offer, code := prepareLimitedFile(ctx, source, id, spool, queued, m.largeFiles(caps))
+	file, offer, code := prepareLimitedFile(ctx, source, id, spool, queued, support.large)
 	if code == "ok" && batchFile != nil && offer != *batchFile {
 		code = "source_changed"
 	}

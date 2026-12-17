@@ -5,25 +5,10 @@ package workspacehost
 import (
 	"context"
 	"os/exec"
-	"strconv"
 	"strings"
 
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
-
-func packageGeneration(version string) int {
-	version, ok := strings.CutPrefix(version, "0.9.4~preview.g")
-	if !ok {
-		return 0
-	}
-	g, r, ok := strings.Cut(version, "-")
-	gen, err := strconv.Atoi(g)
-	rev, revErr := strconv.Atoi(r)
-	if !ok || err != nil || revErr != nil || gen < 1 || gen > 1000000 || rev < 1 || rev > 99 || strconv.Itoa(gen) != g || strconv.Itoa(rev) != r {
-		return 0
-	}
-	return gen
-}
 
 func aptChannelGeneration(data string) int {
 	best := 0

@@ -57,6 +57,7 @@ func (m *Manager) info(peer string) PeerInfo {
 		info.UpdateChannel = PackageUpdateChannel
 	}
 	info.Platform = runtime.GOOS
+	info.Features.RecoveryName = m.recoverySuggestion(peer, time.Now())
 	info.Features.ClipboardAccess = m.clipboardAccessForPeer(peer, time.Now())
 	switch info.Platform {
 	case "linux", "windows":
@@ -165,7 +166,12 @@ func (m *Manager) observePeerExchange(peer string, info PeerInfo, checked time.T
 	if m.peers == nil {
 		m.peers = map[string]peerObservation{}
 	}
-	previous := m.peers.record(peer, info, checked, request, time.Now())
+	now := time.Now()
+	wasOnline := m.peers.workspace(peer, now).Online
+	previous := m.peers.record(peer, info, checked, request, now)
+	if info.Features.DeviceFiles && (!wasOnline || !previous.Features.DeviceFiles) {
+		m.files.wakeQueue()
+	}
 	if previous.Clipboard != info.Clipboard || previous.ClipboardID != info.ClipboardID || previous.ClipboardFormat != info.ClipboardFormat || previous.ClipboardSize != info.ClipboardSize {
 		m.clipboardChanged()
 	}

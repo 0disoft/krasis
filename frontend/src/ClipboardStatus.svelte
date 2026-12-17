@@ -9,7 +9,7 @@
       <Icon name="clipboard" size={20} />
       <span class="clipboard-label">{t('clipboard')}</span>
       <button type="button" class="switch" role="switch" aria-checked={clipboardEnabled} aria-label={t('clipboard')} aria-describedby="clipboard-state" disabled={clipBusy || !clipboardKnown || (!clipboardEnabled && !selectedPeer)} onclick={toggleClipboard}><span></span></button>
-      <span id="clipboard-state" class="utility-state" aria-live="polite">{t(!clipboardKnown ? 'clipboard_unknown' : clipboardEnabled ? 'clipboard_enabled' : 'clipboard_disabled')}{#if clipboardEnabled && clipboardAlias} · {clipboardAlias}{/if}</span>
+      <span id="clipboard-state" class="utility-state" aria-live="polite">{t(!clipboardKnown ? 'clipboard_unknown' : clipboardEnabled ? 'clipboard_enabled' : 'clipboard_disabled')}{#if clipboardEnabled && clipboard.textOnly} · {t('clipboard_text_session')}{:else if clipboardEnabled && clipboard.scope} · {t(clipboard.scope==='text'?'clipboard_saved_text':'clipboard_saved_images')}{/if}{#if clipboardEnabled && clipboardAlias} · {clipboardAlias}{/if}</span>
     </div>
   {#if clipboardEnabled}
     <div class="clipboard-access" aria-label={t('clipboard_access_label')} role="group">

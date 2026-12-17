@@ -51,6 +51,7 @@ func (e ScreenEdge) Point(normal, along int32) (x, y int32) {
 var ErrInvalidBoundaryConfig = errors.New("invalid screen boundary configuration")
 
 type BoundaryConfig struct {
+	Gesture       string
 	Edge          ScreenEdge
 	ScreenLeft    int32
 	ScreenWidth   int32
@@ -71,6 +72,7 @@ type BoundaryIntent struct {
 }
 
 type BoundaryDetector struct {
+	pending     time.Time
 	config      BoundaryConfig
 	origin, end int32
 	armed       bool
@@ -85,6 +87,9 @@ func (config BoundaryConfig) AxisBounds() (origin, extent int32) {
 }
 
 func NewBoundaryDetector(config BoundaryConfig) (*BoundaryDetector, error) {
+	if config.Gesture != "" && config.Gesture != "double" && config.Gesture != "hold" {
+		return nil, ErrInvalidBoundaryConfig
+	}
 	if !config.Edge.Valid() {
 		return nil, fmt.Errorf("%w: unsupported edge", ErrInvalidBoundaryConfig)
 	}
@@ -123,6 +128,7 @@ func (detector *BoundaryDetector) observe(action InputAction, pointerX int32, he
 		return BoundaryIntent{}, false, err
 	}
 	if token, pressed, discrete := action.PressedToken(); discrete {
+		detector.pending = time.Time{}
 		if pressed {
 			if _, err := detector.pressed.RecordPress(token); err != nil {
 				return BoundaryIntent{}, false, err
@@ -139,11 +145,18 @@ func (detector *BoundaryDetector) observe(action InputAction, pointerX int32, he
 	}
 	delta, _ := detector.config.Edge.Axis(action.DeltaX, action.DeltaY)
 	detector.rearm(pointerX)
+	if detector.config.Gesture == "hold" && !detector.reached(pointerX, delta) {
+		detector.pending = time.Time{}
+	}
 	if !detector.armed || detector.pressed.Count() != 0 || !detector.reached(pointerX, delta) {
 		return BoundaryIntent{}, false, nil
 	}
 	height, allowed := detector.config.entryHeight(height)
 	if !allowed {
+		detector.pending = time.Time{}
+		return BoundaryIntent{}, false, nil
+	}
+	if detector.config.Gesture != "" && !detector.acceptGesture(time.Now()) {
 		return BoundaryIntent{}, false, nil
 	}
 	detector.armed = false
@@ -190,4 +203,27 @@ func (detector *BoundaryDetector) rearm(normal int32) {
 	} else {
 		detector.armed = detector.armed || normal <= detector.end-detector.config.RearmDistance
 	}
+}
+
+// No delayed callbacks. The final sample must itself be a valid outward push.
+func (d *BoundaryDetector) acceptGesture(now time.Time) bool {
+	elapsed := now.Sub(d.pending)
+	switch d.config.Gesture {
+	case "double":
+		if d.pending.IsZero() || elapsed > 650*time.Millisecond {
+			d.pending = now
+			d.armed = false // another push requires a full retreat
+			return false
+		}
+	case "hold":
+		if d.pending.IsZero() || elapsed > 500*time.Millisecond {
+			d.pending = now
+			return false
+		}
+		if elapsed < 180*time.Millisecond {
+			return false
+		}
+	}
+	d.pending = time.Time{}
+	return true
 }

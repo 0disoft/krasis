@@ -15,11 +15,12 @@ import (
 )
 
 type sessionOutcome struct {
-	failed      bool
-	inputSwitch *inputSwitchProgress
-	switchTimer *time.Timer
-	connected   bool
-	faultCodes  map[string]bool
+	retryNetwork func()
+	failed       bool
+	inputSwitch  *inputSwitchProgress
+	switchTimer  *time.Timer
+	connected    bool
+	faultCodes   map[string]bool
 }
 
 func displayChangeOnly(err error) bool {
@@ -152,7 +153,7 @@ func (observer *sessionObserver) observeX11LocalSamples(read func() uint64) {
 
 func (observer *sessionObserver) observeListener(code string) {
 	switch code {
-	case "address_listener_bind_failed", "address_listener_ready", "address_listener_rebound", "address_advertisement_unavailable", "address_save_failed":
+	case "address_listener_bind_failed", "address_listener_ready", "address_listener_rebound", "address_advertisement_unavailable", "address_save_failed", "address_discovery_exhausted", "address_discovery_unavailable", "address_discovery_confirmed", "address_discovery_started":
 		o := observer.operations
 		o.mu.Lock()
 		defer o.mu.Unlock()
@@ -286,4 +287,13 @@ func (operations *Operations) stateLocked() string {
 		return "DISCONNECTING"
 	}
 	return operations.sessionState
+}
+
+func (observer *sessionObserver) setNetworkRetry(wake func()) {
+	o := observer.operations
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.sessionDone == observer.done && o.sessionOutcome != nil {
+		o.sessionOutcome.retryNetwork = wake
+	}
 }

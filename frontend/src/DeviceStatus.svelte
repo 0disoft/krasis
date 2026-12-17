@@ -1,6 +1,7 @@
 <script>
   import { deviceName } from './workspace-profiles.js';
-  let { peer, profiles, clipboard, inspect, t } = $props();
+  import RecoveryName from "./RecoveryName.svelte";
+  let { recoveryNames, peer, profiles, clipboard, inspect, t } = $props();
   let open = $state(false);
   let version = $state(0);
   const id = $derived(peer.fingerprint);
@@ -38,6 +39,9 @@
   ] as row}
     <div><span>{row[0]}</span><bdi>{row[1]}</bdi></div>
   {/each}
+  {#if open && recoveryNames}
+    {#key id}<RecoveryName bridge={recoveryNames} fp={id} {t} />{/key}
+  {/if}
 </details>
 <style>
   details { margin-top:8px; font-size:13px; overflow-wrap:anywhere; }

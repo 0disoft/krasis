@@ -29,7 +29,7 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithBatch(request.Action == "STATUS_BATCH_PROGRESS")}
 	case "STATUS_QUEUE", "STATUS_QUEUE_PROGRESS":
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithQueue(request.Action == "STATUS_QUEUE_PROGRESS")}
-	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE":
+	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE", "QUEUE_NEXT":
 		return localapi.DeviceFilesResult{Code: o.updates.EditFileQueue(request.Action, request.ID), Transfers: o.updates.FileTransfersWithQueue(false)}
 	}
 	if request.Action == "STATUS" {
@@ -45,6 +45,8 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 				return localapi.DeviceFilesResult{Code: "extended"}
 			}
 			return localapi.DeviceFilesResult{Code: "legacy"}
+		case "QUEUE_RETRY":
+			return localapi.DeviceFilesResult{Code: o.updates.RetryQueuedFile(ctx, request.Peer, request.ID, request.Path, authorized), Transfers: o.updates.FileTransfersWithQueue(false)}
 		case "QUEUE_FOLDER":
 			return localapi.DeviceFilesResult{Code: o.updates.QueueSelection(ctx, request.Peer, request.Path, request.Paths, authorized), Transfers: o.updates.FileTransfersWithQueue(false)}
 		case "QUEUE_ADD":

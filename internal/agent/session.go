@@ -40,6 +40,7 @@ type Connection interface {
 }
 
 type Config struct {
+	PointerPercent            int
 	Boundary                  control.BoundaryConfig
 	EdgeOverlap               control.EdgeOverlap
 	QueueCapacity             int
@@ -56,7 +57,7 @@ type Config struct {
 	TerminationObserver       func(SessionTermination)
 	HandoffProfiles           *handoff.Collector
 	MaintenanceLease          func(func() bool, func(func()) bool)
-	AlternateBoundary         *AlternateBoundary
+	AlternateBoundaries       []AlternateBoundary
 	RearmOnStart              bool
 	BoundaryContinuation      *wininput.BoundaryContinuation
 }
@@ -127,6 +128,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	if err != nil {
 		return Result{}, err
 	}
+	actionSink.PointerPercent = config.PointerPercent
 	var sourceSink wininput.SourceSink = actionSink
 	if config.SourceObserver != nil {
 		sourceSink = &observedSourceSink{delegate: actionSink, observer: config.SourceObserver}
@@ -160,12 +162,18 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 		return Result{}, err
 	}
 	var hookBoundary wininput.BoundaryObserver = emergency
-	var alternate *alternateBoundaryObserver
-	if config.AlternateBoundary != nil {
-		alternate, err = newAlternateBoundaryObserver(emergency, config.Boundary, *config.AlternateBoundary)
+	var alternates []*alternateBoundaryObserver
+	seen := map[control.ScreenEdge]bool{}
+	for _, settings := range config.AlternateBoundaries {
+		if seen[settings.Config.Edge] || len(alternates) >= 2 || settings.Portal && len(config.AlternateBoundaries) > 1 {
+			return Result{}, control.ErrInvalidBoundaryConfig
+		}
+		seen[settings.Config.Edge] = true
+		alternate, err := newAlternateBoundaryObserver(hookBoundary, config.Boundary, settings)
 		if err != nil {
 			return Result{}, err
 		}
+		alternates = append(alternates, alternate)
 		hookBoundary = alternate
 	}
 	var outboundSource peer.SourceActivation = source
@@ -278,7 +286,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 			return peer.RunSessionWithLifecycleObserved(runContext, connection, coordinator, runtime, responder, outbound, config.Now, peerTimeout, config.LivenessObserver)
 		}},
 	}
-	if alternate != nil {
+	for _, alternate := range alternates {
 		components = append(components, component{name: "alternate-boundary", wait: hookReady, run: func() error {
 			return alternate.run(runContext, runtime, source, admissionGate)
 		}})

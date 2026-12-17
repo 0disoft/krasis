@@ -53,48 +53,53 @@ func (u *updateService) projectPermissions(s *Status) {
 	}
 }
 
+func readConsentMarker(root *os.Root, index int) (string, error) {
+	f, err := root.Open(clipboardSettings[index])
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 65))
+	return string(data), err
+}
+
 func (c *clipboardState) loadConsent(root *os.Root, generation int) error {
-	if f, e := root.Open("clipboard-peer.txt"); e == nil {
-		data, e := io.ReadAll(io.LimitReader(f, 65))
-		f.Close()
-		if e != nil || (len(data) > 0 && !validID(string(data), 64)) {
-			return ErrDenied
-		}
-		c.peer = string(data)
-	} else if !errors.Is(e, os.ErrNotExist) {
-		return e
+	peer, err := readConsentMarker(root, 0)
+	if err != nil {
+		return err
 	}
-	if generation >= 69 && c.peer != "" {
-		f, e := root.Open("clipboard-media-peer.txt")
-		if e == nil {
-			data, readErr := io.ReadAll(io.LimitReader(f, 65))
-			_ = f.Close()
-			if readErr != nil || len(data) > 64 || string(data) != c.peer {
-				c.peer = "" // Old text-only consent cannot grant image sharing.
-			} else {
-				c.imageAllowed = true
-			}
-		} else if errors.Is(e, os.ErrNotExist) {
-			c.peer = ""
-		} else {
-			return e
-		}
+	if peer != "" && !validID(peer, 64) {
+		return ErrDenied
 	}
-	if generation >= 70 && c.peer != "" {
-		f, e := root.Open("clipboard-files-peer.txt")
-		if e == nil {
-			data, readErr := io.ReadAll(io.LimitReader(f, 65))
-			_ = f.Close()
-			if readErr != nil || len(data) > 64 || string(data) != c.peer {
-				c.peer = "" // Earlier consent did not include files.
-			} else {
-				c.filesAllowed = true
-			}
-		} else if errors.Is(e, os.ErrNotExist) {
-			c.peer = ""
-		} else {
-			return e
+	c.peer, c.scope, c.imageAllowed, c.filesAllowed = "", "", false, false
+	if peer == "" || generation < 69 {
+		c.peer = peer
+		return nil
+	}
+	media, err := readConsentMarker(root, 1)
+	if err != nil {
+		return err
+	}
+	if generation == 69 {
+		if media == peer {
+			c.peer, c.imageAllowed = peer, true
 		}
+		return nil
+	}
+	files, err := readConsentMarker(root, 2)
+	if err != nil {
+		return err
+	}
+	switch {
+	case media == peer && files == peer:
+		c.peer, c.imageAllowed, c.filesAllowed = peer, true, true
+	case generation >= 634 && files != peer && files == media && files == restrictedMarker(peer, "text"):
+		c.peer, c.scope = peer, "text"
+	case generation >= 634 && files != peer && media == peer && files == restrictedMarker(peer, "images"):
+		c.peer, c.scope, c.imageAllowed = peer, "images", true
 	}
 	return nil
 }

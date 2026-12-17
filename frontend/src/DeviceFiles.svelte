@@ -1,4 +1,5 @@
 <script>
+  import VerifiedRate from './VerifiedRate.svelte';
   import PeerOptions from './PeerOptions.svelte';
 
   let { t, locale, fileBridge, peers, result, busy, run, pickBatchFolder, defaultPeer } = $props();
@@ -24,7 +25,8 @@
   const queue = $derived(result.transfers?.queue);
   const canQueue = $derived(queue && !queue.unavailable);
   const queued = $derived(queue?.items ?? []);
-  const pending = $derived(queued.some(item => item.state === 'QUEUED'));
+  const nextItem = $derived(queued.find(item => item.state === 'QUEUED'));
+  const pending = $derived(!!nextItem);
   const queueActive = $derived(canQueue && (pending || queued.some(item => item.state === 'ACTIVE')));
   $effect(() => {
     if (!choseTarget && !busy && !outgoingActive && !queueActive && supported.some(peer => peer.fingerprint === defaultPeer)) {
@@ -106,6 +108,7 @@
   {#if Number.isSafeInteger(job.verified) && job.verified >= 0 && job.bytes > 0}
     <progress max={job.bytes} value={job.verified} aria-label={t('device_file_verified_label')}></progress>
     <span>{t('device_file_verified_amount').replace('{received}', () => size(job.verified)).replace('{total}', () => size(job.bytes))}</span>
+    <VerifiedRate {job} {size} {locale} {t} />
   {/if}
 {/snippet}
 
@@ -172,7 +175,12 @@
               {#if queueErrors.has(item.code)}<span>{t('device_file_error_' + item.code)}</span>{/if}
             </div>
             {#if item.state === 'QUEUED'}
+              {#if item.id !== nextItem?.id}
+                <button disabled={!!busy || queue.unavailable} onclick={() => run('queueNext', queue.peer, item.id)}>{t('queue_first')}</button>
+              {/if}
               <button disabled={!!busy || queue.unavailable} onclick={() => run('queueRemove', queue.peer, item.id)}>{t('device_file_queue_remove')}</button>
+            {:else if !item.folder && ['FAILED','EXPIRED'].includes(item.state) && !queueActive && queue.peer === target && !queue.unavailable}
+              <button disabled={!!busy || reviewing || !!preview || outgoingActive} onclick={() => run('queueRetry', queue.peer, item.id)}>{t('file_reselect')}</button>
             {:else if current && (current.state === 'WAITING' || current.verified !== undefined)}
               <button disabled={!!busy} onclick={() => run('cancel', current.peer, current.id)}>{t('cancel')}</button>
             {/if}

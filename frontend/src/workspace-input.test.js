@@ -148,7 +148,7 @@ test('reconnect distinguishes a down link from an available peer and preserves a
 });
 
 test('listener recovery explains bind, discovery and persistence stages during reconnect', () => {
-  for (const listenerStage of ['address_listener_bind_failed','address_listener_rebound','address_advertisement_unavailable','address_save_failed']) {
+  for (const listenerStage of ['address_listener_bind_failed','address_listener_rebound','address_advertisement_unavailable','address_save_failed','address_discovery_unavailable','address_discovery_exhausted']) {
     const snapshot = {state:'RECONNECTING',peerAlias:'B',listenerStage};
     assert.equal(workspaceConnectionNotice(snapshot, {}, false, true), listenerStage);
     assert.equal(workspaceConnectionNotice({...snapshot,linkDown:true}, {}, false, true), 'workspace_network_wait');

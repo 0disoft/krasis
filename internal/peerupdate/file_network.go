@@ -297,6 +297,9 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 		f.updateFromPeerWire(peer, frame, route.resumable, route.batch, authorized)
 		if route.resumable && r.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer) {
 			w.Header().Set(filePacingHeader, filePacingFast)
+			if r.Header.Get(fileBoostHeader) == "1" && m.LargeFiles(peer) {
+				w.Header().Set(fileBoostHeader, "1")
+			}
 		}
 		var offeredID string
 		if frame.Offer != nil {
@@ -372,8 +375,8 @@ func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient 
 			delay := time.Second
 			caps := m.InspectWorkspace(peer, time.Now()).Capabilities
 			if caps.DeviceFiles && authorized() {
-				resumable := caps.DeviceFileResume && m.generation >= FileResumeGeneration
-				batch := resumable && m.generation >= FileBatchGeneration && caps.DeviceFileBatch
+				support := m.fileSupport(caps)
+				resumable, batch := support.resume, support.batch
 				frame := m.files.fileFrameWire(peer, resumable, batch, "", "")
 				if resumable && (frame.Offer != nil || frame.Receipt != nil && frame.Receipt.Offset != nil) {
 					delay = fileControlInterval
@@ -381,7 +384,7 @@ func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient 
 				if m.pollDeviceFiles(ctx, client, chunkClient, "https://"+address, peer, frame, resumable, &pacing, authorized) {
 					delay = fileFastControlInterval
 				}
-				if m.largeFiles(caps) && delay < time.Second {
+				if support.large && delay < time.Second {
 					delay = pacing.interval(delay)
 				}
 			} else {
@@ -419,6 +422,9 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 	req.Header.Set("Content-Type", "application/json")
 	if canAccelerate {
 		req.Header.Set(filePacingHeader, filePacingFast)
+		if m.LargeFiles(peer) {
+			req.Header.Set(fileBoostHeader, "1")
+		}
 	}
 	response, err := client.Do(req)
 	if err != nil {
@@ -444,7 +450,17 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 			pacing.slow = false
 		}
 		fast := pacing.observe(idle && !pacing.slow, elapsed)
-		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, fast, authorized)
+		// Only one direction may earn the high-throughput interval. Never
+		// accelerate two flows from the progress of just one.
+		id, offset := "", int64(0)
+		if r := frame.Receipt; r != nil && r.Offset != nil && remote.Receipt == nil {
+			id, offset = "in:"+r.ID, *r.Offset
+		}
+		if r := remote.Receipt; r != nil && r.Offset != nil && frame.Receipt == nil {
+			id, offset = "out:"+r.ID, *r.Offset
+		}
+		pacing.boosted = pacing.progress.Advance(id, offset, fast && !pacing.congested && m.LargeFiles(peer) && response.Header.Get(fileBoostHeader) == "1")
+		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, fast, pacing.boosted, authorized)
 		return fast && (frame.Receipt != nil && frame.Receipt.Offset != nil || remote.Receipt != nil && remote.Receipt.Offset != nil)
 	}
 	pacing.observe(false, 0)

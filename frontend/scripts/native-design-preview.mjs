@@ -17,15 +17,18 @@ export const Events={On:(name,handler)=>{
 }};
 export const Window={IsMaximised:async()=>false,IsFocused:async()=>true};
 const linux=${linux};
-const second='b'.repeat(64);
-const edges={[peer]:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',[second]:'TOP'};
-let pair={}, keys={}, monitors={};
+const second='b'.repeat(64), third='c'.repeat(64);
+const edges={[peer]:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',[second]:'TOP',[third]:'RIGHT'};
+let pair={}, keys={}, monitors={}, recoveryHost='', backup, previousScope='', ceiling='all', gesture='';
+const profileView=(p)=>({code:'ok',digest:(p.active==='ALL'?'a':'b').repeat(64),profiles:structuredClone(p)});
 let packageStatus={state:'IDLE',generation:0};
 const files=[{id:'1',folder:'Photos/Room',name:'sample.png',bytes:1048576},{id:'2',folder:'Photos',name:'demo.bin',bytes:1073741824}];
 const batch={id:'review',peer,files,bytes:1074790400,state:'WAITING'};
 const transfers={queue:{items:[]},batch:params.has('folder')?batch:null};
 const waiting=params.get('state')==='permission';
 let state=waiting?'CONNECTING':params.get('state')==='LOCAL'?'LOCAL':params.get('state')==='fault'?'FAULTED':'CONNECTED';
+let scope='', textOnly=false, confirmed=false;
+if(params.has('bindFailure')) state='RECONNECTING';
 let clipboardPeer=params.get('clipboard')==='on'?peer:'';
 const clipboardAvailable=params.get('clipboard')!=='unknown';
 const alias=params.get('long')==='1'?'오른쪽 노트북 · 아주 긴 기기 이름 테스트':'B';
@@ -33,9 +36,11 @@ const profiles={schema:2,active:'ALL',spaces:{
  HOME:{name:'',members:{[peer]:'Primary'},targets:{inputPeer:peer,filePeer:peer}},
  STUDY:{name:'',members:{},targets:{inputPeer:'',filePeer:''}}
 }};
-const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:state==='CONNECTED'?alias:'',inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',
+const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:['CONNECTED','RECONNECTING'].includes(state)?alias:'',
+ ...(params.has('bindFailure')?{listenerStage:'address_listener_bind_failed'}:{}),inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',
  peers:params.has("solo")?[]:[{alias,fingerprint:peer,online:true,lastSeenMillis:Date.now(),inputConnected:state==="CONNECTED",deviceFiles:true,imageClipboard:true,verticalLayout:true,platform:linux?'windows':'ubuntu',inputState:waiting&&!linux?'WAITING_PERMISSION':'SEND_RECEIVE'},
- ...(params.has('three')?[{alias:'Desk',fingerprint:second,platform:'windows',lastSeenMillis:Date.now()-9000,online:false}]:[])],
+ ...(params.has('three')?[{alias:'Desk',fingerprint:second,platform:'windows',lastSeenMillis:Date.now()-9000,online:false}]:[]),
+ ...(params.has('four')?[{alias:'Study',fingerprint:third,platform:'windows',online:true}]:[])],
  updatePhase:params.has('update')?'WAITING_SAFE_APPLY':'',code:state==='FAULTED'?'recovery_exhausted':'ok',notice:''});
 const shelf=[{id:'e'.repeat(32),title:'QA sample',kind:'text',preview:'Example'}, {id:'d'.repeat(32),title:'Photo',kind:'png'}];
 let offers=params.has('inbox')?[{peer,id:'f'.repeat(32),kind:'text',size:21}]:[];
@@ -43,16 +48,36 @@ export const Call={ByName:async(name,...args)=>{
  const method=name.split('.').at(-1);
  switch(method){
  case 'SetTrayLocale':return ${JSON.stringify(Object.keys(languageNames))}.includes(args[0]);
+ case 'SetShortcutOnly':return true;
  case 'InputShortcuts':return {code:'ok',keys};
  case 'SetInputShortcuts':keys=args[0];return {code:linux?'portal':'ok',keys};
- case 'ThreeDeviceLayout':return {code:'ok',layout:pair};
- case 'SetThreeDeviceLayout':pair={first:args[0],second:args[1]};return {code:'ok',layout:pair};
+ case 'ThreeDeviceLayout':return {code:'ok',layout:pair,fourAvailable:!linux};
+ case 'SetFourDeviceLayout':pair={first:args[0],second:args[1],third:args[2]};return {code:'ok',layout:pair,fourAvailable:!linux};
+ case 'SetThreeDeviceLayout':pair={first:args[0],second:args[1]};return {code:'ok',layout:pair,fourAvailable:!linux};
  case 'SwitchInput':state='CONNECTED';return snapshot();
  case 'DeviceGroups':return {code:'ok',groups:{}};
- case 'WorkspaceProfiles':return {code:'ok',profiles:structuredClone(profiles)};
+ case 'RecoveryName':return {code:'ok',host:recoveryHost};
+ case 'SaveRecoveryName':recoveryHost=args[1];return {code:'ok',host:recoveryHost};
+ case 'ShelfShortcut':return 'off';
+ case 'SetShelfShortcut':return args[0]?'ok':'off';
+ case 'OfferRecoveryName':return true;
+ case 'SuggestedName':return 'desk.local';
+ case 'HandoffTimings':return {count:32,p50Micros:4100,p95Micros:8900,p99Micros:13300};
+ case 'PeerFeatures':return {files:'supported'};
+ case 'PointerPercent':return 100;
+ case 'SavePointerPercent':return true;
+ case 'EdgeGesture':return gesture;
+ case 'SaveEdgeGesture':gesture=args[1];return true;
+ case 'ClipboardLimit':return ceiling;
+ case 'SaveClipboardLimit':ceiling=args[1];return true;
+ case 'ClipboardChoice':return previousScope;
+ case 'BackupWorkspace':backup=structuredClone(profiles);return profileView(profiles);
+ case 'WorkspaceBackup':return backup?profileView(backup):{code:'unavailable'};
+ case 'RestoreWorkspace':Object.assign(profiles,structuredClone(backup));return profileView(profiles);
+ case 'WorkspaceProfiles':return profileView(profiles);
  case 'SaveWorkspace':profiles.active=args[0]||'c'.repeat(32);profiles.spaces[profiles.active]=args[1];return {code:'ok',profiles:structuredClone(profiles)};
  case 'DeleteWorkspace':delete profiles.spaces[args[0]];profiles.active='ALL';return {code:'ok',profiles:structuredClone(profiles)};
- case 'SelectWorkspaceProfile':profiles.active=args[0];return {code:'ok',profiles:structuredClone(profiles)};
+ case 'SelectWorkspaceProfile':profiles.active=args[0];return profileView(profiles);
  case 'DeviceFileLimits':return !params.has('legacy');
  case 'DeviceFolderPreview':return {code:'ok',id:'review',files,bytes:batch.bytes};
  case 'DeviceFolderSend':transfers.queue={peer,id:'queue',items:files.map(f=>({...f,state:'QUEUED'}))};return {code:'ok',transfers};
@@ -61,9 +86,13 @@ export const Call={ByName:async(name,...args)=>{
  case 'DeviceFileBatchCopy':batch.state='ACCEPTED';return {code:'ok',transfers};
  case 'DeviceFilesHistory':if(params.has('inbox'))return {code:'ok',transfers:{history:[{peer,id:'sample',state:'COMPLETED',name:'Test',directory:'Downloads',finishedMillis:42}]}};
  case 'DeviceFilesStatus':if(params.has('folder'))return {code:'ok',transfers};return {code:'ok',transfers:{incoming:params.has('files')?[{state:'WAITING',peer}]:[]}};
+ case 'ConfirmNetwork':confirmed=args[0]===alias&&args[1]===peer;return confirmed;
+ case 'MonitorMap':return params.has('dual')?[{left:-1920,top:0,width:1920,height:1080,slot:linux?'':'LEFT',auto:!linux},{left:0,top:0,width:2560,height:1440,slot:linux?'RIGHT':'',auto:linux}]:[];
  case 'MonitorSlot':return params.has('dual')?(monitors[args[0]]||''):'disabled';
- case 'SetMonitorSlot':if(params.has('saveError'))return false;monitors[args[0]]=args[1];return true;
+ case 'SetReviewedMonitorSlot':case 'SetMonitorSlot':if(params.has('saveError'))return false;monitors[args[0]]=args[1];return true;
  case 'WindowVersion':return 634;
+ case 'ClipboardShelfTemporary':shelf.find(i=>i.id===args[0]).expires=args[1]?Date.now()+86400000:0;return 'ok';
+ case 'ClipboardShelfCheck':return 'ok';
  case 'ClipboardShelfList':return {code:'ok',items:structuredClone(shelf.filter(i=>[i.title,i.preview,i.folder,...(i.tags||[])].join(' ').includes(args[0])))};
  case 'ClipboardShelfThumbnail':return 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
  case 'ClipboardShelfLabels':Object.assign(shelf.find(i=>i.id===args[0]),args[1],{title:args[1].name});return 'ok';
@@ -80,13 +109,15 @@ export const Call={ByName:async(name,...args)=>{
  case 'Refresh':return snapshot();
  case 'Disconnect':state='LOCAL';return snapshot();
  case 'Connect':state='CONNECTED';return snapshot();
- case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,code:'ok',access:'READY',peerAccess:'READY',
+ case 'ClipboardRestricted':previousScope=args[1];textOnly=false;scope=args[1];clipboardPeer=args[0];return {peer:clipboardPeer,code:'ok',scope};
+ case 'ClipboardSessionText':scope='';textOnly=true;clipboardPeer=args[0];return {peer:clipboardPeer,code:'ok',textOnly};
+ case 'ClipboardStatus':return clipboardAvailable?{peer:clipboardPeer,textOnly,scope,code:'ok',access:'READY',peerAccess:'READY',
    ...(params.has('receipt')?{transfer:{format:'png',direction:'SEND',state:params.get('receipt'),bytes:2097152,total:2097152},
    observation:{elapsedMillis:1300,stateAgeMillis:200}}:{})}:{peer:'',code:'unavailable'};
  case 'ClipboardSet':
   if(!clipboardAvailable)return {peer:'',code:'unavailable'};
   if(params.get('clipboard')==='reject')return {peer:'',code:'rejected'};
-  clipboardPeer=args[1]?args[0]:'';
+  textOnly=false;scope='';clipboardPeer=args[1]?args[0]:'';
   return {peer:clipboardPeer,code:'ok',access:'READY',peerAccess:'READY'};
  case 'PairStatus':return {schema:'krasis.pairing/v1',code:'ok',pin:'',job:'',alias:'',candidates:[]};
  case 'LayoutSet':edges[args[0]]=args[1];

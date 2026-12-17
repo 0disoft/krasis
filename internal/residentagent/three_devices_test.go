@@ -71,7 +71,20 @@ func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		target, ok := current.alternatePeer(prepared)
+		target := current.alternatePeers(prepared)[0]
+		if err := appsettings.SaveInputShortcuts(o.localAppData, appsettings.InputShortcuts{"1": step.id}); err != nil {
+			t.Fatal(err)
+		}
+		if err := appsettings.SaveShortcutOnly(o.localAppData, true); err != nil {
+			t.Fatal(err)
+		}
+		if len(current.alternatePeers(prepared)) != 0 || o.boundarySwitchTargetCurrent(&boundarySwitch{source: layoutPeer{fingerprint: prepared.peer.CertificateSHA256, edge: prepared.edge}, target: target}) {
+			t.Fatal("implicit handoff while shortcut-only")
+		}
+		if err := appsettings.SaveShortcutOnly(o.localAppData, false); err != nil {
+			t.Fatal(err)
+		}
+		ok := target.edge.Valid()
 		if !ok || target.fingerprint != step.id {
 			t.Fatal("wrong saved peer", target)
 		}
@@ -122,7 +135,7 @@ func TestThreeDevicePreviewUsesSavedPairForRoundTripViaLocal(t *testing.T) {
 	o.mu.Lock()
 	disabled := &sessionObserver{operations: o, done: o.sessionDone}
 	o.mu.Unlock()
-	if _, ok := disabled.alternatePeer(prepared); ok {
+	if len(disabled.alternatePeers(prepared)) != 0 {
 		t.Fatal("disabled preview armed the alternate edge")
 	}
 }
@@ -193,5 +206,64 @@ func TestBoundaryAvailability(t *testing.T) {
 		if boundaryAvailable(bad, target) {
 			t.Fatal(bad)
 		}
+	}
+}
+
+func TestFourDeviceRoutesCheckEverySourceAndEdge(t *testing.T) {
+	a := layoutPeer{fingerprint: "a", edge: "LEFT"}
+	b := layoutPeer{fingerprint: "b", edge: "TOP"}
+	c := layoutPeer{fingerprint: "c", edge: "RIGHT"}
+	p := layoutPair{a, b, c}
+	if len((layoutPair{a, b, a}).routes("a", a.edge)) != 0 {
+		t.Fatal("duplicate source")
+	}
+	for _, tc := range []struct {
+		source        layoutPeer
+		first, second layoutPeer
+	}{{a, b, c}, {b, a, c}, {c, a, b}} {
+		if got := p.routes(tc.source.fingerprint, tc.source.edge); len(got) != 2 || got[0] != tc.first || got[1] != tc.second {
+			t.Fatal(got)
+		}
+		if got := p.routes(tc.source.fingerprint, tc.first.edge); len(got) != 0 {
+			t.Fatal("stale source", got)
+		}
+	}
+}
+
+func TestFourDeviceLayoutRequiresSupportedHostAndUniqueEdges(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	base := newFlowNode(t, ctx)
+	base.operations.localAppData = t.TempDir()
+	ports := newDeviceFilePorts()
+	var ids []string
+	for _, alias := range []string{"first", "second", "third"} {
+		ports.link(t, base, newFlowNode(t, ctx), "base", alias, ports.reserve(t).Addr().String())
+		ids = append(ids, deviceFileTestPeer(t, base, alias))
+	}
+	layout := appsettings.ThreeDeviceLayout{First: ids[0], Second: ids[1], Third: ids[2]}
+	c := deviceFileTestClient(t, base)
+	request := localapi.ThreeDeviceRequest{Layout: &layout}
+	got, err := c.ThreeDevices(ctx, request)
+	if runtime.GOOS != "windows" {
+		if err == nil && got.Code == "ok" {
+			t.Fatal("unsupported host accepted four PCs")
+		}
+		return
+	}
+	if err != nil || got.Code != "preview_same_edge" {
+		t.Fatal(got, err)
+	}
+	if _, err := base.pairing.trust.SetConnectionEdge("first", ids[0], "LEFT"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := base.pairing.trust.SetWorkspaceVerticalEdge("third", ids[2], "TOP"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = c.ThreeDevices(ctx, request); err != nil || got.Code != "ok" || !got.FourAvailable {
+		t.Fatal(got, err)
+	}
+	if got, err = c.ThreeDevices(ctx, localapi.ThreeDeviceRequest{}); err != nil || got.Layout != layout {
+		t.Fatal(got, err)
 	}
 }

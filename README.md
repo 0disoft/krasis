@@ -22,11 +22,11 @@ Ordinary shelf copies stay on the local clipboard. On Ubuntu, the g599 or newer 
 
 ### Send a file to a paired PC
 
-On Ubuntu or Windows g600 or later, open **File transfer**, choose a paired device, and select a file of up to 64 MiB. On the receiving PC, open **File transfer** and choose **Accept and choose folder**. Krasis creates a private **Krasis Received** folder in that location. The sending PC shows when the receiver confirms the save. You can keep using another paired PC for mouse, keyboard, and clipboard sharing during the transfer.
+On Ubuntu or Windows g600 or later, open **File transfer**, choose a paired device, and select a file of up to 64 MiB. When both agents support g626 large batches, you can select up to 50 files of up to 1 GiB each or review a folder before sending. Clipboard limits are independent. On the receiving PC, open **File transfer** and choose **Accept and choose folder**. Krasis creates a private **Krasis Received** folder in that location. The sending PC shows when the receiver confirms the save. You can keep using another paired PC for mouse, keyboard, and clipboard sharing during the transfer.
 
 ### Resume an interrupted file transfer
 
-When both PCs run g602 or later, an accepted transfer can resume from its last verified chunk after a temporary network interruption or agent restart, within a 15-minute window. **File transfer** shows how much the receiver has verified. The file is visible in the selected folder once its full hash matches. Krasis delays automatic app replacement while it has a file transfer in progress.
+When both PCs run g602 or later, an accepted transfer can resume from its last verified chunk after a temporary network interruption or agent restart, within a 15-minute window for regular small files. Folder members and files over 64 MiB have a 24-hour checkpoint window from their offer. See [transfer limits and recovery](docs/product/02-spec.md). **File transfer** shows how much the receiver has verified. The file is visible in the selected folder once its full hash matches. Krasis delays automatic app replacement while it has a file transfer in progress.
 
 ### Organize paired PCs and review received files
 
@@ -46,8 +46,35 @@ Choose a paired PC directly from the connection or file destination list. Open *
 
 On Windows and Linux, open **More → Settings → Language** to select English, Korean, Simplified Chinese, Hindi, Spanish, or French. The desktop app remembers the choice on this computer and updates the tray menu without a restart. Before you choose a language, Krasis uses the first supported language in the webview’s preferences and falls back to English.
 
+## Changes under review after g634
+
+These controls require the corresponding desktop and agent from the preview branch.
+
+- If discovery fails, the workspace distinguishes an unavailable search from no matching
+  PC. See [address recovery](docs/desktop/address-recovery.md) before editing a connection.
+- To restrict automatic clipboard sharing, turn it off and choose a scope when enabling it.
+  Text until agent restart leaves no saved grant. Saved choices include text only, text
+  with images, and all supported formats. Only one peer can be selected at a time.
+  Ctrl+Shift+Y opens the shelf while the workspace has focus outside an editor or dialog.
+- File transfer estimates use newly verified bytes. A disconnected resumable job can
+  show the remaining local resume window. It can expire while the other PC is offline.
+- On a single-display Windows host with three paired PCs, disconnect input and open
+  **Device list** to configure experimental switching. Choose a distinct edge for each
+  PC. Return to the host before crossing to another PC. Turn off the preview before
+  editing the layout or rolling back. Multi-monitor switching stays separately gated.
+
 ## Development
 
 The Go resident agent owns input, networking, pairing, and recovery. The Wails/Svelte desktop app and the CLI use the same authenticated local API. See [Architecture](ARCHITECTURE.md), [Development](DEVELOPMENT.md), and the [documentation index](docs/README.md).
 
 Preview checks do not replace physical-device testing for suspend, screen lock, login transitions, high-polling-rate mice, or interactions with security software. See the [product specification](docs/product/02-spec.md) and [risk register](docs/product/03-risk-register.md) for support and validation boundaries.
+
+### Desktop reliability changes under review
+
+- In **Device list**, expand a listening peer’s details on the connecting PC to
+  [save its optional .local name](docs/desktop/address-recovery.md#optional-local-name-on-the-connecting-pc).
+- **Device list → Organize devices → Workspace backup and restore** saves one
+  profile snapshot on this PC. Check it before restoring. Pairings stay separate.
+- **Send next** moves a waiting file to the front of the pending queue.
+- Clipboard consent shows the previous persistent choice for the selected PC.
+  The choice is informational. The shelf can also filter all text items.

@@ -309,3 +309,33 @@ func TestColdListenerMatchesOriginalAdapterAndNetwork(t *testing.T) {
 		})
 	}
 }
+
+func TestConfirmNetworkRequiresUniqueChangedLocalAddress(t *testing.T) {
+	p := truststore.ConnectionProfile{Fingerprint: "peer", ConnectionSettings: truststore.ConnectionSettings{Address: "192.168.5.9:45872", Edge: "RIGHT"}}
+	nic := net.Interface{Name: "wlan0", HardwareAddr: net.HardwareAddr{2, 1, 2, 3, 4, 5}, Index: 3, Flags: net.FlagUp}
+	for _, tc := range []struct {
+		name  string
+		ips   []string
+		count int
+		want  bool
+	}{
+		{"changed", []string{"192.168.5.40"}, 1, true},
+		{"duplicate", []string{"192.168.5.40"}, 2, false},
+		{"ambiguous", []string{"192.168.5.40", "192.168.5.41"}, 1, false},
+		{"unchanged", []string{"192.168.5.9"}, 1, false},
+		{"other network", []string{"192.168.6.40"}, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var network []net.Addr
+			for _, ip := range tc.ips {
+				network = append(network, &net.IPNet{IP: net.ParseIP(ip), Mask: net.CIDRMask(24, 32)})
+			}
+			addrs := func(*net.Interface) ([]net.Addr, error) { return network, nil }
+			nics := []net.Interface{nic, nic}[:tc.count]
+			digest, ok := confirmedAdapter(p, nics, addrs)
+			if ok != tc.want || ok && matchAdapter(p, digest, nics, addrs) != nic.Index {
+				t.Fatalf("selected=%v", ok)
+			}
+		})
+	}
+}

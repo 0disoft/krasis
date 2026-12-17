@@ -154,3 +154,19 @@ func TestInputSwitchReadinessIsAnOptionalPeerHint(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceAdvertisedLimits(t *testing.T) {
+	flags := PeerCapabilities{DeviceFiles: true, DeviceFileResume: true, DeviceFileBatch: true, DeviceFilePacing: true, DeviceFileLarge: true}
+	for _, g := range []int{599, 600, 602, 604, FileBatchGeneration, LargeFileGeneration} {
+		c := flags
+		c.limitFiles(g)
+		if c.DeviceFiles != (g >= FileTransferGeneration) || c.DeviceFileResume != (g >= FileResumeGeneration) || c.DeviceFileBatch != (g >= FileBatchGeneration) || c.DeviceFileLarge != (g >= LargeFileGeneration) || c.DeviceFilePacing != (g >= filePacingGeneration) {
+			t.Fatal(g, c)
+		}
+	}
+	flags.DeviceFileResume = false
+	flags.limitFiles(LargeFileGeneration)
+	if flags.DeviceFileBatch || flags.DeviceFileLarge || flags.DeviceFilePacing {
+		t.Fatal("missing dependency")
+	}
+}

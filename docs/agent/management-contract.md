@@ -149,3 +149,21 @@ Transport adapters may map these to HTTP, RPC, or process exit status, but the J
 The registry exports aggregate counts by stable code and a replay count. Metrics do not include principal, peer, target, lease, time series of user activity, address, path, or request body.
 
 A support bundle may report that a management action failed with a stable code and release revision. It may not contain the operation target or enough timing and input detail to reconstruct user activity.
+
+## Workspace migration preview
+
+Authenticated POST `/v2/migration` accepts the [CLI operations](../cli/command-contract.md#workspace-migration-preview)
+with `action`, `expectedRevision`, `operationId` and `plan`. Omit unused fields.
+The response schema is `krasis.migration/v1`. Inspect `code` on HTTP 200.
+Malformed requests receive 400. An unsupported operations backend returns 404.
+No response contains peer addresses, aliases, keys or screen coordinates.
+The plan digest and operation ID are local correlation data. Avoid publishing them.
+
+## Pending transfer order
+
+The existing authenticated device-files operation accepts `QUEUE_NEXT` with a
+pending item ID and no peer or path, under the same input restrictions as
+`QUEUE_REMOVE`. It makes that item the next pending file without moving active
+or terminal items. It leaves a paused queue paused. Unknown or terminal IDs
+return `stale_offer`. A preparation in flight returns `busy`. A persistence
+failure returns `queue_unavailable`. No new peer transfer message is needed.

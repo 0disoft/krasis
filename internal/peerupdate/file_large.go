@@ -11,8 +11,17 @@ import (
 	"github.com/0disoft/krasis/internal/securefs"
 )
 
+// File protocol features are nested. A newer generation alone cannot
+// authorize resume, manifest or large transfers without the earlier layers.
+type fileSupport struct{ resume, batch, large bool }
+
+func (m *Manager) fileSupport(c PeerCapabilities) fileSupport {
+	c.limitFiles(m.generation)
+	return fileSupport{resume: c.DeviceFileResume, batch: c.DeviceFileBatch, large: c.DeviceFileLarge}
+}
+
 func (m *Manager) largeFiles(c PeerCapabilities) bool {
-	return m.generation >= LargeFileGeneration && c.DeviceFiles && c.DeviceFileResume && c.DeviceFileBatch && c.DeviceFileLarge
+	return m.fileSupport(c).large
 }
 
 func (m *Manager) LargeFiles(peer string) bool {

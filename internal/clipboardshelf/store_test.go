@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/0disoft/krasis/internal/productidentity"
 )
@@ -86,4 +88,58 @@ func TestShelfRejectsInvalidInputAndPreservesUnknownFileVersion(t *testing.T) {
 	if err != nil || string(got) != unknown {
 		t.Fatal("the new schema file was overwritten", err)
 	}
+}
+
+func TestSelectedShelfDeletionProtectsFavorites(t *testing.T) {
+	base := t.TempDir()
+	for _, text := range []string{"one", "two", "three"} {
+		if err := Add(base, Draft{Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found, err := Duplicate(base, Draft{Text: "two"}); err != nil || !found {
+		t.Fatal(err)
+	}
+	list, err := List(base, "")
+	if err != nil || list.Count != 3 || list.Bytes != 11 {
+		t.Fatal(err, list)
+	}
+	a, b, c := list.Items[0].ID, list.Items[1].ID, list.Items[2].ID
+	if SetFavorite(base, a, true) != nil || DeleteSelected(base, []string{a, b}) == nil {
+		t.Fatal("removed favorite")
+	}
+	if err := DeleteSelected(base, []string{b, c}); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := List(base, ""); err != nil || left.Count != 1 || left.Items[0].ID != a {
+		t.Fatal(left, err)
+	}
+}
+
+func TestTemporaryShelfCleanup(t *testing.T) {
+	base := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		for _, v := range []string{"one", "two", "three"} {
+			if err := Add(base, Draft{Text: v}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		items, err := List(base, "")
+		if err != nil || len(items.Items) != 3 {
+			t.Fatal(err)
+		}
+		for _, item := range items.Items[:2] {
+			if err := SetTemporary(base, item.ID, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := SetFavorite(base, items.Items[0].ID, true); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(25 * time.Hour)
+		result, err := List(base, "")
+		if err != nil || result.Count != 2 || !result.Items[0].Favorite || result.Items[0].Expires != 0 || result.Items[1].ID != items.Items[2].ID {
+			t.Fatal(result, err)
+		}
+	})
 }

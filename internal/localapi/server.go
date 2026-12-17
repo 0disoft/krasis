@@ -224,6 +224,10 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		return
 	}
 	switch request.URL.Path {
+	case "/v1/handoff-timings":
+		handler.handoffTimings(response, request)
+	case migrationPath:
+		handler.migration(response, request)
 	case deviceFilesPath:
 		handler.deviceFiles(response, request)
 	case "/v1/app-open":
@@ -232,7 +236,7 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		handler.uiReady(response, request)
 	case "/v1/clipboard/wait":
 		handler.clipboardWait(response, request)
-	case clipboardAccessPath, clipboardObservationPath:
+	case clipboardAccessPath, clipboardObservationPath, clipboardPolicyPath:
 		handler.clipboardAccess(response, request)
 	case clipboardPath, clipboardBinaryPath:
 		handler.clipboard(response, request)
@@ -281,7 +285,7 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		writeJSON(response, http.StatusOK, value)
 	case "/v1/connect":
 		handler.operation(response, request, "connect", handler.operations.Connect)
-	case threeDevicesPath:
+	case threeDevicesPath, boundaryLayoutPath:
 		handler.threeDevices(response, request)
 	case "/v1/input/switch":
 		ops, ok := handler.operations.(interface {

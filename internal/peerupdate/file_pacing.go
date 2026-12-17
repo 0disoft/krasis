@@ -1,9 +1,14 @@
 package peerupdate
 
-import "time"
+import (
+	"time"
+
+	"github.com/0disoft/krasis/internal/peerupdate/filetransfer"
+)
 
 const (
 	filePacingGeneration    = 604
+	fileBoostHeader         = "X-Krasis-Verified-Pacing"
 	filePacingHeader        = "X-Krasis-File-Pacing"
 	filePacingFast          = "fast"
 	fileControlInterval     = 250 * time.Millisecond
@@ -15,6 +20,9 @@ const (
 // Each connector owns its own samples. A slow or missing authenticated
 // response withdraws acceleration immediately; three fresh replies earn it.
 type filePacing struct {
+	congested    bool
+	progress     filetransfer.Progress
+	boosted      bool
 	healthy      int
 	active, slow bool
 	samples      [2]chunkSample
@@ -22,6 +30,8 @@ type filePacing struct {
 
 func (p *filePacing) observe(ready bool, elapsed time.Duration) bool {
 	if !ready || elapsed < 0 || elapsed > fileHealthyRTT {
+		p.boosted = false
+		p.progress = filetransfer.Progress{}
 		p.healthy = 0
 		return false
 	}
@@ -43,6 +53,7 @@ type chunkSample struct {
 }
 
 func (p *filePacing) track(idle bool, rtt time.Duration, now time.Time, local, remote *fileReceipt) {
+	p.congested = false
 	p.active = !idle
 	p.slow = rtt > 150*time.Millisecond
 	for i, r := range []*fileReceipt{local, remote} {
@@ -50,6 +61,18 @@ func (p *filePacing) track(idle bool, rtt time.Duration, now time.Time, local, r
 		if r == nil || r.Offset == nil {
 			*s = chunkSample{}
 			continue
+		}
+		// A backward acknowledgement can follow a checkpoint rollback.
+		// Withdraw acceleration on both lanes before scheduling more chunks.
+		if s.id == r.ID && (*r.Offset < s.offset || now.Before(s.at)) {
+			p.slow = true
+			*s = chunkSample{r.ID, *r.Offset, now}
+			continue
+		}
+		// A verified advance below 256 KiB/s withdraws the extra boost.
+		// Ignore short samples and never reward retries or a changed job.
+		if dt := now.Sub(s.at); s.id == r.ID && *r.Offset > s.offset && dt >= 250*time.Millisecond && float64(*r.Offset-s.offset)/dt.Seconds() < 256*1024 {
+			p.congested = true
 		}
 		if s.id != r.ID || *r.Offset != s.offset {
 			*s = chunkSample{r.ID, *r.Offset, now}
@@ -64,6 +87,9 @@ func (p filePacing) interval(normal time.Duration) time.Duration {
 	}
 	if p.active {
 		return 500 * time.Millisecond
+	}
+	if p.boosted && normal == fileFastControlInterval {
+		return normal / 2
 	}
 	return normal
 }

@@ -21,7 +21,6 @@ import (
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/netobserve"
 	"github.com/0disoft/krasis/internal/peer"
-	"github.com/0disoft/krasis/internal/peerdiscovery"
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/productlog"
 	"github.com/0disoft/krasis/internal/transport"
@@ -141,10 +140,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if reporter, ok := observer.(interface{ ObserveInputPermission(string, bool) }); ok {
 			permission = func(waiting bool) { reporter.ObserveInputPermission(fingerprint, waiting) }
 		}
-		var alternate layoutPeer
+		var targets layoutPair
 		var slot control.ScreenEdge
 		if route, ok := observer.(*sessionObserver); ok {
-			alternate, _ = route.alternatePeer(prepared)
+			targets = route.alternatePeers(prepared)
 			if wininput.DualMonitorPreview && route.operations.localAppData != "" {
 				slot, err = appsettings.MonitorSlot(route.operations.localAppData, prepared.edge)
 				if err != nil {
@@ -153,16 +152,17 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}
 		var alt wininput.WaylandAlternate
-		if alternate.edge.Valid() {
+		if len(targets) > 0 {
+			alternate := targets[0]
 			alt = wininput.WaylandAlternate{Edge: alternate.edge, Rearm: alternate.rearm, Band: alternate.overlap.Local}
 		}
 		pointer, err := wininput.OpenWaylandMonitor(parent, prepared.edge, prepared.profile.Rearm(), prepared.overlap.Local, permission, alt, slot)
 		if err != nil {
 			return err
 		}
-		if pointer != nil && alternate.edge.Valid() && !pointer.HasAlternate() {
+		if pointer != nil && len(targets) > 0 && !pointer.HasAlternate() {
 			log.Event("alternate_boundary_unavailable")
-			alternate = layoutPeer{}
+			targets = nil
 		}
 		var receiver *wininput.WaylandReceiver
 		if pointer != nil {
@@ -214,7 +214,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		}
 		dualMonitor := geometry.Count == 2
 		if dualMonitor {
-			alternate = layoutPeer{}
+			targets = nil
 		}
 		diagnostics.Display.Left, diagnostics.Display.Top = geometry.Left, geometry.Top
 		diagnostics.Display.Width, diagnostics.Display.Height = geometry.Width, geometry.Height
@@ -250,6 +250,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}, log.WiFi)
 		defer network.Close()
+		if session, ok := observer.(*sessionObserver); ok {
+			session.setNetworkRetry(network.RetryNow)
+			defer session.setNetworkRetry(nil)
+		}
 		dialMonitor := netobserve.StartDial(ctx, log.Dial)
 		defer dialMonitor.Close()
 		worker := installedProductInput(prepared.deadline, cancelCause)
@@ -337,41 +341,11 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			sessionTLS = sessionTLS.Clone()
 			transport.LimitDualMonitorPreview(sessionTLS, prepared.peer.Role == transport.AuthenticatedPeerConnector)
 		}
-		var source agent.ConnectionSource
-		if prepared.peer.Role == transport.AuthenticatedPeerConnector {
-			source, err = newProductListen(ctx, prepared.profile, sessionTLS, func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) }, func(p truststore.ConnectionProfile, address string) error {
-				_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
-				return err
-			}, func(code string) {
-				log.Event(code)
-				if session, ok := observer.(*sessionObserver); ok {
-					session.observeListener(code)
-				}
-			}, func(p truststore.ConnectionProfile, save *[32]byte) ([32]byte, error) {
-				return trust.ListenerHint(alias, p, save)
-			}, prepared.anchor)
-		} else {
-			source = &boundedProductDial{
-				observeDial: dialMonitor.Observe,
-				load:        func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) },
-				fingerprint: prepared.peer.CertificateSHA256,
-				tlsConfig:   sessionTLS,
-				anchor:      prepared.anchor,
-				discover:    peerdiscovery.Discover,
-				save: func(p truststore.ConnectionProfile, address string) error {
-					_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
-					return err
-				},
-				observe: log.Event,
-			}
-		}
+		source, err := productNetworkSource(ctx, alias, prepared, sessionTLS, trust, log, observer, dialMonitor)
 		if err != nil {
 			return err
 		}
 		defer func() { err = errors.Join(err, source.Close()) }()
-		if listener, ok := source.(*agent.ListenSource); ok {
-			listener.SetAuthenticationFailureObserver(func(code string) { log.Event("preauth_" + code) })
-		}
 		source = &disconnectSource{ConnectionSource: source, intent: parent, log: log}
 		executable, err := os.Executable()
 		if err != nil {
@@ -427,25 +401,54 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		defer func() { cancel(); <-protectedDone }()
 		config := agent.DefaultConfig(control.BoundaryConfig{Edge: prepared.edge, ScreenLeft: diagnostics.Display.Left, ScreenWidth: diagnostics.Display.Width, ScreenTop: diagnostics.Display.Top, ScreenHeight: diagnostics.Display.Height, RearmDistance: prepared.profile.Rearm(), AvoidCorners: true, EdgeSpan: prepared.overlap.Local})
 		config.EdgeOverlap = prepared.overlap
+		if route, ok := observer.(*sessionObserver); ok && route.operations.localAppData != "" {
+			config.PointerPercent = appsettings.PointerPercent(route.operations.localAppData, prepared.peer.CertificateSHA256)
+		}
 		windowsPortable := runtime.GOOS == "windows" && worker == nil
-		if route, ok := observer.(*sessionObserver); ok && windowsPortable && !dualMonitor && route.edgeSwitch {
+		gesture := func(fp string) (string, error) {
+			if route, ok := observer.(*sessionObserver); ok && route.operations.localAppData != "" {
+				return appsettings.EdgeGesture(route.operations.localAppData, fp)
+			}
+			return "", nil
+		}
+		config.Boundary.Gesture, err = gesture(prepared.peer.CertificateSHA256)
+		if err != nil {
+			return err
+		}
+		if pointer != nil {
+			if config.Boundary.Gesture == "double" {
+				pointer.RequireDoublePush()
+			}
+			config.Boundary.Gesture = ""
+		}
+		if route, ok := observer.(*sessionObserver); ok && windowsPortable && !dualMonitor && route.edgeSwitch && config.Boundary.Gesture == "" {
 			config.RearmOnStart = true
 			config.BoundaryContinuation = route.gesture
 		}
-		if alternate.edge.Valid() {
+		for _, alternate := range targets {
+			if !alternate.edge.Valid() {
+				continue
+			}
 			boundary := config.Boundary
+			boundary.Gesture, err = gesture(alternate.fingerprint)
+			if err != nil {
+				return err
+			}
+			if pointer != nil && boundary.Gesture == "hold" {
+				boundary.Gesture = ""
+			}
 			boundary.Edge, boundary.RearmDistance, boundary.EdgeSpan = alternate.edge, alternate.rearm, alternate.overlap.Local
 			var continuationConfig control.BoundaryConfig
-			if windowsPortable {
+			if windowsPortable && boundary.Gesture == "" {
 				continuationConfig = boundary
 			}
 			if _, err := control.NewBoundaryDetector(boundary); err == nil {
-				config.AlternateBoundary = &agent.AlternateBoundary{
-					Config: boundary, Portal: pointer != nil, Continuous: windowsPortable,
+				config.AlternateBoundaries = append(config.AlternateBoundaries, agent.AlternateBoundary{
+					Config: boundary, Portal: pointer != nil, Continuous: windowsPortable && boundary.Gesture == "",
 					Route: func(intent control.BoundaryIntent, pause func(func()) bool, interrupted func() bool) {
 						observer.(*sessionObserver).routeBoundary(prepared, alternate, pause, continuationConfig, intent, interrupted)
 					},
-				}
+				})
 			} else {
 				log.Event("alternate_boundary_unavailable")
 			}

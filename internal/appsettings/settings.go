@@ -199,7 +199,13 @@ func read(base, name string, value any) error {
 		return err
 	}
 	limit := settingsMaxBytes
-	if name == workspaceV2Name {
+	if name == workspaceHistoryName {
+		limit = 4*workspaceMaxBytes + 5
+	}
+	if name == previewName {
+		limit = previewLimit
+	}
+	if name == workspaceV2Name || name == workspaceBackupName {
 		limit = workspaceMaxBytes
 	}
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
@@ -233,15 +239,27 @@ func writeMode(base, name string, value any, replace bool) error {
 		return err
 	}
 	defer dir.Close()
-	data, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	file, temp, err := dir.CreateTemporary(".settings-", 0600)
+	temp, err := stageSetting(dir, value)
 	if err != nil {
 		return err
 	}
 	defer dir.Remove(temp)
+	if replace {
+		return dir.Replace(temp, name)
+	}
+	return dir.PromoteNoReplace(temp, name)
+}
+
+func stageSetting(dir *securefs.Directory, value any) (string, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	file, temp, err := dir.CreateTemporary(".settings-", 0600)
+	if err != nil {
+		return "", err
+	}
+
 	if err = peercredentials.ProtectSecurityFileHandle(file); err == nil {
 		_, err = file.Write(data)
 	}
@@ -249,14 +267,9 @@ func writeMode(base, name string, value any, replace bool) error {
 		err = file.Sync()
 	}
 	closeErr := file.Close()
-	if err != nil {
-		return err
+	if err = errors.Join(err, closeErr); err != nil {
+		_ = dir.Remove(temp)
+		return "", err
 	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if replace {
-		return dir.Replace(temp, name)
-	}
-	return dir.PromoteNoReplace(temp, name)
+	return temp, nil
 }

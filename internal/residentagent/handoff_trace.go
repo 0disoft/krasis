@@ -38,3 +38,5 @@ func handoffNeedsTrace(s handoff.Summary) bool {
 	}
 	return false
 }
+
+func (o *Operations) HandoffTimings() handoff.TimingReport { return o.log.HandoffTimings() }

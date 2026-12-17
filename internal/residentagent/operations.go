@@ -40,6 +40,7 @@ type trustStore interface {
 }
 
 type Operations struct {
+	consentMu              sync.Mutex
 	localAppData           string
 	updates                *peerupdate.Manager
 	updateApplying         bool

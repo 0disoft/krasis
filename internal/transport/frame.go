@@ -36,6 +36,7 @@ type Frame struct {
 }
 
 type Reader struct {
+	version    uint8
 	source     io.Reader
 	maxPayload uint32
 	progress   func(int, time.Time)
@@ -46,7 +47,7 @@ func NewReader(source io.Reader) (*Reader, error) {
 	if source == nil {
 		return nil, errors.New("frame source is required")
 	}
-	return &Reader{source: source, maxPayload: MaxPayloadSize}, nil
+	return &Reader{version: ProtocolVersion, source: source, maxPayload: MaxPayloadSize}, nil
 }
 
 // SetReadProgressObserver must be called before ReadFrame starts. It reports
@@ -94,7 +95,7 @@ func (reader *Reader) ReadFrame() (Frame, error) {
 	if [4]byte(header[0:4]) != frameMagic {
 		return Frame{}, errors.Join(ErrInvalidFrame, ErrFrameMagic)
 	}
-	if header[4] != ProtocolVersion {
+	if header[4] != reader.version {
 		return Frame{}, errors.Join(ErrUnsupportedFrame, ErrFrameVersion)
 	}
 	kind := MessageKind(header[5])
@@ -120,6 +121,7 @@ func (reader *Reader) ReadFrame() (Frame, error) {
 
 // Writer requires serialized calls, as provided by PeerConnection's write gate.
 type Writer struct {
+	version     uint8
 	destination io.Writer
 	maxPayload  uint32
 	buffer      []byte
@@ -129,7 +131,7 @@ func NewWriter(destination io.Writer) (*Writer, error) {
 	if destination == nil {
 		return nil, errors.New("frame destination is required")
 	}
-	return &Writer{destination: destination, maxPayload: MaxPayloadSize}, nil
+	return &Writer{version: ProtocolVersion, destination: destination, maxPayload: MaxPayloadSize}, nil
 }
 
 func (writer *Writer) WriteFrame(frame Frame) error {
@@ -153,7 +155,7 @@ func (writer *Writer) writeFrame(frame Frame, admit func() error) error {
 	header := packet[:headerSize]
 	clear(header)
 	copy(header[0:4], frameMagic[:])
-	header[4] = ProtocolVersion
+	header[4] = writer.version
 	header[5] = byte(frame.Kind)
 	binary.BigEndian.PutUint32(header[8:12], uint32(len(frame.Payload)))
 	copy(packet[headerSize:], frame.Payload)

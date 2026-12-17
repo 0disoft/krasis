@@ -602,3 +602,50 @@ func TestFileChunkImmediatelyReturnsToStandardPacingWhenInputIsActive(t *testing
 		}
 	})
 }
+
+func TestVerifiedBoostDoesNotShortenOrdinaryOrActiveDeadline(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	synctest.Test(t, func(t *testing.T) {
+		j := &fileJob{FileTransferJob: FileTransferJob{State: fileSending, Bytes: 3 * fileChunkSize, ID: "id", Peer: "peer"}, file: f, resumable: true, deadline: time.Now().Add(time.Minute)}
+		files := deviceFiles{out: j}
+		reserve := func(fast, boost bool) bool {
+			_, ok := files.reservePacedChunk("peer", "id", j.offset, false, fast, boost)
+			if ok {
+				files.releaseChunk(false)
+			}
+			return ok
+		}
+		if !reserve(true, true) {
+			t.Fatal("initial reservation")
+		}
+		j.offset += fileChunkSize
+		time.Sleep(fileFastControlInterval / 2)
+		if reserve(false, true) || reserve(true, false) || !reserve(true, true) {
+			t.Fatal("boost escaped negotiated mode")
+		}
+		j.offset += fileChunkSize
+		time.Sleep(fileFastControlInterval)
+		if reserve(false, false) || !reserve(true, false) {
+			t.Fatal("active-input limit changed")
+		}
+	})
+}
+
+func TestFileResumeWindowUsesLiveDeadline(t *testing.T) {
+	now := time.Now()
+	j := fileJob{FileTransferJob: FileTransferJob{State: fileSending}, resumable: true, deadline: now.Add(45 * time.Second)}
+	if got := j.view(true, true, now).ResumeSeconds; got != 45 {
+		t.Fatal(got)
+	}
+	if j.view(false, true, now).ResumeSeconds != 0 || j.view(true, true, now.Add(time.Minute)).ResumeSeconds != 0 {
+		t.Fatal("invalid resume window")
+	}
+	j.State = fileDone
+	if j.view(true, true, now).ResumeSeconds != 0 {
+		t.Fatal("completed transfer showed resume window")
+	}
+}

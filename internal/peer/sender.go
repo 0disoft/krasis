@@ -20,9 +20,11 @@ type FrameWriter interface {
 var ErrInboundPendingMismatch = errors.New("control command does not match the prepared inbound lease")
 
 type OutboundActionSink struct {
-	Coordinator *SessionWriteCoordinator
-	Runtime     *application.SessionRuntime
-	Connection  interface{ Close() error }
+	PointerPercent int
+	motion         pointerRemainder
+	Coordinator    *SessionWriteCoordinator
+	Runtime        *application.SessionRuntime
+	Connection     interface{ Close() error }
 }
 
 type localConnectionInterrupter interface {
@@ -57,7 +59,7 @@ func (sink *OutboundActionSink) SendAction(ctx context.Context, action control.I
 	if isCurrent == nil {
 		return errors.New("source generation check is required")
 	}
-	return sendInputAction(ctx, sink.Coordinator, sink.Runtime, action, isCurrent)
+	return sendInputAction(ctx, sink.Coordinator, sink.Runtime, action, isCurrent, sink)
 }
 
 func (sink *OutboundActionSink) Fail(ctx context.Context, cause error) error {
@@ -135,7 +137,7 @@ func SendInputAction(
 	runtime *application.SessionRuntime,
 	action control.InputAction,
 ) error {
-	return sendInputAction(ctx, coordinator, runtime, action, nil)
+	return sendInputAction(ctx, coordinator, runtime, action, nil, nil)
 }
 
 var ErrStaleSourceAction = control.ErrSourceActionDiscarded
@@ -146,6 +148,7 @@ func sendInputAction(
 	runtime *application.SessionRuntime,
 	action control.InputAction,
 	isCurrent func() bool,
+	sink *OutboundActionSink,
 ) error {
 	if coordinator == nil || runtime == nil {
 		return errors.New("write coordinator and runtime are required")
@@ -161,6 +164,21 @@ func sendInputAction(
 		handoff.Record(ctx, handoff.InputCoordinator, time.Since(queued))
 		if isCurrent != nil && !isCurrent() {
 			return ErrStaleSourceAction
+		}
+		// Keep fractional motion inside the generation check and semantic write lock.
+		// A subpixel move must not consume a sequence number.
+		if sink != nil && sink.PointerPercent != 0 && sink.PointerPercent != 100 {
+			snapshot, err := runtime.SnapshotContext(ctx)
+			if err != nil {
+				return err
+			}
+			if !snapshot.HasOutboundStream || snapshot.Control.State != control.StateOutboundActive {
+				return errors.New("outbound input requires active stream")
+			}
+			action = sink.motion.scale(action, snapshot.OutboundStream, sink.PointerPercent)
+			if action.Kind == control.InputPointerMove && action.DeltaX == 0 && action.DeltaY == 0 {
+				return nil
+			}
 		}
 		envelope, err := runtime.NextOutboundEnvelope(ctx)
 		if err != nil {

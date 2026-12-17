@@ -161,6 +161,9 @@ func (f *deviceFiles) observeBatchLocked(peer string, frame fileFrame) {
 		case fileDone, fileDeclined, fileExpired:
 		default:
 			if r.State != fileWaiting || f.batchOut.state == "" {
+				if f.batchOut.state != r.State {
+					f.wakeQueue()
+				}
 				f.batchOut.state = r.State
 			}
 		}

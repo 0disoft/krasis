@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -55,6 +54,7 @@ type clipboardState struct {
 	prepareMu    syncgate.Mutex // Bound media preparation; departed requests need not wait for its owner.
 	receiving    bool
 	peer         string
+	scope        string
 	imageAllowed bool
 	filesAllowed bool
 	out, in      *ClipboardValue
@@ -65,87 +65,6 @@ type clipboardState struct {
 	access         ClipboardAccess
 }
 
-func (m *Manager) SetClipboardPeer(peer string) error {
-	if peer != "" && !validID(peer, 64) {
-		return ErrDenied
-	}
-	m.clipboard.mu.Lock()
-	defer m.clipboard.mu.Unlock()
-	return m.setClipboardPeerLocked(peer)
-}
-
-func (m *Manager) EnableClipboardPeer(peer string) (bool, error) {
-	if !validID(peer, 64) {
-		return false, ErrDenied
-	}
-	m.clipboard.mu.Lock()
-	defer m.clipboard.mu.Unlock()
-	if m.clipboard.peer != "" {
-		return m.clipboard.peer == peer, nil
-	}
-	return true, m.setClipboardPeerLocked(peer)
-}
-
-// Clear only the peer the caller observed. Another UI or CLI may have changed
-// the selection since that observation; a stale off request must not clear it.
-func (m *Manager) ClearClipboardPeer(expected string) (bool, error) {
-	if !validID(expected, 64) {
-		return false, ErrDenied
-	}
-	m.clipboard.mu.Lock()
-	defer m.clipboard.mu.Unlock()
-	if m.clipboard.peer == "" {
-		return true, nil
-	}
-	if m.clipboard.peer != expected {
-		return false, nil
-	}
-	return true, m.setClipboardPeerLocked("")
-}
-
-func (m *Manager) setClipboardPeerLocked(peer string) error {
-	if err := m.persistClipboardSelection(peer, m.writeClipboardSetting); err != nil {
-		return err
-	}
-	m.clipboard.peer = peer
-	m.clipboard.localEpoch++
-	m.clipboard.accessRevision++
-	m.clipboard.access = ""
-	m.clipboard.imageAllowed = peer != "" && m.generation >= 69
-	m.clipboard.filesAllowed = peer != "" && m.generation >= 70
-	m.clipboard.in = nil
-	m.clipboard.out = nil
-	m.clipboard.seen = nil
-	m.clipboard.activeUntil = time.Time{}
-	m.clipboard.clearTransferLocked()
-	m.clipboardChanged()
-	return nil
-}
-
-func (m *Manager) writeClipboardSetting(target, value string) error {
-	name := randomID() + ".clip.tmp"
-	f, err := m.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	defer m.root.Remove(name)
-	_, err = f.WriteString(value)
-	syncErr := f.Sync()
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if syncErr != nil {
-		return syncErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if err = m.root.Rename(name, target); err != nil {
-		return err
-	}
-	return nil
-}
 func (m *Manager) ClipboardPeer() string {
 	m.clipboard.mu.Lock()
 	defer m.clipboard.mu.Unlock()

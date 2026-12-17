@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAppOpenBridge, appOpenProgress } from './app-open-bridge.js';
+import { createAppOpenBridge as buildBridge, appOpenProgress } from './app-open-bridge.js';
+// Keep receipts local to a single bridge unless a test explicitly simulates reload.
+function createAppOpenBridge(binding, storage, clock, options) {
+  const records = new Map();
+  return buildBridge(binding, storage ?? {
+    getItem: key => records.get(key) ?? null,
+    setItem: (key, value) => records.set(key, value),
+    removeItem: key => records.delete(key),
+  }, clock, options);
+}
+
 const peer='a'.repeat(64), id='b'.repeat(32);
 const value={schema:'krasis.app-open/v1',peer,id,code:'pending'};
 test('peer launch sends once and polls the same receipt without exposing native fields',async()=>{

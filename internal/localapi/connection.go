@@ -47,7 +47,7 @@ func (request ConnectionRequest) Valid() bool {
 		return false
 	}
 	switch request.Action {
-	case "SHOW_WORKSPACE_OVERLAP":
+	case "CONFIRM_NETWORK", "SHOW_WORKSPACE_OVERLAP":
 		return request.Address == "" && request.Edge == "" && validFingerprint(request.Fingerprint)
 	case "SET_WORKSPACE_OVERLAP":
 		return request.Address == "" && request.Edge == "" && validFingerprint(request.Fingerprint) && request.Overlap.Valid()

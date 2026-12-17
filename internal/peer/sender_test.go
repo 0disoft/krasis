@@ -527,3 +527,35 @@ func testAuthenticatedPeer() transport.AuthenticatedPeerContext {
 		Role:              transport.AuthenticatedPeerConnector,
 	}
 }
+
+func TestScaledPointerPreservesSequenceAndLease(t *testing.T) {
+	r := newOutboundRuntime(t)
+	if _, err := r.GrantOutbound(t.Context(), "session-1", "lease-1", "epoch-1", time.Unix(100, 0)); err != nil {
+		t.Fatal(err)
+	}
+	writer := &recordingFrameWriter{}
+	sink, err := NewOutboundActionSink(testWriteCoordinator(t, writer), r, &recordingCloser{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink.PointerPercent = 50
+	move := control.InputAction{Kind: control.InputPointerMove, DeltaX: 1, DeltaY: -1}
+	for range 2 {
+		if err := sink.SendAction(t.Context(), move, func() bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(writer.frames) != 1 {
+		t.Fatal(len(writer.frames))
+	}
+	env, got, err := transport.DecodeInputPayload(writer.frames[0].Payload)
+	if err != nil || env.Sequence != 1 || got != move {
+		t.Fatal(env, got, err)
+	}
+	for _, epoch := range []string{"a", "b"} {
+		got = sink.motion.scale(move, control.OutboundStream{SessionID: "one", Epoch: epoch}, 50)
+		if got.DeltaX != 0 || got.DeltaY != 0 {
+			t.Fatal("fraction crossed lease")
+		}
+	}
+}

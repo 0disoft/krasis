@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/control"
 )
 
 // PeerCapabilities are additive hints in the authenticated management exchange.
 // Unknown fields and invalid optional values cannot break older negotiation.
 type PeerCapabilities struct {
+	RecoveryName     string          `json:"recoveryName,omitempty"`
 	DeviceFileLarge  bool            `json:"deviceFileLarge,omitempty"`
 	ClipboardAccess  ClipboardAccess `json:"clipboardAccess,omitempty"`
 	OverlapAvailable bool            `json:"overlapAvailable,omitempty"`
@@ -34,21 +36,20 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 	if json.Unmarshal(data, &f) != nil {
 		return nil
 	}
+	var name string
+	if json.Unmarshal(f["recoveryName"], &name) == nil && name == appsettings.LocalName(name) {
+		v.RecoveryName = name
+	}
 	var layout, update, placement string
 	_ = json.Unmarshal(f["layout"], &layout)
 	_ = json.Unmarshal(f["releaseUpdates"], &update)
 	_ = json.Unmarshal(f["imageClipboard"], &v.ImageClipboard)
 	_ = json.Unmarshal(f["deviceFiles"], &v.DeviceFiles)
-	if v.DeviceFiles {
-		_ = json.Unmarshal(f["deviceFileResume"], &v.DeviceFileResume)
-		if v.DeviceFileResume {
-			_ = json.Unmarshal(f["deviceFilePacing"], &v.DeviceFilePacing)
-			_ = json.Unmarshal(f["deviceFileBatch"], &v.DeviceFileBatch)
-			if v.DeviceFileBatch {
-				_ = json.Unmarshal(f["deviceFileLarge"], &v.DeviceFileLarge)
-			}
-		}
-	}
+	_ = json.Unmarshal(f["deviceFileResume"], &v.DeviceFileResume)
+	_ = json.Unmarshal(f["deviceFilePacing"], &v.DeviceFilePacing)
+	_ = json.Unmarshal(f["deviceFileBatch"], &v.DeviceFileBatch)
+	_ = json.Unmarshal(f["deviceFileLarge"], &v.DeviceFileLarge)
+	v.limitFiles(LargeFileGeneration)
 	_ = json.Unmarshal(f["verticalLayout"], &v.VerticalLayout)
 	var access ClipboardAccess
 	if json.Unmarshal(f["clipboardAccess"], &access) == nil && access.valid() {
@@ -77,6 +78,16 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 		v.ReleaseUpdates = update
 	}
 	return nil
+}
+
+// limitFiles intersects a peer declaration with the supported generation.
+// Later capabilities never imply permission to use earlier protocol layers.
+func (c *PeerCapabilities) limitFiles(g int) {
+	c.DeviceFiles = c.DeviceFiles && g >= FileTransferGeneration
+	c.DeviceFileResume = c.DeviceFiles && c.DeviceFileResume && g >= FileResumeGeneration
+	c.DeviceFilePacing = c.DeviceFileResume && c.DeviceFilePacing && g >= filePacingGeneration
+	c.DeviceFileBatch = c.DeviceFileResume && c.DeviceFileBatch && g >= FileBatchGeneration
+	c.DeviceFileLarge = c.DeviceFileBatch && c.DeviceFileLarge && g >= LargeFileGeneration
 }
 
 type WorkspaceInspection struct {
@@ -137,8 +148,12 @@ func (directory peerDirectory) workspace(peer string, now time.Time) (v Workspac
 	}
 	v.InputWaitingSince = observation.inputWaitingSince
 	v.Capabilities = observation.info.Features
-	if observation.info.Generation < LargeFileGeneration {
+	// Older cached observations can lack a generation. Keep previously
+	// negotiated flags in that case, but never infer large-file support.
+	if observation.info.Generation == 0 {
 		v.Capabilities.DeviceFileLarge = false
+	} else {
+		v.Capabilities.limitFiles(observation.info.Generation)
 	}
 	v.ClipboardReady, v.PeerUpdateAllowed = observation.info.Clipboard, observation.info.Allowed
 	return v

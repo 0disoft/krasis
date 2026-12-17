@@ -5,6 +5,7 @@ package workspacehost
 import (
 	"context"
 	"errors"
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 	"time"
 )
@@ -22,7 +23,7 @@ func (s *WorkspaceService) ClipboardStatus() ClipboardSettings {
 	if err != nil {
 		return ClipboardSettings{Code: "unavailable"}
 	}
-	status, err := client.DesktopClipboardStatus(ctx)
+	status, err := client.ClipboardPolicyStatus(ctx)
 	if err == nil {
 		return status
 	}
@@ -53,19 +54,47 @@ func (s *WorkspaceService) ClipboardRetryPermission(peer string) ClipboardSettin
 	if err != nil {
 		return ClipboardSettings{Code: "rejected"}
 	}
+	if status.Code == "ok" {
+		return s.ClipboardStatus()
+	}
 	return status
 }
 
+func (s *WorkspaceService) ClipboardChoice(peer string) string {
+	if !s.live() {
+		return ""
+	}
+	return appsettings.ClipboardChoice(s.base, peer)
+}
+
+func (s *WorkspaceService) ClipboardRestricted(peer, scope string) ClipboardSettings {
+	switch scope {
+	case "text":
+		return s.setClipboardConsent(peer, "ENABLE_TEXT")
+	case "images":
+		return s.setClipboardConsent(peer, "ENABLE_IMAGES")
+	default:
+		return ClipboardSettings{Code: "rejected"}
+	}
+}
+
+func (s *WorkspaceService) ClipboardSessionText(peer string) ClipboardSettings {
+	return s.setClipboardConsent(peer, "ENABLE_TEXT_SESSION")
+}
+
 func (s *WorkspaceService) ClipboardSet(peer string, enable bool) ClipboardSettings {
+	action := "DISABLE"
+	if enable {
+		action = "ENABLE"
+	}
+	return s.setClipboardConsent(peer, action)
+}
+func (s *WorkspaceService) setClipboardConsent(peer, action string) ClipboardSettings {
 	if !s.live() {
 		return ClipboardSettings{Code: "unavailable"}
 	}
 	s.clipGate.Lock()
 	defer s.clipGate.Unlock()
-	action := "DISABLE"
-	if enable {
-		action = "ENABLE"
-	}
 	req := localapi.ClipboardRequest{Action: action, Peer: peer}
 	if !req.Valid() {
 		return ClipboardSettings{Code: "invalid_peer"}
@@ -85,5 +114,19 @@ func (s *WorkspaceService) ClipboardSet(peer string, enable bool) ClipboardSetti
 	if err != nil || value.Code != "ok" {
 		return ClipboardSettings{Code: "rejected"}
 	}
+	if action == "ENABLE" || action == "ENABLE_TEXT" || action == "ENABLE_IMAGES" {
+		_ = appsettings.RememberClipboardChoice(s.base, peer, action)
+	}
 	return s.ClipboardStatus()
+}
+
+func (s *WorkspaceService) ClipboardLimit(peer string) string {
+	if !s.live() {
+		return ""
+	}
+	return appsettings.ClipboardLimit(s.base, peer)
+}
+func (s *WorkspaceService) SaveClipboardLimit(peer, limit string) bool {
+	action := map[string]string{"text": "LIMIT_TEXT", "images": "LIMIT_IMAGES", "all": "LIMIT_ALL"}[limit]
+	return action != "" && s.setClipboardConsent(peer, action).Code == "ok" && s.ClipboardLimit(peer) == limit
 }

@@ -19,12 +19,12 @@ func TestInputQueueAbsorbsTwoThousandOscillatingMovesWithoutBlockingHeartbeat(t 
 		if seq%2 == 0 {
 			dx = -1
 		}
-		if !q.push(q.prepare(queuedSessionFrame{frame: batchInputFrame(t, seq, control.InputPointerMove, dx)})) {
+		if !q.tryEnqueue(queuedSessionFrame{frame: batchInputFrame(t, seq, control.InputPointerMove, dx)}) {
 			t.Fatal("mouse backlog exhausted the reader queue", seq)
 		}
 		if seq%250 == 0 {
 			heartbeats++
-			if !q.push(q.prepare(queuedSessionFrame{frame: transport.Frame{Kind: transport.MessageHeartbeat}, heartbeatObserved: true})) {
+			if !q.tryEnqueue(queuedSessionFrame{frame: transport.Frame{Kind: transport.MessageHeartbeat}, heartbeatObserved: true}) {
 				t.Fatal("heartbeat reader blocked")
 			}
 		}
@@ -83,8 +83,8 @@ func TestInputQueuePreservesIdentitySequenceDeltaAndControlBarriers(t *testing.T
 			case "malformed":
 				second.Payload = []byte{1}
 			}
-			q.push(q.prepare(queuedSessionFrame{frame: first}))
-			q.push(q.prepare(queuedSessionFrame{frame: second}))
+			q.tryEnqueue(queuedSessionFrame{frame: first})
+			q.tryEnqueue(queuedSessionFrame{frame: second})
 			if q.size != 2 {
 				t.Fatal("queue merged across barrier", q.size)
 			}
@@ -109,7 +109,7 @@ func BenchmarkInputQueueCoalescing(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		for _, frame := range frames {
-			if !q.push(q.prepare(queuedSessionFrame{frame: frame})) {
+			if !q.tryEnqueue(queuedSessionFrame{frame: frame}) {
 				b.Fatal("queue full")
 			}
 		}
@@ -118,4 +118,10 @@ func BenchmarkInputQueueCoalescing(b *testing.B) {
 			b.Fatal("batch size")
 		}
 	}
+}
+
+func (q *inputFrameQueue) tryEnqueue(p queuedSessionFrame) bool {
+	var item queuedInputFrame
+	q.prepare(p, &item)
+	return q.push(&item)
 }

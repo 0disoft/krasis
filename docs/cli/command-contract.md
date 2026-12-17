@@ -667,3 +667,25 @@ receipts, retained for two minutes with a three-second per-peer new-request limi
 Manager shutdown cancels and joins its job. Repeated polling of the same ID
 reads the receipt, never repeats Connect. Unknown delivery is not automatically
 resubmitted. Timeout means connection_unconfirmed, not proof of no side effect.
+
+## Workspace migration preview
+
+Run `krasis-cli --json migration check` on the new agent before staging.
+It returns counts, a staging revision and the SHA-256 plan digest. `outdated` on
+check indicates drift since staging. Resolve conflicts and missing references
+in the existing preferences before trying again. Review permissions separately.
+
+- `migration stage REV OP PLAN` checks a fresh import against the digest and staging revision.
+- `migration status [OP]` reads the current receipt or looks up one of the last
+  17 operations. `previous_stage` and `previous_rollback` describe historical
+  requests. Only unqualified status reports the current state.
+- `migration rollback REV OP` removes the proposal while retaining a receipt.
+  To restore, run check again and stage the reviewed plan with a fresh OP.
+  Historical receipts contain no snapshot of removed settings.
+
+REV is canonical unsigned decimal. OP is a new random 32-character lowercase
+hex string. PLAN is the 64-character lowercase hex digest from check.
+Retry the latest mutation with identical arguments after a lost response.
+`stale`, `unknown_operation`, `unavailable` and `review_required` return
+`ExitUnsafeState`. Invalid command arguments return `ExitUsage`.
+These operations never activate the proposal.

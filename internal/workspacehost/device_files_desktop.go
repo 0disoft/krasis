@@ -81,6 +81,10 @@ func openReceivedFileFolder(history []peerupdate.ReceivedFile, peer, id string, 
 	return "folder_unavailable"
 }
 
+func (s *WorkspaceService) DeviceFileRetry(peer, id, locale string) localapi.DeviceFilesResult {
+	return s.pickDeviceFilePath(localapi.DeviceFilesRequest{Action: "QUEUE_RETRY", Peer: peer, ID: id}, dialogLabels(locale).file, false)
+}
+
 func (s *WorkspaceService) DeviceFileSend(peer, locale string) localapi.DeviceFilesResult {
 	status := s.DeviceFilesStatus()
 	if status.Code != "ok" {
@@ -130,6 +134,10 @@ func (s *WorkspaceService) DeviceFileQueuePause(id string) localapi.DeviceFilesR
 
 func (s *WorkspaceService) DeviceFileQueueResume(id string) localapi.DeviceFilesResult {
 	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "QUEUE_RESUME", ID: id})
+}
+
+func (s *WorkspaceService) DeviceFileQueueNext(id string) localapi.DeviceFilesResult {
+	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "QUEUE_NEXT", ID: id})
 }
 
 func (s *WorkspaceService) DeviceFileQueueRemove(id string) localapi.DeviceFilesResult {

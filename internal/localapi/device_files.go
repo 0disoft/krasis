@@ -9,6 +9,7 @@ import (
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
+const resumeWindowHeader = "X-Krasis-Resume-Window"
 const deviceFilesPath = "/v1/device-files"
 
 type DeviceFilesRequest struct {
@@ -50,9 +51,11 @@ func (r DeviceFilesRequest) valid() bool {
 		return validFingerprint(r.Peer) && r.ID == "" && r.Path == ""
 	case "SEND":
 		return validFingerprint(r.Peer) && r.ID == "" && pathOK
+	case "QUEUE_RETRY":
+		return validFingerprint(r.Peer) && validCollectionID(r.ID) && peerupdate.ValidQueuedFilePath(r.Path)
 	case "ACCEPT", "BATCH_COPY", "BATCH_ACCEPT":
 		return validFingerprint(r.Peer) && validCollectionID(r.ID) && pathOK
-	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE":
+	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE", "QUEUE_NEXT":
 		return r.Peer == "" && validCollectionID(r.ID) && r.Path == ""
 	case "DECLINE", "CANCEL", "BATCH_DECLINE":
 		return validFingerprint(r.Peer) && validCollectionID(r.ID) && r.Path == ""
@@ -72,7 +75,11 @@ func (c *Client) DeviceFiles(ctx context.Context, request DeviceFilesRequest) (D
 	if request.Action == "STATUS_HISTORY" || request.Action == "STATUS_PROGRESS" || request.Action == "STATUS_QUEUE_PROGRESS" || request.Action == "STATUS_BATCH_PROGRESS" {
 		limit += peerupdate.ReceivedHistoryBytes
 	}
-	err := c.requestHeadersLimit(ctx, http.MethodPost, deviceFilesPath, request, &result, nil, limit)
+	var headers map[string]string
+	if request.Action == "STATUS_BATCH_PROGRESS" {
+		headers = map[string]string{resumeWindowHeader: "1"}
+	}
+	err := c.requestHeadersLimit(ctx, http.MethodPost, deviceFilesPath, request, &result, headers, limit)
 	return result, err
 }
 
@@ -93,7 +100,18 @@ func (h *handler) deviceFiles(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, DeviceFilesResult{Code: "unavailable"})
 		return
 	}
-	writeJSON(w, http.StatusOK, op.DeviceFiles(r.Context(), request))
+	result := op.DeviceFiles(r.Context(), request)
+	// Old local readers strictly decode jobs. Only emit deadline information
+	// when the progress reader explicitly requests it.
+	if request.Action != "STATUS_BATCH_PROGRESS" || r.Header.Get(resumeWindowHeader) != "1" {
+		if result.Transfers.Outgoing != nil {
+			result.Transfers.Outgoing.ResumeSeconds = 0
+		}
+		for i := range result.Transfers.Incoming {
+			result.Transfers.Incoming[i].ResumeSeconds = 0
+		}
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 // Older resident agents do not provide the transfer fence. A verified runtime

@@ -34,8 +34,10 @@ func newInputFrameQueue() *inputFrameQueue {
 	return &inputFrameQueue{ready: make(chan struct{}, 1), space: make(chan struct{}, 1)}
 }
 
-func (q *inputFrameQueue) prepare(p queuedSessionFrame) queuedInputFrame {
-	item := queuedInputFrame{queuedSessionFrame: p}
+// The reader prepares one zero-valued item on its stack. Only a new
+// queue entry requires a full frame copy under the queue lock.
+func (q *inputFrameQueue) prepare(p queuedSessionFrame, item *queuedInputFrame) {
+	item.queuedSessionFrame = p
 	if p.err == nil && p.frame.Kind == transport.MessageInput {
 		envelope, move, err := transport.DecodeInputPayloadReusingIdentifiers(p.frame.Payload, q.decodeHint)
 		if err == nil && move.Kind == control.InputPointerMove {
@@ -43,10 +45,9 @@ func (q *inputFrameQueue) prepare(p queuedSessionFrame) queuedInputFrame {
 			item.first, item.move, item.lastFrame, item.lastMove, item.count = envelope, move, p.frame, move, 1
 		}
 	}
-	return item
 }
 
-func (q *inputFrameQueue) push(item queuedInputFrame) bool {
+func (q *inputFrameQueue) push(item *queuedInputFrame) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.size > 0 && item.count == 1 {
@@ -62,7 +63,7 @@ func (q *inputFrameQueue) push(item queuedInputFrame) bool {
 	if q.size == len(q.entries) {
 		return false
 	}
-	q.entries[(q.head+q.size)%len(q.entries)] = item
+	q.entries[(q.head+q.size)%len(q.entries)] = *item
 	q.size++
 	select {
 	case q.ready <- struct{}{}:

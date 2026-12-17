@@ -31,6 +31,9 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
+	if request.Action == "CONFIRM_NETWORK" {
+		return operations.confirmNetwork(request, result), nil
+	}
 	readOnly := request.Action == "SHOW" || request.Action == "SHOW_WORKSPACE_LAYOUT" || request.Action == "SHOW_WORKSPACE_OVERLAP"
 	if !readOnly && operations.sessionDone != nil {
 		result.Code = "active_session_requires_disconnect"
@@ -114,6 +117,9 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 		profile, err = editor.SetConnectionEdge(request.PeerAlias, request.Fingerprint, request.Edge)
 	case request.Action == "SET":
 		profile, err = store.SetConnection(request.PeerAlias, truststore.ConnectionSettings{Address: request.Address, Edge: request.Edge})
+		if actual, ok := store.(*truststore.Store); ok && err == nil {
+			seedListenerHint(actual, request.PeerAlias, profile)
+		}
 	default:
 		profile, err = store.Connection(request.PeerAlias)
 	}

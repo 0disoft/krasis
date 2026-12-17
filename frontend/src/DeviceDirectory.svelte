@@ -3,11 +3,24 @@
   import InputShortcuts from './InputShortcuts.svelte';
   import ThreeDeviceLayout from './ThreeDeviceLayout.svelte';
   import DeviceStatus from './DeviceStatus.svelte';
-  import { deviceName } from './workspace-profiles.js';
+  import SwitchBoard from './SwitchBoard.svelte';
+  import { deviceName, contextualWorkspace, displayContext, recommendationMemory, rememberWorkspace, workspaceName } from './workspace-profiles.js';
   import WorkspaceProfiles from './WorkspaceProfiles.svelte';
 
-  let { displayPeers, shortcutModel, clipboard, inspect, peers, groups, groupsUnavailable, groupsLoading, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
+  let { recoveryNames, displayPeers, shortcutModel, clipboard, inspect, peers, groups, groupsUnavailable, groupsLoading, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
   let organize = $state(false);
+  let dismissed = $state('');
+  let display = $state(displayContext());
+  const history = $derived.by(() => {
+    void profileModel.digest;
+    return recommendationMemory(display);
+  });
+  const candidate = $derived(contextualWorkspace(profileModel.profiles, peers, history));
+  const suggestion = $derived(candidate && dismissed !== profileModel.digest + candidate ? candidate : '');
+  function dismiss() {
+    dismissed = profileModel.digest + candidate;
+    rememberWorkspace(display,candidate,true);
+  }
   const members = $derived(profileModel.profiles?.spaces?.[profileModel.profiles.active]?.members);
   const local = $derived(peers.filter(p => members && Object.hasOwn(members,p.fingerprint)));
   const grouped = $derived(groupDevices(peers.filter(p => !local.includes(p)), groups, locale));
@@ -28,6 +41,7 @@
     if (status === 'ok') editing = '';
   }
 </script>
+<svelte:window onresize={() => display = displayContext()} />
 
 <div class="dlg-head"><h2 id="device-directory-title">{t('device_directory')}</h2></div>
 <div class="dlg-body">
@@ -36,9 +50,21 @@
   {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
   <button type="button" aria-pressed={organize} disabled={groupsLoading || saving || profileModel.busy}
     onclick={() => { organize = !organize; editing = ''; status = ''; }}>{t('device_organize')}</button>
-  {#if organize}<WorkspaceProfiles {...profileModel} {peers} {t} />{/if}
-  {#if previewBridge}<ThreeDeviceLayout peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
-  <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
+  {#if !organize && suggestion}
+    <button disabled={profileModel.busy || !!switching} onclick={() => profileModel.change('select',suggestion)}>
+      {t('ws_suggest')} · {workspaceName(profileModel.profiles,suggestion,t)} →
+    </button>
+    <button onclick={dismiss}>{t("cancel")}</button>
+  {/if}
+  {#if peers.length >= 2 && previewBridge}
+    <SwitchBoard {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
+      inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
+  {/if}
+  {#if organize}<WorkspaceProfiles {...profileModel} {suggestion} {dismiss} {peers} {t} />{/if}
+  {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout monitors={previewBridge.monitors} bindings={shortcutModel.keys} peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
+  {#if organize || peers.length >= 2 || Object.keys(shortcutModel.keys ?? {}).length}
+    <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
+  {/if}
   {#each sections as [name, items] (name)}
     <section>
       {#if organize}<h3><bdi>{name === null ? t('ws_here') : name || t('device_ungrouped')}</bdi></h3>{/if}
@@ -77,7 +103,7 @@
                 {/if}
               </div>
             </div>
-            <DeviceStatus {peer} {clipboard} {inspect} {t} profiles={profileModel.profiles}/>
+            <DeviceStatus {recoveryNames} {peer} {clipboard} {inspect} {t} profiles={profileModel.profiles}/>
             {#if organize && editing === peer.fingerprint}
               <form onsubmit={submit}>
                 <label>{t('device_group_name')}

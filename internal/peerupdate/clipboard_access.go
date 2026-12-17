@@ -94,6 +94,13 @@ func (m *Manager) clipboardAccessForPeer(peer string, now time.Time) ClipboardAc
 }
 
 func (m *Manager) DesktopClipboardStatus(now time.Time) (string, ClipboardAccess, ClipboardTransfer, *ClipboardTransferObservation) {
+	peer, access, transfer, observation, _ := m.DesktopClipboardPolicy(now)
+	return peer, access, transfer, observation
+}
+
+// Snapshot the selection and its format grant together. A concurrent revoke
+// must not pair an old peer identity with the new peer's policy.
+func (m *Manager) DesktopClipboardPolicy(now time.Time) (string, ClipboardAccess, ClipboardTransfer, *ClipboardTransferObservation, string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.clipboard.mu.Lock()
@@ -108,5 +115,5 @@ func (m *Manager) DesktopClipboardStatus(now time.Time) (string, ClipboardAccess
 		observation.ElapsedMillis = remote.receiptAt.Sub(m.clipboard.transferAt).Milliseconds()
 		observation.StateAgeMillis = now.Sub(remote.receiptAt).Milliseconds()
 	}
-	return m.clipboard.peer, m.clipboard.observedAccessLocked(now), projected, observation
+	return m.clipboard.peer, m.clipboard.observedAccessLocked(now), projected, observation, m.clipboard.scope
 }

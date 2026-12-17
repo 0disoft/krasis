@@ -12,6 +12,8 @@ import (
 )
 
 type WorkspaceProfilesResult struct {
+	Older    []WorkspaceProfilesResult      `json:"older,omitempty"`
+	Digest   string                         `json:"digest,omitempty"`
 	Code     string                         `json:"code"`
 	Profiles *appsettings.WorkspaceProfiles `json:"profiles,omitempty"`
 }
@@ -50,7 +52,7 @@ func workspaceProfilesResult(profiles appsettings.WorkspaceProfiles, err error) 
 	case err != nil:
 		return WorkspaceProfilesResult{Code: "unavailable"}
 	default:
-		return WorkspaceProfilesResult{Code: "ok", Profiles: &profiles}
+		return WorkspaceProfilesResult{Code: "ok", Profiles: &profiles, Digest: appsettings.ProfileDigest(profiles)}
 	}
 }
 
@@ -99,4 +101,44 @@ func (s *WorkspaceService) DeleteWorkspace(mode string) WorkspaceProfilesResult 
 	}
 	p, err := appsettings.DeleteWorkspace(s.base, appsettings.WorkspaceMode(mode))
 	return workspaceProfilesResult(p, err)
+}
+
+func (s *WorkspaceService) WorkspaceBackup() WorkspaceProfilesResult {
+	if !s.live() {
+		return WorkspaceProfilesResult{Code: "unavailable"}
+	}
+	result := workspaceProfilesResult(appsettings.ReadWorkspaceBackup(s.base))
+	if result.Code == "ok" {
+		if history, err := appsettings.WorkspaceHistory(s.base); err == nil && appsettings.ProfileDigest(history[0]) == result.Digest {
+			for _, p := range history[1:] {
+				result.Older = append(result.Older, workspaceProfilesResult(p, nil))
+			}
+		}
+	}
+	return result
+}
+func (s *WorkspaceService) BackupWorkspace(expected string) WorkspaceProfilesResult {
+	if !s.live() {
+		return WorkspaceProfilesResult{Code: "unavailable"}
+	}
+	return workspaceProfilesResult(appsettings.BackupWorkspace(s.base, expected))
+}
+func (s *WorkspaceService) RestoreWorkspace(expected, reviewed string) WorkspaceProfilesResult {
+	if !s.live() {
+		return WorkspaceProfilesResult{Code: "unavailable"}
+	}
+	p, err := appsettings.ReviewedBackup(s.base, reviewed)
+	if err != nil || reviewed != appsettings.ProfileDigest(p) {
+		return WorkspaceProfilesResult{Code: "invalid"}
+	}
+	members := map[string]string{}
+	for _, space := range p.Spaces {
+		for id := range space.Members {
+			members[id] = ""
+		}
+	}
+	if code := s.checkWorkspaceMembers(members); code != "" {
+		return WorkspaceProfilesResult{Code: code}
+	}
+	return workspaceProfilesResult(appsettings.RestoreWorkspace(s.base, expected, reviewed))
 }

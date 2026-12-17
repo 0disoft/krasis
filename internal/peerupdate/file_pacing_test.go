@@ -79,3 +79,67 @@ func TestFileLinkStatusPreservesVerifiedBytesAcrossSilenceAndResume(t *testing.T
 		}
 	})
 }
+
+func TestPacingBacksOffAfterCheckpointRollback(t *testing.T) {
+	now := time.Now()
+	var p filePacing
+	offset := int64(100)
+	ack := &fileReceipt{ID: "one", Offset: &offset}
+	p.track(true, time.Millisecond, now, nil, ack)
+	offset = 50
+	p.track(true, time.Millisecond, now.Add(time.Millisecond), nil, ack)
+	if !p.slow || p.interval(fileFastControlInterval) != time.Second {
+		t.Fatal("fast retry after rollback")
+	}
+	offset = 75
+	p.track(true, time.Millisecond, now.Add(2*time.Millisecond), nil, ack)
+	if p.slow {
+		t.Fatal("progress did not recover")
+	}
+}
+
+func TestVerifiedThroughputWithdrawsBoost(t *testing.T) {
+	var p filePacing
+	now := time.Now()
+	offset := int64(0)
+	ack := &fileReceipt{ID: "one", Offset: &offset}
+	p.track(true, time.Millisecond, now, nil, ack)
+	offset += 1024
+	p.track(true, time.Millisecond, now.Add(time.Second), nil, ack)
+	if !p.congested {
+		t.Fatal("slow progress")
+	}
+	offset += 512 << 10
+	p.track(true, time.Millisecond, now.Add(2*time.Second), nil, ack)
+	if p.congested {
+		t.Fatal("recovered rate")
+	}
+}
+
+func TestPacingRateThreshold(t *testing.T) {
+	now := time.Now()
+	for _, bytes := range []int64{65535, 65536, 65537} {
+		var p filePacing
+		offset := int64(0)
+		ack := &fileReceipt{ID: "one", Offset: &offset}
+		p.track(true, time.Millisecond, now, nil, ack)
+		offset = bytes
+		p.track(true, time.Millisecond, now.Add(250*time.Millisecond), nil, ack)
+		if p.congested != (bytes < 65536) {
+			t.Fatal(bytes, p.congested)
+		}
+	}
+}
+
+func BenchmarkPacingSample(b *testing.B) {
+	now := time.Now()
+	var p filePacing
+	offset := int64(0)
+	ack := &fileReceipt{ID: "one", Offset: &offset}
+	b.ReportAllocs()
+	for b.Loop() {
+		offset += 65536
+		now = now.Add(250 * time.Millisecond)
+		p.track(true, time.Millisecond, now, nil, ack)
+	}
+}

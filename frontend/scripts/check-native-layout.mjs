@@ -74,7 +74,117 @@ async function checkPlatform(port, locale, deviceScaleFactor) {
   await page.close();
 }
 
+async function checkDesktopChanges(port) {
+  const page = await browser.newPage({locale:'en-US',viewport:{width:720,height:480}});
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', error => errors.push(error.message));
+  const open = params => page.goto('http://127.0.0.1:' + port + '/?' + params);
+  await open('state=LOCAL');
+  await page.locator('.workspace-actions>button').first().click();
+  const directory = page.locator('dialog[aria-labelledby=device-directory-title]');
+  await directory.locator('.device-row + details > summary').first().click();
+  const recovery = directory.getByPlaceholder('laptop.local').first();
+  await directory.getByRole('button',{name:'Fetch shared name'}).first().click();
+  await page.waitForFunction(() => document.querySelector('input[placeholder="laptop.local"]')?.value==='desk.local');
+  await directory.getByRole('button',{name:'Check file compatibility'}).first().click();
+  await directory.getByText('Both devices support file transfer.').first().waitFor();
+  {
+    const gesture = directory.getByLabel('Edge gesture · next connection').first();
+    await gesture.selectOption('double');
+    await page.waitForFunction(() => [...document.querySelectorAll('select')].some(s => s.value === 'double'));
+  }
+  await directory.getByLabel('Pointer speed · next connection').first().selectOption('125');
+  await page.waitForFunction(() => [...document.querySelectorAll('select')].some(s => s.value === '125'));
+  await recovery.press('Enter');
+  await directory.getByText('Saved.', {exact:true}).first().waitFor();
+  await directory.getByRole('button',{name:'Organize devices'}).click();
+  const keySection = directory.locator('details').filter({has:page.getByText('Input shortcuts',{exact:true})}).last();
+  await keySection.locator('summary').first().click();
+  await keySection.getByRole('button',{name:'Edit',exact:true}).click();
+  await keySection.locator('select').nth(1).selectOption('a'.repeat(64));
+  await keySection.getByRole('button',{name:'Save group'}).click();
+  const only = keySection.getByRole('checkbox');
+  await only.check();
+  await only.uncheck();
+  const backup = directory.getByText('Workspace backup and restore',{exact:true});
+  await backup.click();
+  await directory.getByRole('button',{name:'Back up current settings'}).click();
+  const selector = directory.locator('section[aria-labelledby=workspace-profile-title] select').first();
+  await selector.selectOption('HOME');
+  await page.waitForFunction(() => document.querySelector('section[aria-labelledby=workspace-profile-title] select')?.value==='HOME');
+  await backup.click();
+  await directory.getByRole('button',{name:'Review backup'}).click();
+  await directory.getByRole('button',{name:'Restore this backup'}).click();
+  await page.waitForFunction(() => document.querySelector('section[aria-labelledby=workspace-profile-title] select')?.value==='ALL');
+  await page.keyboard.press('Escape');
+  await page.locator('.more>button').click();
+  await page.locator('#more-actions button').first().click();
+  const overview = page.locator('dialog[aria-labelledby=diagnostics-title] details').first();
+  await overview.locator('summary').click();
+  await overview.getByText(/p95 · 8.90 ms/).waitFor();
+  await open('bindFailure=1');
+  await page.getByRole('button',{name:'Restore listening on this network'}).click();
+  await page.getByText('The next retry will use the new address.').waitFor();
+  if (port === 4181) {
+    await open('state=LOCAL&three=1&four=1');
+    await page.locator('.workspace-actions>button').first().click();
+    await page.getByText('Switch at screen edges',{exact:false}).click();
+    const pickers = page.locator('.pair select');
+    for (const [i,key] of ['a','b','c'].entries()) await pickers.nth(i).selectOption(key.repeat(64));
+    const source = page.locator('.board [data-edge=LEFT] .screen');
+    const dest = page.locator('.board [data-edge=BOTTOM]');
+    await source.dragTo(dest);
+    await page.getByRole('button',{name:'Apply placement'}).waitFor();
+    assert.equal(await source.count(),1);
+    await page.getByRole('button',{name:'Apply placement'}).click();
+    await dest.locator('.screen').waitFor();
+    await page.getByRole('button',{name:'Enable edge switching'}).click();
+    await page.getByRole('button',{name:'Disable edge switching'}).click();
+    await page.getByRole('button',{name:'Enable edge switching'}).waitFor();
+  }
+  await open('state=LOCAL&three=1&dual=1');
+  await page.waitForSelector('.screens .screen');
+  await page.locator('.workspace-actions>button').first().click();
+  await page.getByText('Device switch map',{exact:true}).click();
+  await page.waitForSelector('.map button');
+  assert.equal(await page.locator('.map button').count(),2);
+  await page.keyboard.press('Escape');
+  await page.locator('.more>button').click();
+  await page.locator('#more-actions button').nth(1).click();
+  await page.waitForSelector('.monitor-slot .screens button');
+  assert.equal(await page.locator('.monitor-slot .screens button[aria-pressed=true]').count(),1);
+  await page.keyboard.press('Escape');
+  await page.locator('.clipboard-strip [role=switch]').click();
+  const ceiling = page.getByLabel('Sync limit for this device');
+  await ceiling.selectOption('text');
+  await page.waitForFunction(() => document.querySelector('dialog[aria-labelledby=clipboard-consent-title] select')?.value==='text');
+  assert.equal(await page.getByRole('button',{name:'Always text and images only'}).isDisabled(),true);
+  await ceiling.selectOption('all');
+  await page.waitForFunction(() => document.querySelector('dialog[aria-labelledby=clipboard-consent-title] select')?.value==='all');
+  await page.getByText('Text only until agent restart',{exact:true}).click();
+  await page.locator('#clipboard-state').filter({hasText:'Text only'}).waitFor();
+  for (const label of ['Always text only','Always text and images only']) {
+    const toggle = page.locator('.clipboard-strip [role=switch]');
+    await toggle.click();
+    await page.waitForSelector('.clipboard-strip [aria-checked=false]');
+    await toggle.click();
+    await page.getByRole('button',{name:label,exact:true}).click();
+    await page.locator('#clipboard-state').filter({hasText:label}).waitFor();
+  }
+  await page.keyboard.press('Control+Shift+y');
+  await page.waitForSelector('.shelf-dialog[open]');
+  const binding = page.getByRole('checkbox',{name:/Open shelf system-wide/});
+  await binding.check();
+  await binding.uncheck();
+  await page.getByRole('button',{name:'Select items',exact:true}).click();
+  await page.getByRole('button',{name:'Delete on shelf visit after 24 hours'}).first().click();
+  await page.getByRole('button',{name:'Cancel auto-delete'}).click();
+  await page.getByRole('button',{name:'Delete on shelf visit after 24 hours'}).first().waitFor();
+  await page.close();
+}
+
 try {
+  for (const port of [4181,4182]) await checkDesktopChanges(port);
   for (const scale of [1, 1.25, 1.5]) {
     for (const locale of ['ko-KR', 'en-US']) {
       await Promise.all([4181, 4182].map(port => checkPlatform(port, locale, scale)));

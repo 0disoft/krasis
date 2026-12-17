@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkspacePoll, pollStatus, workspacePeerSelection } from './workspace-poll.js';
+import { workspaceCadence, createWorkspacePoll, createPollLanes, pollStatus, workspacePeerSelection } from './workspace-poll.js';
 import { createOperationGate } from './operation-gate.js';
 import { createBridge } from './bridge.js';
 
@@ -87,4 +87,48 @@ test('independent status lanes start together and settle despite one failed lane
   const results = await cycle;
   assert.equal(calls.at(-1), 'layout');
   assert.deepEqual(results.map(v=>v.status), ['fulfilled','rejected','fulfilled','fulfilled','fulfilled']);
+});
+
+test('slow lanes are isolated and a shorter active interval takes effect immediately', async () => {
+  let now = 0;
+  const poll = createPollLanes(() => now);
+  const blocked = deferred();
+  const waiting = poll('files', 1500, () => blocked.promise);
+  const calls = [];
+  const read = () => calls.push(now);
+  await poll('state', 1500, read);
+  now = 250;
+  assert.equal(poll('state', 1500, read), undefined);
+  await poll('state', 250, read);
+  assert.equal(poll('files', 0, read, true), undefined);
+  now = 260;
+  await poll('state', 1500, read, true);
+  blocked.reject(Error('unavailable'));
+  await waiting;
+  await poll('files', 0, read);
+  assert.deepEqual(calls, [0, 250, 260, 260]);
+});
+
+test('background windows slow down only while the connection is stable',()=>{
+  for (const state of ['CONNECTING','RECONNECTING','DISCONNECTING']) {
+    assert.equal(workspaceCadence(state,false,false).connection,250);
+  }
+  assert.equal(workspaceCadence('LOCAL',true,false).tick,250);
+  assert.equal(workspaceCadence('CONNECTED',false,false).connection,4000);
+  assert.equal(workspaceCadence('CONNECTED',false,true).connection,1500);
+});
+
+test('coalesced native invalidations discard an in-flight stale read and fetch once', async () => {
+  const q = deferred(), applied = [];
+  let reads = 0;
+  const poll = createWorkspacePoll({read:()=> ++reads===1 ? q.promise : Promise.resolve(2), ready:()=>true,
+    apply:v=>applied.push(v), failed:()=>assert.fail()});
+  const first = poll.refresh();
+  await poll.refresh(true);
+  await poll.refresh(true);
+  q.resolve(1);
+  await first;
+  assert.deepEqual(applied,[2]);
+  assert.equal(reads,2);
+  assert.equal(workspaceCadence('LOCAL',false,false,true).connection,10000);
 });

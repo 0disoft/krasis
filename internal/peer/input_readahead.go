@@ -86,8 +86,9 @@ func startInputReadAheadWithHeartbeat(ctx context.Context, connection SessionCon
 // with its own explicit cause; it never drops/reorders a key or retries input.
 func (r *inputReadAhead) enqueue(p queuedSessionFrame, stop context.CancelCauseFunc) bool {
 	if r.queue != nil {
-		item := r.queue.prepare(p)
-		if r.queue.push(item) {
+		var item queuedInputFrame
+		r.queue.prepare(p, &item)
+		if r.queue.push(&item) {
 			return true
 		}
 		timer := time.NewTimer(inputDispatchQueueTimeout)
@@ -95,7 +96,7 @@ func (r *inputReadAhead) enqueue(p queuedSessionFrame, stop context.CancelCauseF
 		for {
 			select {
 			case <-r.queue.space:
-				if r.queue.push(item) {
+				if r.queue.push(&item) {
 					return true
 				}
 			case <-r.ctx.Done():

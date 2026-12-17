@@ -3,8 +3,10 @@ package residentagent
 import (
 	"bytes"
 	"context"
+	"strings"
 	"time"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
@@ -17,9 +19,9 @@ func (o *Operations) DesktopClipboard(ctx context.Context, retryPeer string) loc
 		return localapi.ClipboardAccessStatus{Code: "rejected"}
 	}
 	now := time.Now()
-	peer, access, transfer, observation := o.updates.DesktopClipboardStatus(now)
+	peer, access, transfer, observation, scope := o.updates.DesktopClipboardPolicy(now)
 	return localapi.ClipboardAccessStatus{
-		Code: "ok", Peer: peer, Access: access,
+		Code: "ok", Peer: peer, Access: access, Scope: scope, TextOnly: scope == "session",
 		PeerAccess:  o.updates.InspectWorkspace(peer, now).Capabilities.ClipboardAccess,
 		Transfer:    localapi.ClipboardTransferStatus(transfer),
 		Observation: observation,
@@ -68,6 +70,19 @@ func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest,
 	if !o.updateAuthorized(ctx, "", r.Peer) {
 		return v, nil, nil
 	}
+	if strings.HasPrefix(r.Action, "LIMIT_") || strings.HasPrefix(r.Action, "ENABLE") {
+		o.consentMu.Lock()
+		defer o.consentMu.Unlock()
+		if strings.HasPrefix(r.Action, "LIMIT_") {
+			if o.localAppData != "" && o.updates.ClipboardPeer() == "" && appsettings.SetClipboardLimit(o.localAppData, r.Peer, strings.ToLower(strings.TrimPrefix(r.Action, "LIMIT_"))) == nil {
+				v.Code = "ok"
+			}
+			return v, nil, nil
+		}
+		if o.localAppData != "" && !appsettings.AllowsClipboard(appsettings.ClipboardLimit(o.localAppData, r.Peer), r.Action) {
+			return v, nil, nil
+		}
+	}
 	if r.Action == "SHELF_OFFER" {
 		v.Code = o.offerShelfItem(ctx, r.Peer, r.ShelfID)
 		return v, nil, nil
@@ -94,6 +109,22 @@ func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest,
 	}
 	if ownsImage {
 		if o.updates.QueueOwnedClipboardImage(ctx, r.Peer, r.Format, r.Data) == nil {
+			v.Code = "ok"
+		}
+		return v, nil, nil
+	}
+	if r.Action == "ENABLE_TEXT" || r.Action == "ENABLE_IMAGES" {
+		scope := "text"
+		if r.Action == "ENABLE_IMAGES" {
+			scope = "images"
+		}
+		if enabled, err := o.updates.EnableRestrictedClipboard(r.Peer, scope); err == nil && enabled {
+			v.Code = "ok"
+		}
+		return v, nil, nil
+	}
+	if r.Action == "ENABLE_TEXT_SESSION" {
+		if enabled, err := o.updates.EnableSessionText(r.Peer); err == nil && enabled {
 			v.Code = "ok"
 		}
 		return v, nil, nil

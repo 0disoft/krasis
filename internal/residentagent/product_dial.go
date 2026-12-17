@@ -25,6 +25,7 @@ type boundedProductDial struct {
 	save          func(truststore.ConnectionProfile, string) error
 	discover      func(context.Context) ([]string, error)
 	observe       func(string)
+	hint          func(context.Context, string) []string
 	lastDiscovery time.Time
 	fingerprint   string
 	tlsConfig     *tls.Config
@@ -133,7 +134,9 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 	if err := check(bounded); err != nil {
 		return nil, err
 	}
-	candidates, err := source.discover(bounded)
+	// A user-supplied name is only a candidate. Never bypass the
+	// authenticated role, fingerprint and compare-and-save checks below.
+	candidates, err := source.recoveryCandidates(bounded, profile.Address)
 	if stopped := check(bounded); stopped != nil {
 		return nil, stopped
 	}
@@ -142,19 +145,21 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		return nil, original
 	}
 	_, port, _ := net.SplitHostPort(profile.Address)
-	for i, address := range candidates {
+	seen := map[string]bool{}
+	for _, address := range candidates {
 		if err := check(bounded); err != nil {
 			return nil, err
 		}
-		if i >= 8 {
+		if len(seen) >= 8 {
 			break
 		}
 		settings := profile.ConnectionSettings
 		settings.Address = address
 		_, candidatePort, _ := net.SplitHostPort(address)
-		if address == profile.Address || candidatePort != port || settings.Validate() != nil {
+		if seen[address] || address == profile.Address || candidatePort != port || settings.Validate() != nil {
 			continue
 		}
+		seen[address] = true
 		connection, err = dial(address, time.Second)
 		if err != nil {
 			if stopped := check(bounded); stopped != nil {
@@ -219,3 +224,30 @@ func (source *boundedProductDial) dialAddress(ctx context.Context, address strin
 }
 
 func (*boundedProductDial) Close() error { return nil }
+
+// Only candidate collection overlaps. TLS, identity checks and persistence
+// stay serial and the lookup is joined before returning to the caller.
+func (source *boundedProductDial) recoveryCandidates(ctx context.Context, address string) ([]string, error) {
+	if source.hint == nil {
+		return source.discover(ctx)
+	}
+	names := make(chan []string, 1)
+	lookup, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
+	defer cancel()
+	go func() {
+		hosts := source.hint(lookup, address)
+		if lookup.Err() != nil {
+			hosts = nil
+		}
+		names <- hosts
+	}()
+	candidates, err := source.discover(ctx)
+	hosts := <-names
+	if len(hosts) == 0 {
+		return candidates, err
+	}
+	if err != nil {
+		return hosts, nil
+	}
+	return append(hosts, candidates...), nil
+}

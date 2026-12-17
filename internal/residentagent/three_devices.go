@@ -2,6 +2,7 @@ package residentagent
 
 import (
 	"context"
+	"runtime"
 	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
@@ -19,22 +20,46 @@ type layoutPeer struct {
 	overlap            control.EdgeOverlap
 }
 
-type layoutPair struct{ first, second layoutPeer }
+type layoutPair []layoutPeer
 
-func (p layoutPair) alternate(fingerprint string, edge control.ScreenEdge) (layoutPeer, bool) {
-	switch {
-	case p.first.fingerprint == fingerprint && p.first.edge == edge:
-		return p.second, true
-	case p.second.fingerprint == fingerprint && p.second.edge == edge:
-		return p.first, true
-	default:
-		return layoutPeer{}, false
+// Keep legacy response fields independent from the internal routing table.
+func (p layoutPair) edgeAt(i int) control.ScreenEdge {
+	if i < 0 || i >= len(p) {
+		return ""
 	}
+	return p[i].edge
+}
+
+// Resolve routes from an exact current identity and edge. No route can
+// silently substitute for a missing, moved or revoked source.
+func (p layoutPair) routes(fingerprint string, edge control.ScreenEdge) layoutPair {
+	var targets layoutPair
+	found := false
+	ids := map[string]bool{}
+	edges := map[control.ScreenEdge]bool{}
+	for _, member := range p {
+		if member.fingerprint == "" || !member.edge.Valid() || ids[member.fingerprint] || edges[member.edge] {
+			return nil
+		}
+		ids[member.fingerprint], edges[member.edge] = true, true
+		if member.fingerprint == fingerprint && member.edge == edge {
+			found = true
+			continue
+		}
+		targets = append(targets, member)
+	}
+	if !found {
+		return nil
+	}
+	return targets
 }
 
 func (o *Operations) layoutPair(layout appsettings.ThreeDeviceLayout) (layoutPair, string) {
 	if !layout.Enabled() {
 		return layoutPair{}, "ok"
+	}
+	if !layout.Valid() || (layout.Third != "" && runtime.GOOS != "windows") {
+		return layoutPair{}, "preview_unsupported"
 	}
 	store, ok := o.trust.(interface {
 		WorkspaceConnectionOverlap(string, bool) (truststore.ConnectionProfile, truststore.PeerRecord, string, control.EdgeOverlap, error)
@@ -46,34 +71,38 @@ func (o *Operations) layoutPair(layout appsettings.ThreeDeviceLayout) (layoutPai
 	if err != nil {
 		return layoutPair{}, "preview_missing_layout"
 	}
-	var pair layoutPair
-	for _, target := range []struct {
-		fingerprint string
-		out         *layoutPeer
-	}{{layout.First, &pair.first}, {layout.Second, &pair.second}} {
-		for _, record := range document.Peers {
-			if record.Fingerprint != target.fingerprint || record.RevokedAt != nil {
-				continue
-			}
-			profile, peer, vertical, overlap, err := store.WorkspaceConnectionOverlap(record.Alias, true)
-			if err != nil || peer.Fingerprint != target.fingerprint || profile.Fingerprint != target.fingerprint {
-				return layoutPair{}, "preview_missing_layout"
-			}
-			edge := control.ScreenEdge(profile.Edge)
-			if vertical != "" {
-				edge = control.ScreenEdge(vertical)
-			}
-			if !edge.Valid() {
-				return layoutPair{}, "preview_missing_layout"
-			}
-			*target.out = layoutPeer{record.Alias, target.fingerprint, edge, profile.Rearm(), overlap}
-		}
-		if target.out.fingerprint == "" {
-			return layoutPair{}, "preview_missing_layout"
+	aliases := make(map[string]string, len(document.Peers))
+	for _, record := range document.Peers {
+		if record.RevokedAt == nil {
+			aliases[record.Fingerprint] = record.Alias
 		}
 	}
-	if pair.first.edge == pair.second.edge {
-		return layoutPair{}, "preview_same_edge"
+	var pair layoutPair
+	occupied := map[control.ScreenEdge]bool{}
+	for _, fp := range []string{layout.First, layout.Second, layout.Third} {
+		if fp == "" {
+			continue
+		}
+		alias, found := aliases[fp]
+		if !found {
+			return nil, "preview_missing_layout"
+		}
+		profile, peer, vertical, overlap, err := store.WorkspaceConnectionOverlap(alias, true)
+		if err != nil || peer.RevokedAt != nil || peer.Fingerprint != fp || profile.Fingerprint != fp {
+			return nil, "preview_missing_layout"
+		}
+		edge := control.ScreenEdge(profile.Edge)
+		if vertical != "" {
+			edge = control.ScreenEdge(vertical)
+		}
+		if !edge.Valid() {
+			return nil, "preview_missing_layout"
+		}
+		if occupied[edge] {
+			return nil, "preview_same_edge"
+		}
+		occupied[edge] = true
+		pair = append(pair, layoutPeer{alias, fp, edge, profile.Rearm(), overlap})
 	}
 	return pair, "ok"
 }
@@ -93,7 +122,7 @@ func (o *Operations) ThreeDevices(ctx context.Context, request localapi.ThreeDev
 			return localapi.ThreeDeviceResult{Code: "unavailable"}
 		}
 		pair, code := o.layoutPair(layout)
-		return localapi.ThreeDeviceResult{Code: code, Layout: layout, FirstEdge: pair.first.edge, SecondEdge: pair.second.edge}
+		return localapi.ThreeDeviceResult{Code: code, Layout: layout, FirstEdge: pair.edgeAt(0), SecondEdge: pair.edgeAt(1)}
 	}
 	if o.sessionDone != nil || o.inputSwitch != nil || o.updateApplying || o.sessionFaulted {
 		return localapi.ThreeDeviceResult{Code: "preview_disconnect_first"}
@@ -108,7 +137,7 @@ func (o *Operations) ThreeDevices(ctx context.Context, request localapi.ThreeDev
 	if err := appsettings.SaveThreeDeviceLayout(o.localAppData, *request.Layout); err != nil {
 		return localapi.ThreeDeviceResult{Code: "unavailable"}
 	}
-	return localapi.ThreeDeviceResult{Code: "ok", Layout: *request.Layout, FirstEdge: pair.first.edge, SecondEdge: pair.second.edge}
+	return localapi.ThreeDeviceResult{Code: "ok", Layout: *request.Layout, FirstEdge: pair.edgeAt(0), SecondEdge: pair.edgeAt(1)}
 }
 
 type boundarySwitch struct {
@@ -120,20 +149,20 @@ type boundarySwitch struct {
 	interrupted func() bool
 }
 
-func (observer *sessionObserver) alternatePeer(current productConnection) (layoutPeer, bool) {
+func (observer *sessionObserver) alternatePeers(current productConnection) layoutPair {
 	o := observer.operations
-	if o.localAppData == "" || !verticalLayoutSupported() {
-		return layoutPeer{}, false
+	if o.localAppData == "" || !verticalLayoutSupported() || appsettings.ShortcutOnly(o.localAppData) {
+		return nil
 	}
 	layout, err := appsettings.LoadThreeDeviceLayout(o.localAppData)
 	if err != nil || !layout.Enabled() {
-		return layoutPeer{}, false
+		return nil
 	}
 	pair, code := o.layoutPair(layout)
 	if code != "ok" {
-		return layoutPeer{}, false
+		return nil
 	}
-	return pair.alternate(current.peer.CertificateSHA256, current.edge)
+	return pair.routes(current.peer.CertificateSHA256, current.edge)
 }
 
 func (observer *sessionObserver) routeBoundary(current productConnection, target layoutPeer, pause func(func()) bool, config control.BoundaryConfig, intent control.BoundaryIntent, interrupted func() bool) {
@@ -157,6 +186,9 @@ func (observer *sessionObserver) routeBoundary(current productConnection, target
 }
 
 func (o *Operations) boundarySwitchTargetCurrent(trigger *boundarySwitch) bool {
+	if appsettings.ShortcutOnly(o.localAppData) {
+		return false
+	}
 	layout, err := appsettings.LoadThreeDeviceLayout(o.localAppData)
 	if err != nil || !layout.Enabled() {
 		return false
@@ -165,9 +197,12 @@ func (o *Operations) boundarySwitchTargetCurrent(trigger *boundarySwitch) bool {
 	if code != "ok" {
 		return false
 	}
-	next, ok := pair.alternate(trigger.source.fingerprint, trigger.source.edge)
-	return ok && next == trigger.target && (o.updates == nil ||
-		boundaryAvailable(o.updates.InspectWorkspace(next.fingerprint, time.Now()), next))
+	for _, next := range pair.routes(trigger.source.fingerprint, trigger.source.edge) {
+		if next.fingerprint != "" && next == trigger.target {
+			return o.updates == nil || boundaryAvailable(o.updates.InspectWorkspace(next.fingerprint, time.Now()), next)
+		}
+	}
+	return false
 }
 
 // The management cache is advisory. Trust, exact layout, the old session's

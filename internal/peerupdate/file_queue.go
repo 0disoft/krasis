@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/0disoft/krasis/internal/peerupdate/filetransfer"
 )
 
 func (q fileQueue) next() int {
@@ -23,6 +25,17 @@ func (m *Manager) QueueFiles(ctx context.Context, peer string, paths []string, a
 	return m.QueueSelection(ctx, peer, "", paths, authorized)
 }
 func (m *Manager) QueueSelection(ctx context.Context, peer, root string, paths []string, authorized func() bool) string {
+	return m.queueSelection(ctx, peer, root, paths, "", authorized)
+}
+
+// Retry is a new explicit selection. Terminal entries never retain a path.
+func (m *Manager) RetryQueuedFile(ctx context.Context, peer, id, path string, authorized func() bool) string {
+	if !validID(id, 32) {
+		return "stale_offer"
+	}
+	return m.queueSelection(ctx, peer, "", []string{path}, id, authorized)
+}
+func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths []string, retry string, authorized func() bool) string {
 	if m.generation < FileQueueGeneration {
 		return "unavailable"
 	}
@@ -79,6 +92,29 @@ func (m *Manager) QueueSelection(ctx context.Context, peer, root string, paths [
 	if slices.ContainsFunc(f.queue.Items, func(item queuedFile) bool { return item.State == fileQueued || item.State == fileQueueActive }) {
 		return "busy"
 	}
+	if retry != "" {
+		if f.queue.Peer != peer || f.out != nil && f.out.active() || f.preparing {
+			return "stale_offer"
+		}
+		if !large && f.queue.extended() {
+			return "large_required"
+		}
+		index := slices.IndexFunc(f.queue.Items, func(item queuedFile) bool {
+			return item.ID == retry && item.Folder == "" && (item.State == fileFailed || item.State == fileExpired)
+		})
+		if index < 0 {
+			return "stale_offer"
+		}
+		old, next := f.queue.Items[index], q.Items[0]
+		if next.Code != "" {
+			return next.Code
+		}
+		if old.Name != next.Name || old.Bytes != 0 && old.Bytes != next.Bytes {
+			return "source_changed"
+		}
+		q.Items = slices.Clone(f.queue.Items)
+		q.Items[index] = next
+	}
 	if !f.saveFileQueue(q) {
 		return "queue_unavailable"
 	}
@@ -98,26 +134,54 @@ func (m *Manager) EditFileQueue(action, id string) string {
 	if q.blocked {
 		return "queue_unavailable"
 	}
-	switch action {
-	case "QUEUE_PAUSE", "QUEUE_RESUME":
-		if id != q.ID || q.next() < 0 {
-			return "stale_offer"
+	if action == "QUEUE_NEXT" {
+		if f.preparing {
+			return "busy"
 		}
-		q.Paused = action == "QUEUE_PAUSE"
-	case "QUEUE_REMOVE":
-		index := slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.ID == id && item.State == fileQueued })
+		// Reorder pending slots only. Active and terminal records retain their indices.
+		index := slices.IndexFunc(q.Items, func(item queuedFile) bool { return id != "" && item.ID == id && item.State == fileQueued })
 		if index < 0 {
 			return "stale_offer"
 		}
+		if index == q.next() {
+			return "ok"
+		}
 		q.Items = slices.Clone(q.Items)
-		q.Items[index].State, q.Items[index].Source = fileCanceled, nil
-	default:
-		return "invalid_request"
+		item := q.Items[index]
+		for i := q.next(); i <= index; i++ {
+			if q.Items[i].State == fileQueued {
+				q.Items[i], item = item, q.Items[i]
+			}
+		}
+		if !f.saveFileQueue(q) {
+			return "queue_unavailable"
+		}
+		return "ok"
+	}
+	plan, code := filetransfer.PlanEdit(action, id, q.ID, q.next() >= 0, func(id string) int {
+		return slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.ID == id && item.State == fileQueued })
+	})
+	if code != "ok" {
+		return code
+	}
+	if plan.Remove >= 0 {
+		q.Items = slices.Clone(q.Items)
+		q.Items[plan.Remove].State, q.Items[plan.Remove].Source = fileCanceled, nil
+	} else {
+		q.Paused = plan.Pause
 	}
 	if !f.saveFileQueue(q) {
 		return "queue_unavailable"
 	}
 	return "ok"
+}
+
+// Coalesce notifications without blocking a producer holding the file lock.
+func (f *deviceFiles) wakeQueue() {
+	select {
+	case f.queueWake <- struct{}{}:
+	default:
+	}
 }
 
 // The caller owns the worker lifetime and joins it before closing the manager.
@@ -133,8 +197,12 @@ func (m *Manager) RunFileQueue(ctx context.Context, authorized func(context.Cont
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			m.runNextQueuedFile(ctx, authorized)
+		case <-m.files.queueWake:
 		}
+		if ctx.Err() != nil {
+			return
+		}
+		m.runNextQueuedFile(ctx, authorized)
 	}
 }
 
@@ -157,7 +225,7 @@ func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context
 		return
 	}
 	var expected *FileOffer
-	batchSupported := m.generation >= FileBatchGeneration && caps.DeviceFileBatch && caps.DeviceFileResume
+	batchSupported := m.fileSupport(caps).batch
 	if batchSupported && f.batchOut.Manifest.ID == q.ID {
 		switch f.batchOut.state {
 		case fileAccepted:

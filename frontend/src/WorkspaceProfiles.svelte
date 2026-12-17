@@ -1,12 +1,12 @@
 <script>
-  import { visibleWorkspaceIds, workspaceModes, workspaceName, recommendWorkspace, deviceName } from './workspace-profiles.js';
-  let { profiles, peers, change, busy, status, t } = $props();
+  import { visibleWorkspaceIds, workspaceModes, workspaceName, deviceName } from './workspace-profiles.js';
+  import ProfileBackup from "./ProfileBackup.svelte";
+  let { suggestion, dismiss, profiles, digest, preview, peers, change, busy, status, t } = $props();
   let draft = $state(null);
   let removing = $state(false);
   const active = $derived(profiles?.active);
   const space = $derived(profiles?.spaces?.[active]);
   const custom = $derived(Object.keys(profiles?.spaces ?? {}).filter(id => !workspaceModes.some(([key]) => id === key)));
-  const suggestion = $derived(recommendWorkspace(profiles, peers));
   const name = id => workspaceName(profiles,id,t);
   const available = $derived(peers.filter(p => draft && draft.members[p.fingerprint] !== undefined));
 
@@ -43,6 +43,7 @@
   <h3 id="workspace-profile-title">{t('workspace_profile')}</h3>
   {#if profiles}
     {#if !draft}
+      <p>{t('ws_defaults_hint')}</p>
       <div class="row">
         <select aria-label={t('workspace_profile_active')} value={active} disabled={busy} onchange={event => {
           const mode = event.currentTarget.value;
@@ -60,12 +61,16 @@
           <button disabled={busy} onclick={() => removing = !removing}>{t('ws_delete')}</button>
         {/if}
       </div>
+      {#if digest && preview}
+        {#key digest}<ProfileBackup {profiles} {digest} {preview} {change} {busy} {t} {peers} />{/key}
+      {/if}
       {#if removing}
         <p>{t('ws_confirm')}</p>
         <button disabled={busy} onclick={async () => { if (await change('remove',active)) removing=false; }}>{t('ws_delete')}</button>
         <button disabled={busy} onclick={() => removing=false}>{t('cancel')}</button>
       {:else if suggestion}
         <button class="suggest" disabled={busy} onclick={() => change('select',suggestion)}>{t('ws_suggest')} · {name(suggestion)} →</button>
+        <button onclick={dismiss}>{t("cancel")}</button>
       {/if}
       {#if space}
         {#each ['inputPeer','filePeer'] as key}
