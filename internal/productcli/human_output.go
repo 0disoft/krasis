@@ -23,6 +23,27 @@ func writeHuman(output io.Writer, value any) {
 		if item.ID != "" {
 			fmt.Fprintf(output, "Request: %s\n", item.ID)
 		}
+	case recoveryStatusResult:
+		fmt.Fprintf(output, "자동 복구 작업 %s\n복구 기록 %s\n", item.Task, item.Code)
+		if last := item.LastRun; last != nil {
+			printEvent := func(label, at, code string, generation int, state string) {
+				fmt.Fprintf(output, "%s %s · %s", label, at, code)
+				if generation > 0 {
+					fmt.Fprintf(output, " · g%d", generation)
+				}
+				if state != "" {
+					fmt.Fprintf(output, " · %s", state)
+				}
+				fmt.Fprintln(output)
+			}
+			printEvent("최근 실행", last.Time, last.Code, last.Generation, last.AgentState)
+			if f := last.LastFailure; f != nil {
+				printEvent("최근 실패", f.Time, f.Code, f.Generation, f.AgentState)
+			}
+			if last.HistoryIncomplete {
+				fmt.Fprintln(output, "이전 복구 기록이 일부 누락되었을 수 있습니다.")
+			}
+		}
 	case relaunchResult:
 		fmt.Fprintf(output, "앱 열기: %s\n", item.Code)
 	case helpResult:
