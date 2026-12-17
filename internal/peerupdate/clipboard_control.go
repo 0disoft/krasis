@@ -14,7 +14,7 @@ const clipboardNotifyGeneration = 207
 
 // A dedicated management connection avoids queueing small copies behind bundle
 // or diagnostic transfers. Supported peers wait for change rather than poll.
-func (m *Manager) runClipboardControl(ctx context.Context, client *http.Client, address, peer string, authorized func() bool) {
+func (m *Manager) runClipboardControl(ctx context.Context, client, controlClient *http.Client, address, peer string, authorized func() bool) {
 	var remoteRevision string
 	for ctx.Err() == nil {
 		revision, changed := m.ClipboardChanges()
@@ -48,7 +48,13 @@ func (m *Manager) runClipboardControl(ctx context.Context, client *http.Client, 
 		if path == clipboardStatusPath && remoteRevision != "" {
 			request.Header.Set("X-Krasis-Clipboard-Revision", remoteRevision)
 		}
-		response, err := client.Do(request)
+		statusClient := client
+		if path == "/v2/status" {
+			// Legacy status shares the single control connection. Modern long
+			// polls and clipboard payloads keep their dedicated transport.
+			statusClient = controlClient
+		}
+		response, err := statusClient.Do(request)
 		ok := false
 		if err == nil {
 			if response.StatusCode == http.StatusOK {

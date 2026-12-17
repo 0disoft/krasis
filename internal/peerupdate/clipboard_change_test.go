@@ -121,7 +121,7 @@ func TestClipboardControlWakesBothDirectionsAndLegacy(t *testing.T) {
 				done := make(chan struct{})
 				go func() {
 					defer close(done)
-					a.runClipboardControl(ctx, server.Client(), strings.TrimPrefix(server.URL, "https://"), peer, func() bool { return true })
+					a.runClipboardControl(ctx, server.Client(), server.Client(), strings.TrimPrefix(server.URL, "https://"), peer, func() bool { return true })
 				}()
 				defer func() {
 					cancel()

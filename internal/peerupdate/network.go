@@ -49,10 +49,11 @@ func (m *Manager) runManagementAt(ctx context.Context, address, peer string, cfg
 	defer controlTransport.CloseIdleConnections()
 	controlClient := &http.Client{Transport: controlTransport, Timeout: 30 * time.Second, CheckRedirect: client.CheckRedirect}
 	controlCtx, stopControl := context.WithCancel(ctx)
+	appReady := make(chan struct{})
 	controlDone := make(chan struct{})
 	go func() {
 		defer close(controlDone)
-		m.runAppOpenControl(controlCtx, controlClient, address, peer, authorized)
+		m.runAppOpenControl(controlCtx, controlClient, address, peer, authorized, appReady)
 	}()
 	defer func() { stopControl(); <-controlDone }()
 	clipboardTransport := t.Clone()
@@ -65,7 +66,7 @@ func (m *Manager) runManagementAt(ctx context.Context, address, peer string, cfg
 	clipboardDone := make(chan struct{})
 	go func() {
 		defer close(clipboardDone)
-		m.runClipboardControl(clipboardCtx, clipboardClient, address, peer, authorized)
+		m.runClipboardControl(clipboardCtx, clipboardClient, controlClient, address, peer, authorized)
 	}()
 	defer func() { stopClipboard(); <-clipboardDone }()
 	diagnosticTransport := newControlTransport(t)
@@ -102,6 +103,16 @@ func (m *Manager) runManagementAt(ctx context.Context, address, peer string, cfg
 	var shelfBusy atomic.Bool
 	var shelfWorkers sync.WaitGroup
 	defer func() { stopShelf(); shelfWorkers.Wait() }()
+	// One status exchange per tick supplies both workers. Never queue a
+	// stale preflight behind an ongoing transfer or a slow app request.
+	bundleReady := make(chan struct{})
+	bundleCtx, stopBundle := context.WithCancel(ctx)
+	bundleDone := make(chan struct{})
+	go func() {
+		defer close(bundleDone)
+		m.runBundleControl(bundleCtx, client, address, peer, authorized, bundleReady)
+	}()
+	defer func() { stopBundle(); <-bundleDone }()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -116,10 +127,10 @@ func (m *Manager) runManagementAt(ctx context.Context, address, peer string, cfg
 			statusCtx, cancelStatus := context.WithTimeout(ctx, 6*time.Second)
 			statusRequest, _ := http.NewRequestWithContext(statusCtx, http.MethodPost, "https://"+address+"/v2/status", bytes.NewReader(statusData))
 			statusRequest.Header.Set("Content-Type", "application/json")
-			statusOK, transportFailure := m.exchangeStatusResult(client, statusRequest, peer)
+			statusOK, transportFailure := m.exchangeStatusResult(controlClient, statusRequest, peer)
 			cancelStatus()
 			if transportFailure {
-				if recovered := recoverAddress(ctx, client, address); recovered != "" {
+				if recovered := recoverAddress(ctx, controlClient, address); recovered != "" {
 					return recovered
 				}
 			}
@@ -136,6 +147,27 @@ func (m *Manager) runManagementAt(ctx context.Context, address, peer string, cfg
 						m.exchangeShelf(shelfCtx, shelfClient, address, peer, authorized)
 					})
 				}
+			}
+			select {
+			case appReady <- struct{}{}:
+			default:
+			}
+			select {
+			case bundleReady <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+func (m *Manager) runBundleControl(ctx context.Context, client *http.Client, address, peer string, authorized func() bool, ready <-chan struct{}) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ready:
+			if ctx.Err() != nil || !authorized() {
+				continue
 			}
 			if offer := m.offered(peer); offer != nil {
 				progress := &progressReader{Reader: offer.reader, update: func(n int64) { m.progress(peer, offer.id, "SENDING", n, offer.size) }}

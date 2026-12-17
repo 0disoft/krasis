@@ -58,7 +58,7 @@ func TestClipboardControlBacksOffWithoutUsableRevision(t *testing.T) {
 					return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(bytes.NewReader(data))}, nil
 				})}
 				start := time.Now()
-				m.runClipboardControl(ctx, client, "test.invalid", peer, func() bool { return true })
+				m.runClipboardControl(ctx, client, client, "test.invalid", peer, func() bool { return true })
 				intervals := 9
 				if tc.firstValid {
 					intervals-- // The first usable response can immediately start a wait.
