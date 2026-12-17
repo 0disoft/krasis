@@ -413,3 +413,51 @@ func TestRetryQueueRequiresFreshSelection(t *testing.T) {
 		t.Fatal("completed file replayed")
 	}
 }
+
+func TestRetryQueueDistinguishesEmptyFromUnknownSize(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+	}{
+		{"empty", "source_changed"},
+		{"missing", "invalid_file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := openFileAgentGeneration(t, t.TempDir(), FileQueueGeneration)
+			peer := strings.Repeat("b", 64)
+			observeFileQueuePeer(m, peer, FileTransferGeneration)
+			path := filepath.Join(t.TempDir(), "item.txt")
+			write := func(data string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.name == "empty" {
+				write("")
+			}
+			allow := func() bool { return true }
+			if code := m.QueueFiles(t.Context(), peer, []string{path}, allow); code != "ok" {
+				t.Fatal(code)
+			}
+			write("changed")
+			m.runNextQueuedFile(t.Context(), func(context.Context, string) bool { return true })
+			item := m.FileTransfersWithQueue(false).Queue.Items[0]
+			if item.State != fileFailed || item.Code != tc.code || item.Bytes != 0 {
+				t.Fatal(item)
+			}
+			retry := func() string { return m.RetryQueuedFile(t.Context(), peer, item.ID, path, allow) }
+			if tc.name == "empty" {
+				if code := retry(); code != "source_changed" {
+					t.Fatalf("changed size accepted for empty source: %s", code)
+				}
+				if got := m.FileTransfersWithQueue(false).Queue.Items[0]; got != item {
+					t.Fatalf("rejected retry changed original entry: %+v", got)
+				}
+				write("")
+			}
+			if code := retry(); code != "ok" {
+				t.Fatal(code)
+			}
+		})
+	}
+}

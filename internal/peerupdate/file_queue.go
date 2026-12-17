@@ -109,7 +109,10 @@ func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths [
 		if next.Code != "" {
 			return next.Code
 		}
-		if old.Name != next.Name || old.Bytes != 0 && old.Bytes != next.Bytes {
+		// Only initial inspection failures can leave the size unknown.
+		// Older queues use the same codes for some later failures.
+		unknownSize := old.Bytes == 0 && (old.Code == "invalid_file" || old.Code == "file_too_large")
+		if old.Name != next.Name || !unknownSize && old.Bytes != next.Bytes {
 			return "source_changed"
 		}
 		q.Items = slices.Clone(f.queue.Items)
