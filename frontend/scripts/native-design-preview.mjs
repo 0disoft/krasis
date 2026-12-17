@@ -106,7 +106,7 @@ export const Call={ByName:async(name,...args)=>{
  case 'DeviceFileOpenFolder':return {code:'ok'};
  case 'ClipboardShelfShare':return args[1]===clipboardPeer && args[0]==='e'.repeat(32)?'ok':'rejected';
  case 'AppSettings':return {schema:'krasis.app-settings/v1',code:'ok',startAtLogin:true,autoUpdate:true};
- case 'CheckRelease':
+ case 'CheckRelease':return {state:'READY',generation:635,readyGeneration:635};
  case 'ReleaseStatus':return {state:'CURRENT',generation:634};
  case 'RefreshNow':
  case 'Refresh':return snapshot();

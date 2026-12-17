@@ -368,6 +368,7 @@
     }
     if (shelfDlg.open) shelfDlg.querySelector('[data-shelf-search]')?.focus();
   }
+  let windowsSettings = $state.raw();
   let settingsOpen = $state(false);
   let inboundControl;
   let inboundBusy = $state(false);
@@ -884,7 +885,7 @@
       {#if linux}
         {#if settingsOpen}<PackageUpdate {locale} settings />{/if}
       {:else}
-        <AppSettings {locale} active={settingsOpen} onStatus={(code, state, preferences, readyGeneration) => { appSettingsCode = code; releaseState = state; releasePreferences = preferences; readyReleaseGeneration = readyGeneration; }} />
+        <AppSettings bind:this={windowsSettings} {locale} active={settingsOpen || updatesOpen} onStatus={(code, state, preferences, readyGeneration) => { appSettingsCode = code; releaseState = state; releasePreferences = preferences; readyReleaseGeneration = readyGeneration; }} />
       {/if}
     </section>
     <section class="settings-section"><label class="language-setting">{t('language')}<select bind:value={locale}>{#each Object.entries(languageNames) as [code, label]}<option value={code} lang={code}>{label}</option>{/each}</select></label>{#if trayLocaleFailed}<p role="status">{t('tray_locale_failed')}</p>{/if}</section>
@@ -893,7 +894,7 @@
 </dialog>
 <dialog bind:this={updatesDlg} aria-labelledby="update-settings-title" onclose={() => { if (!updatesDlg?.open) { updatesOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if updatesOpen}<UpdateSettings ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
+  {#if updatesOpen}<UpdateSettings windowsControls={windowsSettings?.updateControls()} ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
   <div class="dlg-foot"><button class="primary" onclick={() => updatesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>

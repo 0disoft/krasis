@@ -50,9 +50,7 @@
   });
 </script>
 <div class="package-update">
-  {#if settings}
-    <button type="button" {disabled} onclick={() => update('CheckPackageUpdate')}>{t('app_check_updates')}</button>
-  {/if}
+  <button type="button" {disabled} onclick={() => update('CheckPackageUpdate')}>{t('app_check_updates')}</button>
   {#if !settings || ['AVAILABLE','WAITING_SAFE_RESTART'].includes(snapshot.state)}
     <button type="button" {disabled} onclick={() => update('StartPackageUpdate')}>{t('upd_install_now')}</button>
   {/if}

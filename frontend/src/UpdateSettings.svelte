@@ -5,7 +5,7 @@
   import { emptyUpdateSettings, emptyUpdateTransfer, transferActive } from './update-settings-bridge.js';
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
-  let { ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale, progress = '' } = $props();
+  let { windowsControls, ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale, progress = '' } = $props();
   let selected = $state('');
   let value = $state(emptyUpdateSettings());
   let busy = $state(false);
@@ -113,9 +113,12 @@
     {#if ubuntu}
       {#if !current.localDesktop}<p>{t('upd_platform_routes')}</p>{/if}
       <PackageUpdate {locale} {progress} />
-    {:else if peerUsesAPT}
-      <p role="status">{t('upd_peer_apt')}</p>
     {:else}
+      <div class="upd-send-row">{@render windowsControls?.()}</div>
+    {/if}
+    {#if !ubuntu && peerUsesAPT}
+      <p role="status">{t('upd_peer_apt')}</p>
+    {:else if !ubuntu}
     <p role="status">{#if current.peerState === 'ONLINE'}{t('upd_comparison_' + current.comparison)}{:else}{t('upd_' + current.peerState.toLowerCase())} {t('upd_receiver_required')}{/if}</p>
     {#if current.peerState === 'ONLINE' && current.comparison === 'LOCAL_NEWER' && current.remotePermission !== 'ALLOWED'}<p class="upd-blocked" role="status">{t(current.remotePermission === 'DENIED' ? 'upd_remote_denied' : 'upd_remote_unknown')}</p>{/if}
     {#if !confirmingSend}

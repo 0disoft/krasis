@@ -79,6 +79,11 @@ async function checkDesktopChanges(port) {
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
   const open = params => page.goto('http://127.0.0.1:' + port + '/?' + params);
+  await open('state=CONNECTED');
+  await page.locator('.workspace-actions>button').nth(3).click();
+  const updates = page.locator('dialog[aria-labelledby=update-settings-title]');
+  await updates.getByRole('button',{name:'Check for updates',exact:true}).click();
+  await updates.getByText(port === 4181 ? /Applies automatically when input/ : /Update available.*g635/).first().waitFor();
   await open('state=LOCAL&customSpaces=1');
   await page.locator('.workspace-actions>button').first().click();
   const directory = page.locator('dialog[aria-labelledby=device-directory-title]');
