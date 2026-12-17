@@ -641,3 +641,60 @@ func TestFolderBatchKeepsDistinctPathsAcrossRestart(t *testing.T) {
 		}
 	}
 }
+
+func TestFileBatchQueueNextPreservesReviewedOrder(t *testing.T) {
+	ctx := t.Context()
+	sender := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+	receiver := openFileAgentGeneration(t, t.TempDir(), FileBatchGeneration)
+	from, to := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	authorize := func() bool { return true }
+	allowed := func(_ context.Context, peer string) bool { return peer == to }
+	observeBatchPeer(sender, to, FileBatchGeneration)
+	observeBatchPeer(receiver, from, FileBatchGeneration)
+	server := httptest.NewTLSServer(receiver.handler(from, authorize))
+	defer server.Close()
+	client := server.Client()
+	var pacing filePacing
+	poll := func() {
+		waitForChunkPacing(sender, receiver)
+		sender.pollDeviceFiles(ctx, client, client, server.URL, to,
+			sender.files.fileFrameWire(to, true, true, "", ""), true, &pacing, authorize)
+		sender.workers.Wait()
+	}
+
+	if code := sender.QueueFiles(ctx, to, queueSources(t, "one.txt", "two.txt"), authorize); code != "ok" {
+		t.Fatal(code)
+	}
+	items := sender.FileTransfersWithQueue(false).Queue.Items
+	if code := sender.EditFileQueue("QUEUE_NEXT", items[1].ID); code != "ok" {
+		t.Fatalf("before manifest: %s", code)
+	}
+	sender.runNextQueuedFile(ctx, allowed)
+	poll()
+	batch := receiver.FileTransfersWithBatch(true).Batch
+	if batch == nil || len(batch.Files) != 2 || batch.Files[0].ID != items[1].ID {
+		t.Fatal("review did not reflect the requested order")
+	}
+	folder := t.TempDir()
+	if code := receiver.DecideFileBatch(from, batch.ID, "BATCH_ACCEPT", folder, authorize); code != "ok" {
+		t.Fatal(code)
+	}
+	poll()
+	if code := sender.EditFileQueue("QUEUE_NEXT", items[0].ID); code != "busy" {
+		t.Errorf("changed approved order: %s", code)
+	}
+	for range 2 {
+		sender.runNextQueuedFile(ctx, allowed)
+		poll()
+		poll()
+	}
+	for _, item := range sender.FileTransfersWithQueue(false).Queue.Items {
+		if item.State != fileDone {
+			t.Errorf("%s ended in %s", item.Name, item.State)
+		}
+		data, err := os.ReadFile(filepath.Join(folder, receivedDirectory, item.Name))
+		if err != nil || string(data) != item.Name {
+			t.Errorf("%s not received intact: %v", item.Name, err)
+		}
+	}
+}

@@ -149,6 +149,11 @@ func (m *Manager) EditFileQueue(action, id string) string {
 		if index == q.next() {
 			return "ok"
 		}
+		// The receiver checkpoints a forward-only position in the published
+		// manifest. Moving a later item ahead would skip earlier files.
+		if f.batchOut.Manifest.ID == q.ID {
+			return "busy"
+		}
 		q.Items = slices.Clone(q.Items)
 		item := q.Items[index]
 		for i := q.next(); i <= index; i++ {
