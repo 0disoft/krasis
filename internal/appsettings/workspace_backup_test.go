@@ -115,3 +115,40 @@ func TestWorkspaceDiskFullPreservesHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRebackupRestoredWorkspaceKeepsDistinctHistory(t *testing.T) {
+	base := t.TempDir()
+	var digests []string
+	for _, name := range []string{"A", "B", "C", "D", "E"} {
+		p, err := SaveWorkspace(base, WorkspaceHome, WorkspaceSpace{Name: name, Members: map[string]string{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest := ProfileDigest(p)
+		if _, err := BackupWorkspace(base, digest); err != nil {
+			t.Fatal(err)
+		}
+		digests = append(digests, digest)
+	}
+	restored, err := RestoreWorkspace(base, digests[4], digests[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BackupWorkspace(base, ProfileDigest(restored)); err != nil {
+		t.Fatal(err)
+	}
+	history, err := WorkspaceHistory(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range history {
+		names = append(names, p.Spaces[WorkspaceHome].Name)
+	}
+	if got := strings.Join(names, ","); got != "D,E,C,B,A" {
+		t.Fatalf("history after backing up restored D = %s, want D,E,C,B,A", got)
+	}
+	if _, err := RestoreWorkspace(base, digests[3], digests[0]); err != nil {
+		t.Fatalf("restore oldest distinct backup: %v", err)
+	}
+}

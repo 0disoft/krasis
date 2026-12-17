@@ -78,7 +78,18 @@ func backupWorkspace(base, expected string, stage func(*securefs.Directory, any)
 	if len(previous) == 0 {
 		return p, dir.Replace(primary, workspaceBackupName)
 	}
-	history, err := stage(dir, previous[:min(4, len(previous))])
+	// A restored snapshot becomes primary again. Count only distinct older
+	// snapshots toward the limit and leave previous intact for rollback.
+	older := make([]WorkspaceProfiles, 0, 4)
+	for _, snapshot := range previous {
+		if ProfileDigest(snapshot) != expected {
+			older = append(older, snapshot)
+			if len(older) == 4 {
+				break
+			}
+		}
+	}
+	history, err := stage(dir, older)
 	if err != nil {
 		return WorkspaceProfiles{}, err
 	}
