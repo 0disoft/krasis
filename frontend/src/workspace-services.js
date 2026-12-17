@@ -63,9 +63,13 @@ export function recoveryNames(Call, name, linux) {
 }
 
 export function shelfBridge(Call, name, fileBridge) {
+  let shortcutStatus = Call.ByName(name+'ShelfShortcut').catch(() => 'unavailable');
   return {
-    shortcutStatus: Call.ByName(name+'ShelfShortcut').catch(() => 'unavailable'),
-    shortcut: enabled => Call.ByName(name+'SetShelfShortcut',enabled),
+    get shortcutStatus() { return shortcutStatus; },
+    shortcut(enabled) {
+      shortcutStatus = Call.ByName(name+'SetShelfShortcut',enabled).catch(() => 'unavailable');
+      return shortcutStatus;
+    },
     labels: (id, labels) => Call.ByName(name+'ClipboardShelfLabels', id, labels),
     thumbnail: id => Call.ByName(name+'ClipboardShelfThumbnail', id),
     offer: (id, peer) => Call.ByName(name+'ClipboardShelfOffer', id, peer),

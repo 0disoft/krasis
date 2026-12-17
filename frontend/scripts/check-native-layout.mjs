@@ -196,8 +196,14 @@ async function checkDesktopChanges(port) {
   await page.keyboard.press('Control+Shift+y');
   await page.waitForSelector('.shelf-dialog[open]');
   const binding = page.getByRole('checkbox',{name:/Open shelf system-wide/});
-  await binding.check();
-  await binding.uncheck();
+  for (const enabled of [true, false]) {
+    await binding.setChecked(enabled);
+    await page.keyboard.press('Escape');
+    await page.locator('.shelf-dialog .shelf-body').waitFor({state:'detached'});
+    await page.keyboard.press('Control+Shift+y');
+    await binding.waitFor();
+    assert.equal(await binding.isChecked(), enabled, 'shelf shortcut changed after reopening');
+  }
   await page.getByRole('button',{name:'Select items',exact:true}).click();
   await page.getByRole('button',{name:'Delete on shelf visit after 24 hours'}).first().click();
   await page.getByRole('button',{name:'Cancel auto-delete'}).click();
