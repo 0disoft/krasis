@@ -111,6 +111,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, deps depe
 	}
 	if parsed.args[0] == "app" && parsed.args[1] == "recovery-status" {
 		if parsed.controlDir != "" {
+			writeUsageError(stderr, usageError("app recovery-status does not use --control-dir"))
 			return ExitUsage
 		}
 		value, code := recoveryStatus(deps.localAppData)

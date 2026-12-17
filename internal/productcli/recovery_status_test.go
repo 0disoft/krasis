@@ -42,3 +42,17 @@ func TestRecoveryStatusHumanOutput(t *testing.T) {
 		check(t, "recorded", last.Time, last.Code, last.AgentState, "g634", failure.Time, failure.Code, "g633")
 	})
 }
+
+func TestRecoveryStatusRejectsControlDirWithUsage(t *testing.T) {
+	base := t.TempDir()
+	for _, args := range [][]string{
+		{"app", "recovery-status", "--control-dir", base},
+		{"--json", "app", "recovery-status", "--control-dir", base},
+	} {
+		var stdout, stderr bytes.Buffer
+		exit := Run(t.Context(), args, &stdout, &stderr, base)
+		if exit != ExitUsage || stdout.Len() != 0 || !strings.Contains(stderr.String(), "app recovery-status does not use --control-dir") || !strings.Contains(stderr.String(), "usage: krasis-cli") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, exit, stdout.String(), stderr.String())
+		}
+	}
+}
