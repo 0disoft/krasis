@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0disoft/krasis/internal/application"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
@@ -27,6 +28,13 @@ func TestDesktopPolicyThroughLocalAPI(t *testing.T) {
 	a.operations.localAppData = t.TempDir()
 	peer := deviceFileTestPeer(t, a, "right")
 	c := deviceFileTestClient(t, a)
+	d := &runtimeDiagnostics{applied: &a.operations.appliedInputs}
+	d.ObserveDestinationInputDisposition(application.InputDispositionRetiredDrained)
+	d.ObserveDestinationInputDisposition(application.InputDispositionRejected)
+	d.ObserveDestinationInputDisposition(application.InputDispositionApplied)
+	if stages, err := c.HandoffStages(ctx); err != nil || stages.Applied != 1 {
+		t.Fatal(stages, err)
+	}
 	if report, err := c.HandoffTimings(ctx); err != nil || report.Count != 0 {
 		t.Fatal(report, err)
 	}

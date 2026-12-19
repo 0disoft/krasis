@@ -124,6 +124,7 @@ func (p *WaylandPointer) watchHelper(root context.Context, in io.WriteCloser, ou
 	p.packagePause = func(ctx context.Context) bool { return parkPackagePointer(ctx, p, pid, in, out) }
 	go func() {
 		defer close(p.done)
+		defer p.retire()
 		defer out.Close()
 		defer in.Close()
 		scanner := bufio.NewScanner(out)
@@ -132,7 +133,7 @@ func (p *WaylandPointer) watchHelper(root context.Context, in io.WriteCloser, ou
 			m, e := parsePointerMessage(scanner.Text())
 			if e != nil {
 				p.err = e
-				p.stop()
+				p.retire()
 				break
 			}
 			if m == (pointerMessage{kind: "geometry_changed"}) && DualMonitorPreview {

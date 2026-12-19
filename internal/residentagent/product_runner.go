@@ -507,6 +507,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		}
 		config.HandoffProfiles = profiles
 		progress := newRuntimeDiagnostics()
+		if route != nil && route.operations != nil {
+			progress.applied = &route.operations.appliedInputs
+		}
 		progress.captureTrace = captureTrace
 		progress.sampleTrace = sampleTrace
 		config.LivenessObserver = progress

@@ -40,3 +40,9 @@ func handoffNeedsTrace(s handoff.Summary) bool {
 }
 
 func (o *Operations) HandoffTimings() handoff.TimingReport { return o.log.HandoffTimings() }
+
+func (o *Operations) HandoffStages() handoff.StageReport {
+	report := o.log.HandoffStages()
+	report.Applied = o.appliedInputs.Load()
+	return report
+}

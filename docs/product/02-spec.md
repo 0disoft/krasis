@@ -213,6 +213,14 @@ One workspace clock drives mounted status panels. Independent reads can overlap 
 
 A hidden, settled workspace checks secondary status less frequently. New files and shelf offers can take up to 15 seconds to appear while hidden, plus bridge and OS scheduling time. Connection checks retain their existing cadence. During input switching the connection interval remains 250 ms. UI polling does not set the transfer rate or the automatic update schedule.
 
+## Input check and handoff times (g642)
+
+Open Diagnostics and expand Input check on the receiving PC. From the other PC, enter the pad, click, scroll, hold Right until it repeats, then release. Return and repeat in the opposite direction. The pad tracks only the five checks while open. Local actions also mark the pad. The separate remote count measures successful inbound actions from all peers since the first status sample. A batch of pointer movements can produce a single action. The count cannot attribute a particular event to a device.
+
+Return control to complete a handoff. The sender measures boundary decision through grant receipt, request write through grant receipt, and local capture activation. The receiver measures entry preparation, request handling through first successfully applied dispatch, and that dispatch itself. These overlapping intervals include peer work and possible user delay. They cannot establish one-way network time or when the desktop rendered an event. Missing measurements stay unknown.
+
+Wayland capture has one transport owner at a time. Reuse requires a pause acknowledgement. An expired package handover, changed display or retired helper requires a fresh capture. Desktop permission decisions remain with the portal.
+
 ## Core behavior
 
 ### Experimental Windows pre-sign-in connection

@@ -224,6 +224,8 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		return
 	}
 	switch request.URL.Path {
+	case "/v1/handoff-stages":
+		handler.handoffStages(response, request)
 	case "/v1/handoff-timings":
 		handler.handoffTimings(response, request)
 	case migrationPath:

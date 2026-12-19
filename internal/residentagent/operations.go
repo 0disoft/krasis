@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
@@ -40,6 +41,7 @@ type trustStore interface {
 }
 
 type Operations struct {
+	appliedInputs          atomic.Uint64
 	consentMu              sync.Mutex
 	localAppData           string
 	updates                *peerupdate.Manager

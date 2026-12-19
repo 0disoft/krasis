@@ -17,3 +17,10 @@ func (l *Logger) HandoffTimings() handoff.TimingReport {
 	}
 	return l.timings.Report()
 }
+
+func (l *Logger) HandoffStages() handoff.StageReport {
+	if l == nil {
+		return handoff.StageReport{}
+	}
+	return l.timings.Stages()
+}

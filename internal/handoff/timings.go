@@ -5,12 +5,11 @@ import (
 	"sync"
 )
 
-// TimingWindow includes only completed request-to-grant exchanges measured
-// by one source clock. It holds no peer, key, coordinate or wall-clock data.
+// TimingWindow includes only completed handoffs. Each measurement uses
+// a single local clock. It holds no peer, key, coordinate or wall-clock data.
 type TimingWindow struct {
-	mu          sync.Mutex
-	samples     [128]uint32
-	next, count int
+	mu                                                  sync.Mutex
+	boundary, exchange, capture, entry, first, dispatch stageWindow
 }
 
 type TimingReport struct {
@@ -21,19 +20,32 @@ type TimingReport struct {
 }
 
 func (w *TimingWindow) Observe(s Summary) {
-	if s.Role != "source" || s.Incomplete || s.End != "ok" || s.Exchange == nil || !s.Exchange.Valid(s.Role) || s.Exchange.Measured&(1<<RequestWrittenToGrantRead) == 0 {
+	if s.Incomplete || s.End != "ok" {
 		return
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.samples[w.next] = s.Exchange.Micros[RequestWrittenToGrantRead]
-	w.next = (w.next + 1) % len(w.samples)
-	w.count = min(w.count+1, len(w.samples))
+	switch s.Role {
+	case "source":
+		if s.Exchange != nil && s.Exchange.Valid(s.Role) && s.Exchange.Measured&(1<<RequestWrittenToGrantRead) != 0 {
+			w.exchange.add(int64(s.Exchange.Micros[RequestWrittenToGrantRead]))
+		}
+		if s.transitionMeasured {
+			w.boundary.add(s.transition)
+		}
+		w.capture.record(s.Preparation, CaptureActivate)
+	case "receiver":
+		w.entry.record(s.Preparation, EntryPrepare)
+		if s.transitionMeasured && s.First.Outcome == "ok" {
+			w.first.add(s.transition)
+			w.dispatch.record(s.First, Dispatch)
+		}
+	}
 }
 
 func (w *TimingWindow) Report() TimingReport {
 	w.mu.Lock()
-	a, n := w.samples, w.count
+	a, n := w.exchange.values, w.exchange.count
 	w.mu.Unlock()
 	if n == 0 {
 		return TimingReport{}

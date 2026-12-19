@@ -76,6 +76,9 @@ type Vector struct {
 }
 
 type Summary struct {
+	// Local diagnostics only. Never change the on-disk summary schema.
+	transition              int64
+	transitionMeasured      bool
 	Schema                  uint8                   `json:"schema"`
 	Attempt                 uint8                   `json:"attempt"`
 	Role                    string                  `json:"role"`
@@ -232,6 +235,7 @@ type session struct {
 	socketWake       chan struct{}
 }
 type sample struct {
+	applied                                   bool
 	vector                                    Vector
 	started                                   time.Time
 	first                                     bool
@@ -486,6 +490,9 @@ func Input(ctx context.Context, role string) (context.Context, func(error)) {
 		}
 		a.cadence.complete(v, completed)
 		if v.first {
+			if v.applied && err == nil && a.summary.Role == "receiver" {
+				a.summary.measureTransition(completed.Sub(a.started))
+			}
 			a.summary.First = v.vector
 			return
 		}

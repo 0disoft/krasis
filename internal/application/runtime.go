@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/control"
+	"github.com/0disoft/krasis/internal/handoff"
 	"github.com/0disoft/krasis/internal/syncgate"
 )
 
@@ -598,6 +599,7 @@ func (runtime *SessionRuntime) handleInputActions(
 			runtime.recordLivenessLocked(progress, admittedAt)
 		}
 		disposition = InputDispositionApplied
+		handoff.Applied(ctx)
 		return nil
 	}
 	// An expired injection/session context must not prevent key-up recovery.

@@ -146,6 +146,8 @@ Transport adapters may map these to HTTP, RPC, or process exit status, but the J
 
 ## Metrics and diagnostics
 
+The authenticated local desktop read `GET /v1/handoff-stages` accepts no query parameters. Each of `boundary`, `exchange`, `capture`, `entry`, `first` and `dispatch` reports `count`, rounded `meanMicros`, nearest-rank `p95Micros` and `maxMicros` for up to 128 recent measurements from completed handoffs on this agent. A zero count means unavailable. The process-wide `applied` counter excludes rejected and drained actions. The desktop computes a temporary delta without retaining events. The existing `/v1/handoff-timings` response is unchanged.
+
 The registry exports aggregate counts by stable code and a replay count. Metrics do not include principal, peer, target, lease, time series of user activity, address, path, or request body.
 
 A support bundle may report that a management action failed with a stable code and release revision. It may not contain the operation target or enough timing and input detail to reconstruct user activity.

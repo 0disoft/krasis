@@ -13,6 +13,7 @@
   import { emptyAppSettings } from './app-settings-bridge.js';
   import DeviceFiles from './DeviceFiles.svelte';
   import DiagnosticOverview from './DiagnosticOverview.svelte';
+  import InputCheck from './InputCheck.svelte';
   import DeviceDirectory from './DeviceDirectory.svelte';
   import { workspaceInputDefault, deviceName, workspaceTargets, rememberWorkspace, displayContext } from './workspace-profiles.js';
   import ClipboardShelf from './ClipboardShelf.svelte';
@@ -93,6 +94,7 @@
   const diagnostics = $derived(diag.value);
   const runDiagnostics = createDiagnosticsController({bridge:()=>diagnosticsBridge, active:()=>!disposed, view:diag});
   let diagnosticsDlg;
+  let diagnosticsOpen = $state(false);
   let recoveryNames = $state.raw();
   let migrationCheck = $state.raw();
   let migrationResult = $state.raw();
@@ -340,7 +342,7 @@
     const controls = dlg?.querySelectorAll('select:not([disabled]), input:not([disabled]), summary, button:not([disabled]):not([data-window-control])') ?? [];
     [...controls].find(control => control.getClientRects().length > 0)?.focus();
   }
-  function openDialog(dlg) { if (!dlg || dlg.open) return; opener = document.activeElement; dlg.showModal(); if (dlg === settingsDlg) settingsOpen = true; if (dlg === diagnosticsDlg) void runDiagnostics('status',true); focusFirstControl(dlg); }
+  function openDialog(dlg) { if (!dlg || dlg.open) return; opener = document.activeElement; dlg.showModal(); if (dlg === settingsDlg) settingsOpen = true; if (dlg === diagnosticsDlg) { diagnosticsOpen = true; void runDiagnostics('status',true); } focusFirstControl(dlg); }
   function restoreDialogFocus() { if (opener && opener.focus) opener.focus(); opener = null; }
   async function openUpdates() { if (!updatesDlg || updatesDlg.open) return; opener = document.activeElement; updatesOpen = true; await tick(); if (updatesDlg.open) { focusFirstControl(updatesDlg); return; } updatesDlg.showModal(); await tick(); focusFirstControl(updatesDlg); }
   let clipboard = $state({peer:'',code:'unavailable'});
@@ -820,7 +822,7 @@
   {#if updatesOpen}<UpdateSettings clipboardAccess={clipboardEnabled ? clipboard.access : "OFF"} windowsControls={windowsSettings?.updateControls()} ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
   <div class="dlg-foot"><button class="primary" onclick={() => updatesDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>
+<dialog bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { diagnosticsOpen = false; migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head"><h2 id="diagnostics-title">{t('diag_title')}</h2><p>{t('diag_help')}</p></div>
   <div class="dlg-body">
@@ -828,6 +830,11 @@
       <button class="primary" disabled={diag.busy || !diagnosticsBridge || ['SAVING','PENDING'].includes(diagnostics.collection?.state)} onclick={() => runDiagnostics('collect')}>{t(['SAVING','PENDING'].includes(diagnostics.collection?.state) ? 'diag_collecting' : 'diag_save')}</button>
       <button disabled={diag.busy || !diagnosticsBridge} onclick={() => runDiagnostics('open')}>{t('diag_open')}</button>
     </div>
+    {#if diagnosticsOpen}
+      {#key snapshot.peerAlias}
+        <InputCheck {t} {recoveryNames} connected={snapshot.state === 'CONNECTED'} />
+      {/key}
+    {/if}
     <DiagnosticOverview peer={selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
       queue={fileResult.transfers?.queue} networkNotice={snapshot.listenerStage === 'address_listener_bind_failed' ? t('address_listener_bind_failed') : ''} {recoveryNames} />
     <p role="status">{#if !diag.acting && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnosticNoticeCode(diagnostics))}{t('diag_local_saved')} {/if}{diag.acting ? t('diag_busy') : diag.notice ? t(diag.notice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>

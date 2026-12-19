@@ -139,6 +139,9 @@ func TestWaylandCaptureRearmsAfterTransportAttemptWithoutClosingPortal(t *testin
 		if got := <-commands; got != "enable" {
 			t.Fatalf("unexpected startup command %q", got)
 		}
+		if p.phase.Load() != capturePaused || !p.firstPush.IsZero() {
+			t.Fatal("capture was not ready for reuse")
+		}
 		if got := <-commands; got != "pause" {
 			t.Fatalf("unexpected retirement command %q", got)
 		}
@@ -221,5 +224,24 @@ func TestWaylandDoublePushReleasesFirstActivation(t *testing.T) {
 	push(3)
 	if p.id != 3 || len(b.Intents()) != 1 {
 		t.Fatal("no second activation")
+	}
+}
+
+func TestWaylandCaptureRejectsDuplicateAndRetiredOwners(t *testing.T) {
+	stops := 0
+	p := &WaylandPointer{stop: func() { stops++ }}
+	if !p.claim(captureArming) {
+		t.Fatal("initial claim")
+	}
+	for _, phase := range []uint32{captureArming, captureArmed, capturePausing, captureParked} {
+		p.phase.Store(phase)
+		if err := p.RunWithBoundary(t.Context(), nil, nil, nil); err != ErrSourceSession || p.phase.Load() != phase {
+			t.Fatal(phase, err)
+		}
+	}
+	p.retire()
+	p.retire()
+	if stops != 1 || p.claim(captureArming) {
+		t.Fatal(stops)
 	}
 }

@@ -99,7 +99,7 @@ func parkPackagePointer(ctx context.Context, p *WaylandPointer, pid int, in io.W
 		c.note(true, "INELIGIBLE")
 		return false
 	}
-	if p.pauseCapture() != nil || p.DisplayChanged() {
+	if !p.claim(captureParked) || p.pauseCapture() != nil || p.DisplayChanged() {
 		c.note(true, "UNAVAILABLE")
 		return false
 	}
@@ -117,12 +117,15 @@ func (c *packageCapture) store(p *WaylandPointer, s pausedCapture, incoming bool
 	c.pointer, c.paused, c.incoming = p, s, incoming
 	c.timer = time.AfterFunc(time.Until(s.Until), func() {
 		c.mu.Lock()
-		if c.pointer == p && c.paused.Until == s.Until {
+		expired := c.pointer == p && c.paused.Until == s.Until
+		if expired {
 			c.pointer = nil
-			c.note(!incoming, "EXPIRED")
-			p.Close()
 		}
 		c.mu.Unlock()
+		if expired {
+			p.Close()
+			c.note(!incoming, "EXPIRED")
+		}
 	})
 	return true
 }
@@ -237,6 +240,7 @@ func (c *packageCapture) restore(raw string) {
 	in, out := os.NewFile(uintptr(s.Input), "capture-input"), os.NewFile(uintptr(s.Output), "capture-output")
 	root, stop := context.WithCancel(context.Background())
 	p := &WaylandPointer{input: in, events: make(chan pointerMessage), done: make(chan struct{}), size: DisplayGeometry{Count: 1, Width: s.Width, Height: s.Height}}
+	p.phase.Store(captureParked)
 	p.stop = func() { stop(); _ = child.Kill() }
 	p.watchHelper(root, in, out, func() error { _, err := child.Wait(); return err }, s.Child)
 	if !p.size.Valid() || time.Until(s.Until) > captureGrace || !c.store(p, s, true) {
@@ -270,6 +274,11 @@ func resumePackagePointer(ctx context.Context, image *os.File, edge control.Scre
 	case !sameCaptureImage(s.Child, image):
 		reason = "HELPER"
 	case p.pauseCapture() != nil || p.DisplayChanged():
+		reason = "UNAVAILABLE"
+	// Validation and the pause fence can consume the last of the grace period.
+	case !time.Now().Before(s.Until):
+		reason = "EXPIRED"
+	case ctx.Err() != nil || !p.phase.CompareAndSwap(captureParked, capturePaused):
 		reason = "UNAVAILABLE"
 	}
 	if reason != "" {

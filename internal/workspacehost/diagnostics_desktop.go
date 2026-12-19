@@ -40,3 +40,19 @@ func (s *WorkspaceService) HandoffTimings() *handoff.TimingReport {
 	}
 	return &value
 }
+func (s *WorkspaceService) HandoffStages() *handoff.StageReport {
+	if !s.live() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
+	defer cancel()
+	client, err := localapi.OpenClient(s.control)
+	if err != nil {
+		return nil
+	}
+	value, err := client.HandoffStages(ctx)
+	if err != nil {
+		return nil
+	}
+	return &value
+}

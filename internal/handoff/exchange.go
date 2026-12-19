@@ -91,6 +91,9 @@ func recordGrantRead(ctx context.Context, handledAt time.Time) {
 		return
 	}
 	a.grantRead = readAt
+	if a.summary.Preparation.Measured&(1<<BoundaryToBegin) != 0 {
+		a.summary.measureTransition(readAt.Sub(a.started))
+	}
 	recordControlQueue(ctx, a)
 	finishGrantProgress(s, a, handledAt, true)
 	putExchange(a, GrantReadToHandler, handledAt.Sub(readAt))

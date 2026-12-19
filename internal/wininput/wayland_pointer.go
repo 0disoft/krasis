@@ -22,9 +22,23 @@ type WaylandAlternate struct {
 	Band  control.EdgeSpan
 }
 
+// A pointer becomes visible to a transport only after the initial ready
+// response. A parked helper belongs to the package handoff, not a transport.
+const (
+	captureReady uint32 = iota
+	captureArming
+	captureArmed
+	capturePausing
+	capturePaused
+	captureParked
+	captureClosed
+)
+
 // WaylandPointer owns a compositor-approved input source session.
 // The helper owns the EIS fd. Closing it also removes its pointer barrier.
 type WaylandPointer struct {
+	phase           atomic.Uint32
+	retireOnce      sync.Once
 	packagePause    func(context.Context) bool
 	doublePush      bool
 	firstPush       time.Time
@@ -67,8 +81,17 @@ func parsePointerMessage(line string) (pointerMessage, error) {
 // activation immediately so the compositor can deliver a second push.
 func (p *WaylandPointer) RequireDoublePush() { p.doublePush = true }
 
+func (p *WaylandPointer) retire() {
+	p.phase.Store(captureClosed)
+	p.retireOnce.Do(p.stop)
+}
+
+func (p *WaylandPointer) claim(next uint32) bool {
+	return p.phase.CompareAndSwap(captureReady, next) || p.phase.CompareAndSwap(capturePaused, next)
+}
+
 func (p *WaylandPointer) Close() {
-	p.stop()
+	p.retire()
 	<-p.done
 }
 func (p *WaylandPointer) Done() <-chan struct{} { return p.done }
@@ -125,26 +148,39 @@ func (p *WaylandPointer) DeactivateProfile(ctx context.Context) {
 		}
 	}
 	if _, err := fmt.Fprintf(p.input, "release %d %d\n", p.id, along); err != nil {
-		p.stop()
+		p.retire()
 	}
 	p.id, p.granted, p.buttons = 0, false, 0
 	p.emergency.reset()
 }
 
 func (p *WaylandPointer) RunWithBoundary(ctx context.Context, s *SourceSession, b BoundaryObserver, ready func()) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !p.claim(captureArming) {
+		return ErrSourceSession
+	}
 	// The outer runner owns the approved portal. Each transport attempt only
 	// arms capture, then drains its events up to the pause fence on retirement.
 	if _, err = fmt.Fprintln(p.input, "enable"); err != nil {
 		if p.DisplayChanged() {
 			return p.captureEnded(ctx)
 		}
-		p.stop()
+		p.retire()
 		return err
 	}
 	defer func() {
+		if !p.phase.CompareAndSwap(captureArmed, capturePausing) && !p.phase.CompareAndSwap(captureArming, capturePausing) {
+			return
+		}
 		if pauseErr := p.pauseCapture(); pauseErr != nil {
-			p.stop()
+			p.retire()
 			err = errors.Join(err, pauseErr)
+		} else if p.DisplayChanged() {
+			p.retire()
+		} else {
+			p.phase.CompareAndSwap(capturePausing, capturePaused)
 		}
 	}()
 	armed := time.NewTimer(2 * time.Second)
@@ -170,6 +206,12 @@ enabled:
 		}
 	}
 	armed.Stop()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !p.phase.CompareAndSwap(captureArming, captureArmed) {
+		return ErrSourceSession
+	}
 	if ready != nil {
 		ready()
 	}
@@ -207,6 +249,7 @@ func (p *WaylandPointer) pauseCapture() error {
 	p.mu.Lock()
 	_, err := fmt.Fprintln(p.input, "pause")
 	p.id, p.granted, p.buttons = 0, false, 0
+	p.firstPush = time.Time{}
 	p.emergency.reset()
 	p.mu.Unlock()
 	// A zone notification may still be buffered when a preview pipe closes.
@@ -271,7 +314,7 @@ func (p *WaylandPointer) observe(s *SourceSession, b BoundaryObserver, m pointer
 			// A diagonal movement may be reported just outside the configured
 			// barrier segment. Return the compositor grab without a lease.
 			if _, err := fmt.Fprintf(p.input, "release %d %d\n", m.x, along); err != nil {
-				p.stop()
+				p.retire()
 				return err
 			}
 			return nil

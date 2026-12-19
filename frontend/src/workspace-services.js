@@ -50,6 +50,7 @@ export function recoveryNames(Call, name, linux) {
   return {
     linux,
     timings: () => Call.ByName(name+'HandoffTimings'),
+    stages: () => Call.ByName(name+'HandoffStages'),
     offer: fp => Call.ByName(name+'OfferRecoveryName',fp),
     suggest: fp => Call.ByName(name+'SuggestedName',fp),
     features: fp => Call.ByName(name+'PeerFeatures',fp),

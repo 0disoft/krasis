@@ -16,6 +16,7 @@ import (
 // stay off input, reader and heartbeat paths. Counters are diagnostic hints, not
 // lease authority; snapshots across atomics are deliberately approximate.
 type runtimeDiagnostics struct {
+	applied                                                 *atomic.Uint64
 	queueTimes, injectionTimes, inputDispatchTimes          latencyHistogram
 	heartbeatSend, heartbeatReceive                         heartbeatProgressLeg
 	captureTrace                                            func()
@@ -138,8 +139,12 @@ func (d *runtimeDiagnostics) traceTimerLateness(delay time.Duration) {
 		d.sampleTrace()
 	}
 }
-func (*runtimeDiagnostics) ObserveDestinationInputReceived()                                {}
-func (*runtimeDiagnostics) ObserveDestinationInputDisposition(application.InputDisposition) {}
+func (*runtimeDiagnostics) ObserveDestinationInputReceived() {}
+func (d *runtimeDiagnostics) ObserveDestinationInputDisposition(outcome application.InputDisposition) {
+	if d.applied != nil && outcome == application.InputDispositionApplied {
+		d.applied.Add(1)
+	}
+}
 func (d *runtimeDiagnostics) ObserveDestinationInjectionStarted(t time.Time) {
 	d.injectionStart.Store(d.stamp(t))
 }
