@@ -15,6 +15,27 @@ import (
 
 const MaxClipboardBytes = 64 << 10
 
+const (
+	clipboardImageGeneration      = 69
+	clipboardFilesGeneration      = 70
+	clipboardLargeFilesGeneration = 72
+)
+
+// Senders check both packed and expanded sizes for legacy files.
+// Peer advertisements only carry the packed size.
+func supportsClipboardPayload(generation int, format string, legacyFiles bool) bool {
+	switch format {
+	case "":
+		return true
+	case "png", "dib":
+		return generation >= clipboardImageGeneration
+	case "files":
+		return generation >= clipboardFilesGeneration && (legacyFiles || generation >= clipboardLargeFilesGeneration)
+	default:
+		return false
+	}
+}
+
 // ClipboardMediaLimit reports the maximum bytes for a binary clipboard format.
 // Text and unknown formats have no binary payload.
 func ClipboardMediaLimit(format string) int {

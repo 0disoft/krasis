@@ -106,11 +106,8 @@ func (m *Manager) pollClipboard(ctx context.Context, c *http.Client, address, pe
 	_, id, _ := m.ClipboardInfo(peer)
 	outgoing := m.clipboardOutgoing(peer, id)
 	url := "https://" + address + "/v1/clipboard"
-	if value := outgoing; value != nil &&
-		(value.Format == "" || remote.Generation >= 69) &&
-		(value.Format != "files" || remote.Generation >= 70 &&
-			(remote.Generation >= 72 || value.legacyFiles)) {
-		m.sendClipboard(ctx, c, url, peer, value, authorized)
+	if outgoing != nil && supportsClipboardPayload(remote.Generation, outgoing.Format, outgoing.legacyFiles) {
+		m.sendClipboard(ctx, c, url, peer, outgoing, authorized)
 	}
 	remote, ok = m.remoteClipboard(peer)
 	if !ok || remote.ClipboardID == "" || !authorized() || ctx.Err() != nil {
