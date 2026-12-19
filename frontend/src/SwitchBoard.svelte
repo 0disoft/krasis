@@ -7,6 +7,9 @@
   const ids = $derived(peers.map(p => p.fingerprint).join(','));
   const routes = $derived(manualRoutes(peers, layouts, bindings));
   const filePeer = $derived(workspaceTargets(profiles)?.filePeer);
+  export function applyPlacement(id, layout) {
+    if (open) layouts = {...layouts, [id]: layout};
+  }
   $effect(() => {
     if (!open || !ids) return;
     let current = true;
@@ -20,7 +23,8 @@
         catch { next[id] = {code:'unavailable'}; }
         if (!current) return;
       }
-      layouts = next;
+      // Keep placements saved while this initial read was in flight.
+      layouts = {...next, ...layouts};
     }
     void read();
     return () => { current = false; };

@@ -9,6 +9,12 @@
 
   let { recoveryNames, displayPeers, shortcutModel, clipboard, inspect, peers, groups, groupsUnavailable, groupsLoading, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
   let layoutEditor = $state.raw();
+  let switchBoard = $state.raw();
+  async function movePeer(id, edge) {
+    const result = await previewBridge.move(id, edge);
+    if (result?.code === 'ok' && result.edge === edge) switchBoard?.applyPlacement(id, result);
+    return result;
+  }
   let organize = $state(false);
   let dismissed = $state('');
   let display = $state(displayContext());
@@ -58,11 +64,11 @@
     <button onclick={dismiss}>{t("cancel")}</button>
   {/if}
   {#if peers.length >= 2 && previewBridge}
-    <SwitchBoard {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
+    <SwitchBoard bind:this={switchBoard} {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
       inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
   {/if}
   {#if organize}<WorkspaceProfiles {...profileModel} {suggestion} {dismiss} {peers} {t} />{/if}
-  {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout bind:this={layoutEditor} monitors={previewBridge.monitors} bindings={shortcutModel.keys} peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
+  {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout bind:this={layoutEditor} monitors={previewBridge.monitors} bindings={shortcutModel.keys} peers={displayPeers} inspect={previewBridge.inspect} move={movePeer} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
   {#if organize || peers.length >= 2 || Object.keys(shortcutModel.keys ?? {}).length}
     <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
   {/if}
