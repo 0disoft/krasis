@@ -182,8 +182,35 @@ func (b *inputRefresh) setState(state string) {
 	b.state.Store(&state)
 }
 
-func (b *inputRefresh) automatic(ctx context.Context) error { return b.apply(ctx, false) }
-func (b *inputRefresh) explicit(ctx context.Context) error  { return b.apply(ctx, true) }
+type inputApplyMode int
+
+const (
+	inputUpgrade inputApplyMode = iota
+	inputManual
+	inputServiceRepair
+)
+
+func stoppedInputService(state string) bool {
+	return state == "SERVICE_STOPPED" || state == "SERVICE_RECOVERY_REQUIRED"
+}
+
+// Confirm a cached stop before interrupting a session. Never replay an
+// unsuccessful or unresolved consent request on subsequent lifecycle ticks.
+func (b *inputRefresh) repairNeeded(ctx context.Context) bool {
+	if !stoppedInputService(b.status()) {
+		return false
+	}
+	if result := b.attemptResult(); result != "" && result != "ok" {
+		return false
+	}
+	state, err := b.readHealth(ctx)
+	return err == nil && stoppedInputService(state)
+}
+func (b *inputRefresh) repairStopped(ctx context.Context) error {
+	return b.apply(ctx, inputServiceRepair)
+}
+func (b *inputRefresh) automatic(ctx context.Context) error { return b.apply(ctx, inputUpgrade) }
+func (b *inputRefresh) explicit(ctx context.Context) error  { return b.apply(ctx, inputManual) }
 
 // Read fresh health under the installation gate; never repeats consent.
 func (b *inputRefresh) restoreCheck(ctx context.Context) error {
@@ -197,7 +224,8 @@ func (b *inputRefresh) restoreCheck(ctx context.Context) error {
 	return nil
 }
 
-func (b *inputRefresh) apply(ctx context.Context, explicit bool) error {
+func (b *inputRefresh) apply(ctx context.Context, mode inputApplyMode) error {
+	explicit := mode == inputManual
 	if !b.lock(ctx, explicit) {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -233,7 +261,9 @@ func (b *inputRefresh) apply(ctx context.Context, explicit bool) error {
 		case "input_refresh_pending":
 			return ErrInputRefreshPending
 		}
-		return nil
+		if mode != inputServiceRepair {
+			return nil
+		}
 	}
 	state, err := inspect()
 	if err != nil {
@@ -244,11 +274,15 @@ func (b *inputRefresh) apply(ctx context.Context, explicit bool) error {
 		b.setState(state)
 		return ErrInputRefreshPending
 	}
-	if state == "READY" || !explicit && state != "UPDATE_REQUIRED" {
+	if state == "READY" || mode == inputUpgrade && state != "UPDATE_REQUIRED" {
 		b.setState(state)
 		return nil
 	}
-	repair := explicit && (state == "SERVICE_STOPPED" || state == "SERVICE_RECOVERY_REQUIRED")
+	repair := mode != inputUpgrade && stoppedInputService(state)
+	if mode == inputServiceRepair && !repair {
+		b.setState(state)
+		return ErrInputRefreshFailed
+	}
 	if state != "UPDATE_REQUIRED" && state != "NOT_INSTALLED" && !repair {
 		b.setState("FAILED")
 		if explicit {

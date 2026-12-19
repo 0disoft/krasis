@@ -893,7 +893,12 @@ The explicit recovery button uses the verified embedded installer `--repair`
 action after the existing lifecycle has paused the connection and confirmed the
 ordinary agent's exit. Before any service restart, the installer saves an
 immutable request-scoped sanitized diagnostic snapshot; a save failure stops
-recovery. Startup and polling do not invoke this action.
+recovery. Startup and renderer polling do not invoke this action.
+From g648 the native Windows lifecycle can also initiate the same attended
+repair after confirming a stopped service and rechecking session identity.
+Windows consent still applies. The lifecycle spaces attempts at least a minute
+apart and never automatically repeats cancelled, failed or pending consent
+in the same workspace process.
 
 Under the installer transaction lock, a failed stopped service may be started
 once only when no journal remains, the active protected image pair and SCM

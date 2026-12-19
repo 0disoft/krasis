@@ -31,6 +31,8 @@ type Startup struct {
 	Start             func() error
 	BeforeStart       func(context.Context) error
 	InputRefresh      func(context.Context) error
+	InputRepair       func(context.Context) error
+	InputRepairNeeded func(context.Context) bool
 	InputSetup        func() string
 	InputAttempt      func() string
 	InputRecheck      func() string

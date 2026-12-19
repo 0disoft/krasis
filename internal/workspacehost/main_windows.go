@@ -218,6 +218,8 @@ func Run() {
 		}
 		service.managed.StartupObservedReady = startup.ObservedReady
 		service.managed.PendingInputSetup = startup.InputSetup
+		service.managed.InputRepairNeeded = startup.InputRepairNeeded
+		service.managed.InputRepair = startup.RepairStoppedInput
 		service.managed.PendingInputRestore = startup.RestoreProtectedInput
 		if err := service.managed.SetUpdatedWorkspaceResume(updated); err != nil {
 			os.Exit(1)

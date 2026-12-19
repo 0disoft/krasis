@@ -35,6 +35,10 @@ func (s Startup) RefreshProtectedInput(ctx context.Context) error {
 	return s.maintainProtectedInput(ctx, s.InputRefresh, false)
 }
 
+func (s Startup) RepairStoppedInput(ctx context.Context) error {
+	return s.maintainProtectedInput(ctx, s.InputRepair, false)
+}
+
 // A verified new app launch may replace an older agent after safe disconnect.
 // BeforeStart retains automatic consent's one-attempt and pending-result policy.
 func (s Startup) RefreshProtectedInputAtLaunch(ctx context.Context) error {
@@ -197,4 +201,54 @@ func (b *DesktopLifecycle) refreshProtectedInput(ctx context.Context, before Bri
 		value.Code = refreshCode
 	}
 	return b.save(value)
+}
+
+// Called under the lifecycle gate. Preserve the last confirmed identity when
+// a fault has already cleared the agent's active peer.
+func (b *DesktopLifecycle) tryInputRepair(op, probe context.Context, now time.Time, v BridgeSnapshot) bool {
+	if b.InputRepairNeeded == nil || b.InputRepair == nil || b.updateHandedOff || b.updatedResume != nil || b.pendingInput != nil || b.recovery.blocked || now.Before(b.nextInputRepair) {
+		return false
+	}
+	var target resumeTarget
+	switch v.State {
+	case "CONNECTED", "RECONNECTING":
+		if v.Code != "ok" {
+			return false
+		}
+		fingerprint, ok := (resumeTarget{alias: v.PeerAlias}).resolve(v.Peers)
+		target = resumeTarget{alias: v.PeerAlias, fingerprint: fingerprint}
+		if !ok {
+			return false
+		}
+	case "LOCAL":
+		if v.Code != "ok" || v.StopReason != "" {
+			return false
+		}
+	case "FAULTED":
+		if b.recovery.Alias != "" {
+			target = resumeTarget{alias: b.recovery.Alias, fingerprint: b.recovery.Fingerprint}
+			if _, ok := target.resolve(v.Peers); !ok {
+				return false
+			}
+		}
+	default:
+		return false
+	}
+	if !b.InputRepairNeeded(probe) || probe.Err() != nil || b.stopped.Load() {
+		return false
+	}
+	// A health probe can outlive a session change made by another client.
+	current := NewDesktopBridge(probe, b.open).Refresh()
+	if current.State != v.State || (current.Code != "ok" && current.Code != "recovery_required") || current.PeerAlias != v.PeerAlias || current.StopReason != v.StopReason || probe.Err() != nil || b.stopped.Load() {
+		return false
+	}
+	if target.alias != "" {
+		if _, ok := target.resolve(current.Peers); !ok {
+			return false
+		}
+	}
+	current.PeerAlias = target.alias
+	b.refreshProtectedInput(op, current, b.InputRepair)
+	b.nextInputRepair = time.Now().Add(time.Minute)
+	return true
 }

@@ -20,6 +20,9 @@ type DesktopLifecycle struct {
 	StartupMaintenanceNeeded func(context.Context) (bool, error)
 	StartupMaintenance       func(context.Context) error
 	PendingInputSetup        func() string
+	InputRepairNeeded        func(context.Context) bool
+	InputRepair              func(context.Context) error
+	nextInputRepair          time.Time
 	PendingInputRestore      func(context.Context) error
 	pendingInput             *pendingInputRecovery
 	updateHandedOff          bool
@@ -285,8 +288,10 @@ func (b *DesktopLifecycle) tick(now time.Time) {
 		return
 	}
 	defer b.gate.Unlock()
-	ctx, done := b.operation()
+	op, done := b.operationBudget(3 * time.Minute)
 	defer done()
+	ctx, cancel := context.WithTimeout(op, 40*time.Second)
+	defer cancel()
 	bridge := NewDesktopBridge(ctx, b.open)
 	value := bridge.Refresh()
 	if next, handled := b.continuePendingInput(ctx, now, value); handled {
@@ -340,6 +345,9 @@ func (b *DesktopLifecycle) tick(now time.Time) {
 	}
 	for _, peer := range value.Peers {
 		view.Fingerprints[peer.Alias] = peer.Fingerprint
+	}
+	if b.tryInputRepair(op, ctx, now, value) {
+		return
 	}
 	action := b.recovery.Next(now, view)
 	if action == "" {

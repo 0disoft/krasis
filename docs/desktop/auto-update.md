@@ -16,6 +16,8 @@ When a Wayland permission request expires, the affected device offers **Request 
 
 When protected input is already installed, a verified replacement bundle can request a matching protected-input upgrade. Windows administrator consent is local to that PC. Canceling lets the user open the ordinary input workspace and request protected input later. A first installation is not an automatic upgrade. An uncertain protected-install result prevents a new agent launch, and its pending result is queried without opening another elevation prompt automatically. An already-running agent of the same generation but a different revision is not replaced solely on that match. A new workspace received by the old window verifies and stages the complete bundle, then waits until input and pairing activity are idle.
 
+From g648 the Windows workspace also checks for a stopped protected input service while in the tray. It starts repair automatically and may ask for Windows administrator approval. After repair it resumes the previous connection only if the same pairing is still trusted and the user has not disconnected. If you cancel or repair fails, use the repair button to try again. A disconnected workspace does not select a peer for you.
+
 ## Open a paired workspace
 
 **Open peer app** uses the authenticated management channel to request the last verified Krasis workspace on the paired computer. It works without an active input connection, checks the peer's input-control consent, and does not accept a remote path or arguments. It submits one request, then polls that request ID. A stopped agent cannot respond.

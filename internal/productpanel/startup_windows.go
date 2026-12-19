@@ -54,6 +54,8 @@ func NewStartup(control string, recovery ...string) (Startup, error) {
 		CheckStart:        checkStart,
 		BeforeStart:       refresh.automatic,
 		InputRefresh:      refresh.explicit,
+		InputRepair:       refresh.repairStopped,
+		InputRepairNeeded: refresh.repairNeeded,
 		InputSetup:        refresh.status,
 		InputAttempt:      refresh.attemptResult,
 		InputRecheck:      refresh.recheck,
