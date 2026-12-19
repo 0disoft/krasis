@@ -461,3 +461,57 @@ func TestRetryQueueDistinguishesEmptyFromUnknownSize(t *testing.T) {
 		})
 	}
 }
+
+func TestFileQueueRetriesTerminalWriteBeforeNextOffer(t *testing.T) {
+	for _, state := range []string{fileCanceled, fileDeclined} {
+		t.Run(state, func(t *testing.T) {
+			sender := openFileAgentGeneration(t, t.TempDir(), MultiFileGeneration)
+			peer := strings.Repeat("b", 64)
+			observeFileQueuePeer(sender, peer, FileResumeGeneration)
+			authorized := func() bool { return true }
+			step := func() {
+				sender.runNextQueuedFile(t.Context(), func(_ context.Context, fp string) bool { return fp == peer })
+			}
+			if code := sender.QueueFiles(t.Context(), peer, queueSources(t, "first.txt", "second.txt"), authorized); code != "ok" {
+				t.Fatal(code)
+			}
+			step()
+			queue := sender.FileTransfersWithQueue(false).Queue
+			id := queue.Items[0].ID
+			path := filepath.Join(sender.path, fileQueueName)
+			if err := os.Rename(path, path+".bak"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if state == fileCanceled {
+				if code := sender.DecideFile(peer, id, "CANCEL", "", authorized); code != "ok" {
+					t.Fatal(code)
+				}
+			} else {
+				sender.files.updateFromPeerMode(peer, fileFrame{Receipt: &fileReceipt{ID: id, State: state}}, true)
+			}
+			step()
+			stalled := sender.FileTransfersWithQueue(false)
+			if !stalled.Queue.Unavailable || stalled.Queue.Items[0].State != state || stalled.Queue.Items[1].State != fileQueued || stalled.Outgoing == nil || stalled.Outgoing.ID != id {
+				t.Fatalf("advanced before persistence: %+v", stalled.Queue)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(path+".bak", path); err != nil {
+				t.Fatal(err)
+			}
+			step()
+			got := sender.FileTransfersWithQueue(false)
+			if got.Queue.Unavailable || got.Outgoing == nil || got.Outgoing.ID != queue.Items[1].ID {
+				t.Fatalf("queue did not resume after storage recovered: %+v", got.Queue)
+			}
+			disk, err := readFileQueue(sender.files.history.directory)
+			if err != nil || disk.Items[0].State != state || disk.Items[0].ID != id || disk.Items[1].State != fileQueueActive {
+				t.Fatalf("persisted queue: %+v, %v", disk, err)
+			}
+		})
+	}
+}

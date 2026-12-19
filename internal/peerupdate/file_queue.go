@@ -381,21 +381,23 @@ func (f *deviceFiles) finishQueueFile(id, state, code string) bool {
 		return true
 	}
 	// Retain the observed result without advancing past the durable queue.
-	q.blocked = true
+	q.blocked, q.pendingResult = true, true
 	f.queue = q
 	return false
 }
 
 func (f *deviceFiles) flushSendCompletionLocked() bool {
-	if !f.pendingSendCompletion {
+	if !f.queue.pendingResult {
 		return true
 	}
 	q := f.queue
-	q.blocked = false
+	q.blocked, q.pendingResult = false, false
 	if !f.writeFileQueue(q) {
 		return false
 	}
-	f.pendingSendCompletion = false
-	f.clearSendCheckpoint(f.out.ID)
+	if f.pendingSendCompletion {
+		f.pendingSendCompletion = false
+		f.clearSendCheckpoint(f.out.ID)
+	}
 	return true
 }

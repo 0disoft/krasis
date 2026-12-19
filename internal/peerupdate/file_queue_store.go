@@ -53,6 +53,8 @@ type fileQueue struct {
 	Paused  bool                `json:"paused,omitempty"`
 	Items   []queuedFile        `json:"items"`
 	blocked bool
+
+	pendingResult bool // Only a failed terminal write may be replayed by the worker.
 }
 
 func readFileQueue(dir *securefs.Directory) (fileQueue, error) {
