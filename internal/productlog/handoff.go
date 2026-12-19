@@ -24,3 +24,5 @@ func (l *Logger) HandoffStages() handoff.StageReport {
 	}
 	return l.timings.Stages()
 }
+
+func (l *Logger) InputPressure() bool { return l != nil && l.timings.InputPressure() }

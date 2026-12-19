@@ -24,7 +24,16 @@
   const outgoingActive = $derived(['WAITING', 'ACCEPTED', 'SENDING'].includes(outgoing?.state));
   const queue = $derived(result.transfers?.queue);
   const canQueue = $derived(queue && !queue.unavailable);
-  const queued = $derived(queue?.items ?? []);
+  let multi = $state(false);
+  let recipients = $state([]);
+  const maxTargets = $derived(canQueue ? queue.maxRecipients ?? 0 : 0);
+  const multiple = $derived(multi && maxTargets > 1);
+  const ready = $derived(recipients.length >= 2 && recipients.length <= maxTargets &&
+    recipients.every(id => supported.some(p => p.fingerprint === id)));
+  const grouped = $derived(!!queue?.others?.length);
+  const queued = $derived(grouped
+    ? [queue, ...queue.others].flatMap(group => group.items.map(item => ({...item, peer:group.peer})))
+    : queue?.items ?? []);
   const nextItem = $derived(queued.find(item => item.state === 'QUEUED'));
   const pending = $derived(!!nextItem);
   const queueActive = $derived(canQueue && (pending || queued.some(item => item.state === 'ACTIVE')));
@@ -117,6 +126,28 @@
   <section aria-labelledby="device-file-send-title">
     <h3 id="device-file-send-title">{t('device_file_send_title')}</h3>
     {#if supported.length}
+      {#if maxTargets > 1 && (supported.length > 1 || multi)}
+        <label><input type="checkbox" checked={multiple} disabled={!!busy || reviewing || !!preview || outgoingActive || queueActive}
+          onchange={e => { multi = e.currentTarget.checked; recipients = multi && reachable ? [target] : []; }} />
+          {t('files_multi')}</label>
+      {/if}
+      {#if multiple}
+        <fieldset disabled={!!busy || outgoingActive || queueActive}>
+          <legend>{t('device_file_destination')} · {recipients.length}/{maxTargets}</legend>
+          {#each supported as device (device.fingerprint)}
+            <label><input type="checkbox" value={device.fingerprint} bind:group={recipients}
+              disabled={recipients.length >= maxTargets && !recipients.includes(device.fingerprint)} />
+              <bdi>{device.alias}</bdi> · {device.fingerprint.slice(0,8)}</label>
+          {/each}
+          <p class="hint">{t('files_multi_hint')}</p>
+          {#if recipients.some(id => !supported.some(p => p.fingerprint === id))}
+            <button onclick={() => recipients = recipients.filter(id => supported.some(p => p.fingerprint === id))}>{t('device_file_queue_remove')} · {t('device_file_error_peer_unavailable')}</button>
+          {/if}
+          <button class="primary" disabled={!ready} onclick={() => run('sendMany',[...recipients])}>
+            {t('files_multi_send').replace('{count}',String(recipients.length))}
+          </button>
+        </fieldset>
+      {:else}
       <div class="file-controls">
         <label>{t('device_file_destination')}
           <select bind:value={target} onchange={() => { choseTarget = true; }} disabled={!!busy || reviewing || outgoingActive || queueActive}>
@@ -146,14 +177,15 @@
       {/if}
       {#if previewError}<p class="file-error" role="status">{t('device_file_error_'+previewError)}</p>{/if}
       <p class="hint">{t(large ? 'folder_limits' : canQueue ? 'device_file_queue_limit' : 'device_file_limit')}</p>
+      {/if}
     {:else}
       <p>{t(peers.length ? 'device_file_no_peer' : 'device_file_pair')}</p>
     {/if}
     {#if queue?.unavailable && result.code !== 'queue_unavailable'}<p class="file-error" role="status">{t('device_file_error_queue_unavailable')}</p>{/if}
     {#if queued.length}
       <div class="file-controls queue-controls">
-        <strong>{t('device_file_queue')} · <bdi>{alias(queue.peer)}</bdi></strong>
-        {#if retryable && !queueActive && large && target===queue.peer}
+        <strong>{t('device_file_queue')}{#if !grouped} · <bdi>{alias(queue.peer)}</bdi>{/if}</strong>
+        {#if retryable && !multiple && !queueActive && large && target===queue.peer}
           <button disabled={!!busy || reviewing || !!preview || outgoingActive} onclick={()=>review(queue.id)}>{t('folder_retry')}</button>
         {/if}
         {#if pending}
@@ -168,6 +200,7 @@
           {@const current = item.state === 'ACTIVE' && outgoing?.id === item.id ? outgoing : null}
           <li class="file-job">
             <div class="file-detail">
+              {#if grouped}<span><bdi>{alias(item.peer)}</bdi> · {item.peer.slice(0,8)}</span>{/if}
               <strong><bdi>{fileName(item)}</bdi></strong>
               {#if !item.code || item.bytes > 0}<span>{size(item.bytes)}</span>{/if}
               {@render transferState(current ?? item)}
@@ -175,12 +208,12 @@
               {#if queueErrors.has(item.code)}<span>{t('device_file_error_' + item.code)}</span>{/if}
             </div>
             {#if item.state === 'QUEUED'}
-              {#if item.id !== nextItem?.id}
+              {#if (!grouped || item.peer === queue.peer) && item.id !== nextItem?.id}
                 <button disabled={!!busy || queue.unavailable} onclick={() => run('queueNext', queue.peer, item.id)}>{t('queue_first')}</button>
               {/if}
               <button disabled={!!busy || queue.unavailable} onclick={() => run('queueRemove', queue.peer, item.id)}>{t('device_file_queue_remove')}</button>
-            {:else if !item.folder && ['FAILED','EXPIRED'].includes(item.state) && !queueActive && queue.peer === target && !queue.unavailable}
-              <button disabled={!!busy || reviewing || !!preview || outgoingActive} onclick={() => run('queueRetry', queue.peer, item.id)}>{t('file_reselect')}</button>
+            {:else if !item.folder && ['FAILED','EXPIRED'].includes(item.state) && !queueActive && (grouped ? supported.some(p => p.fingerprint === item.peer) : queue.peer === target) && !queue.unavailable}
+              <button disabled={!!busy || reviewing || !!preview || outgoingActive} onclick={() => run('queueRetry', item.peer ?? queue.peer, item.id)}>{t('file_reselect')}</button>
             {:else if current && (current.state === 'WAITING' || current.verified !== undefined)}
               <button disabled={!!busy} onclick={() => run('cancel', current.peer, current.id)}>{t('cancel')}</button>
             {/if}
@@ -285,6 +318,8 @@
 </div>
 
 <style>
+  fieldset { display:grid; gap:.55rem; margin:.6rem 0; border:1px solid #80808066; border-radius:.6rem; min-width:0; }
+  fieldset label { overflow-wrap:anywhere; }
   section + section { margin-top: 16px; padding-top: 12px; border-top: 1px solid #454a55; }
   h3 { font-size: 15px; margin: 0 0 8px; }
   p { margin: 6px 0; }

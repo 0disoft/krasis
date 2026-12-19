@@ -320,6 +320,8 @@ func (m *Manager) prepareSendBatch(ctx context.Context, q fileQueue, authorized 
 		return
 	}
 	if !slices.Equal(updated, q.Items) {
+		// A pending file for another recipient may have been removed before preparation.
+		q.Others = f.queue.Others
 		q.Items = updated
 		if !f.saveFileQueue(q) {
 			f.queue.blocked = true

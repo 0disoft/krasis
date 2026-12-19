@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/0disoft/krasis/internal/peercredentials"
+	"github.com/0disoft/krasis/internal/peerupdate/filetransfer"
 	"github.com/0disoft/krasis/internal/securefs"
 )
 
@@ -94,6 +95,7 @@ type fileJob struct {
 }
 
 type deviceFiles struct {
+	recipientWait, batchWait                  filetransfer.Wait
 	queueWake                                 chan struct{}
 	mu                                        sync.Mutex
 	closed                                    bool
@@ -337,6 +339,9 @@ func (m *Manager) fileTransfers(includeHistory, includeProgress, includeQueue, i
 	var result FileTransfers
 	if includeQueue && m.generation >= FileQueueGeneration {
 		result.Queue = f.queue.view()
+		if m.generation >= MultiFileGeneration {
+			result.Queue.MaxRecipients = MaxFileRecipients
+		}
 	}
 	showLink, now := m.generation >= filePacingGeneration, time.Now()
 	if includeBatch && m.generation >= FileBatchGeneration {

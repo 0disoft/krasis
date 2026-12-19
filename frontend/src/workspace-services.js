@@ -22,6 +22,7 @@ export function fileBridge(Call, name, locale) {
     preview: (peer,retry) => Call.ByName(name+'DeviceFolderPreview',peer,retry,locale()),
     folderSend: (peer,id) => Call.ByName(name+'DeviceFolderSend',peer,id),
     batchCopy: (peer,id) => Call.ByName(name+'DeviceFileBatchCopy',peer,id),
+    sendMany: peers => Call.ByName(name+'DeviceFileSendMany', peers, locale()),
     send: peer => Call.ByName(name+'DeviceFileSend', peer, locale()),
     accept: (peer, id) => Call.ByName(name+'DeviceFileAccept', peer, id, locale()),
     decline: (peer, id) => Call.ByName(name+'DeviceFileDecline', peer, id),

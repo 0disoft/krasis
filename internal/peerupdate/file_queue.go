@@ -10,13 +10,20 @@ import (
 )
 
 func (q fileQueue) next() int {
-	return slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.State == fileQueued })
+	return filetransfer.Next(q.Items, pendingFile)
 }
 
 func (q fileQueue) view() *FileQueueView {
 	view := &FileQueueView{ID: q.ID, Peer: q.Peer, Paused: q.Paused, Unavailable: q.blocked}
 	for _, item := range q.Items {
 		view.Items = append(view.Items, item.QueuedFile)
+	}
+	for _, d := range q.Others {
+		other := FileDestination{ID: d.ID, Peer: d.Peer}
+		for _, item := range d.Items {
+			other.Items = append(other.Items, item.QueuedFile)
+		}
+		view.Others = append(view.Others, other)
 	}
 	return view
 }
@@ -35,7 +42,7 @@ func (m *Manager) RetryQueuedFile(ctx context.Context, peer, id, path string, au
 	}
 	return m.queueSelection(ctx, peer, "", []string{path}, id, authorized)
 }
-func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths []string, retry string, authorized func() bool) string {
+func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths []string, retry string, authorized func() bool, others ...string) string {
 	if m.generation < FileQueueGeneration {
 		return "unavailable"
 	}
@@ -71,7 +78,7 @@ func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths [
 			return "unavailable"
 		}
 		source, size, code := inspectQueuedSource(path)
-		if size > LegacyFileBytes && !large {
+		if size > LegacyFileBytes && !large && len(others) == 0 {
 			source, size, code = nil, 0, "file_too_large"
 		}
 		item := queuedFile{QueuedFile: QueuedFile{Folder: folder, ID: randomID(), Name: filepath.Base(path), Bytes: size, State: fileQueued}, Source: source}
@@ -79,6 +86,21 @@ func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths [
 			item.State, item.Code = fileFailed, code
 		}
 		q.Items = append(q.Items, item)
+	}
+	for _, target := range others {
+		c := m.InspectWorkspace(target, time.Now()).Capabilities
+		if !c.DeviceFiles {
+			return "peer_unavailable"
+		}
+		if !m.largeFiles(c) && len(paths) > LegacyQueuedFiles {
+			return "queue_full"
+		}
+		q.addRecipient(target, m.largeFiles(c))
+	}
+	if !large && len(others) > 0 {
+		for i := range q.Items {
+			q.Items[i].checkSize(large)
+		}
 	}
 	if !validSelectionTree(q.tree()) {
 		return "invalid_file"
@@ -89,23 +111,32 @@ func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths [
 	if f.closed || f.maintenance.Load() || ctx.Err() != nil || !authorized() {
 		return "unavailable"
 	}
-	if slices.ContainsFunc(f.queue.Items, func(item queuedFile) bool { return item.State == fileQueued || item.State == fileQueueActive }) {
+	if f.queue.busy() {
 		return "busy"
 	}
 	if retry != "" {
-		if f.queue.Peer != peer || f.out != nil && f.out.active() || f.preparing {
+		previous := f.queue
+		if previous.Peer != peer {
+			for i, d := range previous.Others {
+				if d.Peer == peer {
+					previous = previous.selectPeer(i)
+					break
+				}
+			}
+		}
+		if previous.Peer != peer || f.out != nil && f.out.active() || f.preparing {
 			return "stale_offer"
 		}
-		if !large && f.queue.extended() {
+		if !large && previous.extended() {
 			return "large_required"
 		}
-		index := slices.IndexFunc(f.queue.Items, func(item queuedFile) bool {
+		index := slices.IndexFunc(previous.Items, func(item queuedFile) bool {
 			return item.ID == retry && item.Folder == "" && (item.State == fileFailed || item.State == fileExpired)
 		})
 		if index < 0 {
 			return "stale_offer"
 		}
-		old, next := f.queue.Items[index], q.Items[0]
+		old, next := previous.Items[index], q.Items[0]
 		if next.Code != "" {
 			return next.Code
 		}
@@ -115,7 +146,8 @@ func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths [
 		if old.Name != next.Name || !unknownSize && old.Bytes != next.Bytes {
 			return "source_changed"
 		}
-		q.Items = slices.Clone(f.queue.Items)
+		q.Others = previous.Others
+		q.Items = slices.Clone(previous.Items)
 		q.Items[index] = next
 	}
 	if !f.saveFileQueue(q) {
@@ -136,6 +168,25 @@ func (m *Manager) EditFileQueue(action, id string) string {
 	q := f.queue
 	if q.blocked {
 		return "queue_unavailable"
+	}
+	if action == "QUEUE_REMOVE" {
+		for i, d := range q.Others {
+			j := slices.IndexFunc(d.Items, func(v queuedFile) bool { return v.ID == id && pendingFile(v) })
+			if j < 0 {
+				continue
+			}
+			if f.preparing {
+				return "busy"
+			}
+			q.Others = slices.Clone(q.Others)
+			d.Items = slices.Clone(d.Items)
+			d.Items[j].State, d.Items[j].Source = fileCanceled, nil
+			q.Others[i] = d
+			if !f.saveFileQueue(q) {
+				return "queue_unavailable"
+			}
+			return "ok"
+		}
 	}
 	if action == "QUEUE_NEXT" {
 		if f.preparing {
@@ -166,7 +217,7 @@ func (m *Manager) EditFileQueue(action, id string) string {
 		}
 		return "ok"
 	}
-	plan, code := filetransfer.PlanEdit(action, id, q.ID, q.next() >= 0, func(id string) int {
+	plan, code := filetransfer.PlanEdit(action, id, q.ID, q.next() >= 0 || q.nextPeer() >= 0, func(id string) int {
 		return slices.IndexFunc(q.Items, func(item queuedFile) bool { return item.ID == id && item.State == fileQueued })
 	})
 	if code != "ok" {
@@ -223,9 +274,31 @@ func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context
 	}
 	q := f.queue
 	index := q.next()
-	if index < 0 || q.Paused || q.blocked || f.out != nil && f.out.active() {
+	if q.Paused || q.blocked || f.out != nil && f.out.active() || ctx.Err() != nil {
 		f.mu.Unlock()
 		return
+	}
+	if index < 0 {
+		f.advanceDestination(q, time.Now())
+		f.mu.Unlock()
+		return
+	}
+	if len(q.Others) > 0 {
+		f.mu.Unlock()
+		allowed := authorized(ctx, q.Peer)
+		f.mu.Lock()
+		if ctx.Err() != nil || f.closed || f.preparing || f.maintenance.Load() || f.queue.ID != q.ID || f.queue.Paused || f.queue.blocked || f.out != nil && f.out.active() || !slices.Equal(q.Items, f.queue.Items) {
+			f.mu.Unlock()
+			return
+		}
+		q = f.queue
+		caps := m.InspectWorkspace(q.Peer, time.Now()).Capabilities
+		if !allowed || !caps.DeviceFiles || !m.largeFiles(caps) && q.extended() {
+			f.unavailableDestination(q, time.Now())
+			f.mu.Unlock()
+			return
+		}
+		f.recipientWait = filetransfer.Wait{}
 	}
 	caps := m.InspectWorkspace(q.Peer, time.Now()).Capabilities
 	if !m.largeFiles(caps) && q.extended() {

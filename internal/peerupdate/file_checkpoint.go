@@ -1,7 +1,6 @@
 package peerupdate
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/peercredentials"
+	"github.com/0disoft/krasis/internal/peerupdate/filetransfer"
 	"github.com/0disoft/krasis/internal/securefs"
 )
 
@@ -34,8 +34,8 @@ type fileCheckpoint struct {
 }
 
 func (c fileCheckpoint) valid(incoming bool, now time.Time) bool {
-	if !validID(c.Peer, 64) || !c.Offer.valid() || c.Offset < 0 || c.Offset > c.Offer.Bytes ||
-		(c.Offset != c.Offer.Bytes && c.Offset%fileChunkSize != 0) || c.Until.IsZero() || c.Until.After(now.Add(c.Offer.lifetime())) {
+	if !validID(c.Peer, 64) || !c.Offer.valid() || !filetransfer.VerifiedOffset(c.Offset, c.Offer.Bytes, fileChunkSize) ||
+		c.Until.IsZero() || c.Until.After(now.Add(c.Offer.lifetime())) {
 		return false
 	}
 	if incoming {
@@ -53,14 +53,8 @@ func (f *deviceFiles) loadCheckpoint(name string) (fileCheckpoint, error) {
 	if err := peercredentials.ValidateSecurityFileHandle(file); err != nil {
 		return fileCheckpoint{}, err
 	}
-	data, err := io.ReadAll(io.LimitReader(file, 64<<10+1))
-	if err != nil || len(data) > 64<<10 {
-		return fileCheckpoint{}, ErrDenied
-	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
 	var c fileCheckpoint
-	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF || !c.valid(name == receiveCheckpointName, time.Now()) {
+	if !filetransfer.DecodeRecord(file, 64<<10, &c) || !c.valid(name == receiveCheckpointName, time.Now()) {
 		return fileCheckpoint{}, ErrDenied
 	}
 	return c, nil

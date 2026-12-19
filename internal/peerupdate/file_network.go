@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/0disoft/krasis/internal/peerupdate/filetransfer"
 )
 
 const (
@@ -131,7 +133,7 @@ func (f *deviceFiles) updateFromPeerWire(peer string, received fileFrame, resuma
 		switch r.State {
 		case fileAccepted:
 			if resumable {
-				if r.Offset != nil && *r.Offset <= j.Bytes && (*r.Offset == j.Bytes || *r.Offset%fileChunkSize == 0) {
+				if r.Offset != nil && filetransfer.VerifiedOffset(*r.Offset, j.Bytes, fileChunkSize) {
 					j.observeFileControl(now)
 					if *r.Offset > j.offset {
 						j.resuming = false
@@ -443,23 +445,7 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 	f.updateFromPeerWire(peer, remote, resumable, frame.batchMode, authorized)
 	if resumable {
 		idle := canAccelerate && response.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer)
-		elapsed := time.Since(started)
-		if m.LargeFiles(peer) {
-			pacing.track(idle, elapsed, time.Now(), frame.Receipt, remote.Receipt)
-		} else {
-			pacing.slow = false
-		}
-		fast := pacing.observe(idle && !pacing.slow, elapsed)
-		// Only one direction may earn the high-throughput interval. Never
-		// accelerate two flows from the progress of just one.
-		id, offset := "", int64(0)
-		if r := frame.Receipt; r != nil && r.Offset != nil && remote.Receipt == nil {
-			id, offset = "in:"+r.ID, *r.Offset
-		}
-		if r := remote.Receipt; r != nil && r.Offset != nil && frame.Receipt == nil {
-			id, offset = "out:"+r.ID, *r.Offset
-		}
-		pacing.boosted = pacing.progress.Advance(id, offset, fast && !pacing.congested && m.LargeFiles(peer) && response.Header.Get(fileBoostHeader) == "1")
+		fast := pacing.decide(idle, time.Since(started), time.Now(), m.LargeFiles(peer), response.Header.Get(fileBoostHeader) == "1", frame.Receipt, remote.Receipt)
 		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, fast, pacing.boosted, authorized)
 		return fast && (frame.Receipt != nil && frame.Receipt.Offset != nil || remote.Receipt != nil && remote.Receipt.Offset != nil)
 	}

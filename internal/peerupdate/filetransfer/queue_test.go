@@ -1,6 +1,9 @@
 package filetransfer
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestQueueIntent(t *testing.T) {
 	pending := func(id string) int {
@@ -26,5 +29,19 @@ func TestQueueIntent(t *testing.T) {
 		if plan, code := PlanEdit(tc.action, tc.id, "q", tc.ready, pending); plan != tc.want || code != tc.code {
 			t.Fatal(tc, plan, code)
 		}
+	}
+}
+
+func TestRecoveryRequiresQuietPeriod(t *testing.T) {
+	var r Recovery
+	now := time.Now()
+	r.Observe(now, true)
+	r.Observe(now.Add(time.Second), false)
+	if r.Ready(now.Add(2 * time.Second)) {
+		t.Fatal("boosted too early")
+	}
+	r.Observe(now.Add(2*time.Second), true)
+	if r.Ready(now.Add(4*time.Second)) || !r.Ready(now.Add(5*time.Second)) {
+		t.Fatal("quiet interval")
 	}
 }

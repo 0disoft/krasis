@@ -91,14 +91,23 @@ func (s *WorkspaceService) DeviceFileSend(peer, locale string) localapi.DeviceFi
 		return status
 	}
 	if queue := status.Transfers.Queue; queue != nil && !queue.Unavailable {
-		return s.pickQueuedFiles(peer, locale, status.Transfers)
+		return s.pickQueuedFiles(localapi.DeviceFilesRequest{Action: "QUEUE_ADD", Peer: peer}, locale, status.Transfers)
 	}
 
 	title := dialogLabels(locale).file
 	return s.pickDeviceFilePath(localapi.DeviceFilesRequest{Action: "SEND", Peer: peer}, title, false)
 }
 
-func (s *WorkspaceService) pickQueuedFiles(peer, locale string, current peerupdate.FileTransfers) localapi.DeviceFilesResult {
+func (s *WorkspaceService) DeviceFileSendMany(peers []string, locale string) localapi.DeviceFilesResult {
+	status := s.DeviceFilesStatus()
+	q := status.Transfers.Queue
+	if status.Code != "ok" || q == nil || q.Unavailable || len(peers) < 2 || len(peers) > q.MaxRecipients {
+		return localapi.DeviceFilesResult{Code: "unavailable", Transfers: status.Transfers}
+	}
+	return s.pickQueuedFiles(localapi.DeviceFilesRequest{Action: "QUEUE_MULTI", Recipients: peers}, locale, status.Transfers)
+}
+
+func (s *WorkspaceService) pickQueuedFiles(request localapi.DeviceFilesRequest, locale string, current peerupdate.FileTransfers) localapi.DeviceFilesResult {
 	app := application.Get()
 	if !s.live() || app == nil {
 		return localapi.DeviceFilesResult{Code: "unavailable", Transfers: current}
@@ -121,7 +130,8 @@ func (s *WorkspaceService) pickQueuedFiles(peer, locale string, current peerupda
 	for index, path := range paths {
 		paths[index] = filepath.Clean(path)
 	}
-	result := s.deviceFiles(localapi.DeviceFilesRequest{Action: "QUEUE_ADD", Peer: peer, Paths: paths})
+	request.Paths = paths
+	result := s.deviceFiles(request)
 	if result.Transfers.Queue == nil {
 		result.Transfers = current
 	}

@@ -143,3 +143,38 @@ func BenchmarkPacingSample(b *testing.B) {
 		p.track(true, time.Millisecond, now, nil, ack)
 	}
 }
+
+func TestFilePacingCooldownAndInputOverride(t *testing.T) {
+	var p filePacing
+	now := time.Now()
+	offset := int64(0)
+	r := &fileReceipt{ID: "first", Offset: &offset}
+	sample := func(idle bool, rtt time.Duration, dt time.Duration) bool {
+		now = now.Add(dt)
+		offset += fileChunkSize
+		return p.decide(idle, rtt, now, true, true, r, nil)
+	}
+	for range 10 {
+		sample(true, time.Millisecond, 125*time.Millisecond)
+	}
+	if !p.boosted || p.interval(fileFastControlInterval) != fileFastControlInterval/2 {
+		t.Fatal("idle flow never accelerated")
+	}
+	if sample(false, time.Millisecond, time.Second) || p.boosted || p.interval(fileControlInterval) != 500*time.Millisecond {
+		t.Fatal("active input must withdraw the boost")
+	}
+	if sample(true, 200*time.Millisecond, time.Second) || p.interval(fileControlInterval) != time.Second {
+		t.Fatal("slow response did not back off")
+	}
+	for range 5 {
+		if sample(true, time.Millisecond, 500*time.Millisecond) {
+			t.Fatal("boost returned too early")
+		}
+	}
+	for range 10 {
+		sample(true, time.Millisecond, 125*time.Millisecond)
+	}
+	if !p.boosted {
+		t.Fatal("healthy advances must eventually restore the boost")
+	}
+}

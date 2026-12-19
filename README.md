@@ -28,6 +28,8 @@ Ordinary shelf copies stay on the local clipboard. On Ubuntu, the g599 or newer 
 
 On Ubuntu or Windows g600 or later, open **File transfer**, choose a paired device, and select a file of up to 64 MiB. When both agents support g626 large batches, you can select up to 50 files of up to 1 GiB each or review a folder before sending. Clipboard limits are independent. On the receiving PC, open **File transfer** and choose **Accept and choose folder**. Krasis creates a private **Krasis Received** folder in that location. The sending PC shows when the receiver confirms the save. You can keep using another paired PC for mouse, keyboard, and clipboard sharing during the transfer.
 
+On a g644 sender, open **File transfer → Send to multiple devices** when at least two paired devices are available. Select two to four recipients and choose the files once. Each recipient approves its own transfer in turn. The queue shows a separate result for each device. To retry a failed or expired file, reselect it on that device’s row. Completed deliveries are preserved. Send folders to one device at a time.
+
 ### Resume an interrupted file transfer
 
 When both PCs run g602 or later, an accepted transfer can resume from its last verified chunk after a temporary network interruption or agent restart, within a 15-minute window for regular small files. Folder members and files over 64 MiB have a 24-hour checkpoint window from their offer. See [transfer limits and recovery](docs/product/02-spec.md). **File transfer** shows how much the receiver has verified. The file is visible in the selected folder once its full hash matches. Krasis delays automatic app replacement while it has a file transfer in progress.

@@ -29,6 +29,9 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithBatch(request.Action == "STATUS_BATCH_PROGRESS")}
 	case "STATUS_QUEUE", "STATUS_QUEUE_PROGRESS":
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithQueue(request.Action == "STATUS_QUEUE_PROGRESS")}
+	case "QUEUE_MULTI":
+		code := o.updates.QueueRecipients(ctx, request.Recipients, request.Paths, func(fp string) bool { return o.updateAuthorized(ctx, "", fp) })
+		return localapi.DeviceFilesResult{Code: code, Transfers: o.updates.FileTransfersWithQueue(false)}
 	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE", "QUEUE_NEXT":
 		return localapi.DeviceFilesResult{Code: o.updates.EditFileQueue(request.Action, request.ID), Transfers: o.updates.FileTransfersWithQueue(false)}
 	}

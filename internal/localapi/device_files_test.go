@@ -1,6 +1,9 @@
 package localapi
 
 import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,6 +50,60 @@ func TestDeviceFilesQueueActionsKeepPathsSeparateFromExistingActions(t *testing.
 	} {
 		if got := test.request.valid(); got != test.valid {
 			t.Errorf("%+v valid=%v, want %v", test.request, got, test.valid)
+		}
+	}
+}
+
+func TestMultiRecipientRequestIsExplicit(t *testing.T) {
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	r := DeviceFilesRequest{Action: "QUEUE_MULTI", Recipients: []string{a, b}, Paths: []string{filepath.Join(t.TempDir(), "one")}}
+	if !r.valid() {
+		t.Fatal("valid selection rejected")
+	}
+	for _, targets := range [][]string{nil, {a}, {a, a}, {a, "bad"}, {a, b, a, b, a}} {
+		bad := r
+		bad.Recipients = targets
+		if bad.valid() {
+			t.Fatal("invalid targets", targets)
+		}
+	}
+	r.Peer = a
+	if r.valid() {
+		t.Fatal("ambiguous selection")
+	}
+	r.Action = "QUEUE_ADD"
+	if r.valid() {
+		t.Fatal("legacy request accepted multiple targets")
+	}
+}
+
+type recipientViewOperations struct{ Operations }
+
+func (recipientViewOperations) DeviceFiles(context.Context, DeviceFilesRequest) DeviceFilesResult {
+	return DeviceFilesResult{Code: "ok", Transfers: peerupdate.FileTransfers{Queue: &peerupdate.FileQueueView{
+		Peer: strings.Repeat("a", 64), MaxRecipients: 4, Others: []peerupdate.FileDestination{{Peer: strings.Repeat("b", 64)}},
+	}}}
+}
+
+func TestMultiRecipientLegacyView(t *testing.T) {
+	h := handler{operations: recipientViewOperations{}}
+	for _, modern := range []bool{false, true} {
+		r := httptest.NewRequest("POST", deviceFilesPath, strings.NewReader(`{"action":"STATUS_QUEUE"}`))
+		if modern {
+			r.Header.Set(recipientsHeader, "1")
+		}
+		w := httptest.NewRecorder()
+		h.deviceFiles(w, r)
+		var result DeviceFilesResult
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.Transfers.Queue == nil {
+			t.Fatal(w.Body.String(), err)
+		}
+		q := result.Transfers.Queue
+		if q.Peer != strings.Repeat("a", 64) || modern != (q.MaxRecipients == 4) || modern != (len(q.Others) == 1) {
+			t.Fatal(q)
+		}
+		if !modern && strings.Contains(w.Body.String(), "others") {
+			t.Fatal("legacy response changed")
 		}
 	}
 }

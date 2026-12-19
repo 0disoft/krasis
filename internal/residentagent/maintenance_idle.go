@@ -59,6 +59,9 @@ func (e *desktopIdleEvidence) fresh(now time.Time) bool {
 
 // Use the existing observation and lease state without acquiring any file lock.
 func (o *Operations) fileInputIdle() bool {
+	if o.log.InputPressure() {
+		return false
+	}
 	at := o.desktopIdle.fileSample.Load()
 	if at == nil {
 		return false

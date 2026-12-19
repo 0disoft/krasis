@@ -95,6 +95,20 @@ The send queue shows each file's outcome and keeps waiting entries when the wind
 
 The agent stores the ordered list, local source metadata, and pause state in a protected local file. Before preparing an offer it rechecks the destination and the selected file's identity, size, and modification time. Source paths are removed from the queue record as items leave the waiting state. A restored active item must have its original send checkpoint. If that checkpoint is missing, the app reports the interrupted item without automatically offering it again. Separate local queue commands expose these controls. The existing file status commands and peer messages keep their original format. Earlier agents can still send single files.
 
+### Sequential delivery to multiple devices (g644)
+
+Select two to four distinct paired recipients before opening the native file picker. The sender inspects each file once at selection and checks the selected source again before sending. Each recipient has its own queue ID, file IDs, approval, and outcomes. The sender publishes offers to one recipient at a time. A declined batch affects only that recipient. Each recipient uses its negotiated batch or per-file review flow.
+
+The selection limit is 50 files when all recipients support large batches, otherwise 12. The per-file limit is 1 GiB for large transfers and 64 MiB for legacy recipients. An oversized legacy item can fail on that device while a capable device still receives it. Folder review remains single-recipient.
+
+Pause applies to the plan after the active file. Removing a pending item affects only its recipient. Before an offer is published, 30 seconds of missing eligibility marks that recipient’s remaining pending files as failed. Active transfers retain the existing restart and resume deadlines. A retry requires reselecting a failed or expired file for that recipient. Terminal records retain no source path.
+
+Single-recipient queues and transfer checkpoints keep their existing formats. Multi-recipient queues add an optional `others` array to the private queue record. Only the current destination can own an active checkpoint. A pre-g644 sender cannot read this extended record. Before downgrading, finish the plan and replace it with a single-recipient queue.
+
+### Adaptive file pacing (g644)
+
+A completed local boundary-to-grant measurement of at least 80 ms temporarily withdraws file acceleration for ten seconds. Receiver wait time does not affect this decision. After a slow link, rollback, stall or low verified throughput, the connector waits three quiet seconds before counting healthy replies again. Existing negotiated speed ceilings remain in effect. The desktop smooths estimates using verified byte advances and includes time spent waiting between them. A new job, rewind, reconnect or long observation gap resets the estimate.
+
 ## Batch file acceptance
 
 When both paired agents support g611 batch acceptance, the receiver can review the sender, file names and sizes, and total size before accepting a group. Choose the destination with the native folder picker. The file dialog shows the resulting **Krasis Received** path before **Accept all** becomes available. Each receiver can review or accept one batch at a time. Single-file sends and older agents continue to ask for permission per file.

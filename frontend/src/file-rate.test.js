@@ -12,3 +12,15 @@ test('verified rate excludes previous peers, stalls, rewinds and suspended jobs'
   assert.equal(verifiedRate(first, next, 10000).rate, 0);
   assert.equal(verifiedRate(first, {...next,link:'WAITING_LINK'}, 500), null);
 });
+
+test('waiting between verified checkpoints contributes to the smoothed estimate', () => {
+  const sample = (last,verified,at) => verifiedRate(last,{id:'a',peer:'p',state:'SENDING',bytes:2000,verified},at);
+  const first = sample(null,0,0);
+  const stalled = sample(first,0,900);
+  const one = sample(stalled,100,1000);
+  assert.equal(one.rate,100);
+  const two = sample(one,400,2000);
+  assert.equal(two.rate,180);
+  assert.equal(two.remaining,9);
+  assert.equal(sample(sample(two,10,2100),110,3100).rate,100);
+});

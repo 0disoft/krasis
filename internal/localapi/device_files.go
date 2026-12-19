@@ -9,15 +9,17 @@ import (
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
+const recipientsHeader = "X-Krasis-File-Recipients"
 const resumeWindowHeader = "X-Krasis-Resume-Window"
 const deviceFilesPath = "/v1/device-files"
 
 type DeviceFilesRequest struct {
-	Action string   `json:"action"`
-	Peer   string   `json:"peer,omitempty"`
-	ID     string   `json:"id,omitempty"`
-	Path   string   `json:"path,omitempty"`
-	Paths  []string `json:"paths,omitempty"`
+	Recipients []string `json:"recipients,omitempty"`
+	Action     string   `json:"action"`
+	Peer       string   `json:"peer,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	Path       string   `json:"path,omitempty"`
+	Paths      []string `json:"paths,omitempty"`
 }
 
 type DeviceFilesResult struct {
@@ -26,6 +28,22 @@ type DeviceFilesResult struct {
 }
 
 func (r DeviceFilesRequest) valid() bool {
+	if r.Action == "QUEUE_MULTI" {
+		if len(r.Recipients) < 2 || len(r.Recipients) > peerupdate.MaxFileRecipients || r.Peer != "" {
+			return false
+		}
+		seen := map[string]bool{}
+		for _, fp := range r.Recipients {
+			if !validFingerprint(fp) || seen[fp] {
+				return false
+			}
+			seen[fp] = true
+		}
+		r.Action, r.Peer, r.Recipients = "QUEUE_ADD", r.Recipients[0], nil
+	}
+	if r.Recipients != nil {
+		return false
+	}
 	if r.Action == "QUEUE_ADD" || r.Action == "QUEUE_FOLDER" {
 		if r.Action == "QUEUE_FOLDER" && (!filepath.IsAbs(r.Path) || len(r.Path) > 4096) {
 			return false
@@ -65,7 +83,7 @@ func (r DeviceFilesRequest) valid() bool {
 
 func (c *Client) DeviceFiles(ctx context.Context, request DeviceFilesRequest) (DeviceFilesResult, error) {
 	var result DeviceFilesResult
-	if request.Action == "QUEUE_FOLDER" || request.Action == "QUEUE_ADD" {
+	if request.Action == "QUEUE_MULTI" || request.Action == "QUEUE_FOLDER" || request.Action == "QUEUE_ADD" {
 		data, err := json.Marshal(request)
 		if err != nil || len(data) > maxRequestBytes {
 			return DeviceFilesResult{Code: "queue_full"}, nil
@@ -75,9 +93,9 @@ func (c *Client) DeviceFiles(ctx context.Context, request DeviceFilesRequest) (D
 	if request.Action == "STATUS_HISTORY" || request.Action == "STATUS_PROGRESS" || request.Action == "STATUS_QUEUE_PROGRESS" || request.Action == "STATUS_BATCH_PROGRESS" {
 		limit += peerupdate.ReceivedHistoryBytes
 	}
-	var headers map[string]string
+	headers := map[string]string{recipientsHeader: "1"}
 	if request.Action == "STATUS_BATCH_PROGRESS" {
-		headers = map[string]string{resumeWindowHeader: "1"}
+		headers[resumeWindowHeader] = "1"
 	}
 	err := c.requestHeadersLimit(ctx, http.MethodPost, deviceFilesPath, request, &result, headers, limit)
 	return result, err
@@ -101,6 +119,10 @@ func (h *handler) deviceFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := op.DeviceFiles(r.Context(), request)
+	if q := result.Transfers.Queue; q != nil && r.Header.Get(recipientsHeader) != "1" {
+		q.MaxRecipients = 0
+		q.Others = nil
+	}
 	// Old local readers strictly decode jobs. Only emit deadline information
 	// when the progress reader explicitly requests it.
 	if request.Action != "STATUS_BATCH_PROGRESS" || r.Header.Get(resumeWindowHeader) != "1" {

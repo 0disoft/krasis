@@ -3,11 +3,13 @@ package handoff
 import (
 	"slices"
 	"sync"
+	"time"
 )
 
 // TimingWindow includes only completed handoffs. Each measurement uses
 // a single local clock. It holds no peer, key, coordinate or wall-clock data.
 type TimingWindow struct {
+	pressureUntil                                       time.Time
 	mu                                                  sync.Mutex
 	boundary, exchange, capture, entry, first, dispatch stageWindow
 }
@@ -31,6 +33,11 @@ func (w *TimingWindow) Observe(s Summary) {
 			w.exchange.add(int64(s.Exchange.Micros[RequestWrittenToGrantRead]))
 		}
 		if s.transitionMeasured {
+			// The receiver's first-event span includes user think time. Only
+			// the source's measured boundary-to-grant span can gate file speed.
+			if s.transition >= 80000 {
+				w.pressureUntil = time.Now().Add(10 * time.Second)
+			}
 			w.boundary.add(s.transition)
 		}
 		w.capture.record(s.Preparation, CaptureActivate)
@@ -53,4 +60,10 @@ func (w *TimingWindow) Report() TimingReport {
 	slices.Sort(a[:n])
 	rank := func(percent int) uint32 { return a[(n*percent+99)/100-1] }
 	return TimingReport{n, rank(50), rank(95), rank(99)}
+}
+
+func (w *TimingWindow) InputPressure() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return time.Now().Before(w.pressureUntil)
 }

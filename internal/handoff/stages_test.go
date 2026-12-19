@@ -3,6 +3,7 @@ package handoff
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -70,4 +71,27 @@ func TestStageWindowRollingRank(t *testing.T) {
 	if got := w.distribution(); got.Mean != 120000000 {
 		t.Fatal(got)
 	}
+}
+
+func TestFilePressureUsesOnlySlowCompletedSourceHandoffs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var w TimingWindow
+		s := Summary{Role: "receiver", End: "ok", transitionMeasured: true, transition: 90000}
+		w.Observe(s)
+		s.Role = "source"
+		s.Incomplete = true
+		w.Observe(s)
+		if w.InputPressure() {
+			t.Fatal("unrelated sample")
+		}
+		s.Incomplete = false
+		w.Observe(s)
+		if !w.InputPressure() {
+			t.Fatal("slow grant ignored")
+		}
+		time.Sleep(10 * time.Second)
+		if w.InputPressure() {
+			t.Fatal("stale pressure")
+		}
+	})
 }

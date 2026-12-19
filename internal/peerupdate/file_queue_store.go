@@ -3,12 +3,12 @@ package peerupdate
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"github.com/0disoft/krasis/internal/peercredentials"
+	"github.com/0disoft/krasis/internal/peerupdate/filetransfer"
 	"github.com/0disoft/krasis/internal/securefs"
 )
 
@@ -32,11 +32,13 @@ type QueuedFile struct {
 }
 
 type FileQueueView struct {
-	ID          string       `json:"id,omitempty"`
-	Peer        string       `json:"peer,omitempty"`
-	Paused      bool         `json:"paused,omitempty"`
-	Unavailable bool         `json:"unavailable,omitempty"`
-	Items       []QueuedFile `json:"items,omitempty"`
+	MaxRecipients int               `json:"maxRecipients,omitempty"`
+	Others        []FileDestination `json:"others,omitempty"`
+	ID            string            `json:"id,omitempty"`
+	Peer          string            `json:"peer,omitempty"`
+	Paused        bool              `json:"paused,omitempty"`
+	Unavailable   bool              `json:"unavailable,omitempty"`
+	Items         []QueuedFile      `json:"items,omitempty"`
 }
 
 type queuedFile struct {
@@ -45,10 +47,11 @@ type queuedFile struct {
 }
 
 type fileQueue struct {
-	ID      string       `json:"id"`
-	Peer    string       `json:"peer"`
-	Paused  bool         `json:"paused,omitempty"`
-	Items   []queuedFile `json:"items"`
+	Others  []queuedDestination `json:"others,omitempty"`
+	ID      string              `json:"id"`
+	Peer    string              `json:"peer"`
+	Paused  bool                `json:"paused,omitempty"`
+	Items   []queuedFile        `json:"items"`
 	blocked bool
 }
 
@@ -61,17 +64,18 @@ func readFileQueue(dir *securefs.Directory) (fileQueue, error) {
 	if err := peercredentials.ValidateSecurityFileHandle(file); err != nil {
 		return fileQueue{}, err
 	}
-	body := &io.LimitedReader{R: file, N: fileQueueBytes + 1}
-	decoder := json.NewDecoder(body)
-	decoder.DisallowUnknownFields()
 	var queue fileQueue
-	if decoder.Decode(&queue) != nil || decoder.Decode(new(any)) != io.EOF || body.N == 0 || !queue.valid() {
+	if !filetransfer.DecodeRecord(file, fileQueueBytes*MaxFileRecipients, &queue) || !queue.valid() {
+		return fileQueue{}, ErrDenied
+	}
+	info, err := file.Stat()
+	if err != nil || info.Size() > int64(fileQueueBytes*(1+len(queue.Others))) {
 		return fileQueue{}, ErrDenied
 	}
 	return queue, nil
 }
 
-func (q fileQueue) valid() bool {
+func (q fileQueue) validCurrent() bool {
 	if !validID(q.ID, 32) || !validID(q.Peer, 64) || len(q.Items) == 0 || len(q.Items) > MaxQueuedFiles {
 		return false
 	}
@@ -123,11 +127,11 @@ func (f *deviceFiles) writeFileQueue(q fileQueue) bool {
 		return false
 	}
 	data, err := json.Marshal(q)
-	if err != nil || len(data) > fileQueueBytes || replaceFileState(f.history.directory, fileQueueName, data) != nil {
+	if err != nil || len(data) > fileQueueBytes*(1+len(q.Others)) || replaceFileState(f.history.directory, fileQueueName, data) != nil {
 		return false
 	}
 	f.queue = q
-	if !q.Paused && q.next() >= 0 {
+	if !q.Paused && (q.next() >= 0 || q.nextPeer() >= 0) {
 		f.wakeQueue()
 	}
 	return true
