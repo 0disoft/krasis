@@ -55,6 +55,7 @@ type fileQueue struct {
 	blocked bool
 
 	pendingWrite bool // In-memory worker state, never set on a failed load.
+	pendingBatch *sendFileBatch
 }
 
 func readFileQueue(dir *securefs.Directory) (fileQueue, error) {

@@ -272,6 +272,22 @@ func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context
 		f.mu.Unlock()
 		return
 	}
+	if batch := f.queue.pendingBatch; batch != nil {
+		f.mu.Unlock()
+		if ctx.Err() != nil || !authorized(ctx, batch.Peer) {
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if ctx.Err() != nil || f.closed || f.maintenance.Load() || f.preparing ||
+			f.out != nil && f.out.active() || f.queue.pendingBatch != batch {
+			return
+		}
+		if f.saveSendBatch(*batch) {
+			f.queue.blocked = false
+		}
+		return
+	}
 	q := f.queue
 	index := q.next()
 	if q.Paused || q.blocked || f.out != nil && f.out.active() || ctx.Err() != nil {

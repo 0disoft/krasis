@@ -42,9 +42,15 @@ func (f *deviceFiles) saveSendBatch(b sendFileBatch) bool {
 		return false
 	}
 	data, err := json.Marshal(b)
-	if err != nil || len(data) > fileBatchStateLimit || replaceFileState(f.history.directory, fileBatchSendName, data) != nil {
+	if err != nil || len(data) > fileBatchStateLimit {
 		return false
 	}
+	if replaceFileState(f.history.directory, fileBatchSendName, data) != nil {
+		// Keep the reviewed identities private until the manifest is durable.
+		f.queue.pendingBatch = &b
+		return false
+	}
+	f.queue.pendingBatch = nil
 	f.batchOut = b
 	return true
 }

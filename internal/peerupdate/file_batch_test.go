@@ -698,3 +698,69 @@ func TestFileBatchQueueNextPreservesReviewedOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestFileBatchRetriesOnlyFailedPublication(t *testing.T) {
+	for _, mode := range []string{"write", "corrupt"} {
+		t.Run(mode, func(t *testing.T) {
+			base := t.TempDir()
+			sender := openFileAgentGeneration(t, base, MultiFileGeneration)
+			peer := strings.Repeat("c", 64)
+			path := filepath.Join(sender.path, fileBatchSendName)
+			if mode == "corrupt" {
+				if err := sender.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				sender = openFileAgentGeneration(t, base, MultiFileGeneration)
+			} else if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			observeBatchPeer(sender, peer, FileBatchGeneration)
+			if code := sender.QueueFiles(t.Context(), peer, queueSources(t, "a.txt", "b.txt"), func() bool { return true }); code != "ok" {
+				t.Fatal(code)
+			}
+			q := sender.FileTransfersWithQueue(false).Queue
+			step := func() { sender.runNextQueuedFile(t.Context(), func(context.Context, string) bool { return true }) }
+			frame := func() fileFrame { return sender.files.fileFrameWire(peer, true, true, "", "") }
+			step()
+			step()
+			if v := frame(); v.Batch != nil || v.Offer != nil || !sender.FileTransfersWithQueue(false).Queue.Unavailable {
+				t.Fatal("published without durable batch")
+			}
+			if mode == "corrupt" {
+				if data, err := os.ReadFile(path); err != nil || string(data) != "broken" {
+					t.Fatal("overwrote unreadable batch", err)
+				}
+				return
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			sender.runNextQueuedFile(ctx, func(context.Context, string) bool {
+				cancel()
+				return true
+			})
+			cancel()
+			if frame().Batch != nil || !sender.FileTransfersWithQueue(false).Queue.Unavailable {
+				t.Fatal("canceled recovery published the batch")
+			}
+			step()
+			v := frame()
+			if v.Batch == nil || v.Batch.ID != q.ID || len(v.Batch.Files) != 2 || v.Offer != nil || sender.FileTransfersWithQueue(false).Queue.Unavailable {
+				t.Fatalf("missing restored review: %+v", v)
+			}
+			var disk sendFileBatch
+			if err := readBatchState(sender.files.history.directory, fileBatchSendName, &disk); err != nil || disk.Peer != peer || !disk.Manifest.equal(v.Batch.fileManifest) {
+				t.Fatal("batch not persisted", err)
+			}
+			for i, entry := range v.Batch.Files {
+				if entry.ID != q.Items[i].ID {
+					t.Fatal("changed file identity")
+				}
+			}
+		})
+	}
+}
