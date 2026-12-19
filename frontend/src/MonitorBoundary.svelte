@@ -1,4 +1,7 @@
 <script>
+  import { getContext } from 'svelte';
+  import { statusContext } from './status-hub.js';
+  const statuses = getContext(statusContext);
   import { onMount } from 'svelte';
   let { bridge, edge, disabled, t } = $props();
   let slot = $state('disabled');
@@ -27,12 +30,19 @@
       } catch { if (active) tiles = []; }
       finally { pending=false; }
     }
-    void refresh();
-    const timer = setInterval(() => { if (document.hasFocus() && slot !== 'disabled') void refresh(); },2000);
+    let initial = true;
+    const unsubscribe = statuses.subscribe('monitor-map', {
+      interval: () => 2000,
+      read: () => {
+        const load = initial || (document.hasFocus() && slot !== 'disabled');
+        initial = false;
+        if (load) return refresh();
+      },
+    });
     window.addEventListener('focus', refresh);
     window.addEventListener('resize', refresh);
     document.addEventListener('visibilitychange',refresh);
-    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('resize',refresh); document.removeEventListener('visibilitychange',refresh); };
+    return () => { active = false; unsubscribe(); window.removeEventListener('focus', refresh); window.removeEventListener('resize',refresh); document.removeEventListener('visibilitychange',refresh); };
   });
   onMount(() => {
     let active = true;

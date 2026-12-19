@@ -60,3 +60,16 @@ export function workspaceCadence(state, switching, focused, notifications = fals
   const idle = !focused && !changing;
   return {idle, connection: changing ? 250 : idle ? (notifications ? 10000 : 4000) : 1500, tick: changing ? 250 : idle ? 1000 : 500};
 }
+
+// Only defer secondary reads in a hidden, settled workspace. Keep the
+// connection clock, switching progress and active operations independent.
+export function auxiliaryCadence({idle, hidden, filesOpen, shelfOpen, replacing, copying}) {
+  const quiet = idle && hidden;
+  return {
+    layout: quiet ? 24000 : idle ? 8000 : 3000,
+    clipboard: copying ? 1500 : quiet ? 15000 : idle ? 5000 : 1500,
+    offers: shelfOpen ? 1500 : quiet ? 15000 : idle ? 5000 : 1500,
+    files: filesOpen ? 1500 : quiet ? 15000 : 4000,
+    replacement: replacing ? 1500 : quiet ? 15000 : idle ? 5000 : 1500,
+  };
+}

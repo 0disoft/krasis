@@ -148,6 +148,7 @@ func (s *WorkspaceService) setRelease(state string, generation int) {
 	s.release.gate.Lock()
 	s.release.value = ReleaseSnapshot{State: state, Generation: generation}
 	s.release.gate.Unlock()
+	s.notifyUpdateChanged()
 }
 func (s *WorkspaceService) checkRelease() bool {
 	s.release.gate.Lock()
@@ -165,6 +166,7 @@ func (s *WorkspaceService) checkRelease() bool {
 	}
 	s.release.value = ReleaseSnapshot{State: "CHECKING"}
 	s.release.gate.Unlock()
+	s.notifyUpdateChanged()
 	fail := func(err error, generation int) bool { return s.finishReleaseError(err, generation) }
 	parent, cancel := context.WithTimeout(s.ctx, 3*time.Minute)
 	defer cancel()
@@ -233,6 +235,7 @@ func (s *WorkspaceService) checkRelease() bool {
 		s.release.value.State = "CANCELLED"
 	}
 	s.release.gate.Unlock()
+	s.notifyUpdateChanged()
 	if cancelled {
 		s.log.Event("release_check_cancelled")
 	}

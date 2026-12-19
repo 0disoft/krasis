@@ -78,6 +78,7 @@ func (s *WorkspaceService) setPackageUpdate(state string, generation int) {
 	s.packages.mu.Lock()
 	s.packages.status = PackageUpdateSnapshot{State: state, Generation: generation}
 	s.packages.mu.Unlock()
+	s.notifyUpdateChanged()
 }
 
 func (s *WorkspaceService) updatePackage(install bool) {

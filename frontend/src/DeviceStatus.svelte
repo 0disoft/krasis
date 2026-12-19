@@ -1,4 +1,7 @@
 <script>
+  import { getContext } from 'svelte';
+  import { statusContext } from './status-hub.js';
+  const statuses = getContext(statusContext);
   import { deviceName } from './workspace-profiles.js';
   import RecoveryName from "./RecoveryName.svelte";
   let { recoveryNames, peer, profiles, clipboard, inspect, t } = $props();
@@ -16,15 +19,12 @@
     const fp = id;
     version = 0;
     if (!open || !online || !inspect) return;
-    let stopped = false, timer;
-    async function poll() {
-      const v = await inspect(fp);
-      if (stopped) return;
-      version = v.peer === fp && v.peerState === 'ONLINE' ? v.peerGeneration : 0;
-      timer = setTimeout(poll,6000);
-    }
-    void poll();
-    return () => { stopped = true; clearTimeout(timer); };
+    return statuses.subscribe('peer-version:'+fp, {
+      interval: () => 6000,
+      read: () => inspect(fp),
+      apply: v => { version = v.peer === fp && v.peerState === 'ONLINE' ? v.peerGeneration : 0; },
+      failed: () => { version = 0; },
+    });
   });
 </script>
 

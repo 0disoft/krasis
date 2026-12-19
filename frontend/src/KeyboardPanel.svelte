@@ -1,4 +1,7 @@
 <script>
+  import { getContext } from 'svelte';
+  import { statusContext } from './status-hub.js';
+  const statuses = getContext(statusContext);
   import { nativeText } from './native-i18n.js';
   import { onMount, untrack } from 'svelte';
   import { createKeyboardBridge, emptyKeyboard, keyboardMatchBlock } from './keyboard-bridge.js';
@@ -31,7 +34,6 @@
     value = emptyKeyboard(target);
     notice = '';
     if (!enabled) return;
-    let timer;
     let cancelled = false;
     async function poll() {
       if (disposed || cancelled) return;
@@ -42,10 +44,9 @@
           if (!disposed && !cancelled && target === peer) value = next;
         } finally { if (!disposed) refreshing = false; }
       }
-      if (!disposed && !cancelled) timer = setTimeout(poll, 2000);
     }
-    untrack(() => { void poll(); });
-    return () => { cancelled = true; clearTimeout(timer); };
+    const unsubscribe = untrack(() => statuses.subscribe('keyboard:'+target, {interval:()=>2000, read:poll}));
+    return () => { cancelled = true; unsubscribe(); };
   });
   onMount(() => {
     void (async () => {

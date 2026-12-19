@@ -61,3 +61,17 @@ test('APT is displayed only for an online peer reporting the supported channel',
     assert.equal((await bridge.status(peer)).peerUpdateChannel, expected);
   }
 });
+
+test('device list and update panel share only identical outstanding peer reads', async () => {
+  let calls=0;
+  const q=Promise.withResolvers();
+  const bridge=createUpdateSettingsBridge({UpdateSettings:()=>{calls++;return q.promise;}});
+  const a=bridge.status(peer), b=bridge.status(peer);
+  assert.equal(calls,1);
+  assert.equal((await bridge.status('b'.repeat(64))).code,'busy');
+  q.resolve(value);
+  assert.deepEqual(await a,value);
+  assert.deepEqual(await b,value);
+  await bridge.status(peer);
+  assert.equal(calls,2);
+});

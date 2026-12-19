@@ -1,7 +1,11 @@
 <script>
   import * as services from './workspace-services.js';
   import { shortcutTarget } from './switch-layout.js';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, setContext } from 'svelte';
+  import { createStatusHub, statusContext } from './status-hub.js';
+  import { createDiagnosticsController } from './diagnostics-controller.js';
+  import { createFileController } from './file-controller.js';
+  import { createReplacementController } from './update-controller.js';
   import { inputMaintenanceNotice, inputSetupNotice } from './input-maintenance-notice.js';
   import UpdateSettings from './UpdateSettings.svelte';
   import PackageUpdate from './PackageUpdate.svelte';
@@ -41,7 +45,7 @@
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
   import { createPairingController } from './pairing-controller.js';
-  import { createWorkspacePoll, createPollLanes, workspaceCadence, workspacePeerSelection } from './workspace-poll.js';
+  import { createWorkspacePoll, createPollLanes, auxiliaryCadence, workspaceCadence, workspacePeerSelection } from './workspace-poll.js';
   import { inputSwitchInProgress, inputSwitchNotice, readInputSwitchStatus } from './input-switch-status.js';
   import { createTrayLocaleSync } from './tray-locale.js';
   import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceDisplaySnapshot, workspaceInputDisplay, workspacePlacementNotice } from './workspace-input.js';
@@ -85,11 +89,9 @@
   let layoutBridge;
   let layoutController;
   let diagnosticsBridge = $state.raw();
-  let diagnostics = $state({code:'unavailable',saved:false,received:false,transfer:'UNKNOWN'});
-  let diagBusy = $state(false);
-  let diagAction = $state(false);
-  let diagNotice = $state('');
-  let diagFolderFailed = $state(false);
+  const diag = $state({value:{code:'unavailable',saved:false,received:false,transfer:'UNKNOWN'}, busy:false, acting:false, notice:'', folderFailed:false});
+  const diagnostics = $derived(diag.value);
+  const runDiagnostics = createDiagnosticsController({bridge:()=>diagnosticsBridge, active:()=>!disposed, view:diag});
   let diagnosticsDlg;
   let recoveryNames = $state.raw();
   let migrationCheck = $state.raw();
@@ -253,80 +255,18 @@
   let deviceFilesDlg;
   let deviceFilesOpen = $state(false);
   let fileBridge = $state.raw();
-  let fileStatusUnavailable = $state(false);
-  let fileResult = $state({ code:'', transfers:{} });
-  let fileBusy = $state('');
-  let fileEpoch = 0;
-  let filePollAt = 0;
-  let fileReading = false;
+  const files = $state({result:{code:'',transfers:{}}, busy:'', unavailable:false});
+  const fileResult = $derived(files.result);
+  const {refresh:pollDeviceFiles, run:runDeviceFile, pickFolder:pickDeviceBatchFolder} = createFileController({
+    bridge:()=>fileBridge, active:()=>!disposed, detailed:()=>deviceFilesOpen, hasPeers:()=>snapshot.peers.length, view:files,
+  });
   const waitingBatch = $derived(fileResult.transfers?.batch?.state === 'WAITING' && snapshot.peers.some(peer => peer.fingerprint === fileResult.transfers.batch.peer));
   const incomingFileCount = $derived((fileResult.transfers?.incoming ?? []).filter(job =>
     job.state === 'WAITING' && snapshot.peers.some(peer => peer.fingerprint === job.peer)).length + Number(waitingBatch));
-  async function pollDeviceFiles(force = false) {
-    if (disposed || !fileBridge || fileBusy || fileReading || (!deviceFilesOpen && !snapshot.peers.length)) return;
-    const now = performance.now();
-    if (!force && now < filePollAt) return;
-    filePollAt = now + (deviceFilesOpen ? 1400 : 4000);
-    fileReading = true;
-    const epoch = fileEpoch;
-    const withHistory = deviceFilesOpen;
-    try {
-      const result = await fileBridge.status(withHistory);
-      if (disposed || fileBusy || epoch !== fileEpoch) return;
-      fileStatusUnavailable = result?.code !== 'ok';
-      if (!fileStatusUnavailable) {
-        const transfers = result.transfers ?? {};
-        fileResult = { code: fileResult.code, transfers: withHistory ? transfers : {
-          ...transfers, history: fileResult.transfers?.history, historyUnavailable: fileResult.transfers?.historyUnavailable,
-        } };
-      }
-    } catch {
-      if (!disposed && !fileBusy && epoch === fileEpoch) fileStatusUnavailable = true;
-    } finally {
-      fileReading = false;
-    }
-  }
-  async function runDeviceFile(action, peer, id) {
-    if (!fileBridge || fileBusy || disposed) return;
-    fileBusy = action;
-    ++fileEpoch;
-    try {
-      const result = await fileBridge[action](peer, id);
-      if (disposed) return;
-      fileResult = { code: result?.code ?? 'unavailable', transfers: result?.transfers ? {
-        ...result.transfers, batch: result.transfers.batch ?? fileResult.transfers?.batch, queue: result.transfers.queue ?? fileResult.transfers?.queue,
-        history: fileResult.transfers?.history, historyUnavailable: fileResult.transfers?.historyUnavailable,
-      } : fileResult.transfers };
-      return result?.code;
-    } catch {
-      if (!disposed) fileResult = { code:'unavailable', transfers:fileResult.transfers };
-    } finally {
-      if (!disposed) {
-        fileBusy = '';
-        void pollDeviceFiles(true);
-      }
-    }
-  }
-  async function pickDeviceBatchFolder(peer, id) {
-    if (disposed || !fileBridge || fileBusy) return {code:'busy'};
-    fileBusy = 'batchFolder';
-    ++fileEpoch;
-    try {
-      return await fileBridge.batchFolder(peer, id);
-    } catch {
-      return {code:'unavailable'};
-    } finally {
-      if (!disposed) {
-        fileBusy = '';
-        void pollDeviceFiles(true);
-      }
-    }
-  }
   async function openDeviceFiles() {
     if (!fileBridge || !deviceFilesDlg || deviceFilesDlg.open) return;
     openDialog(deviceFilesDlg);
     deviceFilesOpen = true;
-    filePollAt = 0;
     void pollDeviceFiles(true);
     await tick();
     if (deviceFilesDlg.open) focusFirstControl(deviceFilesDlg);
@@ -363,6 +303,7 @@
     if (!shelfBridge || !shelfDlg) return;
     if (!shelfDlg.open) {
       openDialog(shelfDlg);
+    void pollOffers();
       shelfOpen = true;
       await tick();
     }
@@ -389,31 +330,17 @@
   let releasePreferences = $state(emptyAppSettings());
   let readyReleaseGeneration = $state(0);
   let uiReplacementBridge;
-  let uiReplacement = $state(emptyUIReplacement());
-  let uiReplacementBusy = $state(false);
-  let uiReplacementEpoch = 0;
-  async function pollUIReplacement() {
-    if (!uiReplacementBridge || disposed || uiReplacementBusy) return;
-    const epoch = uiReplacementEpoch;
-    const next = await uiReplacementBridge.status();
-    if (!disposed && epoch === uiReplacementEpoch) uiReplacement = next;
-  }
-  async function retryUIReplacement() {
-    if (!uiReplacementBridge || disposed || uiReplacementBusy || !uiReplacement.canRetry) return;
-    uiReplacementBusy = true;
-    ++uiReplacementEpoch;
-    try {
-      const next = await uiReplacementBridge.retry();
-      if (!disposed) uiReplacement = next;
-    } finally { if (!disposed) uiReplacementBusy = false; }
-  }
+  const replacement = $state({value:emptyUIReplacement(),busy:false});
+  const {refresh:pollUIReplacement, retry:retryUIReplacement} = createReplacementController({
+    bridge:()=>uiReplacementBridge, active:()=>!disposed, view:replacement,
+  });
   let updatesOpen = $state(false);
   let opener = null;
   function focusFirstControl(dlg) {
     const controls = dlg?.querySelectorAll('select:not([disabled]), input:not([disabled]), summary, button:not([disabled]):not([data-window-control])') ?? [];
     [...controls].find(control => control.getClientRects().length > 0)?.focus();
   }
-  function openDialog(dlg) { if (!dlg || dlg.open) return; opener = document.activeElement; dlg.showModal(); if (dlg === settingsDlg) settingsOpen = true; focusFirstControl(dlg); }
+  function openDialog(dlg) { if (!dlg || dlg.open) return; opener = document.activeElement; dlg.showModal(); if (dlg === settingsDlg) settingsOpen = true; if (dlg === diagnosticsDlg) void runDiagnostics('status',true); focusFirstControl(dlg); }
   function restoreDialogFocus() { if (opener && opener.focus) opener.focus(); opener = null; }
   async function openUpdates() { if (!updatesDlg || updatesDlg.open) return; opener = document.activeElement; updatesOpen = true; await tick(); if (updatesDlg.open) { focusFirstControl(updatesDlg); return; } updatesDlg.showModal(); await tick(); focusFirstControl(updatesDlg); }
   let clipboard = $state({peer:'',code:'unavailable'});
@@ -446,7 +373,7 @@
   });
   const clipboardOperation = createOperationGate(value => { if (!disposed) clipBusy = value; });
   const pairingOperation = createOperationGate(value => { if (!disposed) pairBusy = value; });
-  const diagnosticsOperation = createOperationGate(value => { if (!disposed) diagBusy = value; });
+  const statuses = setContext(statusContext, createStatusHub());
   const t = key => nativeText(locale, key);
   async function refreshWindowState() {
     if (!windowRuntime || disposed) return;
@@ -500,27 +427,6 @@
     !['INSTALLING', 'RESTARTING'].includes(updatePhase));
   const activeDirectoryPeer = $derived(snapshot.state !== 'LOCAL' ? snapshot.peerAlias : '');
   const canPair = $derived(snapshot.state === 'LOCAL' && !switchBusy && !pairing.job && !busy && !pairBusy);
-  async function runDiagnostics(action, background = false) {
-    if (!diagnosticsBridge || diagBusy || disposed) return;
-    await diagnosticsOperation(async () => {
-      if (disposed) return;
-      diagAction = action !== 'status';
-      try {
-        const value = await (action === 'status' ? diagnosticsBridge.status() :
-          action === 'open' ? diagnosticsBridge.open() : diagnosticsBridge.collect());
-        if (disposed) return;
-        if (action === 'open') {
-          diagFolderFailed = value.code !== 'ok';
-          return;
-        }
-        diagnostics = value;
-        if (action === 'collect' || action === 'status' && value.collection) {
-          diagNotice = 'diag_' + diagnosticNoticeCode(value);
-          if (action === 'collect') diagFolderFailed = false;
-        }
-      } finally { if (!disposed) diagAction = false; }
-    }, background);
-  }
   async function setClipboard(peer,enable) {
     if (!clipboardBridge || clipBusy || disposed) return;
     await clipboardOperation(async () => {
@@ -641,14 +547,19 @@
       if (disposed) return;
       clearTimeout(timer);
       const {idle, connection, tick: interval} = workspaceCadence(snapshot.state, switchingInput, windowFocused && !document.hidden, !linux);
+      const cadence = auxiliaryCadence({
+        idle, hidden:document.hidden, filesOpen:deviceFilesOpen, shelfOpen,
+        copying:['SENDING','RECEIVING'].includes(clipboardTransfer?.state),
+        replacing:['PREPARING','PENDING','APPLYING'].includes(replacement.value.state),
+      });
       lane('connection', connection, async () => {
         await run('refresh', true);
         if (disposed || !layoutController || !selected) return;
         // Selection is populated by the first snapshot. A slow layout read
         // must not delay the next connection snapshot.
-        lane('layout', idle ? 8000 : 3000, () => layoutController.status(selected), force || layoutPeer !== selected);
+        lane('layout', cadence.layout, () => layoutController.status(selected), force || layoutPeer !== selected);
       }, force);
-      lane('clipboard', idle ? 5000 : 1500, async () => {
+      lane('clipboard', cadence.clipboard, async () => {
         if (clipBusy || !clipboardBridge) return;
         await clipboardOperation(async () => {
           if (disposed) return;
@@ -662,13 +573,19 @@
       if (diagnosticsDlg?.open || ['PENDING','SAVING'].includes(diagnostics.collection?.state) || force) {
         lane('diagnostics', 1500, () => runDiagnostics('status', true), force);
       }
-      lane('replacement', idle ? 5000 : 1500, pollUIReplacement, force);
-      lane('files', deviceFilesOpen ? 1000 : 4000, () => pollDeviceFiles(force), force);
-      lane('offers', idle ? 5000 : 1500, pollOffers, force);
+      lane('replacement', cadence.replacement, pollUIReplacement, force);
+      lane('files', cadence.files, () => pollDeviceFiles(force), force);
+      lane('offers', cadence.offers, pollOffers, force);
       if (switchingInput) lane('switch', 250, refreshSwitchRequest);
+      statuses.tick(force);
       timer = setTimeout(poll, interval);
     }
-    const wake = () => poll(true);
+    let waking = false;
+    const wake = () => {
+      if (waking || disposed) return;
+      waking = true;
+      queueMicrotask(() => { waking = false; poll(true); });
+    };
     const visible = () => { if (!document.hidden) wake(); };
     async function startPolling() {
       if (new URLSearchParams(location.search).get('smoke') === '1') {
@@ -694,7 +611,10 @@
         syncTrayLocale = createTrayLocaleSync(value => Call.ByName(name+'SetTrayLocale', value), failed => { if (!disposed) trayLocaleFailed = failed; });
         windowRuntime = Window;
         for (const event of ['common:WindowMaximise','common:WindowUnMaximise','common:WindowFocus','common:WindowLostFocus']) {
-          windowEvents.push(Events.On(event, refreshWindowState));
+          windowEvents.push(Events.On(event, () => {
+            void refreshWindowState();
+            if (event === 'common:WindowFocus') wake();
+          }));
         }
         deviceGroupsBridge = {
           list: () => Call.ByName(name+'DeviceGroups'),
@@ -784,6 +704,9 @@
           shortcuts = {...shortcuts,code:'unavailable'};
           return false;
         };
+        windowEvents.push(Events.On('krasis:update-changed', () => {
+          if (!disposed) statuses.invalidate(linux ? 'package' : 'release');
+        }));
         windowEvents.push(Events.On('krasis:workspace-changed', () => {
           if (!disposed) void workspacePoll.refresh(true);
         }));
@@ -794,7 +717,7 @@
         await startPolling();
       } catch { if (!disposed) error = 'unavailable'; }
     })();
-    return () => { disposed = true; window.removeEventListener('focus', wake); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange',visible); window.removeEventListener('pageshow',wake); clearTimeout(noticeTimer); clearTimeout(timer); windowEvents.forEach(off => off()); };
+    return () => { disposed = true; statuses.dispose(); window.removeEventListener('focus', wake); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange',visible); window.removeEventListener('pageshow',wake); clearTimeout(noticeTimer); clearTimeout(timer); windowEvents.forEach(off => off()); };
   });
   $effect(() => {
     document.documentElement.lang = locale;
@@ -816,7 +739,7 @@
   {/snippet}
   <RecoveryBanner {networkNotice} {shortcutNotice} layoutError={selectedPeer && layoutPeer === selected && !['ok','unconfigured'].includes(layout.code) ? layout.code : ''} {t} {locale} {linux} {linuxRecovering} {linuxRecoveryError} {error} {snapshot}
     diagnose={() => openDialog(diagnosticsDlg)} settings={() => openDialog(settingsDlg)} {maintenanceNotice}
-    {uiReplacement} {uiReplacementBusy} {retryUIReplacement} {setupNotice} {busy} available={!!bridge} {refreshInput}
+    uiReplacement={replacement.value} uiReplacementBusy={replacement.busy} {retryUIReplacement} {setupNotice} {busy} available={!!bridge} {refreshInput}
     {appSettingsCode} {releaseState} {updatePhase} {releasePreferences} {readyReleaseGeneration} />
   <DeviceCanvas {t} {snapshot} {connectionNotice} {inputDisplay} {canRetryPermission} {switchNotice} {switchTarget}
     {peerName} {localPlatform} {savedOverlap} {shownEdge} addDevice={() => openDialog(pairingDlg)} />
@@ -902,15 +825,15 @@
   <div class="dlg-head"><h2 id="diagnostics-title">{t('diag_title')}</h2><p>{t('diag_help')}</p></div>
   <div class="dlg-body">
     <div class="pair-actions">
-      <button class="primary" disabled={diagBusy || !diagnosticsBridge || ['SAVING','PENDING'].includes(diagnostics.collection?.state)} onclick={() => runDiagnostics('collect')}>{t(['SAVING','PENDING'].includes(diagnostics.collection?.state) ? 'diag_collecting' : 'diag_save')}</button>
-      <button disabled={diagBusy || !diagnosticsBridge} onclick={() => runDiagnostics('open')}>{t('diag_open')}</button>
+      <button class="primary" disabled={diag.busy || !diagnosticsBridge || ['SAVING','PENDING'].includes(diagnostics.collection?.state)} onclick={() => runDiagnostics('collect')}>{t(['SAVING','PENDING'].includes(diagnostics.collection?.state) ? 'diag_collecting' : 'diag_save')}</button>
+      <button disabled={diag.busy || !diagnosticsBridge} onclick={() => runDiagnostics('open')}>{t('diag_open')}</button>
     </div>
     <DiagnosticOverview peer={selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
       queue={fileResult.transfers?.queue} networkNotice={snapshot.listenerStage === 'address_listener_bind_failed' ? t('address_listener_bind_failed') : ''} {recoveryNames} />
-    <p role="status">{#if !diagAction && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnosticNoticeCode(diagnostics))}{t('diag_local_saved')} {/if}{diagAction ? t('diag_busy') : diagNotice ? t(diagNotice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>
+    <p role="status">{#if !diag.acting && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnosticNoticeCode(diagnostics))}{t('diag_local_saved')} {/if}{diag.acting ? t('diag_busy') : diag.notice ? t(diag.notice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>
     <button disabled={migrationBusy || !migrationCheck} onclick={checkMigration}>{t('migration_check')}</button>
     <p role="status">{migrationBusy ? t('diag_busy') : migrationResult ? migrationSummary(migrationResult, t) : ''}</p>
-    {#if diagFolderFailed}<p role="alert">{t('diag_open_failed')}</p>{/if}
+    {#if diag.folderFailed}<p role="alert">{t('diag_open_failed')}</p>{/if}
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => diagnosticsDlg.close()}>{t('close')}</button></div>
 </dialog>
@@ -925,7 +848,7 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; quickFilePeer = ''; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceFilesOpen}<DeviceFiles {locale} {t} {fileBridge} peers={displayPeers} result={{ ...fileResult, code: fileStatusUnavailable ? 'unavailable' : fileResult.code }} busy={fileBusy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
+  {#if deviceFilesOpen}<DeviceFiles {locale} {t} {fileBridge} peers={displayPeers} result={{ ...fileResult, code: files.unavailable ? 'unavailable' : fileResult.code }} busy={files.busy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { if (!shelfDlg?.open) { shelfOpen = false; restoreDialogFocus(); } }}>

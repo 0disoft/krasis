@@ -58,10 +58,20 @@ export function createUpdateSettingsBridge(binding) {
     } catch { return emptyUpdateSettings(peer, method === 'UpdatePermission' ? 'outcome_unknown' : 'unavailable'); }
     finally { busy = false; }
   }
+  // Device details and the update dialog can inspect the same peer.
+  // Share only an outstanding read. Permission writes keep their existing gate.
+  let inspection;
+  function status(peer) {
+    if (inspection && inspection.peer === peer) return inspection.pending;
+    if (busy || !validPeer(peer)) return call('UpdateSettings', peer);
+    const pending = call('UpdateSettings', peer).finally(() => { inspection = undefined; });
+    inspection = { peer, pending };
+    return pending;
+  }
   return Object.freeze({
     transfer: peer => transfer('UpdateTransfer',peer),
     send: peer => transfer('SendUpdate',peer),
-    status: peer => call('UpdateSettings', peer),
+    status,
     permit: (peer, allow) => typeof allow === 'boolean' ? call('UpdatePermission', peer, allow) : Promise.resolve(emptyUpdateSettings('', 'invalid_peer')),
   });
 }

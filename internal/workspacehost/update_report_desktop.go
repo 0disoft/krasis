@@ -12,6 +12,7 @@ import (
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/productpanel"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // At most one observation in flight. Disk/package inspection never blocks
@@ -85,4 +86,15 @@ func (s *WorkspaceService) UpdateHistory() ([]appsettings.UpdateEntry, error) {
 		return nil, os.ErrInvalid
 	}
 	return entries, nil
+}
+
+// Only a hint. The renderer still reads the validated platform snapshot.
+// Call after releasing the updater lock, never on the input path.
+func (s *WorkspaceService) notifyUpdateChanged() {
+	if s.ctx == nil || s.ctx.Err() != nil {
+		return
+	}
+	if app := application.Get(); app != nil {
+		app.Event.Emit("krasis:update-changed")
+	}
 }

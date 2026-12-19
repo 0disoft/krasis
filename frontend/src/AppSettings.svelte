@@ -1,4 +1,7 @@
 <script>
+  import { getContext } from 'svelte';
+  import { statusContext } from './status-hub.js';
+  const statuses = getContext(statusContext);
   import { nativeText } from './native-i18n.js';
   import { onMount, untrack } from 'svelte';
   import { appReleaseNotice, appSettingsNoticeCode, createAppSettingsBridge, emptyAppSettings } from './app-settings-bridge.js';
@@ -50,8 +53,7 @@
     } finally { if (!disposed) checking = false; }
   }
   onMount(() => {
-    let timer;
-    async function pollRelease(){const epoch=releaseEpoch;const next=await bridge.release();if(!disposed){if(epoch===releaseEpoch&&!checking)release=next;timer=setTimeout(pollRelease,3000);}}
+    let unsubscribe;
     void (async () => {
       try {
         const { Call } = await import(/* @vite-ignore */ '/wails/runtime.js');
@@ -59,11 +61,21 @@
         bridge=createAppSettingsBridge({AppSettings:()=>Call.ByName(name+'AppSettings'),SetAppSettings:(startup,update)=>Call.ByName(name+'SetAppSettings',startup,update),ReleaseStatus:()=>Call.ByName(name+'ReleaseStatus'),CheckRelease:()=>Call.ByName(name+'CheckRelease'),InstallRelease:()=>Call.ByName(name+'InstallRelease')});
         const next=await bridge.status();
         if(!disposed)value=next;
-        if(!disposed)void pollRelease();
+        if (!disposed) unsubscribe = statuses.subscribe('release', {
+          interval: () => document.hidden && !['CHECKING','DOWNLOADING','APPLYING','READY'].includes(release.state) ? 15000 : 3000,
+          read: async () => {
+            if (checking) return;
+            const epoch = releaseEpoch;
+            return {epoch, next:await bridge.release()};
+          },
+          apply: ({epoch, next}) => {
+            if (!disposed && epoch === releaseEpoch && !checking) release = next;
+          },
+        });
       } catch { if(!disposed)value=emptyAppSettings();
       } finally { if(!disposed)busy=false; }
     })();
-    return()=>{disposed=true;clearTimeout(timer);};
+    return()=>{disposed=true;unsubscribe?.();};
   });
   export function updateControls() { return releaseControls; }
 </script>

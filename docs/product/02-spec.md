@@ -207,6 +207,12 @@ The new app records its start and the first confirmed result of the existing upd
 
 Wayland capture reuse and inbound input readiness are separate observations. The clipboard indicator shows current access only. The optional local history contains no device names, addresses, pairing keys, clipboard payloads or portal handles. Deleting it does not affect updates or trust. Existing clients ignore it. No new peer protocol is required.
 
+## Desktop status refresh (g641)
+
+One workspace clock drives mounted status panels. Independent reads can overlap across features but the same subscription cannot overlap itself. Native connection and updater events prompt targeted reads. Timed reads remain available if a notification is missed. Returning to the window refreshes visible state.
+
+A hidden, settled workspace checks secondary status less frequently. New files and shelf offers can take up to 15 seconds to appear while hidden, plus bridge and OS scheduling time. Connection checks retain their existing cadence. During input switching the connection interval remains 250 ms. UI polling does not set the transfer rate or the automatic update schedule.
+
 ## Core behavior
 
 ### Experimental Windows pre-sign-in connection

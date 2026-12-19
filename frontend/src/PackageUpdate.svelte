@@ -1,4 +1,7 @@
 <script>
+  import { getContext } from 'svelte';
+  import { statusContext } from './status-hub.js';
+  const statuses = getContext(statusContext);
   import { onMount } from 'svelte';
   import { nativeText } from './native-i18n.js';
 
@@ -7,7 +10,6 @@
   let call = $state.raw();
   let requesting = $state(false);
   let disposed = false;
-  let epoch = 0;
   const t = key => nativeText(locale, key);
 
   async function read(method) {
@@ -24,29 +26,25 @@
   async function update(method) {
     if (disabled) return;
     requesting = true;
-    ++epoch;
     const next = await read(method);
-    if (!disposed) { snapshot = next; requesting = false; }
+    if (!disposed) { snapshot = next; requesting = false; statuses.invalidate('package'); }
   }
 
   onMount(() => {
-    let timer;
-    async function poll() {
-      const observed = epoch;
-      const next = await read('PackageUpdateStatus');
-      if (disposed) return;
-      if (observed === epoch && !requesting) snapshot = next;
-      timer = setTimeout(poll, 1500);
-    }
+    let unsubscribe;
     void (async () => {
       try {
         const { Call } = await import(/* @vite-ignore */ '/wails/runtime.js');
         if (disposed) return;
         call = method => Call.ByName('github.com/0disoft/krasis/internal/workspacehost.WorkspaceService.' + method);
-        void poll();
+        unsubscribe = statuses.subscribe('package', {
+          interval: () => 1500,
+          read: () => read('PackageUpdateStatus'),
+          apply: next => { if (!requesting) snapshot = next; },
+        });
       } catch { if (!disposed) snapshot = { state: 'UNAVAILABLE', generation: 0 }; }
     })();
-    return () => { disposed = true; clearTimeout(timer); };
+    return () => { disposed = true; unsubscribe?.(); };
   });
 </script>
 <div class="package-update">

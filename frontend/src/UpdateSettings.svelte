@@ -1,4 +1,7 @@
 <script>
+  import { getContext } from 'svelte';
+  import { statusContext } from './status-hub.js';
+  const statuses = getContext(statusContext);
   import UpdateHistory from './UpdateHistory.svelte';
   import UpdateOverview from './UpdateOverview.svelte';
   import { onMount, tick } from 'svelte';
@@ -90,10 +93,11 @@
     else detailsTrigger?.focus();
   }
   onMount(() => {
-    let timer;
-    const poll = async () => { await run('status', selected, true); if (!disposed) timer = setTimeout(poll,1500); };
-    void poll();
-    return () => { disposed = true; clearTimeout(timer); };
+    const unsubscribe = statuses.subscribe('update-settings', {
+      interval: () => 1500,
+      read: () => run('status', selected, true),
+    });
+    return () => { disposed = true; unsubscribe(); };
   });
 </script>
 
