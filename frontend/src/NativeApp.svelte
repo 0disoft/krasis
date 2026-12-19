@@ -540,9 +540,9 @@
   async function run(action, background = false) {
     if (action === 'refresh' && background) return workspacePoll.refresh();
     if (busy || !bridge || disposed || (action === 'connect' && placementNotice)) return;
-    if (action !== 'refresh') returnPlan = undefined;
+    if (action !== 'refresh' && action !== 'recheck') returnPlan = undefined;
     const peer = selectedPeer;
-    await workspaceOperation(async () => {
+    const result = await workspaceOperation(async () => {
       if (disposed) return;
       const linuxRecovery = linux && action === 'restart';
       if (linuxRecovery) {
@@ -553,12 +553,15 @@
         const value = await (action === 'input' ? bridge.inputRefresh() : action === 'connect' ? bridge.connect(peer) : action === 'disconnect' ? bridge.disconnect() : action === 'restart' ? bridge.restart() : action === 'recheck' ? bridge.refreshNow() : bridge.refresh());
         if (disposed) return;
         applyWorkspaceSnapshot(value, action);
+        return value;
       } catch {
         if (!disposed) workspaceUnavailable();
       } finally {
         if (!disposed && linuxRecovery) linuxRecovering = false;
       }
     }, background);
+    // A return may start another switch, so release the manual refresh gate first.
+    if (action === 'recheck' && !disposed && result && result.code !== 'busy') observeSwitch(result);
   }
   function workspaceUnavailable() {
     returnPlan = undefined;
