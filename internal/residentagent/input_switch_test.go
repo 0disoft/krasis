@@ -365,3 +365,52 @@ func TestInputSwitchIgnoresRetiredObserverAndRetainsLocalPermissionExpiry(t *tes
 		}
 	})
 }
+
+func TestInputSwitchReconnectOutlivesInitialAcquisitionDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, _, next := switchTrust()
+		started := make(chan agent.SupervisorObserver, 1)
+		o := testOperations(t, func(ctx context.Context, _ string, observer agent.SupervisorObserver) error {
+			observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorAcquiring})
+			started <- observer
+			<-ctx.Done()
+			return context.Cause(ctx)
+		})
+		o.trust = store
+		o.localAppData = t.TempDir()
+		if got, err := o.SwitchInput(t.Context(), next); err != nil || got.Code != "connect_started" {
+			t.Fatal(got, err)
+		}
+		defer o.Disconnect(t.Context(), localapi.OperationRequest{})
+		observer := <-started
+		check := func(state string, phase localapi.InputSwitchPhase) {
+			t.Helper()
+			synctest.Wait()
+			status, err := o.WorkspaceStatusV6(t.Context())
+			if err != nil || status.State != state || status.PeerAlias != next.PeerAlias {
+				t.Fatalf("want %s for %s, got %s for %s: %v", state, next.PeerAlias, status.State, status.PeerAlias, err)
+			}
+			if phase == "" {
+				if status.InputSwitch != nil {
+					t.Fatalf("stale switch after backoff: %+v", status.InputSwitch)
+				}
+			} else if status.InputSwitch == nil || *status.InputSwitch != (localapi.InputSwitchStatus{Target: next.Fingerprint, Phase: phase}) {
+				t.Fatalf("want %s, got %+v", phase, status.InputSwitch)
+			}
+		}
+		time.Sleep(30*time.Second - time.Millisecond)
+		check("CONNECTING", localapi.SwitchConnecting)
+		observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorActive})
+		check("CONNECTED", localapi.SwitchConnected)
+		observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorBackoff})
+		observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorAcquiring})
+		check("RECONNECTING", "")
+		time.Sleep(31 * time.Second)
+		check("RECONNECTING", "")
+		if resume, err := appsettings.LoadResume(o.localAppData); err != nil || resume.ManualStop || resume.Alias != next.PeerAlias || resume.Fingerprint != next.Fingerprint {
+			t.Fatal("lost the connected destination during retry", resume, err)
+		}
+		observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorActive})
+		check("CONNECTED", "")
+	})
+}
