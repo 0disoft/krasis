@@ -14,7 +14,7 @@
   const date = ms => new Date(ms).toLocaleString(locale);
   const result = code => {
     const key = workspaceUpdateNotice({updatePhase: code});
-    return key ? t(key) : label(code);
+    return key ? t(key).replace('{device}', () => t('peer')) : label(code);
   };
 
   async function load() {
