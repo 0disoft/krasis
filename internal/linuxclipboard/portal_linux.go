@@ -481,7 +481,7 @@ func (p *portalClipboard) observe(ctx context.Context) (observation, error) {
 const textMime = "text/plain;charset=utf-8"
 
 func portalFormat(formats []string) string {
-	if slices.Contains(formats, clipboardshelf.PrivateMIME) {
+	if slices.Contains(formats, clipboardshelf.PrivateMIME) || slices.Contains(formats, clipboardshelf.RemoteMIME) {
 		return ""
 	}
 	for _, mime := range []string{"image/png", textMime, "UTF8_STRING", "text/plain"} {
@@ -581,6 +581,7 @@ func (p *portalClipboard) write(ctx context.Context, revision uint64, v peerupda
 	if v.Format == "png" {
 		formats = []string{"image/png"}
 	}
+	formats = append(formats, clipboardshelf.RemoteMIME)
 	if err := p.obj.CallWithContext(ctx, clip+"SetSelection", 0, p.session, options{"mime_types": dbus.MakeVariant(formats)}).Err; err != nil {
 		return observation{}, clipboardSessionCallError("SetSelection", err)
 	}
@@ -596,7 +597,8 @@ func (p *portalClipboard) write(ctx context.Context, revision uint64, v peerupda
 func (p *portalClipboard) transfer(ctx context.Context, mime string, serial uint32, v peerupdate.ClipboardValue) {
 	success := false
 	defer func() { p.finishTransfer(serial, success) }()
-	if v.ID == "" || (v.Format == "png" && mime != "image/png") || (v.Format == "" && !slices.Contains([]string{textMime, "text/plain", "UTF8_STRING"}, mime)) {
+	valid := mime == clipboardshelf.RemoteMIME || (v.Format == "png" && mime == "image/png") || (v.Format == "" && slices.Contains([]string{textMime, "text/plain", "UTF8_STRING"}, mime))
+	if v.ID == "" || !valid {
 		return
 	}
 	f, err := p.pipe(ctx, "SelectionWrite", serial)
@@ -608,7 +610,9 @@ func (p *portalClipboard) transfer(ctx context.Context, mime string, serial uint
 	}
 	stop := context.AfterFunc(ctx, func() { f.Close() })
 	defer stop()
-	if v.Format == "png" {
+	if mime == clipboardshelf.RemoteMIME {
+		_, err = f.WriteString("1")
+	} else if v.Format == "png" {
 		_, err = f.Write(v.Data)
 	} else {
 		_, err = f.WriteString(v.Text)

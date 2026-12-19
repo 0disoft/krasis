@@ -132,6 +132,10 @@ func Thumbnail(base, id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return DraftThumbnail(d)
+}
+
+func DraftThumbnail(d Draft) ([]byte, error) {
 	src, err := png.Decode(bytes.NewReader(d.PNG))
 	if err != nil {
 		return nil, ErrInvalid

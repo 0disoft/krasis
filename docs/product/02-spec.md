@@ -199,6 +199,14 @@ Starting with g610, the tray opens the shelf with search focused. Favorites appe
 
 A validated in-memory search index retains names, searchable text, and previews. It discards PNG data and is rebuilt when the shelf file changes. The existing version 1 shelf remains the source for copying. Favorite IDs are stored separately in the same private local directory. An unreadable favorites file leaves search and copy available, and older apps can keep reading and editing the original shelf.
 
+### Recent clipboard (g643)
+
+Recording is off at each workspace launch. A user can opt in to text and separately include images. Each setting change or clear starts an empty list. The session ends when the workspace process exits, including during updates. Timed entries also expire after one or 24 hours, whichever configured limit arrives first. The list retains the latest 30 distinct entries within 16 MiB and uses the saved shelf's individual payload limits. A repeat moves to the front with a fresh ID. Old IDs cannot select a replacement.
+
+The native workspace watches new desktop changes independently of pairing. Windows checks clipboard sequence changes at 350 ms intervals. GTK receives compositor notifications, which can be delayed or absent on Wayland. Rapid changes may supersede a pending read. Recognized shelf and remote markers exclude a selection from recording. Third-party clipboard managers may strip markers. The Ubuntu agent keeps the two-copy content fallback for automatic sharing. A saved item's explicit one-time send still requires recipient confirmation in the sender UI.
+
+The collapsed panel requests status only. Opening it requests summaries. Image thumbnails are generated on demand. Copy uses the existing private writer. Delete removes a recent entry. Save moves it to the existing persistent shelf only after a successful write. A recent ID cannot be used as a share action. Live clipboard sharing remains a separate setting. Neither the history nor its consent is written to disk by Krasis.
+
 ## Local update history (g640)
 
 Device Updates shows up to 20 local replacement attempts, newest first. Checking for an update and installing it are separate actions. A manual check can lead to an idle installation. Enabling automatic updates triggers an automatic check. A cached Windows package with no observed discovery source remains unclassified. On Ubuntu the idle worker writes a version and file identity receipt after successful installation. An external package replacement without matching evidence does not prove an automatic installation.

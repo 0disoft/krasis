@@ -115,19 +115,7 @@ func searchEntries(base string, dir *securefs.Directory) ([]searchEntry, error) 
 	}
 	entries := make([]searchEntry, 0, len(doc.Items))
 	for _, item := range doc.Items {
-		summary := Summary{ID: item.ID, Title: item.Title, Kind: "png"}
-		if item.Text != "" {
-			summary.Kind = "text"
-			summary.Preview = item.Text
-			for offset, count := 0, 0; offset < len(item.Text); count++ {
-				if count == 160 {
-					summary.Preview = item.Text[:offset] + "…"
-					break
-				}
-				_, size := utf8.DecodeRuneInString(item.Text[offset:])
-				offset += size
-			}
-		}
+		summary := summarize(item)
 		entries = append(entries, searchEntry{bytes: len(item.Text) + len(item.PNG), summary: summary, originalText: item.Text, titleKey: strings.ToLower(item.Title), textKey: strings.ToLower(item.Text)})
 	}
 	if after, err := file.Stat(); err == nil && sameShelfFile(info, after) {
@@ -138,4 +126,21 @@ func searchEntries(base string, dir *securefs.Directory) ([]searchEntry, error) 
 
 func sameShelfFile(a, b os.FileInfo) bool {
 	return a != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
+func summarize(item item) Summary {
+	summary := Summary{ID: item.ID, Title: item.Title, Kind: "png"}
+	if item.Text != "" {
+		summary.Kind = "text"
+		summary.Preview = item.Text
+		for offset, count := 0, 0; offset < len(item.Text); count++ {
+			if count == 160 {
+				summary.Preview = item.Text[:offset] + "…"
+				break
+			}
+			_, size := utf8.DecodeRuneInString(item.Text[offset:])
+			offset += size
+		}
+	}
+	return summary
 }

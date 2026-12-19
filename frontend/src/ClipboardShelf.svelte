@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
 
+  import RecentClipboard from './RecentClipboard.svelte';
   import ShelfOrganizer from './ShelfOrganizer.svelte';
 
   let { bridge, t, textOnly = false, peer = '', alias = '', peers, offers, pollOffers, quickAction, canSwitchInput, canDisconnect } = $props();
@@ -263,6 +264,13 @@
     await refresh();
   }
 
+  async function savedRecent() {
+    folder = category = query = '';
+    favoritesOnly = byUse = false;
+    clearTimeout(timer);
+    await refresh();
+  }
+
   async function copyResult(id) {
     const ok = await act(() => bridge.copy(id), 'shelf_copied');
     if (ok && active) used = [...used.filter(key => key !== id),id].slice(-100);
@@ -315,6 +323,7 @@
       <p role="status">{t(shortcut === 'portal' ? 'keys_portal' : 'keys_failed')}</p>
     {/if}
   {/if}
+  <RecentClipboard {bridge} {t} {busy} {act} {savedRecent} />
   <section aria-label={t('shelf_saved_items')}>
     {#if usage}<small>{usage}</small>{/if}
     {#if used.length}<button aria-pressed={byUse} onclick={() => byUse = !byUse}>{t('shelf_by_use')}</button>{/if}
@@ -394,8 +403,8 @@
             <button type="button" class="shelf-star" aria-pressed={!!item.favorite} title={t('shelf_favorite')} aria-label={t('shelf_favorite') + ' · ' + name} disabled={busy || favoritesUnavailable} onclick={() => favorite(item)}>{item.favorite ? '★' : '☆'}</button>
             <button type="button" data-shelf-copy={item.id} aria-disabled={busy} aria-label={t('shelf_copy') + ' · ' + name} onkeydown={resultKeys} onclick={() => copyResult(item.id)}>{t('shelf_copy')}</button>
             {#if allowed(item)}
-              <button type="button" disabled={busy} aria-label={t('shelf_share') + ' · ' + name}
-                onclick={() => review(item)}>{t('shelf_share')}</button>
+              <button type="button" disabled={busy} aria-label={t(used.includes(item.id) ? 'recent_resend' : 'shelf_share') + ' · ' + name}
+                onclick={() => review(item)}>{t(used.includes(item.id) ? 'recent_resend' : 'shelf_share')}</button>
             {/if}
             <button type="button" disabled={busy} aria-label={t('shelf_delete') + ' · ' + name} onclick={() => remove(item.id)}>{t('shelf_delete')}</button>
             {#if editing === item.id}

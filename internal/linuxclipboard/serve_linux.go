@@ -33,7 +33,7 @@ func (x *xClipboard) serve(e xproto.SelectionRequestEvent) {
 	switch e.Target {
 	case x.a.targets:
 		target, format = xproto.AtomAtom, 32
-		targets := []xproto.Atom{x.a.targets}
+		targets := []xproto.Atom{x.a.targets, x.a.remote}
 		if x.value.Format == "png" {
 			targets = append(targets, x.a.png)
 		} else {
@@ -46,6 +46,8 @@ func (x *xClipboard) serve(e xproto.SelectionRequestEvent) {
 		for i, atom := range targets {
 			xgb.Put32(data[i*4:], uint32(atom))
 		}
+	case x.a.remote:
+		data = []byte("1")
 	case x.a.png:
 		if x.value.Format != "png" {
 			x.sendNotify(notify)

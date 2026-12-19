@@ -23,6 +23,7 @@ func (s *WorkspaceService) currentLabels() desktopLabels {
 }
 
 type WorkspaceService struct {
+	recent            recentClipboard
 	shortcuts         inputShortcuts
 	reporter          updateReporter
 	fileBatchFolder   batchFolderSelection

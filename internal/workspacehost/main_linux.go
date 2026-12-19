@@ -26,6 +26,7 @@ import (
 )
 
 type WorkspaceService struct {
+	recent                  recentClipboard
 	shortcuts               inputShortcuts
 	reporter                updateReporter
 	faultWatch              faultWatch
