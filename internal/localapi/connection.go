@@ -37,7 +37,7 @@ type connectionOperations interface {
 }
 
 func (request ConnectionRequest) Valid() bool {
-	if request.SchemaVersion != ConnectionSchemaVersion || !validAlias(request.PeerAlias) {
+	if request.SchemaVersion != ConnectionSchemaVersion || !ValidPeerAlias(request.PeerAlias) {
 		return false
 	}
 	if request.Action != "SET_REARM" && request.RearmDistance != 0 {

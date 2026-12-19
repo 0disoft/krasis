@@ -422,7 +422,7 @@ func validateOperationRequest(kind string, value OperationRequest) error {
 		if kind == "input-switch" && !validFingerprint(value.Fingerprint) {
 			return errors.New("input switch requires a selected peer")
 		}
-		if !validAlias(value.PeerAlias) || value.PairingAction != "" || value.PairingID != "" || value.ConfirmationCode != "" || value.AllowInboundControl != nil || value.Fingerprint != "" && !validFingerprint(value.Fingerprint) {
+		if !ValidPeerAlias(value.PeerAlias) || value.PairingAction != "" || value.PairingID != "" || value.ConfirmationCode != "" || value.AllowInboundControl != nil || value.Fingerprint != "" && !validFingerprint(value.Fingerprint) {
 			return errors.New("connect request is invalid")
 		}
 	case "disconnect":
@@ -432,7 +432,7 @@ func validateOperationRequest(kind string, value OperationRequest) error {
 	case "pair":
 		switch value.PairingAction {
 		case "LISTEN", "DIAL":
-			if !validAlias(value.PeerAlias) || value.AllowInboundControl == nil || value.PairingID != "" || value.ConfirmationCode != "" || (value.Fingerprint != "" && !validFingerprint(value.Fingerprint)) || (truststore.ConnectionSettings{Address: value.Address, Edge: "LEFT"}).Validate() != nil {
+			if !ValidPeerAlias(value.PeerAlias) || value.AllowInboundControl == nil || value.PairingID != "" || value.ConfirmationCode != "" || (value.Fingerprint != "" && !validFingerprint(value.Fingerprint)) || (truststore.ConnectionSettings{Address: value.Address, Edge: "LEFT"}).Validate() != nil {
 				return errors.New("pair network request is invalid")
 			}
 		case "STATUS":
@@ -440,7 +440,7 @@ func validateOperationRequest(kind string, value OperationRequest) error {
 				return errors.New("pair status request is invalid")
 			}
 		case "BEGIN":
-			if !validAlias(value.PeerAlias) || value.AllowInboundControl == nil || value.PairingID != "" || value.ConfirmationCode != "" || value.Fingerprint != "" {
+			if !ValidPeerAlias(value.PeerAlias) || value.AllowInboundControl == nil || value.PairingID != "" || value.ConfirmationCode != "" || value.Fingerprint != "" {
 				return errors.New("pair begin request is invalid")
 			}
 		case "CONFIRM":
@@ -480,8 +480,11 @@ func validFingerprint(value string) bool {
 	return true
 }
 
-func validAlias(value string) bool {
-	if value == "" || strings.TrimSpace(value) != value || !utf8.ValidString(value) || utf8.RuneCountInString(value) > 64 {
+const maxPeerAliasRunes = 64
+
+// ValidPeerAlias checks the alias shared by CLI commands and agent requests.
+func ValidPeerAlias(value string) bool {
+	if value == "" || strings.TrimSpace(value) != value || !utf8.ValidString(value) || utf8.RuneCountInString(value) > maxPeerAliasRunes {
 		return false
 	}
 	for _, character := range value {
@@ -494,7 +497,7 @@ func validAlias(value string) bool {
 
 func validPINAliasPrefix(value string) bool {
 	// The pairing flow appends a hyphen and eight pairing-ID characters.
-	return validAlias(value) && utf8.RuneCountInString(value) <= 64-9
+	return ValidPeerAlias(value) && utf8.RuneCountInString(value) <= maxPeerAliasRunes-9
 }
 
 func validPairingID(value string) bool {

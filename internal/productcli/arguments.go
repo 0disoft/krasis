@@ -2,8 +2,8 @@ package productcli
 
 import (
 	"strings"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/0disoft/krasis/internal/localapi"
 )
 
 func parseGlobalOptions(args []string) (options, error) {
@@ -54,7 +54,7 @@ func validateCommandArgs(args []string) error {
 		if len(args) == 2 && (args[1] == "repair" || args[1] == "ensure" || args[1] == "recovery-status") {
 			return nil
 		}
-		if len(args) == 3 && (args[1] == "open" || args[1] == "connect") && validAlias(args[2]) || len(args) == 4 && (args[1] == "open-status" || args[1] == "connect-status") && validAlias(args[2]) && validHex(args[3], 32) {
+		if len(args) == 3 && (args[1] == "open" || args[1] == "connect") && localapi.ValidPeerAlias(args[2]) || len(args) == 4 && (args[1] == "open-status" || args[1] == "connect-status") && localapi.ValidPeerAlias(args[2]) && validHex(args[3], 32) {
 			return nil
 		}
 		return usageError("app requires ensure, repair, open|connect ALIAS or open-status|connect-status ALIAS ID")
@@ -80,12 +80,12 @@ func validateCommandArgs(args []string) error {
 			_, err := parseWaitOptions(args[1:], "diagnostics")
 			return err
 		}
-		if len(args) == 1 || len(args) == 2 && (args[1] == "export" || args[1] == "status") || len(args) == 3 && (args[1] == "send" || args[1] == "collect") && validAlias(args[2]) || len(args) == 4 && args[1] == "collect-status" && validAlias(args[2]) && validHex(args[3], 32) {
+		if len(args) == 1 || len(args) == 2 && (args[1] == "export" || args[1] == "status") || len(args) == 3 && (args[1] == "send" || args[1] == "collect") && localapi.ValidPeerAlias(args[2]) || len(args) == 4 && args[1] == "collect-status" && localapi.ValidPeerAlias(args[2]) && validHex(args[3], 32) {
 			return nil
 		}
 		return usageError("diagnostics requires export, status, send ALIAS, collect ALIAS, collect-status ALIAS ID, or wait ALIAS ID [--timeout DURATION]")
 	case "connect":
-		if len(args) != 2 || !validAlias(args[1]) {
+		if len(args) != 2 || !localapi.ValidPeerAlias(args[1]) {
 			return usageError("connect requires a valid peer alias")
 		}
 	case "update":
@@ -96,11 +96,11 @@ func validateCommandArgs(args []string) error {
 		if len(args) == 2 && (args[1] == "status" || args[1] == "verify") {
 			return nil
 		}
-		if len(args) != 3 || (args[1] != "status" && args[1] != "features" && args[1] != "send" && args[1] != "allow" && args[1] != "deny") || !validAlias(args[2]) {
+		if len(args) != 3 || (args[1] != "status" && args[1] != "features" && args[1] != "send" && args[1] != "allow" && args[1] != "deny") || !localapi.ValidPeerAlias(args[2]) {
 			return usageError("update requires verify, status [ALIAS], or features|send|allow|deny ALIAS")
 		}
 	case "clipboard":
-		if len(args) != 3 || (args[1] != "status" && args[1] != "on" && args[1] != "off") || !validAlias(args[2]) {
+		if len(args) != 3 || (args[1] != "status" && args[1] != "on" && args[1] != "off") || !localapi.ValidPeerAlias(args[2]) {
 			return usageError("clipboard requires status|on|off ALIAS")
 		}
 	case "trust":
@@ -112,16 +112,16 @@ func validateCommandArgs(args []string) error {
 		}
 	case "pair":
 		switch {
-		case len(args) == 7 && (args[1] == "listen" || args[1] == "dial") && validAlias(args[2]) && validInboundOption(args[4]) && args[5] == "--replace" && validHex(args[6], 64):
+		case len(args) == 7 && (args[1] == "listen" || args[1] == "dial") && localapi.ValidPeerAlias(args[2]) && validInboundOption(args[4]) && args[5] == "--replace" && validHex(args[6], 64):
 			if _, err := parseConnection([]string{"set", args[2], args[3], "LEFT"}); err != nil {
 				return err
 			}
-		case len(args) == 5 && (args[1] == "listen" || args[1] == "dial") && validAlias(args[2]) && validInboundOption(args[4]):
+		case len(args) == 5 && (args[1] == "listen" || args[1] == "dial") && localapi.ValidPeerAlias(args[2]) && validInboundOption(args[4]):
 			if _, err := parseConnection([]string{"set", args[2], args[3], "LEFT"}); err != nil {
 				return err
 			}
 		case len(args) == 3 && args[1] == "status" && validHex(args[2], 32):
-		case len(args) == 4 && args[1] == "begin" && validAlias(args[2]) && args[3] == "--allow-inbound-control":
+		case len(args) == 4 && args[1] == "begin" && localapi.ValidPeerAlias(args[2]) && args[3] == "--allow-inbound-control":
 		case len(args) == 4 && args[1] == "confirm" && validHex(args[2], 32) && validDigits(args[3], 6):
 		case len(args) == 3 && args[1] == "cancel" && validHex(args[2], 32):
 		default:
@@ -131,18 +131,6 @@ func validateCommandArgs(args []string) error {
 		return usageError("unknown command")
 	}
 	return nil
-}
-
-func validAlias(value string) bool {
-	if value == "" || strings.TrimSpace(value) != value || !utf8.ValidString(value) || utf8.RuneCountInString(value) > 64 {
-		return false
-	}
-	for _, character := range value {
-		if unicode.IsControl(character) {
-			return false
-		}
-	}
-	return true
 }
 
 func validInboundOption(value string) bool {

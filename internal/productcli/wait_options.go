@@ -3,10 +3,12 @@ package productcli
 import (
 	"fmt"
 	"time"
+
+	"github.com/0disoft/krasis/internal/localapi"
 )
 
 func parseWaitOptions(args []string, command string) (time.Duration, error) {
-	if (len(args) != 3 && len(args) != 5) || args[0] != "wait" || !validAlias(args[1]) || !validHex(args[2], 32) {
+	if (len(args) != 3 && len(args) != 5) || args[0] != "wait" || !localapi.ValidPeerAlias(args[1]) || !validHex(args[2], 32) {
 		return 0, usageError(fmt.Sprintf("%s wait requires ALIAS ID [--timeout DURATION]", command))
 	}
 	timeout := 2 * time.Minute
