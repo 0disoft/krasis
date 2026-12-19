@@ -1,5 +1,5 @@
 <script>
-  import {getContext} from 'svelte';
+  import {getContext, untrack} from 'svelte';
   import {statusContext} from './status-hub.js';
 
   let {bridge, t, busy, act, savedRecent} = $props();
@@ -10,7 +10,8 @@
   $effect(() => {
     const expanded = open;
     return hub.subscribe(key, {
-      interval: () => expanded && status?.enabled ? 1500 : Infinity,
+      // subscribe reads the interval synchronously. Replies must not recreate the subscription.
+      interval: () => expanded && untrack(() => status?.enabled) ? 1500 : Infinity,
       read: () => bridge.recent(expanded),
       apply: value => {
         status = value;
