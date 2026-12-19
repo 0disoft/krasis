@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -345,5 +346,63 @@ func TestRecipientsRestartBeforeCompletionReceipt(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing results: %v", want)
+	}
+}
+
+func TestRecipientsWorkerEligibilityDeadline(t *testing.T) {
+	for _, mode := range []string{"return before deadline", "offline at deadline"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := openFileAgentGeneration(t, t.TempDir(), MultiFileGeneration)
+				first, next := strings.Repeat("a", 64), strings.Repeat("b", 64)
+				observeFileQueuePeer(m, first, FileResumeGeneration)
+				observeFileQueuePeer(m, next, FileResumeGeneration)
+				if code := m.QueueRecipients(t.Context(), []string{first, next}, queueSources(t, "first.txt", "second.txt"), func(string) bool { return true }); code != "ok" {
+					t.Fatal(code)
+				}
+				plan := m.FileTransfersWithQueue(false).Queue
+				// Let both observations expire before the worker sees the plan.
+				time.Sleep(7 * time.Second)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go m.RunFileQueue(ctx, func(context.Context, string) bool { return true })
+				synctest.Wait()
+				time.Sleep(30*time.Second - time.Nanosecond)
+				observeFileQueuePeer(m, next, FileResumeGeneration)
+				synctest.Wait()
+				before := m.FileTransfersWithQueue(false)
+				if before.Outgoing != nil || before.Queue.Peer != first || len(before.Queue.Items) != 2 || before.Queue.Items[0].State != fileQueued || before.Queue.Items[1].State != fileQueued {
+					t.Fatalf("advanced before the eligibility deadline: %+v", before.Queue)
+				}
+				if mode == "return before deadline" {
+					observeFileQueuePeer(m, first, FileResumeGeneration)
+					synctest.Wait()
+					v := m.FileTransfersWithQueue(false)
+					if v.Outgoing == nil || v.Outgoing.Peer != first || v.Outgoing.ID != plan.Items[0].ID || v.Outgoing.State != fileWaiting {
+						t.Fatalf("return did not wake original offer: %+v", v.Outgoing)
+					}
+					return
+				}
+				time.Sleep(time.Nanosecond)
+				synctest.Wait()
+				v := m.FileTransfersWithQueue(false)
+				if v.Outgoing == nil || v.Outgoing.Peer != next || v.Outgoing.ID != plan.Others[0].Items[0].ID || v.Outgoing.State != fileWaiting || v.Queue.ID != plan.Others[0].ID {
+					t.Fatalf("next recipient did not start at deadline: %+v, %+v", v.Outgoing, v.Queue)
+				}
+				if len(v.Queue.Others) != 1 || v.Queue.Others[0].Peer != first || len(v.Queue.Others[0].Items) != 2 {
+					t.Fatalf("lost expired destination: %+v", v.Queue)
+				}
+				for i, item := range v.Queue.Others[0].Items {
+					if item.ID != plan.Items[i].ID || item.State != fileFailed || item.Code != "unavailable" {
+						t.Fatalf("incorrect expiry: %+v", item)
+					}
+				}
+				observeFileQueuePeer(m, first, FileResumeGeneration)
+				synctest.Wait()
+				if m.files.frameMode(first, true, "").Offer != nil {
+					t.Fatal("late observation revived a failed offer")
+				}
+			})
+		})
 	}
 }
