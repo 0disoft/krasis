@@ -5,6 +5,20 @@ import (
 	"time"
 )
 
+const clipboardScopeGeneration = 634
+
+// Used during startup or with clipboard.mu held. Only live changes need
+// to invalidate pending transfers and notify observers.
+func (c *clipboardState) applySelection(peer, scope string, generation int) {
+	c.peer, c.scope = peer, scope
+	c.imageAllowed = peer != "" && (scope == "" || scope == "images") && generation >= clipboardImageGeneration
+	c.filesAllowed = peer != "" && scope == "" && generation >= clipboardFilesGeneration
+}
+
+func (c *clipboardState) allowsFormatLocked(format string) bool {
+	return format == "" || c.imageAllowed && (format != "files" || c.filesAllowed)
+}
+
 func (m *Manager) SetClipboardPeer(peer string) error {
 	if peer != "" && !validID(peer, 64) {
 		return ErrDenied
@@ -57,8 +71,7 @@ func (m *Manager) EnableSessionText(peer string) (bool, error) {
 	if err := m.setClipboardPeerLocked(""); err != nil {
 		return false, err
 	}
-	m.clipboard.peer = peer
-	m.clipboard.scope = "session"
+	m.clipboard.applySelection(peer, "session", m.generation)
 	return true, nil
 }
 
@@ -67,7 +80,7 @@ func (m *Manager) setClipboardPeerLocked(peer string) error {
 }
 
 func (m *Manager) EnableRestrictedClipboard(peer, scope string) (bool, error) {
-	if !validID(peer, 64) || m.generation < 634 || (scope != "text" && scope != "images") {
+	if !validID(peer, 64) || m.generation < clipboardScopeGeneration || (scope != "text" && scope != "images") {
 		return false, ErrDenied
 	}
 	m.clipboard.mu.Lock()
@@ -96,13 +109,10 @@ func (m *Manager) setScopedClipboardLocked(peer, scope string) error {
 	if err := m.persistClipboardSelection(peer, write); err != nil {
 		return err
 	}
-	m.clipboard.peer = peer
+	m.clipboard.applySelection(peer, scope, m.generation)
 	m.clipboard.localEpoch++
 	m.clipboard.accessRevision++
 	m.clipboard.access = ""
-	m.clipboard.scope = scope
-	m.clipboard.imageAllowed = peer != "" && scope != "text" && m.generation >= 69
-	m.clipboard.filesAllowed = peer != "" && scope == "" && m.generation >= 70
 	m.clipboard.in = nil
 	m.clipboard.out = nil
 	m.clipboard.seen = nil

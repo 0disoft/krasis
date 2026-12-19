@@ -32,7 +32,7 @@ func (m *Manager) reserveClipboardLocal(peer, format string) (uint64, error) {
 	}
 	m.clipboard.activeUntil = time.Now().Add(5 * time.Second)
 	m.noteClipboardLocalChangeLocked(peer)
-	if format != "" && !m.clipboard.imageAllowed || format == "files" && !m.clipboard.filesAllowed {
+	if !m.clipboard.allowsFormatLocked(format) {
 		return 0, ErrDenied
 	}
 	return m.clipboard.localEpoch, nil
@@ -78,7 +78,7 @@ func (m *Manager) queueClipboardLocal(ctx context.Context, peer string, local *C
 		return err
 	}
 	if m.clipboard.peer != peer || m.clipboard.localEpoch != epoch ||
-		value.Format != "" && !m.clipboard.imageAllowed || value.Format == "files" && !m.clipboard.filesAllowed {
+		!m.clipboard.allowsFormatLocked(value.Format) {
 		return ErrDenied
 	}
 	lifetime := 15 * time.Second

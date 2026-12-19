@@ -301,7 +301,7 @@ func (m *Manager) receiveClipboardPayload(peer, id, format string, r io.Reader, 
 	limit := clipboardPayloadLimit(format)
 	m.clipboard.mu.Lock()
 	active := m.clipboard.peer == peer && opt.now().Before(m.clipboard.activeUntil) &&
-		(format == "" || m.clipboard.imageAllowed) && (format != "files" || m.clipboard.filesAllowed)
+		m.clipboard.allowsFormatLocked(format)
 	epoch := m.clipboard.localEpoch
 	m.clipboard.mu.Unlock()
 	if !active {
@@ -369,7 +369,7 @@ func (m *Manager) receiveClipboardPayload(peer, id, format string, r io.Reader, 
 	// independent transfer budget and caller's earlier deadline may not: check
 	// after validation/lock waits, immediately before publishing bytes or a receipt.
 	if !live() || m.clipboard.peer != peer || m.clipboard.localEpoch != epoch ||
-		format != "" && !m.clipboard.imageAllowed || format == "files" && !m.clipboard.filesAllowed {
+		!m.clipboard.allowsFormatLocked(format) {
 		return ErrDenied
 	}
 	for _, seen := range m.clipboard.seen {

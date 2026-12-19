@@ -27,11 +27,11 @@ func (m *Manager) persistClipboardSelection(peer string, write func(string, stri
 	if err := m.recoverClipboardSelection(); err != nil {
 		return err
 	}
-	if m.generation < 69 {
+	if m.generation < clipboardImageGeneration {
 		return write(clipboardSettings[0], peer)
 	}
 	count := 2
-	if m.generation >= 70 {
+	if m.generation >= clipboardFilesGeneration {
 		count = 3
 	}
 	previous := make([]*string, count)
