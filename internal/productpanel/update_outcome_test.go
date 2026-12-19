@@ -182,3 +182,33 @@ func TestUpdateObservationShowsAuthenticatedPeerPermissionExpiry(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateHistoryRequiresVerifiedReconnect(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		base := t.TempDir()
+		o, c, _ := updateObservationTest(t)
+		now := time.Now()
+		o.Begin(c.info.Build, WorkspaceUpdateLaunch{Alias: "B", Fingerprint: c.peers[0].Fingerprint}, appsettings.Resume{}, nil, now)
+		o.TrackHistory(base)
+		open := func() (Client, error) { return c, nil }
+		c.state = "CONNECTED"
+		c.info.Generation--
+		project := func() { o.Project(t.Context(), open, NewDesktopBridge(t.Context(), open).Refresh(), time.Now()) }
+		project()
+		rows, err := appsettings.UpdateHistory(base)
+		if err != nil || len(rows) != 1 || rows[0].Finished != 0 {
+			t.Fatal(rows, err)
+		}
+		want := "RECONNECTED"
+		if manual {
+			o.Supersede()
+			want = "SUPERSEDED"
+		}
+		c.info.Generation++
+		project()
+		rows, err = appsettings.UpdateHistory(base)
+		if err != nil || len(rows) != 1 || rows[0].Result != want || rows[0].Finished == 0 {
+			t.Fatal(rows, err)
+		}
+	}
+}

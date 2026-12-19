@@ -15,14 +15,36 @@ import (
 const outcomeDisplayWindow = 45 * time.Second
 
 type UpdateObservation struct {
-	mu        sync.Mutex
-	revision  string
-	target    resumeTarget
-	known     bool
-	verified  bool
-	deadline  time.Time
-	final     string
-	showUntil time.Time
+	mu                    sync.Mutex
+	historyBase, recorded string
+	revision              string
+	target                resumeTarget
+	known                 bool
+	verified              bool
+	deadline              time.Time
+	final                 string
+	showUntil             time.Time
+}
+
+// TrackHistory is called by the replacement desktop, never by a normal launch.
+// A failed history write must not change the actual restart or resume decision.
+func (o *UpdateObservation) TrackHistory(base string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if base == "" || o.revision == "" || o.historyBase != "" {
+		return
+	}
+	o.historyBase = base
+	_ = appsettings.UpdateRestarted(base, localapi.AgentGeneration, time.Now())
+}
+
+func (o *UpdateObservation) remember(state string, now time.Time) {
+	if o.historyBase == "" || state == o.recorded {
+		return
+	}
+	// Do not retry a broken history file on every connection refresh.
+	o.recorded = state
+	_ = appsettings.UpdateResult(o.historyBase, localapi.AgentGeneration, state, o.final != "", now)
 }
 
 // Begin uses the launch pin, or the saved connection for package/release
@@ -52,7 +74,11 @@ func (o *UpdateObservation) Supersede() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.revision != "" && o.final != "RECONNECTED" {
-		o.final, o.showUntil = "SUPERSEDED", time.Time{}
+		if o.final == "" {
+			o.final = "SUPERSEDED"
+			o.remember(o.final, time.Now())
+		}
+		o.showUntil = time.Time{}
 	}
 }
 
@@ -63,6 +89,7 @@ func (o *UpdateObservation) Project(ctx context.Context, open func() (Client, er
 		return view
 	}
 	if o.final != "" {
+		o.remember(o.final, now)
 		if now.Before(o.showUntil) {
 			view.UpdateOutcome = o.final
 		}
@@ -77,6 +104,7 @@ func (o *UpdateObservation) Project(ctx context.Context, open func() (Client, er
 		}
 		if o.verified && view.State == "CONNECTED" {
 			view.UpdateOutcome = "OUTCOME_UNKNOWN"
+			o.remember(view.UpdateOutcome, now)
 			return view
 		}
 	}
@@ -91,6 +119,7 @@ func (o *UpdateObservation) record(result, evidence BridgeSnapshot, now time.Tim
 		return result
 	}
 	result.UpdateOutcome, o.final = state, final
+	o.remember(state, now)
 	if o.final != "" {
 		o.showUntil = now.Add(outcomeDisplayWindow)
 	}

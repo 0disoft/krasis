@@ -64,6 +64,13 @@ func testCaptureImage(t *testing.T) {
 	edge := control.ScreenEdgeRight
 	if raw := os.Getenv(captureEnv); raw != "" {
 		os.Unsetenv(captureEnv)
+		var observed string
+		c.report = func(outgoing bool, code string) {
+			if outgoing {
+				t.Error("replacement reported an outgoing event")
+			}
+			observed = code
+		}
 		c.restore(raw)
 		defer c.finish(false)
 		if c.pointer == nil {
@@ -93,6 +100,10 @@ func testCaptureImage(t *testing.T) {
 		}
 		defer image.Close()
 		got := resumePackagePointer(CapturePeer(ctx, peer, mode != "manual"), image, edge, 32, control.EdgeSpan{}, WaylandAlternate{}, "")
+		want := map[string]string{"resume": "REUSED", "peer": "CHANGED", "layout": "CHANGED", "manual": "INELIGIBLE", "image": "HELPER", "expired": "EXPIRED", "revoked": "HELPER"}
+		if observed != want[mode] {
+			t.Fatalf("capture report: got %s, want %s", observed, want[mode])
+		}
 		if mode == "resume" {
 			if got != p || got.Geometry().Width != 1920 {
 				t.Fatal("capture lost")

@@ -82,6 +82,16 @@ def main():
     subprocess.run(install + ["--download-only"], check=True, timeout=180)
     if wait_idle(780) and plan() == target and wait_idle(12):
         subprocess.run(install + ["--no-download"], check=True)
+        # Correlate only this successful idle installation with the installed
+        # executable. This receipt has no role in authorizing future installs.
+        try:
+            image = os.stat("/usr/lib/krasis/krasis")
+            receipt = "/var/cache/krasis-update/last-idle"
+            with open(receipt + ".tmp", "w", encoding="ascii") as stream:
+                stream.write(f"{target} {image.st_dev} {image.st_ino} {image.st_ctime_ns}\n")
+            os.replace(receipt + ".tmp", receipt)
+        except OSError:
+            print("Krasis idle installation receipt unavailable")
 
 
 if __name__ == "__main__":

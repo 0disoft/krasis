@@ -21,6 +21,8 @@ func OpenWaylandMonitor(context.Context, control.ScreenEdge, int32, control.Edge
 	return nil, nil
 }
 
-func PackageCapture(ctx context.Context) (context.Context, func(bool))  { return ctx, nil }
+func PackageCapture(ctx context.Context, report func(bool, string)) (context.Context, func(bool)) {
+	return ctx, nil
+}
 func CapturePeer(ctx context.Context, _ string, _ bool) context.Context { return ctx }
 func (*WaylandPointer) PauseForPackage(context.Context) bool            { return false }

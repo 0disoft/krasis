@@ -173,13 +173,23 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				pointer.Close()
 				return err
 			}
+			noteReceiver := func(code string) {
+				if route != nil && route.automaticResume && route.operations != nil {
+					_ = appsettings.UpdatePermission(route.operations.localAppData, localapi.AgentGeneration, false, true, code)
+				}
+			}
+			if !allowed {
+				noteReceiver("OFF")
+			}
 			if allowed {
 				receiver, err = wininput.OpenWaylandReceiver(parent, pointer.Geometry(), prepared.profile.Rearm(), permission)
 				if err == wininput.ErrWaylandPermissionExpired {
+					noteReceiver("EXPIRED")
 					pointer.Close()
 					return err
 				}
 				if err != nil {
+					noteReceiver("UNAVAILABLE")
 					log.Event("wayland_inbound_unavailable")
 					if pointer.Geometry().Count == 2 {
 						pointer.Close()
@@ -187,6 +197,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 					}
 				}
 				if receiver != nil {
+					noteReceiver("READY")
 					defer receiver.Close()
 				}
 			}

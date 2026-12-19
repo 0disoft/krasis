@@ -199,6 +199,9 @@ func read(base, name string, value any) error {
 		return err
 	}
 	limit := settingsMaxBytes
+	if name == updateHistoryName {
+		limit = 16 << 10
+	}
 	if name == workspaceHistoryName {
 		limit = 4*workspaceMaxBytes + 5
 	}

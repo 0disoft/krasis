@@ -4,6 +4,7 @@ package workspacehost
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"runtime"
 	"sync"
@@ -98,7 +99,12 @@ func (s *WorkspaceService) updatePackage(install bool) {
 
 func (s *WorkspaceService) runPackageUpdate(ctx context.Context, install bool, transaction func(string, bool, ...any) ([]packageEvent, error)) {
 	generation := 0
-	fail := func() { s.setPackageUpdate("FAILED", generation) }
+	fail := func() {
+		if install && generation > 0 {
+			_ = appsettings.UpdateResult(s.base, generation, "FAILED", true, time.Now())
+		}
+		s.setPackageUpdate("FAILED", generation)
+	}
 	running, err := os.Stat("/proc/self/exe")
 	if err != nil {
 		fail()
@@ -140,6 +146,7 @@ func (s *WorkspaceService) runPackageUpdate(ctx context.Context, install bool, t
 		return
 	}
 	if id != "" {
+		_ = appsettings.StartUpdate(s.base, localapi.AgentGeneration, generation, "MANUAL", "NOW")
 		simulated, err := transaction("UpdatePackages", false, pkOnlyTrusted|pkSimulate, []string{id})
 		if err != nil || !krasisOnlyUpgrade(simulated, id) {
 			fail()
@@ -206,6 +213,16 @@ func (s *WorkspaceService) restartPackagedWorkspace(ctx context.Context, explici
 	if !c.DeviceFilesReadyForMaintenance(ctx) {
 		return true, nil
 	}
+	// An externally replaced image proves neither a timer nor a manual apt invocation.
+	version := installedPackageVersion(ctx)
+	generation := packageGeneration(version)
+	if generation > localapi.AgentGeneration {
+		check, install := "UNKNOWN", "PACKAGE"
+		if receipt, err := os.ReadFile("/var/cache/krasis-update/last-idle"); err == nil && matchesIdleReceipt(version, packagedWorkspace, receipt) {
+			check, install = "AUTO", "IDLE"
+		}
+		_ = appsettings.StartUpdate(s.base, localapi.AgentGeneration, generation, check, install)
+	}
 	replace, paused := preparePackageHandoff(ctx, c, explicit)
 	if !explicit && !replace && ctx.Err() == nil {
 		if resume, err := appsettings.LoadResume(s.base); err == nil {
@@ -217,6 +234,9 @@ func (s *WorkspaceService) restartPackagedWorkspace(ctx context.Context, explici
 		// The replacement verifies the running agent and the saved peer before
 		// reconnecting. This is also needed if the retiring agent has faulted.
 		restartErr = syscall.Exec(packagedWorkspace, []string{packagedWorkspace, "--package-resume"}, os.Environ())
+	}
+	if restartErr != nil && generation > 0 {
+		_ = appsettings.UpdateResult(s.base, generation, "RESTART_FAILED", true, time.Now())
 	}
 	if paused {
 		resumeCtx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
@@ -405,10 +425,19 @@ func retirePackagedAgent(ctx context.Context, client interface {
 func (s *WorkspaceService) beginPackageObservation() {
 	saved, err := appsettings.LoadResume(s.base)
 	s.updateObservation.Begin(buildinfo.Read().Revision, productpanel.WorkspaceUpdateLaunch{}, saved, err, time.Now())
+	s.updateObservation.TrackHistory(s.base)
 }
 
 func (s *WorkspaceService) resumePackagePeer(ctx context.Context) {
 	s.packageResume.Run(ctx, s.raw,
 		func() (appsettings.Resume, error) { return appsettings.LoadResume(s.base) },
 		s.requestPeerConnection)
+}
+
+func matchesIdleReceipt(version, path string, receipt []byte) bool {
+	var image syscall.Stat_t
+	if packageGeneration(version) == 0 || syscall.Stat(path, &image) != nil {
+		return false
+	}
+	return string(receipt) == fmt.Sprintf("krasis-workspace=%s %d %d %d\n", version, image.Dev, image.Ino, image.Ctim.Nano())
 }

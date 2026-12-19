@@ -1,11 +1,12 @@
 <script>
+  import UpdateHistory from './UpdateHistory.svelte';
   import UpdateOverview from './UpdateOverview.svelte';
   import { onMount, tick } from 'svelte';
   import PackageUpdate from './PackageUpdate.svelte';
   import { emptyUpdateSettings, emptyUpdateTransfer, transferActive } from './update-settings-bridge.js';
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
-  let { windowsControls, ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale, progress = '' } = $props();
+  let { clipboardAccess, windowsControls, ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale, progress = '' } = $props();
   let selected = $state('');
   let value = $state(emptyUpdateSettings());
   let busy = $state(false);
@@ -137,6 +138,7 @@
     {#if job.state === 'SENDING' && job.total > 0}<div class="upd-job"><progress value={job.bytes} max={job.total} aria-label={t('upd_send')}>{Math.floor(job.bytes*100/job.total)}%</progress></div>{/if}
     {/if}
   </section>
+  <UpdateHistory {locale} {ubuntu} {clipboardAccess} {progress} />
   <details class="upd-details">
     <summary bind:this={detailsTrigger}>{t('upd_details')}</summary>
     <div class="upd-builds">

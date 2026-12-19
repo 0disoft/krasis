@@ -39,6 +39,7 @@ type pausedCapture struct {
 	Until                        time.Time
 }
 type packageCapture struct {
+	report    func(bool, string)
 	agentPath string
 	mu        sync.Mutex
 	paused    pausedCapture
@@ -51,18 +52,24 @@ func CapturePeer(ctx context.Context, fingerprint string, automatic bool) contex
 	return context.WithValue(ctx, capturePeerKey{}, capturePeer{fingerprint, automatic})
 }
 
-func PackageCapture(ctx context.Context) (context.Context, func(bool)) {
+func PackageCapture(ctx context.Context, report func(bool, string)) (context.Context, func(bool)) {
 	raw := os.Getenv(captureEnv)
 	os.Unsetenv(captureEnv)
 	exe, err := os.Executable()
 	if err != nil || exe != packageAgent || !IsWaylandSession() {
 		return ctx, nil
 	}
-	c := &packageCapture{agentPath: packageAgent}
+	c := &packageCapture{agentPath: packageAgent, report: report}
 	if raw != "" {
 		c.restore(raw)
 	}
 	return context.WithValue(ctx, packageKey{}, c), c.finish
+}
+
+func (c *packageCapture) note(outgoing bool, code string) {
+	if c.report != nil {
+		c.report(outgoing, code)
+	}
 }
 
 func (p *WaylandPointer) PauseForPackage(ctx context.Context) bool {
@@ -78,7 +85,7 @@ func parkPackagePointer(ctx context.Context, p *WaylandPointer, pid int, in io.W
 	peer, _ := ctx.Value(capturePeerKey{}).(capturePeer)
 	input, iok := in.(*os.File)
 	output, ook := out.(*os.File)
-	if c == nil || !iok || !ook || len(peer.fingerprint) != 64 || p.size.Count != 1 || p.HasAlternate() {
+	if c == nil || !iok || !ook || len(peer.fingerprint) != 64 {
 		return false
 	}
 	// A package replacement must already be on disk. Never retain capture
@@ -88,7 +95,12 @@ func parkPackagePointer(ctx context.Context, p *WaylandPointer, pid int, in io.W
 	if err != nil || e != nil || os.SameFile(old, installed) {
 		return false
 	}
+	if p.size.Count != 1 || p.HasAlternate() {
+		c.note(true, "INELIGIBLE")
+		return false
+	}
 	if p.pauseCapture() != nil || p.DisplayChanged() {
+		c.note(true, "UNAVAILABLE")
 		return false
 	}
 	state := pausedCapture{Parent: os.Getpid(), Child: pid, inputFile: input, outputFile: output, Width: p.size.Width, Height: p.size.Height,
@@ -107,6 +119,7 @@ func (c *packageCapture) store(p *WaylandPointer, s pausedCapture, incoming bool
 		c.mu.Lock()
 		if c.pointer == p && c.paused.Until == s.Until {
 			c.pointer = nil
+			c.note(!incoming, "EXPIRED")
 			p.Close()
 		}
 		c.mu.Unlock()
@@ -246,11 +259,25 @@ func resumePackagePointer(ctx context.Context, image *os.File, edge control.Scre
 	c.pointer = nil
 	s := c.paused
 	peer, _ := ctx.Value(capturePeerKey{}).(capturePeer)
-	if !c.incoming || !peer.automatic || ctx.Err() != nil || !time.Now().Before(s.Until) || alternate != (WaylandAlternate{}) ||
-		s.Binding != captureBinding(peer.fingerprint, edge, rearm, band, slot) || !sameCaptureImage(s.Child, image) || p.pauseCapture() != nil || p.DisplayChanged() {
+	reason := ""
+	switch {
+	case !c.incoming || !peer.automatic || ctx.Err() != nil:
+		reason = "INELIGIBLE"
+	case !time.Now().Before(s.Until):
+		reason = "EXPIRED"
+	case alternate != (WaylandAlternate{}) || s.Binding != captureBinding(peer.fingerprint, edge, rearm, band, slot):
+		reason = "CHANGED"
+	case !sameCaptureImage(s.Child, image):
+		reason = "HELPER"
+	case p.pauseCapture() != nil || p.DisplayChanged():
+		reason = "UNAVAILABLE"
+	}
+	if reason != "" {
+		c.note(!c.incoming, reason)
 		p.Close()
 		return nil
 	}
+	c.note(false, "REUSED")
 	p.edge, p.rearm, p.band, p.slot = edge, rearm, band, slot
 	return p
 }

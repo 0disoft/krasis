@@ -199,6 +199,14 @@ Starting with g610, the tray opens the shelf with search focused. Favorites appe
 
 A validated in-memory search index retains names, searchable text, and previews. It discards PNG data and is rebuilt when the shelf file changes. The existing version 1 shelf remains the source for copying. Favorite IDs are stored separately in the same private local directory. An unreadable favorites file leaves search and copy available, and older apps can keep reading and editing the original shelf.
 
+## Local update history (g640)
+
+Device Updates shows up to 20 local replacement attempts, newest first. Checking for an update and installing it are separate actions. A manual check can lead to an idle installation. Enabling automatic updates triggers an automatic check. A cached Windows package with no observed discovery source remains unclassified. On Ubuntu the idle worker writes a version and file identity receipt after successful installation. An external package replacement without matching evidence does not prove an automatic installation.
+
+The new app records its start and the first confirmed result of the existing update observation. Elapsed time measures app start to observed reconnection, not input latency. An explicit connection action supersedes pending automatic recovery. Old builds may supply no previous version or trigger. If the replacement never reports back, the attempt can remain unconfirmed.
+
+Wayland capture reuse and inbound input readiness are separate observations. The clipboard indicator shows current access only. The optional local history contains no device names, addresses, pairing keys, clipboard payloads or portal handles. Deleting it does not affect updates or trust. Existing clients ignore it. No new peer protocol is required.
+
 ## Core behavior
 
 ### Experimental Windows pre-sign-in connection

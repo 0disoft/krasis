@@ -4,6 +4,7 @@ package workspacehost
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -276,5 +277,30 @@ func TestPackageCheckDoesNotRearmFailedRestart(t *testing.T) {
 	})
 	if s.packages.status.State != "FAILED" || s.packages.failedRestart != disk {
 		t.Fatalf("lost restart failure: %+v", s.packages.status)
+	}
+}
+
+func TestIdleReceiptMatchesExactInstalledImage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "krasis")
+	if err := os.WriteFile(path, []byte("a"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var st syscall.Stat_t
+	if err := syscall.Stat(path, &st); err != nil {
+		t.Fatal(err)
+	}
+	version := "0.9.4~preview.g641-1"
+	receipt := []byte(fmt.Sprintf("krasis-workspace=%s %d %d %d\n", version, st.Dev, st.Ino, st.Ctim.Nano()))
+	if !matchesIdleReceipt(version, path, receipt) || matchesIdleReceipt("0.9.4~preview.g641-2", path, receipt) {
+		t.Fatal("version mismatch")
+	}
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("b"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if matchesIdleReceipt(version, path, receipt) {
+		t.Fatal("different executable credited to timer")
 	}
 }

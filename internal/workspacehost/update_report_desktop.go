@@ -4,9 +4,11 @@ package workspacehost
 
 import (
 	"context"
+	"os"
 	"sync"
 	"time"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/productpanel"
@@ -74,4 +76,13 @@ func (s *WorkspaceService) reportProgress(v productpanel.BridgeSnapshot, state s
 		_, _ = client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "REPORT_DESKTOP", Desktop: &d})
 	}()
 	return v
+}
+
+// UpdateHistory exposes local observations only. No peer request or refresh.
+func (s *WorkspaceService) UpdateHistory() ([]appsettings.UpdateEntry, error) {
+	entries, err := appsettings.UpdateHistory(s.base)
+	if err != nil {
+		return nil, os.ErrInvalid
+	}
+	return entries, nil
 }

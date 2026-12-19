@@ -20,11 +20,15 @@ type PreferencesLease struct {
 }
 
 func LockPreferences(base string) (*PreferencesLease, error) {
+	return lockDocument(base, ".preferences.lock")
+}
+
+func lockDocument(base, name string) (*PreferencesLease, error) {
 	dir, err := productidentity.PrepareLaunch(base)
 	if err != nil {
 		return nil, err
 	}
-	file, err := openPreferencesLock(dir)
+	file, err := openPreferencesLock(dir, name)
 	if err != nil {
 		dir.Close()
 		return nil, err
@@ -40,10 +44,10 @@ func LockPreferences(base string) (*PreferencesLease, error) {
 	}}, nil
 }
 
-func openPreferencesLock(dir *securefs.Directory) (*os.File, error) {
-	file, err := dir.CreateExclusive(".preferences.lock", 0600)
+func openPreferencesLock(dir *securefs.Directory, name string) (*os.File, error) {
+	file, err := dir.CreateExclusive(name, 0600)
 	if errors.Is(err, os.ErrExist) {
-		file, err = dir.OpenReadWrite(".preferences.lock")
+		file, err = dir.OpenReadWrite(name)
 	} else if err == nil {
 		err = peercredentials.ProtectSecurityFileHandle(file)
 	}

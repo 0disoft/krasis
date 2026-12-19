@@ -78,7 +78,9 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 	var upgrade bool
 	var finishCapture func(bool)
 	if dependencies.productAdapters && ctx != nil {
-		ctx, finishCapture = wininput.PackageCapture(ctx)
+		ctx, finishCapture = wininput.PackageCapture(ctx, func(outgoing bool, code string) {
+			_ = appsettings.UpdatePermission(localAppData, localapi.AgentGeneration, outgoing, false, code)
+		})
 	}
 	dependencies.log.Event("process_started")
 	defer func() {

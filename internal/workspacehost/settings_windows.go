@@ -131,7 +131,7 @@ func (s *WorkspaceService) SetAppSettings(startAtLogin, autoUpdate bool) AppSett
 		return result
 	}
 	if autoUpdate && !old.AutoUpdate {
-		s.CheckRelease()
+		s.queueReleaseCheck(false)
 	}
 	if !autoUpdate && old.AutoUpdate {
 		s.release.gate.Lock()

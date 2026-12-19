@@ -229,6 +229,7 @@ func Run() {
 				saved, saveErr = appsettings.LoadResume(os.Getenv("LOCALAPPDATA"))
 			}
 			service.managed.UpdateObservation.Begin(updated.Revision, updated, saved, saveErr, time.Now())
+			service.managed.UpdateObservation.TrackHistory(service.base)
 		}
 		service.managed.UpdateResumeStarted = service.requestUpdatedPeerConnection
 		service.managed.StartupMaintenanceNeeded = startup.LaunchMaintenanceNeeded

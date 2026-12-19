@@ -21,6 +21,7 @@ type ReleaseSnapshot struct {
 }
 type releaseState struct {
 	feedGeneration      int
+	discovery           string
 	gate                sync.Mutex
 	value               ReleaseSnapshot
 	directory, revision string
@@ -28,6 +29,7 @@ type releaseState struct {
 	wake                chan struct{}
 	cancel              context.CancelFunc
 	checkPending        bool
+	manualCheck         bool
 	installPending      bool
 	cancelledByUser     bool
 	recheckAfterCancel  bool
@@ -44,6 +46,10 @@ func (s *WorkspaceService) ReleaseStatus() ReleaseSnapshot {
 	return value
 }
 func (s *WorkspaceService) CheckRelease() ReleaseSnapshot {
+	return s.queueReleaseCheck(true)
+}
+
+func (s *WorkspaceService) queueReleaseCheck(manual bool) ReleaseSnapshot {
 	s.release.gate.Lock()
 	defer s.release.gate.Unlock()
 	if s.release.value.State == "APPLYING" {
@@ -55,6 +61,9 @@ func (s *WorkspaceService) CheckRelease() ReleaseSnapshot {
 	if s.release.cancelledByUser && (s.release.checkPending || s.release.cancel != nil || s.release.value.State == "CHECKING" || s.release.value.State == "DOWNLOADING") {
 		// The canceled context cannot be revived. Keep one explicit follow-up
 		// until this worker finishes, instead of coalescing it into canceled work.
+		if !s.release.recheckAfterCancel {
+			s.release.manualCheck = manual
+		}
 		s.release.recheckAfterCancel = true
 		return ReleaseSnapshot{State: "CHECKING", ReadyGeneration: s.release.readyGeneration}
 	}
@@ -70,6 +79,7 @@ func (s *WorkspaceService) CheckRelease() ReleaseSnapshot {
 	case s.release.wake <- struct{}{}:
 	default:
 	}
+	s.release.manualCheck = manual
 	s.release.checkPending = true
 	s.release.cancelledByUser = false
 	return ReleaseSnapshot{State: "CHECKING", ReadyGeneration: s.release.readyGeneration}
@@ -141,6 +151,10 @@ func (s *WorkspaceService) setRelease(state string, generation int) {
 }
 func (s *WorkspaceService) checkRelease() bool {
 	s.release.gate.Lock()
+	discovery := "AUTO"
+	if s.release.checkPending && s.release.manualCheck {
+		discovery = "MANUAL"
+	}
 	if !s.release.checkPending {
 		s.release.cancelledByUser = false
 	}
@@ -212,6 +226,7 @@ func (s *WorkspaceService) checkRelease() bool {
 	s.release.gate.Lock()
 	s.release.directory, s.release.revision = directory, m.Revision
 	s.release.readyGeneration = m.Generation
+	s.release.discovery = discovery
 	s.release.value = ReleaseSnapshot{State: "READY", Generation: m.Generation}
 	cancelled := s.release.cancelledByUser
 	if cancelled {
@@ -267,6 +282,9 @@ func (s *WorkspaceService) restoreReleaseReady() {
 	if err != nil {
 		s.release.directory, s.release.revision, s.release.readyGeneration = "", "", 0
 		return
+	}
+	if s.release.revision != m.Revision || s.release.readyGeneration != m.Generation {
+		s.release.discovery = "UNKNOWN"
 	}
 	s.release.directory, s.release.revision, s.release.readyGeneration = directory, m.Revision, m.Generation
 }
@@ -352,14 +370,29 @@ func (s *WorkspaceService) runReleaseUpdater() {
 				continue
 			}
 			launch := func(peer productpanel.BridgePeer) error {
+				s.release.gate.Lock()
+				check := s.release.discovery
+				s.release.gate.Unlock()
+				if check == "" {
+					check = "UNKNOWN"
+				}
+				install := "IDLE"
+				if explicit {
+					install = "NOW"
+				}
+				_ = appsettings.StartUpdate(base, localapi.AgentGeneration, generation, check, install)
 				ready, m, bundle, err := releaseupdate.ReadReadyForLaunch(base, releaseupdate.PublicKey, localapi.AgentGeneration)
 				if err != nil || ready != directory || m.Revision != revision || m.Generation != generation {
 					launchFailed = true
+					_ = appsettings.UpdateResult(base, generation, "FAILED", true, time.Now())
 					return releaseupdate.ErrInvalid
 				}
 				s.setRelease("APPLYING", generation)
 				err = productpanel.LaunchReleaseWorkspaceUpdate(directory, revision, bundle, peer)
 				launchFailed = err != nil
+				if launchFailed {
+					_ = appsettings.UpdateResult(base, generation, "FAILED", true, time.Now())
+				}
 				return err
 			}
 			if explicit {
