@@ -232,3 +232,118 @@ func TestRecipientsLimitsAndLegacyIsolation(t *testing.T) {
 		t.Fatal(q)
 	}
 }
+
+func TestRecipientsRestartBeforeCompletionReceipt(t *testing.T) {
+	ctx := t.Context()
+	sendBase, receiveBase, folder := t.TempDir(), t.TempDir(), t.TempDir()
+	from := strings.Repeat("a", 64)
+	peers := []string{strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64)}
+	sender := openFileAgentGeneration(t, sendBase, MultiFileGeneration)
+	receiver := openFileAgentGeneration(t, receiveBase, FileResumeGeneration)
+	allow := func() bool { return true }
+	step := func() {
+		for _, peer := range peers {
+			observeFileQueuePeer(sender, peer, FileResumeGeneration)
+		}
+		sender.runNextQueuedFile(ctx, func(context.Context, string) bool { return true })
+	}
+	for _, peer := range peers {
+		observeFileQueuePeer(sender, peer, FileResumeGeneration)
+	}
+	if code := sender.QueueRecipients(ctx, peers, queueSources(t, "selected.txt"), func(string) bool { return true }); code != "ok" {
+		t.Fatal(code)
+	}
+	plan := sender.FileTransfersWithQueue(false).Queue
+	if len(plan.Others) != 2 {
+		t.Fatalf("missing recipients: %+v", plan)
+	}
+	firstID := plan.Items[0].ID
+	secondID, lastID := plan.Others[0].Items[0].ID, plan.Others[1].Items[0].ID
+	if code := sender.EditFileQueue("QUEUE_REMOVE", firstID); code != "ok" {
+		t.Fatal(code)
+	}
+	step()
+	step()
+	checkActive := func() {
+		t.Helper()
+		q := sender.FileTransfersWithQueue(false).Queue
+		if q.Unavailable || q.ID != plan.Others[0].ID || q.Peer != peers[1] || len(q.Items) != 1 || q.Items[0].ID != secondID || q.Items[0].State != fileQueueActive {
+			t.Fatalf("wrong active destination: %+v", q)
+		}
+		for _, peer := range peers {
+			offer := sender.files.frameMode(peer, true, "").Offer
+			if peer == peers[1] {
+				if offer == nil || offer.ID != secondID {
+					t.Fatalf("missing original offer: %+v", offer)
+				}
+			} else if offer != nil {
+				t.Fatalf("unexpected offer for %s: %+v", peer, offer)
+			}
+		}
+	}
+	checkActive()
+	// Stop both agents after promotion but before the next control exchange.
+	exchange := func(accept bool) {
+		t.Helper()
+		server := httptest.NewTLSServer(receiver.handler(from, allow))
+		defer server.Close()
+		var pacing filePacing
+		poll := func() {
+			sender.pollDeviceFiles(ctx, server.Client(), server.Client(), server.URL, peers[1], sender.files.frameMode(peers[1], true, ""), true, &pacing, allow)
+			sender.workers.Wait()
+		}
+		poll()
+		if accept {
+			if code := receiver.DecideFile(from, secondID, "ACCEPT", folder, allow); code != "ok" {
+				t.Fatal(code)
+			}
+			poll()
+		}
+	}
+	checkSaved := func() {
+		t.Helper()
+		dst := filepath.Join(folder, receivedDirectory)
+		files, err := os.ReadDir(dst)
+		if err != nil || len(files) != 1 || files[0].Name() != "selected.txt" {
+			t.Fatalf("unexpected saved files: %v, %v", files, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(dst, "selected.txt")); err != nil || string(data) != "selected.txt" {
+			t.Fatalf("wrong contents: %q, %v", data, err)
+		}
+		history := receiver.FileTransfersWithHistory().History
+		if len(history) != 1 || history[0].ID != secondID || history[0].Peer != from || history[0].State != fileDone {
+			t.Fatalf("wrong receipt: %+v", history)
+		}
+	}
+	exchange(true)
+	checkSaved()
+	checkActive()
+	if err := sender.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := receiver.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sender = openFileAgentGeneration(t, sendBase, MultiFileGeneration)
+	receiver = openFileAgentGeneration(t, receiveBase, FileResumeGeneration)
+	step()
+	checkActive()
+	exchange(false)
+	checkSaved()
+	step()
+	step()
+	got := sender.FileTransfersWithQueue(false)
+	if got.Outgoing == nil || got.Outgoing.Peer != peers[2] || got.Outgoing.ID != lastID || got.Outgoing.State != fileWaiting || got.Queue.ID != plan.Others[1].ID || len(got.Queue.Others) != 2 {
+		t.Fatalf("expected third recipient: %+v", got)
+	}
+	want := map[string]string{firstID: fileCanceled, secondID: fileDone}
+	for _, d := range got.Queue.Others {
+		if len(d.Items) != 1 || want[d.Items[0].ID] != d.Items[0].State {
+			t.Fatalf("lost earlier result: %+v", d)
+		}
+		delete(want, d.Items[0].ID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing results: %v", want)
+	}
+}
