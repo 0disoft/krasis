@@ -153,15 +153,19 @@ func (f *deviceFiles) finishIncoming(j *fileJob, state string) {
 			f.pendingReceiveCompletion = &result
 		}
 	case j.checkpoint:
-		if err := f.history.directory.Remove(receiveCheckpointName); err == nil || errors.Is(err, os.ErrNotExist) {
-			if j.dir != nil {
-				_ = j.dir.Remove(receivePartName(j.ID))
-			}
-		} else {
-			f.resumeReady = false
-		}
+		f.discardReceiveCheckpoint(j)
 	}
 	j.finish(state)
+}
+
+func (f *deviceFiles) discardReceiveCheckpoint(j *fileJob) {
+	if err := f.history.directory.Remove(receiveCheckpointName); err != nil && !errors.Is(err, os.ErrNotExist) {
+		f.resumeReady = false
+		return
+	}
+	if j.dir != nil {
+		_ = j.dir.Remove(receivePartName(j.ID))
+	}
 }
 
 func (f *deviceFiles) clearCompletedReceiveCheckpoint() bool {

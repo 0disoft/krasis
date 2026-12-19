@@ -176,6 +176,13 @@ func (f *deviceFiles) restoreReceiver(c fileCheckpoint) {
 	dir, err := openPrivateReceived(c.Directory)
 	j := &fileJob{FileTransferJob: FileTransferJob{ID: c.Offer.ID, Peer: c.Peer, Name: c.Offer.Name, Bytes: c.Offer.Bytes, Directory: c.Directory},
 		offer: c.Offer, resumable: true, checkpoint: true, deadline: c.Until, offset: c.Offset, dir: dir}
+	// A terminal receipt can reach disk before finishIncoming removes the
+	// checkpoint. Do not revive that receive or rewrite its original result.
+	if receipt := f.historyReceipt(c.Peer, c.Offer.ID); receipt != nil && receipt.State != fileDone {
+		f.discardReceiveCheckpoint(j)
+		j.release()
+		return
+	}
 	if err == nil {
 		err = f.inspectPart(j)
 	}

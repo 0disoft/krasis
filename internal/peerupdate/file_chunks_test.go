@@ -649,3 +649,64 @@ func TestFileResumeWindowUsesLiveDeadline(t *testing.T) {
 		t.Fatal("completed transfer showed resume window")
 	}
 }
+
+func TestResumableFileRestartAfterTerminalReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name, state string
+		otherPeer   bool
+	}{
+		{"canceled", fileCanceled, false},
+		{"failed", fileFailed, false},
+		{"same ID on another peer", fileCanceled, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base, folder := t.TempDir(), t.TempDir()
+			m := openFileAgent(t, base)
+			peer, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+			allow := func() bool { return true }
+			offer := deviceFileTestOffer([]byte("partial receive"))
+			m.files.updateFromPeerMode(peer, fileFrame{Offer: &offer}, true)
+			if code := m.DecideFile(peer, offer.ID, "ACCEPT", folder, allow); code != "ok" {
+				t.Fatal(code)
+			}
+
+			// Stop at the durable boundary in finishIncoming, before checkpoint cleanup.
+			m.files.mu.Lock()
+			result := m.files.in[peer].FileTransferJob
+			result.State = tc.state
+			if tc.otherPeer {
+				result.Peer = other
+			}
+			m.files.history.record(result)
+			m.files.mu.Unlock()
+			if err := m.Close(); err != nil {
+				t.Fatal(err)
+			}
+			restarted := openFileAgent(t, base)
+			got := restarted.FileTransfersWithHistory()
+			if len(got.History) != 1 || got.History[0].State != tc.state || got.History[0].Peer != result.Peer || got.History[0].ID != offer.ID {
+				t.Fatalf("lost original receipt: %+v", got.History)
+			}
+			if tc.otherPeer {
+				if len(got.Incoming) != 1 || got.Incoming[0].Peer != peer || got.Incoming[0].State != fileAccepted {
+					t.Fatalf("unrelated receipt prevented resume: %+v", got.Incoming)
+				}
+				return
+			}
+			if len(got.Incoming) != 0 || !restarted.FilesReadyForMaintenance() {
+				t.Fatalf("terminal transfer restored: %+v", got.Incoming)
+			}
+			for _, path := range []string{filepath.Join(restarted.path, receiveCheckpointName), filepath.Join(folder, receivedDirectory, receivePartName(offer.ID))} {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("stale receive state at %s: %v", path, err)
+				}
+			}
+			next := deviceFileTestOffer([]byte("next"))
+			next.ID = strings.Repeat("f", 32)
+			restarted.files.updateFromPeerMode(other, fileFrame{Offer: &next}, true)
+			if code := restarted.DecideFile(other, next.ID, "ACCEPT", folder, allow); code != "ok" {
+				t.Fatalf("new receive blocked: %s", code)
+			}
+		})
+	}
+}
