@@ -764,3 +764,59 @@ func TestFileBatchRetriesOnlyFailedPublication(t *testing.T) {
 		})
 	}
 }
+
+func TestFileBatchRecoversCompletionWithoutAnotherSenderPoll(t *testing.T) {
+	base := t.TempDir()
+	m := openFileAgentGeneration(t, base, MultiFileGeneration)
+	peer, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	first, second := deviceFileTestOffer([]byte("first")), deviceFileTestOffer([]byte("second"))
+	second.ID, second.Name = strings.Repeat("f", 32), "second.txt"
+	offer := fileBatchOffer{fileManifest: fileManifest{ID: strings.Repeat("3", 32), Files: []FileOffer{first, second}}}
+	allow := func() bool { return true }
+	m.files.updateFromPeerWire(peer, fileFrame{Batch: &offer}, true, true, allow)
+	review := m.FileTransfersWithBatch(true).Batch
+	if review == nil {
+		t.Fatal("missing batch")
+	}
+	if code := m.DecideFileBatch(peer, review.ID, "BATCH_ACCEPT", t.TempDir(), allow); code != "ok" {
+		t.Fatal(code)
+	}
+	path := filepath.Join(m.path, fileBatchReceiveName)
+	if err := os.Rename(path, path+".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// The sender canceled the remaining files, then rotated to the next peer.
+	offer.Complete = true
+	m.files.updateFromPeerWire(peer, fileFrame{Batch: &offer}, true, true, allow)
+	tick := func() { m.runNextQueuedFile(t.Context(), func(context.Context, string) bool { return true }) }
+	tick()
+	receipt := func() *fileBatchReceipt { return m.files.fileFrameWire(peer, true, true, "", offer.ID).BatchReceipt }
+	if r := receipt(); r != nil && r.State == fileDone {
+		t.Fatal("acknowledged before persistence")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".bak", path); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	if r := receipt(); r == nil || r.ID != offer.ID || r.State != fileDone {
+		t.Fatalf("completion was lost: %+v", r)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restarted := openFileAgentGeneration(t, base, MultiFileGeneration)
+	if b := restarted.FileTransfersWithBatch(true).Batch; b != nil {
+		t.Fatal("reopened completed batch", b)
+	}
+	offer.ID, offer.Complete = strings.Repeat("4", 32), false
+	restarted.files.updateFromPeerWire(other, fileFrame{Batch: &offer}, true, true, allow)
+	if b := restarted.FileTransfersWithBatch(true).Batch; b == nil || b.Peer != other || b.State != fileWaiting {
+		t.Fatalf("next sender blocked: %+v", b)
+	}
+}

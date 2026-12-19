@@ -111,6 +111,7 @@ type deviceFiles struct {
 	resumeReady                               bool
 	pendingReceiveCompletion                  *FileTransferJob
 	pendingSendCompletion                     bool
+	pendingBatchCompletion                    bool
 	maintenance                               atomic.Bool
 	sendingChunk, receivingChunk              bool
 	nextSendChunk, nextReceiveChunk           time.Time

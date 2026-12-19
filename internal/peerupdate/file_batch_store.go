@@ -64,6 +64,7 @@ func (f *deviceFiles) saveReceiveBatch(b receiveFileBatch) bool {
 		return false
 	}
 	f.batchIn = b
+	f.pendingBatchCompletion = false
 	return true
 }
 

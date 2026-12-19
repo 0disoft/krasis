@@ -177,7 +177,12 @@ func (f *deviceFiles) observeBatchLocked(peer string, frame fileFrame) {
 		if b.Manifest.equal(offer.fileManifest) && offer.Complete && (b.state(now) == fileWaiting || b.state(now) == fileAccepted) &&
 			(f.in[peer] == nil || !f.in[peer].acceptedReceive()) {
 			b.State = fileDone
-			f.saveReceiveBatch(b)
+			if !f.saveReceiveBatch(b) {
+				// The sender may rotate away before the next poll. Retire the
+				// review locally but withhold its receipt until the write succeeds.
+				f.batchIn = b
+				f.pendingBatchCompletion = true
+			}
 		}
 		return
 	}
@@ -204,7 +209,7 @@ func (f *deviceFiles) batchFrameLocked(peer string, frame *fileFrame, incomingID
 		}
 	}
 	r := f.batchIn
-	if r.Peer == peer && (incomingID == "" || r.Manifest.ID == incomingID) {
+	if !f.pendingBatchCompletion && r.Peer == peer && (incomingID == "" || r.Manifest.ID == incomingID) {
 		frame.BatchReceipt = &fileBatchReceipt{ID: r.Manifest.ID, State: r.state(time.Now())}
 	}
 }

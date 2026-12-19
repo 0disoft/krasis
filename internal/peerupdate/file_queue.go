@@ -268,7 +268,14 @@ func (m *Manager) RunFileQueue(ctx context.Context, authorized func(context.Cont
 func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context.Context, string) bool) {
 	f := &m.files
 	f.mu.Lock()
-	if f.closed || f.maintenance.Load() || f.preparing || !f.flushQueueWriteLocked() {
+	if f.closed || f.maintenance.Load() || ctx.Err() != nil {
+		f.mu.Unlock()
+		return
+	}
+	if f.pendingBatchCompletion {
+		f.saveReceiveBatch(f.batchIn)
+	}
+	if f.preparing || !f.flushQueueWriteLocked() {
 		f.mu.Unlock()
 		return
 	}
