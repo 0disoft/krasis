@@ -8,7 +8,6 @@
   import { createReplacementController } from './update-controller.js';
   import { inputMaintenanceNotice, inputSetupNotice } from './input-maintenance-notice.js';
   import UpdateSettings from './UpdateSettings.svelte';
-  import PackageUpdate from './PackageUpdate.svelte';
   import AppSettings from './AppSettings.svelte';
   import { emptyAppSettings } from './app-settings-bridge.js';
   import DeviceFiles from './DeviceFiles.svelte';
@@ -855,14 +854,12 @@
         {#if inboundFailed}<p role="alert">{t('inbound_failed')}</p>{/if}
       </section>
     {/if}
-    <section class="settings-section">
-      <h3>{t('app_settings')}</h3>
-      {#if linux}
-        {#if settingsOpen}<PackageUpdate {locale} settings />{/if}
-      {:else}
+    {#if !linux}
+      <section class="settings-section">
+        <h3>{t('app_settings')}</h3>
         <AppSettings bind:this={windowsSettings} {locale} active={settingsOpen || updatesOpen} onStatus={(code, state, preferences, readyGeneration) => { appSettingsCode = code; releaseState = state; releasePreferences = preferences; readyReleaseGeneration = readyGeneration; }} />
-      {/if}
-    </section>
+      </section>
+    {/if}
     <section class="settings-section"><label class="language-setting">{t('language')}<select bind:value={locale}>{#each Object.entries(languageNames) as [code, label]}<option value={code} lang={code}>{label}</option>{/each}</select></label>{#if trayLocaleFailed}<p role="status">{t('tray_locale_failed')}</p>{/if}</section>
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => settingsDlg.close()}>{t('close')}</button></div>

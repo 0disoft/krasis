@@ -60,7 +60,7 @@ The publisher uses the environment's `KRASIS_RELEASE_PUBLIC_KEY` variable and `K
 
 ## Ubuntu APT
 
-On both Windows and Ubuntu, open **More → Settings → App → Check for updates**. On Ubuntu this refreshes APT metadata through PackageKit and reports the result without installing packages or requesting a disconnect. Ubuntu may request authorization to refresh its index. Select **Update now** to install an available version explicitly. Scheduled updates remain independent.
+On Windows and Ubuntu, open **Updates → Check for updates**. The same dialog shows version details, progress and installation controls. Windows keeps the automatic update preference under **More → Settings → App**. On Ubuntu this refreshes APT metadata through PackageKit and reports the result without installing packages or requesting a disconnect. Ubuntu may request authorization to refresh its index. Select **Update now** to install an available version explicitly. Scheduled updates remain independent.
 
 On the signed Ubuntu amd64 preview, **Device updates → Update now** refreshes APT metadata through PackageKit and installs `krasis-workspace`. The installation simulation must affect only that package. Rebuilds of a generation use a new Debian package revision. System authentication belongs to Ubuntu. The normal Ubuntu scheduled update mechanism can also install the package.
 

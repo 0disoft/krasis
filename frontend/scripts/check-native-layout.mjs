@@ -80,6 +80,15 @@ async function checkDesktopChanges(port) {
   page.on('pageerror', error => errors.push(error.message));
   const open = params => page.goto('http://127.0.0.1:' + port + '/?' + params);
   await open('state=CONNECTED');
+  await page.locator('.more>button').click();
+  await page.locator('#more-actions button').nth(1).click();
+  const settings = page.locator('dialog[open][aria-labelledby=workspace-settings-title]');
+  await settings.waitFor();
+  assert.equal(await settings.locator('.package-update, .app-settings button').count(), 0);
+  assert.equal(await settings.getByRole('button', {name:'Check for updates', exact:true}).count(), 0);
+  if (port === 4181) await settings.getByRole('checkbox', {name:'Automatic updates'}).waitFor();
+  await page.keyboard.press('Escape');
+  await settings.waitFor({state:'hidden'});
   await page.locator('.workspace-actions>button').nth(3).click();
   const updates = page.locator('dialog[aria-labelledby=update-settings-title]');
   await updates.getByRole('button',{name:'Check for updates',exact:true}).click();
@@ -154,7 +163,7 @@ async function checkDesktopChanges(port) {
   await page.keyboard.press('Escape');
   await page.locator('.more>button').click();
   await page.locator('#more-actions button').first().click();
-  const overview = page.locator('dialog[aria-labelledby=diagnostics-title] details').first();
+  const overview = page.locator('dialog[aria-labelledby=diagnostics-title] details:has(summary bdi)');
   await overview.locator('summary').click();
   await overview.getByText(/p95 · 8.90 ms/).waitFor();
   await open('bindFailure=1');

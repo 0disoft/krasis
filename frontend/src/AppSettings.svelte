@@ -88,7 +88,6 @@
   <label><input type="checkbox" checked={value.startAtLogin} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(e.currentTarget,'startAtLogin')} />{t('prefs_start')}</label>
   <label><input type="checkbox" checked={value.autoUpdate} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(e.currentTarget,'autoUpdate')} />{t('prefs_auto')}</label>
   {#if !busy && !value.preferencesKnown}<span role="status">{t('prefs_unavailable')}</span>{/if}
-  {@render releaseControls()}
   {#if !busy}
   {#if value.code === 'start_menu_failed'}<span role="status">{t('prefs_start_failed')}</span>
   {:else if value.code === 'recovery_failed'}<span role="status">{t('prefs_recovery_failed')}</span>
