@@ -3,6 +3,7 @@ package residentagent
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -293,7 +294,20 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 	if code := operations.checkConnectionLocked(requestContext, request, false); code != "" {
 		return rejected(code), nil
 	}
-	return operations.startConnectionLocked(request, nil, nil), nil
+	result := operations.startConnectionLocked(request, nil, nil)
+	// A prior safe-stop can outlive the Linux agent. Only a new explicit
+	// local connect with a saved target can rearm its packaged watcher.
+	_, remote := requestContext.Value(peerConnectPermissionKey{}).(string)
+	if runtime.GOOS == "linux" && !remote && !request.AutomaticResume && result.Code == "connect_started" && operations.localAppData != "" {
+		paused, err := appsettings.RecoveryPaused(operations.localAppData)
+		if err == nil && paused {
+			err = appsettings.PauseRecovery(operations.localAppData, false)
+		}
+		if err != nil {
+			operations.recordLocked("recovery_pause_failed")
+		}
+	}
+	return result, nil
 }
 
 func (operations *Operations) connectionAdmissionLocked(requestContext context.Context, request localapi.OperationRequest) string {

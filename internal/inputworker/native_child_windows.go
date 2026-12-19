@@ -310,7 +310,7 @@ func startIsolatedInput(ctx context.Context, control *pipeConn, channel, service
 	if err != nil || ctx == nil || control == nil || lease.Capture || lease.Presentation {
 		return nil, ErrAuthority
 	}
-	startup, cancel := context.WithDeadline(ctx, lease.ExpiresAt)
+	startup, cancel := nativePairStartup(ctx, lease.ExpiresAt)
 	defer cancel()
 	if err := authorizeWorkerOwners(startup, channel, service); err != nil {
 		return nil, err
@@ -368,7 +368,7 @@ func startIsolatedInput(ctx context.Context, control *pipeConn, channel, service
 		values[i] = uint64(handle)
 	}
 	putNativeBootstrapHandles(data[:], values)
-	return startNativePair(ctx, func(run context.Context, release bool) (*isolatedInput, error) {
+	return startNativePair(startup, func(run context.Context, release bool) (*isolatedInput, error) {
 		if len(prepared) == 1 && prepared[0] != nil {
 			return prepared[0].bind(run, release, handles, data[:])
 		}

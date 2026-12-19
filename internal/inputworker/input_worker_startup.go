@@ -68,7 +68,7 @@ func readInputWorkerStartupTraced(reader io.Reader, start readyReadTrace) (*hand
 	_, err := io.ReadFull(reader, prefix[:])
 	endHeader(err)
 	if err != nil {
-		_, err = receipt(Report{}, errors.Join(ErrProtocol, err))
+		_, err = receipt(Report{}, workerReportReadError(err))
 		return nil, Report{}, false, err
 	}
 	if string(prefix[:4]) != "KRR1" {

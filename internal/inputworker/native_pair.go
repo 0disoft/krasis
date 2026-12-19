@@ -9,6 +9,17 @@ import (
 	"github.com/0disoft/krasis/internal/handoff"
 )
 
+// Bound both native launches together, including any wait for prewarming.
+// Leave time for retirement and a final report before the service's READY
+// deadline. This context never owns the lifetime of an admitted lease.
+func nativePairStartup(ctx context.Context, expires time.Time) (context.Context, context.CancelFunc) {
+	deadline := time.Now().Add(startupTimeout - RecoveryTimeout - time.Second)
+	if expires.Before(deadline) {
+		deadline = expires
+	}
+	return context.WithDeadline(ctx, deadline)
+}
+
 // Neither child can be used until the pair is ready. Failed startup retires
 // every successfully created owner before the caller releases inherited pins.
 func startNativePair(ctx context.Context, start func(context.Context, bool) (*isolatedInput, error), profile *handoff.StartupProfile) (*isolatedInput, error) {

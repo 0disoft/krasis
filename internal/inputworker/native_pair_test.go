@@ -126,3 +126,28 @@ func TestNativePairCanceledStartupRetiresBothUnboundOwnersTogether(t *testing.T)
 		})
 	}
 }
+
+func TestNativePairStallLeavesTimeForRetirement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		ctx, cancel := nativePairStartup(t.Context(), start.Add(time.Hour))
+		defer cancel()
+		var retired atomic.Bool
+		pair, err := startNativePair(ctx, func(run context.Context, release bool) (*isolatedInput, error) {
+			if release {
+				<-run.Done()
+				return nil, run.Err()
+			}
+			return &isolatedInput{Client: &Client{}, retire: func() (bool, error) { time.Sleep(RecoveryTimeout); retired.Store(true); return true, nil }}, nil
+		}, nil)
+		if pair != nil || !errors.Is(err, context.DeadlineExceeded) || !retired.Load() || time.Since(start) > startupTimeout-time.Second {
+			t.Fatal(pair, err, retired.Load(), time.Since(start))
+		}
+		short, stop := nativePairStartup(t.Context(), time.Now().Add(time.Millisecond))
+		defer stop()
+		time.Sleep(2 * time.Millisecond)
+		if short.Err() != context.DeadlineExceeded {
+			t.Fatal("startup extended a short lease")
+		}
+	})
+}

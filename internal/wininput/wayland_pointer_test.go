@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/0disoft/krasis/internal/cleanupresult"
 	"github.com/0disoft/krasis/internal/control"
 )
 
@@ -243,5 +245,64 @@ func TestWaylandCaptureRejectsDuplicateAndRetiredOwners(t *testing.T) {
 	p.retire()
 	if stops != 1 || p.claim(captureArming) {
 		t.Fatal(stops)
+	}
+}
+
+func TestWaylandPendingGrantTimeoutRequiresPauseReceipt(t *testing.T) {
+	for _, mode := range []string{"timeout", "lost-pause", "granted"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				commands := &pointerCommands{}
+				p := &WaylandPointer{input: commands, done: make(chan struct{}), events: make(chan pointerMessage, 4), stop: cancel, edge: control.ScreenEdgeRight, size: DisplayGeometry{Count: 1, Width: 1920, Height: 1080}, rearm: 32}
+				detector, err := control.NewBoundaryDetector(control.BoundaryConfig{Edge: p.edge, ScreenWidth: 1920, ScreenHeight: 1080, RearmDistance: 32})
+				if err != nil {
+					t.Fatal(err)
+				}
+				b, err := control.NewBoundaryIntentEmitter(detector)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.events <- pointerMessage{kind: "enabled"}
+				p.events <- pointerMessage{kind: "edge", x: 8, y: 400}
+				result := make(chan error, 1)
+				go func() { result <- p.RunWithBoundary(ctx, nil, b, nil) }()
+				<-b.Intents()
+				synctest.Wait()
+				if mode == "granted" {
+					if err := p.Activate(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				time.Sleep(waylandGrantWait + time.Millisecond)
+				synctest.Wait()
+				if mode == "granted" {
+					if !p.Active() || commands.String() != "enable\ngrant 8\n" {
+						t.Fatal(commands.String())
+					}
+					cancel()
+					synctest.Wait()
+				} else if p.Activate() == nil || commands.String() != "enable\npause\n" {
+					t.Fatal("late grant accepted or missing pause", commands.String())
+				}
+				if mode != "lost-pause" {
+					p.events <- pointerMessage{kind: "paused"}
+				}
+				err = <-result
+				if mode == "granted" {
+					if err != context.Canceled {
+						t.Fatal(err)
+					}
+					return
+				}
+				if !errors.Is(err, errWaylandGrantTimeout) || cleanupresult.Confirmed(err) != (mode == "timeout") {
+					t.Fatal(err)
+				}
+				if mode == "timeout" && (p.phase.Load() != capturePaused || ctx.Err() != nil) {
+					t.Fatal("approved capture lost")
+				}
+			})
+		})
 	}
 }

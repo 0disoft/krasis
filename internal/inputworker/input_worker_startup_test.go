@@ -262,3 +262,20 @@ func TestStartupRetiredPublisherCannotForwardUnknownCleanup(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkerReadyReadPreservesTransportFailure(t *testing.T) {
+	for _, tc := range []struct {
+		reader io.Reader
+		want   string
+	}{
+		{iotest.ErrReader(os.ErrDeadlineExceeded), "worker-report-timeout"},
+		{bytes.NewReader(nil), "worker-report-eof"},
+		{bytes.NewReader([]byte("KRR")), "worker-report-truncated"},
+	} {
+		_, _, finished, err := readInputWorkerStartup(tc.reader)
+		var failure *workerReportFailure
+		if finished || !errors.Is(err, ErrRecovery) || !errors.Is(err, ErrProtocol) || !errors.As(err, &failure) || failure.operation != tc.want {
+			t.Fatalf("want %s and unconfirmed recovery, got %v", tc.want, err)
+		}
+	}
+}

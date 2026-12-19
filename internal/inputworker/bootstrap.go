@@ -248,20 +248,24 @@ func workerCancellationOnly(err error) bool {
 	return err == context.Canceled
 }
 
+func workerReportReadError(err error) error {
+	operation := "worker-report-read"
+	if err == io.EOF {
+		operation = "worker-report-eof"
+	}
+	if err == io.ErrUnexpectedEOF {
+		operation = "worker-report-truncated"
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		operation = "worker-report-timeout"
+	}
+	return &workerReportFailure{operation: operation, cause: errors.Join(ErrProtocol, err)}
+}
+
 func readReport(reader io.Reader) (Report, error) {
 	var data [reportSize]byte
 	if _, err := io.ReadFull(reader, data[:]); err != nil {
-		operation := "worker-report-read"
-		if err == io.EOF {
-			operation = "worker-report-eof"
-		}
-		if err == io.ErrUnexpectedEOF {
-			operation = "worker-report-truncated"
-		}
-		if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-			operation = "worker-report-timeout"
-		}
-		return Report{}, &workerReportFailure{operation: operation, cause: errors.Join(ErrProtocol, err)}
+		return Report{}, workerReportReadError(err)
 	}
 	if string(data[:4]) != "KRR1" || (data[4] < 1 || data[4] > 4) || data[5] > 2 || !validReportOperation(data[6]) {
 		return Report{}, ErrProtocol

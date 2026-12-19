@@ -11,8 +11,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/0disoft/krasis/internal/cleanupresult"
 	"github.com/0disoft/krasis/internal/control"
 )
+
+// Leave room to pause before the helper's three-second capture watchdog.
+const waylandGrantWait = 2 * time.Second
+
+var errWaylandGrantTimeout = errors.New("Wayland boundary grant timed out")
 
 var ErrWaylandPermissionExpired = errors.New("Wayland input permission request expired")
 
@@ -179,8 +185,9 @@ func (p *WaylandPointer) RunWithBoundary(ctx context.Context, s *SourceSession, 
 			err = errors.Join(err, pauseErr)
 		} else if p.DisplayChanged() {
 			p.retire()
-		} else {
-			p.phase.CompareAndSwap(capturePausing, capturePaused)
+		} else if p.phase.CompareAndSwap(capturePausing, capturePaused) && err == errWaylandGrantTimeout {
+			// Only the helper's pause acknowledgement permits transport retry.
+			err = cleanupresult.Confirm(err)
 		}
 	}()
 	armed := time.NewTimer(2 * time.Second)
@@ -215,8 +222,20 @@ enabled:
 	if ready != nil {
 		ready()
 	}
+	var grantDeadline <-chan time.Time
 	for {
 		select {
+		case <-grantDeadline:
+			grantDeadline = nil
+			p.mu.Lock()
+			pending := p.id != 0 && !p.granted
+			if pending {
+				p.id = 0 // A late Activate must not race the pause.
+			}
+			p.mu.Unlock()
+			if pending {
+				return errWaylandGrantTimeout
+			}
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-p.done:
@@ -224,6 +243,10 @@ enabled:
 		case m := <-p.events:
 			if err := p.observe(s, b, m); err != nil {
 				return err
+			}
+			if m.kind == "edge" {
+				armed.Reset(waylandGrantWait)
+				grantDeadline = armed.C
 			}
 		}
 	}
