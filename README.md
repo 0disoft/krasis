@@ -69,6 +69,8 @@ These controls require the corresponding desktop and agent from the preview bran
   PC. Return to the host before crossing to another PC. Turn off the preview before
   editing the layout or rolling back. Multi-monitor switching stays separately gated.
 
+In g646, other paired devices appear below the two screens. Use a card to switch input, send files or choose a clipboard shelf item. Check the recipient before sending. After switching, select **Switch back** to return. If the target is unreachable and cleanup finishes, the desktop tries the previous online device once. Use **Device list → Device details** to check compatibility.
+
 In g645, disconnect input and turn off automatic edge switching before editing. In **Device list**, use **Add to layout** on a paired device. Drag it to a free edge or select the device and then the edge. Review the local exit and expected peer entry ranges before applying the move. Set the matching entry on the other computer. No group is required.
 
 **Diagnostics → Check v1 migration** compares saved routes without changing input ownership. The counts describe simulated crossings. They cannot confirm that the other computer is reachable or configured correctly.

@@ -5,7 +5,7 @@
   import RecentClipboard from './RecentClipboard.svelte';
   import ShelfOrganizer from './ShelfOrganizer.svelte';
 
-  let { bridge, t, textOnly = false, peer = '', alias = '', peers, offers, pollOffers, quickAction, canSwitchInput, canDisconnect } = $props();
+  let { bridge, t, textOnly = false, initialPeer = '', peer = '', alias = '', peers, offers, pollOffers, quickAction, canSwitchInput, canDisconnect } = $props();
   let destination = $state('');
   let pendingShare = $state(null);
   let editing = $state('');
@@ -169,7 +169,7 @@
   }
   onMount(() => {
     bridge.shortcutStatus.then(code => { if (active) shortcut = code; });
-    destination = peer || '';
+    destination = initialPeer || peer || '';
     void loadRecent();
     void refresh();
     return () => { active = false; clearTimeout(timer); };

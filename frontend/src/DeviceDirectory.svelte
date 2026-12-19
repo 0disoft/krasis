@@ -107,7 +107,7 @@
                 {/if}
               </div>
             </div>
-            <DeviceStatus {recoveryNames} {peer} {clipboard} {inspect} {t} profiles={profileModel.profiles}/>
+            <DeviceStatus monitors={previewBridge?.monitors} {recoveryNames} {peer} {clipboard} {inspect} {t} profiles={profileModel.profiles}/>
             {#if organize && editing === peer.fingerprint}
               <form onsubmit={submit}>
                 <label>{t('device_group_name')}

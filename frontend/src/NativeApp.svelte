@@ -23,6 +23,8 @@
 
   import Icon from './Icon.svelte';
   import ConnectionToolbar from './ConnectionToolbar.svelte';
+  import DeviceCards from './DeviceCards.svelte';
+  import { beginReturn, observeReturn } from './device-switch.js';
   import DeviceCanvas from './DeviceCanvas.svelte';
   import RecoveryBanner from './RecoveryBanner.svelte';
   import NetworkRecovery from './NetworkRecovery.svelte';
@@ -232,9 +234,41 @@
     await tick();
     if (deviceDirectoryDlg.open) focusFirstControl(deviceDirectoryDlg);
   }
+  let returnPlan;
+  let back = $state('');
+  let quickShelfPeer = $state('');
+  function observeSwitch(value) {
+    if (back && value.state === 'LOCAL') back = '';
+    if (!returnPlan) return;
+    const next = observeReturn(returnPlan,value);
+    returnPlan = next.pending;
+    if (next.back) back = next.back;
+    if (next.restore && canSwitchInput && !disposed) {
+      shortcutMessage('switch_restoring');
+      void switchInput(next.restore).then(() => {
+        if (!disposed && directorySwitchNotice) shortcutMessage('keys_failed_switch');
+      });
+    }
+  }
+  async function cardAction(action,id) {
+    const peer = snapshot.peers.find(p => p.fingerprint === id);
+    if (!peer?.online || disposed) return;
+    if (action === 'connect' && !peer.inputConnected) {
+      await switchInput(peer);
+      if (directorySwitchNotice) shortcutMessage('keys_failed_switch');
+    } else if (action === 'files' && peer.deviceFiles && fileBridge) {
+      quickFilePeer = id;
+      await openDeviceFiles();
+    } else if (action === 'shelf' && shelfBridge) {
+      quickShelfPeer = id;
+      await openShelf();
+    }
+  }
   async function switchInput(peer) {
     if (disposed || !canSwitchInput) return;
     directorySwitchNotice = '';
+    const plan = beginReturn(snapshot,peer.fingerprint);
+    returnPlan = undefined;
     switchingInput = peer.fingerprint;
     requestReleasing = false;
     ++switchRequestEpoch;
@@ -251,7 +285,12 @@
     if (disposed) return;
     switchingInput = '';
     ++switchRequestEpoch;
-    if (value === 'ok') deviceDirectoryDlg?.close();
+    if (value === 'ok') {
+      deviceDirectoryDlg?.close();
+      back = '';
+      returnPlan = plan;
+      observeSwitch(snapshot);
+    }
     else directorySwitchNotice = value ?? 'busy';
   }
   let deviceFilesDlg;
@@ -500,6 +539,7 @@
   async function run(action, background = false) {
     if (action === 'refresh' && background) return workspacePoll.refresh();
     if (busy || !bridge || disposed || (action === 'connect' && placementNotice)) return;
+    if (action !== 'refresh') returnPlan = undefined;
     const peer = selectedPeer;
     await workspaceOperation(async () => {
       if (disposed) return;
@@ -520,6 +560,7 @@
     }, background);
   }
   function workspaceUnavailable() {
+    returnPlan = undefined;
     snapshot = {state:'UNKNOWN', peerAlias:'', peers:[], code:'unavailable'};
     error = 'unavailable';
   }
@@ -530,6 +571,7 @@
     snapshot = value;
     selected = workspacePeerSelection(value, selected);
     applyProfileInput(value);
+    if (action === 'refresh') observeSwitch(value);
     if (linux && action === 'restart' && value.code !== 'ok') linuxRecoveryError = value.code;
     else if (value.state !== 'FAULTED' && value.state !== 'UNKNOWN') linuxRecoveryError = '';
     const code = linux && value.code === 'recovery_required' ? 'linux_recovery_required' : value.code;
@@ -745,6 +787,10 @@
     {appSettingsCode} {releaseState} {updatePhase} {releasePreferences} {readyReleaseGeneration} />
   <DeviceCanvas {t} {snapshot} {connectionNotice} {inputDisplay} {canRetryPermission} {switchNotice} {switchTarget}
     {peerName} {localPlatform} {savedOverlap} {shownEdge} addDevice={() => openDialog(pairingDlg)} />
+  {#if displayPeers.length > 1}
+    <DeviceCards peers={displayPeers} {selected} {back} bindings={shortcuts.keys} {locale} {t}
+      switchAllowed={canSwitchInput} filesReady={!!fileBridge} shelfReady={!!shelfBridge} act={cardAction} />
+  {/if}
   <ClipboardStatus {t} {clipboardEnabled} {clipboardKnown} {clipboardAlias} {clipboard} {clipBusy} {selectedPeer} {toggleClipboard}
     {canRetryClipboard} {retryClipboardPermission} {clipboardTransfer} {clipboardTransferLabel} {clipNotice} bind:clipError />
   <WorkspaceActions {t} {incomingFileCount} devicesReady={!!deviceGroupsBridge}
@@ -858,9 +904,9 @@
   {#if deviceFilesOpen}<DeviceFiles {locale} {t} {fileBridge} peers={displayPeers} result={{ ...fileResult, code: files.unavailable ? 'unavailable' : fileResult.code }} busy={files.busy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { if (!shelfDlg?.open) { shelfOpen = false; restoreDialogFocus(); } }}>
+<dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { if (!shelfDlg?.open) { shelfOpen = false; quickShelfPeer = ''; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if shelfOpen}<ClipboardShelf textOnly={clipboard?.textOnly || clipboard?.scope==='text'} bridge={shelfBridge} {t} {quickAction} {canSwitchInput} {canDisconnect} peers={displayPeers} offers={shelfOffers} {pollOffers} peer={clipboardEnabled ? clipboard.peer : ''} alias={clipboardAlias} />{/if}
+  {#if shelfOpen}<ClipboardShelf initialPeer={quickShelfPeer} textOnly={clipboard?.textOnly || clipboard?.scope==='text'} bridge={shelfBridge} {t} {quickAction} {canSwitchInput} {canDisconnect} peers={displayPeers} offers={shelfOffers} {pollOffers} peer={clipboardEnabled ? clipboard.peer : ''} alias={clipboardAlias} />{/if}
   <div class="dlg-foot"><button onclick={() => shelfDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog bind:this={consent} aria-labelledby="clipboard-consent-title" onclose={restoreDialogFocus}>

@@ -131,7 +131,7 @@ The connector schedules the next 1 MiB chunk after 500 ms when input is active o
 
 Starting with g606, open **Devices** and choose **Switch to this device** next to a paired PC. The local agent checks the selected identity and its saved placement, releases the old keyboard and pointer session, then checks the target again before starting the existing input connection. Only one peer owns an input session at a time. File transfers continue with their original recipients during the switch.
 
-If the target cannot be reached, network acquisition ends after 30 seconds. The existing local permission prompt has its own deadline, and a reported remote permission prompt can extend the wait up to five minutes from the start of acquisition. The app shows that input remains available on the local PC after a timeout. Login and background recovery save the new peer once a connection is established. A previous peer is never automatically restored by a failed switch. If the old input session fails to release, the app retains its existing recovery requirement.
+If the target cannot be reached, network acquisition ends after 30 seconds. The existing local permission prompt has its own deadline, and a reported remote permission prompt can extend the wait up to five minutes from the start of acquisition. The app shows that input remains available on the local PC after a timeout. Login and background recovery save the new peer once a connection is established. The agent leaves input local after a failed switch. The g646 desktop can then request a fresh connection as described below. If the old input session fails to release, the app retains its existing recovery requirement.
 
 The existing pairing, per-device layout, and input protocol apply to each connection. Only the initiating PC needs the g606 switch operation. A desktop app paired with an older local agent keeps the regular connect and disconnect controls.
 
@@ -154,6 +154,14 @@ Before releasing a session and again before starting the replacement, the base r
 In **Device list → Input shortcuts**, assign up to three paired devices to distinct Ctrl+Alt digits from 1 to 9. These optional shortcuts request the same single-session switch as the device list. A switch selects a connection, and the ordinary edge gesture transfers the pointer. Return through the peer's edge before choosing another device. Ctrl+Alt+Home disconnects the input session. Set every assignment to **Unassigned** to remove the shortcuts. They start disabled and do not follow workspace recommendations.
 
 The desktop stores only digits and paired fingerprints in input-shortcuts.json. It uses Wails global shortcut registration while running. Windows may reject a reserved key. Wayland requires the GlobalShortcuts portal and user approval. The compositor may choose different keys. A saved assignment does not confirm that the compositor has delivered a shortcut. Use the device list if the portal is unavailable or the OS does not deliver shortcuts during input capture.
+
+## Device actions (g646)
+
+With at least two paired peers, the desktop shows other devices below the two primary screens. Online cards show assigned shortcuts and open the existing input, file and shelf actions. Offline cards show the last observation when available. A file or shelf action preselects a recipient without changing continuous clipboard sharing, saved profiles, active transfers or input ownership. Sending still requires the usual confirmation.
+
+After an acknowledged desktop switch from a connected peer, the app offers **Switch back** on success. On a matching local timeout or connection failure, it can issue one new switch through the normal admission path after cleanup. This requires the same online fingerprint and alias. Cancellation, permission expiry, uncertain status and failed cleanup do not trigger a return attempt. The app keeps this intent in memory only. Screen-edge and CLI switches retain their existing behavior.
+
+Device details use the current peer report for large transfers. Monitor selection reports the local preview build state only. There is no peer monitor capability in this report.
 
 ## Layout review (g645)
 
