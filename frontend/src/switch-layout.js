@@ -1,3 +1,4 @@
+import {oppositeEdge, validOverlap} from './edge-overlap.js';
 export const edges = { LEFT:'left', RIGHT:'right', TOP:'above', BOTTOM:'below' };
 
 export function canMove(layout, other, edge) {
@@ -35,4 +36,28 @@ export function manualRoutes(peers, layouts, bindings) {
     routes.push({peer, edge, key, selectable: !!edge && peer.online === true && !peer.inputConnected});
   }
   return routes;
+}
+
+// Preview local exits only. The remote computer must still have a matching
+// entry edge, a valid pairing and available input permissions.
+export function routePreview(ids, layouts, proposal) {
+  const routes = [];
+  for (const id of ids) {
+    const layout = layouts[id];
+    if (!id || layout?.code !== 'ok') continue;
+    const edge = id === proposal?.id ? proposal.edge : layout.edge;
+    if (!Object.hasOwn(edges,edge)) continue;
+    const band = validOverlap(layout.overlap) ? layout.overlap : null;
+    const span = value => value ? value.start+'–'+value.end+'%' : '2–98%';
+    routes.push({id,edge,entry:oppositeEdge[edge],exitSpan:span(band?.local),entrySpan:span(band?.remote)});
+  }
+  return routes.map(route => ({...route,conflict:routes.some(other => other !== route && route.edge === other.edge)}));
+}
+
+export function samePlacement(before, after) {
+  return before?.code === 'ok' && after?.code === 'ok' &&
+    before.edge === after.edge && before.rearm === after.rearm &&
+    before.verticalAvailable === after.verticalAvailable &&
+    ['local','remote'].every(side => ['start','end'].every(key =>
+      before.overlap?.[side]?.[key] === after.overlap?.[side]?.[key]));
 }

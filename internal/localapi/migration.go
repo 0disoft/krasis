@@ -6,14 +6,21 @@ import (
 	"net/http"
 )
 
+const comparisonHeader = "X-Krasis-Compare-Routes"
 const migrationPath = "/v2/migration"
 
 func (c *Client) Migration(ctx context.Context, req v1.Request) (v1.Report, error) {
+	return c.migration(ctx, req, nil)
+}
+func (c *Client) CompareMigration(ctx context.Context) (v1.Report, error) {
+	return c.migration(ctx, v1.Request{Action: "check"}, map[string]string{comparisonHeader: "1"})
+}
+func (c *Client) migration(ctx context.Context, req v1.Request, headers map[string]string) (v1.Report, error) {
 	var r v1.Report
 	if !req.Valid() {
 		return r, ErrProtocol
 	}
-	err := c.request(ctx, http.MethodPost, migrationPath, req, &r)
+	err := c.requestHeaders(ctx, http.MethodPost, migrationPath, req, &r, headers)
 	if err == nil && r.Schema != v1.MigrationSchema {
 		return v1.Report{}, ErrProtocol
 	}
@@ -36,5 +43,9 @@ func (h *handler) migration(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, v1.Report{Schema: v1.MigrationSchema, Code: "unsupported"})
 		return
 	}
-	writeJSON(w, http.StatusOK, op.Migration(r.Context(), req))
+	result := op.Migration(r.Context(), req)
+	if req.Action != "check" || r.Header.Get(comparisonHeader) != "1" {
+		result.Comparison = nil
+	}
+	writeJSON(w, http.StatusOK, result)
 }

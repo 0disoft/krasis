@@ -69,6 +69,10 @@ These controls require the corresponding desktop and agent from the preview bran
   PC. Return to the host before crossing to another PC. Turn off the preview before
   editing the layout or rolling back. Multi-monitor switching stays separately gated.
 
+In g645, disconnect input and turn off automatic edge switching before editing. In **Device list**, use **Add to layout** on a paired device. Drag it to a free edge or select the device and then the edge. Review the local exit and expected peer entry ranges before applying the move. Set the matching entry on the other computer. No group is required.
+
+**Diagnostics → Check v1 migration** compares saved routes without changing input ownership. The counts describe simulated crossings. They cannot confirm that the other computer is reachable or configured correctly.
+
 ## Development
 
 The Go resident agent owns input, networking, pairing, and recovery. The Wails/Svelte desktop app and the CLI use the same authenticated local API. See [Architecture](ARCHITECTURE.md), [Development](DEVELOPMENT.md), and the [documentation index](docs/README.md).

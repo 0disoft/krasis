@@ -1,6 +1,6 @@
 <script>
-  import { onMount } from 'svelte';
-  import { edges, canMove, validPair } from './switch-layout.js';
+  import { onMount, tick } from 'svelte';
+  import { edges, canMove, validPair, routePreview, samePlacement } from './switch-layout.js';
 
   import MonitorBoundary from './MonitorBoundary.svelte';
   let { monitors, bindings, peers, canEdit, read, save, inspect, move, t } = $props();
@@ -17,6 +17,26 @@
   const valid = $derived(validPair(chosen,layouts,peers));
   const byId = id => peers.find(p => p.fingerprint === id);
   const allowed = (id,edge) => editable && !!byId(id) && canMove(layouts[id],null,edge) && !ids.some(other=>other!==id && layouts[other]?.edge===edge);
+  let board = $state.raw();
+  const routes = $derived(routePreview(ids,layouts,proposal));
+  export function canAdd(id) { return editable && !proposal && !ids.includes(id) && ids.includes(''); }
+  export async function addPeer(id) {
+    if (!canAdd(id) || !byId(id)) return;
+    open = true;
+    if (!first) first = id;
+    else if (!second) second = id;
+    else if (four) third = id;
+    status = '';
+    await tick();
+    board?.scrollIntoView({block:'nearest'});
+    board?.querySelector('select')?.focus({preventScroll:true});
+  }
+  async function unchanged() {
+    const selected = ids.filter(Boolean);
+    const fresh = await Promise.all(selected.map(id => inspect(id)));
+    return open && canEdit && selected.length === ids.filter(Boolean).length &&
+      selected.every((id,i) => byId(id) && samePlacement(layouts[id],fresh[i]));
+  }
   const codes = ['preview_unsupported','preview_upgrade','preview_missing_layout','preview_same_edge','preview_disconnect_first','unavailable','preview_enabled','preview_disabled','edge_saved','preview_changed'];
 
   function apply(result) {
@@ -63,9 +83,8 @@
     saving = true;
     try {
       // Re-read all participating edges before committing the preview.
-      const fresh = Object.fromEntries(await Promise.all(ids.filter(Boolean).map(async key => [key, await inspect(key)])));
-      if (!canEdit || !open || proposal?.id !== id || fresh[id]?.edge !== from ||
-        !canMove(fresh[id],null,edge) || ids.some(key => key && key !== id && (fresh[key]?.code !== 'ok' || fresh[key]?.edge === edge))) {
+      if (!await unchanged() || proposal?.id !== id || proposal.edge !== edge || layouts[id]?.edge !== from ||
+          !canMove(layouts[id],null,edge) || ids.some(key => key && key !== id && layouts[key]?.edge === edge)) {
         status = 'preview_changed';
         return;
       }
@@ -80,6 +99,7 @@
     saving = true;
     const disable = enabled;
     try {
+      if (!disable && !await unchanged()) { status = 'preview_changed'; return; }
       const result = await save(disable ? '' : first, disable ? '' : second,disable || !four ? '' : third);
       if (result.code === 'ok') {
         apply(result);
@@ -91,7 +111,7 @@
 </script>
 
 {#if peers.length >= 2 || enabled}
-  <details bind:open>
+  <details bind:this={board} bind:open>
     <summary>{t(four?'preview_four':'preview_title')} {enabled ? ' · '+t('clipboard_enabled') : ''}</summary>
     {#if !['preview_unsupported','preview_upgrade'].includes(status)}
       <p>{t(four?'preview_four_help':'preview_help')}</p>
@@ -117,7 +137,7 @@
           <div class="center">{t('local')}</div>
           {#each Object.keys(edges) as edge}
             {@const occupied = ids.filter(id => layouts[id]?.edge === edge)}
-            <div class="slot" data-edge={edge} class:available={allowed(moving,edge)}
+            <div class="slot" data-edge={edge} class:available={allowed(moving,edge)} class:conflict={occupied.length>1} class:planned={proposal?.edge===edge}
               role="group" aria-label={t(edges[edge])}
               ondragover={e => { if (dragging && dragging===moving && allowed(moving,edge)) e.preventDefault(); }}
               ondrop={e => { e.preventDefault(); if (dragging && dragging===moving) preview(edge); }}>
@@ -138,7 +158,7 @@
                     <bdi>{peer?.alias ?? '—'}</bdi>
                     {#if key}<small>Ctrl + Alt + {key}</small>{/if}
                     <small class:online={peer?.online}>{t(peer?.online ? 'device_online' : peer?.lastSeenMillis ? 'ws_offline' : 'ws_unknown')}</small>
-                    <span class="band"><i style:left={(band?.start ?? 0)+'%'} style:width={band ? (band.end-band.start)+'%' : '100%'}></i></span>
+                    <span class="band"><i style:--begin={(band?.start ?? 2)+'%'} style:--extent={band ? (band.end-band.start)+'%' : '96%'}></i></span>
                     {#if band}<small>{band.start}–{band.end}%</small>{/if}
                   </button>
                 {/each}
@@ -146,6 +166,17 @@
             </div>
           {/each}
         </div>
+        {#if routes.length}
+          <div class="routes" aria-live="polite">
+            <strong>{t('route_preview')}</strong>
+            {#each routes as route (route.id)}
+              <div class:conflict={route.conflict} class:planned={proposal?.id === route.id}>
+                {t('local')} · {t(edges[route.edge])} {route.exitSpan}
+                → <bdi>{byId(route.id)?.alias ?? '—'}</bdi> · {t(edges[route.entry])} {route.entrySpan}
+              </div>
+            {/each}
+          </div>
+        {/if}
         {#if proposal && editable}
           <p role="status"><bdi>{byId(proposal.id)?.alias}</bdi> · {t(edges[proposal.from])} → {t(edges[proposal.edge])}</p>
           <button onclick={place}>{t('apply_edge')}</button>
@@ -153,8 +184,8 @@
         {:else if open && moving && layouts[moving]?.edge && monitors}
           {#key moving}<MonitorBoundary bridge={monitors} edge={layouts[moving].edge} disabled={!editable} {t} />{/key}
         {/if}
-        {#if ids.some(id=>layouts[id] && layouts[id].code!=='ok')}<p>{t('preview_missing_layout')}</p>
-        {:else if chosen.every(id=>layouts[id]?.edge) && !valid}<p>{t('preview_same_edge')}</p>{/if}
+        {#if ids.some(id=>id && (!byId(id) || layouts[id] && layouts[id].code!=='ok'))}<p>{t('preview_missing_layout')}</p>
+        {:else if routes.some(r=>r.conflict)}<p>{t('preview_same_edge')}</p>{/if}
       {/if}
       <button class="primary" disabled={!canEdit || !loaded || saving || !!proposal || (!enabled && (!editable || !valid))} onclick={change}>{t(enabled ? 'preview_disable' : 'preview_enable')}</button>
     {/if}
@@ -177,7 +208,21 @@
   .available button,.chosen { border-color:#ae89ff; background:#423357; }
   button.screen { display:grid; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; white-space:normal; gap:3px; opacity:1; }
   .screen[draggable=true] { cursor:grab; }
+  .routes { display:grid; gap:5px; font-size:13px; margin-block:10px; overflow-wrap:anywhere; }
+  .routes div { padding:6px; border-radius:6px; }
+  .planned { background:#423357; border-radius:8px; }
+  .conflict { outline:2px solid #ff887c; border-radius:8px; }
+  .screen { position:relative; }
   .online { color:#71e5ac; }
-  .band { background:#464855; height:4px; position:relative; }
-  i { position:absolute; height:100%; background:#bb9aff; }
+  .band { position:absolute; background:#464855; }
+  .band i { position:absolute; background:#bb9aff; }
+  .conflict .band i { background:#ff887c; }
+  [data-edge=LEFT] .band, [data-edge=RIGHT] .band { top:0; bottom:0; width:4px; }
+  [data-edge=LEFT] .band { right:0; }
+  [data-edge=RIGHT] .band { left:0; }
+  [data-edge=LEFT] i, [data-edge=RIGHT] i { top:var(--begin); height:var(--extent); width:100%; left:0; }
+  [data-edge=TOP] .band, [data-edge=BOTTOM] .band { left:0; right:0; height:4px; }
+  [data-edge=TOP] .band { bottom:0; }
+  [data-edge=BOTTOM] .band { top:0; }
+  [data-edge=TOP] i, [data-edge=BOTTOM] i { left:var(--begin); width:var(--extent); height:100%; top:0; }
 </style>

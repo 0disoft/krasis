@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validPair, canMove, shortcutTarget, manualRoutes } from './switch-layout.js';
+import { validPair, canMove, shortcutTarget, manualRoutes, routePreview, samePlacement } from './switch-layout.js';
 
 const peers = [{fingerprint:'a',online:true},{fingerprint:'b',online:false}];
 const a = {code:'ok',edge:'LEFT',verticalAvailable:true};
@@ -48,4 +48,19 @@ test('four-PC preview requires three distinct peers and edges',()=>{
   assert.ok(!validPair(ids,{...layouts,c:b},all));
   assert.ok(!validPair(ids,layouts,peers));
   assert.ok(!validPair([...ids,'d'],layouts,all));
+});
+
+test('layout preview shows both endpoint spans, collisions and a proposed move without changing saved edges',()=>{
+  const overlap = {local:{start:15,end:85},remote:{start:20,end:90}};
+  const layouts = {a:{...a,overlap},b:a};
+  assert.ok(routePreview(['a','b'],layouts).every(route=>route.conflict));
+  const routes = routePreview(['a','b'],layouts,{id:'a',edge:'BOTTOM'});
+  assert.deepEqual(routes[0],{id:'a',edge:'BOTTOM',entry:'TOP',exitSpan:'15–85%',entrySpan:'20–90%',conflict:false});
+  assert.equal(routes[1].entry,'RIGHT');
+  assert.equal(layouts.a.edge,'LEFT');
+  assert.equal(samePlacement(layouts.a,structuredClone(layouts.a)),true);
+  const fresh = structuredClone(layouts.a);
+  fresh.overlap.remote.end--;
+  assert.equal(samePlacement(layouts.a,fresh),false);
+  assert.equal(samePlacement(layouts.a,{...layouts.a,edge:'TOP'}),false);
 });

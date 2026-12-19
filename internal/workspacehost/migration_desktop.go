@@ -12,12 +12,13 @@ import (
 
 // MigrationCheck only exposes aggregate counts to the webview.
 type MigrationSummary struct {
-	Code      string `json:"code"`
-	Devices   int    `json:"devices"`
-	Conflicts int    `json:"conflicts"`
-	Missing   int    `json:"missing"`
-	Review    int    `json:"review"`
-	Outdated  bool   `json:"outdated"`
+	Code       string         `json:"code"`
+	Devices    int            `json:"devices"`
+	Conflicts  int            `json:"conflicts"`
+	Missing    int            `json:"missing"`
+	Review     int            `json:"review"`
+	Comparison *v1.Comparison `json:"comparison,omitempty"`
+	Outdated   bool           `json:"outdated"`
 }
 
 func (s *WorkspaceService) MigrationCheck() MigrationSummary {
@@ -31,9 +32,9 @@ func (s *WorkspaceService) MigrationCheck() MigrationSummary {
 	if err != nil {
 		return fail
 	}
-	r, err := client.Migration(ctx, v1.Request{Action: "check"})
+	r, err := client.CompareMigration(ctx)
 	if err != nil || r.Code != "checked" && r.Code != "review_required" {
 		return fail
 	}
-	return MigrationSummary{r.Code, r.Devices, r.Conflicts, r.Missing, r.Review, r.Outdated}
+	return MigrationSummary{r.Code, r.Devices, r.Conflicts, r.Missing, r.Review, r.Comparison, r.Outdated}
 }

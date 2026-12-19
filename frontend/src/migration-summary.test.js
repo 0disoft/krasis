@@ -16,3 +16,16 @@ test('migration check shows only complete aggregate counts in each locale', () =
     }
   }
 });
+
+test('route comparison reports only valid aggregate counts and supports older agents',()=>{
+  for (const messages of Object.values(nativeCatalogs)) {
+    const t = key => messages[key];
+    const result = {code:'checked',devices:2,conflicts:0,missing:0,review:0,outdated:false};
+    const comparison = {routes:43,mismatches:12,invalid:7,id:'private'};
+    const text = migrationSummary({...result,comparison},t);
+    assert.match(text,/43.*12.*7/);
+    assert.doesNotMatch(text,/private|[{}]/);
+    assert.equal(migrationSummary({...result,comparison:{...comparison,mismatches:44}},t),t('diag_unavailable'));
+    assert.equal(migrationSummary({...result,comparison:null},t),t('diag_unavailable'));
+  }
+});

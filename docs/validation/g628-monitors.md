@@ -38,3 +38,9 @@ device available. Record platform, scaling, layout and test duration.
   update and verify version, pairing and reconnection on both sides.
 
 Keep the ordinary single-display release gate until physical validation passes.
+
+## g645 regression matrix
+
+Run the workspace host tests alongside the packages above. Exercise both build modes. The mixed-scale cases use synthetic logical bounds for 125% and 150%, physical Windows rectangles at 120 and 144 DPI, and unknown Wayland DPI. They include reversed enumeration, negative origins, horizontal and vertical joins, coordinate round trips, stale selection after unplug and retirement after a scale change. The preview-only Wayland tests also feed a stale ready message after selecting a stacked display.
+
+These cases exercise geometry and lifecycle code. Physical mixed-DPI switching and the extended soak remain separate release gates.

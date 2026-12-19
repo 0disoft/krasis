@@ -22,6 +22,14 @@ zero grants. ALL remains a directory. Ambiguous routes in named spaces block sta
 Seed IDs derive from the pairing anchor on initial import. A shared roster and
 physical display confirmation are required before any peer can use a route.
 
+## Offline route comparison (g645)
+
+A desktop check compares each configured, non-revoked peer independently. For an enabled automatic layout it also checks the alternatives returned by the legacy router for each possible connected peer. The count therefore includes repeated destinations in different contexts. Other directory entries never become implicit switching targets.
+
+Each comparison constructs a temporary document with the corresponding imported display hints, no endpoints and no grants. Only the disposable display copies are marked confirmed for geometric resolution. Validation failures and unreadable or incompatible layouts count as unavailable checks. The proposal, its digest and staged data remain unchanged.
+
+For each valid route the checker compares the target, opposite edge, rearm distance and mapped entry coordinate at half-percent steps, including both corners. A route counts at most once as a mismatch. This samples normalized positions and cannot certify every pixel, hardware boundary, remote setting or input permission. Live input keeps using the legacy router regardless of the outcome.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |

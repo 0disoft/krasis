@@ -29,21 +29,28 @@ func (r Request) Valid() bool {
 	return false
 }
 
+// Comparison contains only aggregate, offline routing observations.
+type Comparison struct {
+	Routes     int `json:"routes"`
+	Mismatches int `json:"mismatches"`
+	Invalid    int `json:"invalid"`
+}
 type Report struct {
-	Schema    string `json:"schemaVersion"`
-	Code      string `json:"code"`
-	Revision  uint64 `json:"revision"`
-	Plan      string `json:"plan,omitempty"`
-	Operation string `json:"operationId,omitempty"`
-	Devices   int    `json:"devices"`
-	Spaces    int    `json:"spaces"`
-	Routes    int    `json:"proposedRoutes"`
-	Conflicts int    `json:"conflicts"`
-	Missing   int    `json:"missingReferences"`
-	Revoked   int    `json:"revoked"`
-	Review    int    `json:"reviewPermissions"`
-	Outdated  bool   `json:"outdated,omitempty"`
-	Staged    bool   `json:"staged"`
+	Comparison *Comparison `json:"comparison,omitempty"`
+	Schema     string      `json:"schemaVersion"`
+	Code       string      `json:"code"`
+	Revision   uint64      `json:"revision"`
+	Plan       string      `json:"plan,omitempty"`
+	Operation  string      `json:"operationId,omitempty"`
+	Devices    int         `json:"devices"`
+	Spaces     int         `json:"spaces"`
+	Routes     int         `json:"proposedRoutes"`
+	Conflicts  int         `json:"conflicts"`
+	Missing    int         `json:"missingReferences"`
+	Revoked    int         `json:"revoked"`
+	Review     int         `json:"reviewPermissions"`
+	Outdated   bool        `json:"outdated,omitempty"`
+	Staged     bool        `json:"staged"`
 }
 type Proposal struct {
 	Workspace Document `json:"workspace"`

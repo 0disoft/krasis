@@ -161,6 +161,8 @@ Malformed requests receive 400. An unsupported operations backend returns 404.
 No response contains peer addresses, aliases, keys or screen coordinates.
 The plan digest and operation ID are local correlation data. Avoid publishing them.
 
+For a read-only `check`, the optional request header `X-Krasis-Compare-Routes: 1` enables an aggregate `comparison` response on g645. The fields are `routes` (comparisons attempted on valid documents), `mismatches` (routes that differed) and `invalid` (checks that could not run). Older agents may omit the object. Responses without the header and all staging operations retain their existing shape.
+
 ## Multi-recipient file selection (g644)
 
 The authenticated local `POST /v1/device-files` operation accepts `QUEUE_MULTI` with a `recipients` array of two to four distinct fingerprints and the existing file `paths` array. Single-peer fields, folder roots and job IDs are excluded. The agent checks every recipient before committing the plan and rechecks the current recipient at dispatch.

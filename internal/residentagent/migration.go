@@ -47,11 +47,17 @@ func (o *Operations) Migration(ctx context.Context, r v1.Request) v1.Report {
 	}
 	var proposal *v1.Proposal
 	if r.Action != "rollback" {
-		p, err := o.importProposal()
+		p, peers, err := o.importProposal()
 		if err != nil || ctx.Err() != nil {
 			return fail
 		}
 		report := p.Report()
+		if r.Action == "check" {
+			report.Comparison = o.compareLayout(ctx, p, peers)
+			if ctx.Err() != nil {
+				return fail
+			}
+		}
 		report.Revision = current.Revision
 		report.Staged = current.Proposal != nil
 		report.Outdated = report.Staged && report.Plan != current.Request.Plan
@@ -78,31 +84,32 @@ func (o *Operations) Migration(ctx context.Context, r v1.Request) v1.Report {
 	return stageReport(s)
 }
 
-func (o *Operations) importProposal() (v1.Proposal, error) {
+func (o *Operations) importProposal() (v1.Proposal, []truststore.MigrationPeer, error) {
 	var p v1.Proposal
 	store, ok := o.trust.(interface {
 		MigrationSnapshot() (uint64, []truststore.MigrationPeer, error)
 	})
 	if !ok {
-		return p, v1.ErrInvalid
+		return p, nil, v1.ErrInvalid
 	}
 	rev, peers, err := store.MigrationSnapshot()
 	if err != nil {
-		return p, err
+		return p, nil, err
 	}
 	profiles, err := appsettings.LoadWorkspaceProfiles(o.localAppData)
 	if err != nil {
-		return p, err
+		return p, nil, err
 	}
 	groups, err := appsettings.LoadDeviceGroups(o.localAppData)
 	if err != nil {
-		return p, err
+		return p, nil, err
 	}
 	keys, err := appsettings.LoadInputShortcuts(o.localAppData)
 	if err != nil {
-		return p, err
+		return p, nil, err
 	}
-	return buildProposal(o.identity.Fingerprint, rev, peers, profiles, groups, keys)
+	p, err = buildProposal(o.identity.Fingerprint, rev, peers, profiles, groups, keys)
+	return p, peers, err
 }
 
 func buildProposal(self string, rev uint64, peers []truststore.MigrationPeer, profiles appsettings.WorkspaceProfiles, groups map[string]string, keys appsettings.InputShortcuts) (v1.Proposal, error) {

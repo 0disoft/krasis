@@ -8,6 +8,7 @@
   import WorkspaceProfiles from './WorkspaceProfiles.svelte';
 
   let { recoveryNames, displayPeers, shortcutModel, clipboard, inspect, peers, groups, groupsUnavailable, groupsLoading, save, switchTo, switchAllowed, activePeer, switching, requestReleasing, switchNotice, previewBridge, previewCanEdit, profileModel, locale, t } = $props();
+  let layoutEditor = $state.raw();
   let organize = $state(false);
   let dismissed = $state('');
   let display = $state(displayContext());
@@ -61,7 +62,7 @@
       inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
   {/if}
   {#if organize}<WorkspaceProfiles {...profileModel} {suggestion} {dismiss} {peers} {t} />{/if}
-  {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout monitors={previewBridge.monitors} bindings={shortcutModel.keys} peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
+  {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout bind:this={layoutEditor} monitors={previewBridge.monitors} bindings={shortcutModel.keys} peers={displayPeers} inspect={previewBridge.inspect} move={previewBridge.move} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
   {#if organize || peers.length >= 2 || Object.keys(shortcutModel.keys ?? {}).length}
     <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
   {/if}
@@ -93,6 +94,9 @@
                   <button type="button" class="primary" disabled={!switchAllowed || saving || !!switching}
                     aria-label={t('input_switch_to').replace('{device}', () => peer.alias)}
                     onclick={() => switchTo(peer)}>{t(switching === peer.fingerprint ? (requestReleasing ? 'switch_progress_releasing_short' : 'switch_progress_requested') : 'input_switch')}</button>
+                {/if}
+                {#if previewBridge && peers.length >= 2 && layoutEditor?.canAdd(peer.fingerprint)}
+                  <button type="button" onclick={() => layoutEditor.addPeer(peer.fingerprint)}>{t('route_add')}</button>
                 {/if}
                 {#if organize && editing !== peer.fingerprint}
                   <button type="button" disabled={saving || groupsUnavailable} onclick={() => {

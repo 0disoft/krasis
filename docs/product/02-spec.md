@@ -155,6 +155,14 @@ In **Device list → Input shortcuts**, assign up to three paired devices to dis
 
 The desktop stores only digits and paired fingerprints in input-shortcuts.json. It uses Wails global shortcut registration while running. Windows may reject a reserved key. Wayland requires the GlobalShortcuts portal and user approval. The compositor may choose different keys. A saved assignment does not confirm that the compositor has delivered a shortcut. Use the device list if the portal is unavailable or the OS does not deliver shortcuts during input capture.
 
+## Layout review (g645)
+
+While disconnected with automatic edge switching disabled, paired devices can be added directly from the directory. Adding a peer fills an empty draft slot. The existing host limits still apply. The board highlights the crossing segment on the side facing the local screen. Vertical edges measure from the top and horizontal edges from the left. The default range illustrates the two percent corner guard.
+
+A proposed move shows the expected opposite edge and both local and remote ranges. Conflicting assignments are highlighted and block enabling the layout. The desktop rechecks the selected placements, overlap ranges, vertical capability and rearm distances before applying a move or enabling automatic switching. A changed value requires a fresh review. Applying a move updates the local placement only. The peer still needs a compatible configuration.
+
+Diagnostics can compare saved placements with isolated v1 routes. See [Workspace v1 transition](v1-transition.md). The active router, pairing records and monitor release gate are unchanged.
+
 ## Dual-monitor development preview
 
 In g628, build both the desktop and agent with the additional

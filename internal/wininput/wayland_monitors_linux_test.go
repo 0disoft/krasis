@@ -85,3 +85,32 @@ func TestWaylandMonitorChoosesSharedTopByPosition(t *testing.T) {
 		t.Fatal(err, input.String(), p.size)
 	}
 }
+
+func TestWaylandMixedScaleStackRejectsStaleReady(t *testing.T) {
+	// Logical extents from a 125% laptop below a 150% external display.
+	for _, test := range []struct {
+		edge          control.ScreenEdge
+		index         string
+		width, height int64
+		stale         bool
+	}{
+		{"TOP", "1", 1707, 960, false}, {"BOTTOM", "0", 1536, 864, false}, {"TOP", "1", 1536, 864, true},
+	} {
+		input := &pointerCommands{}
+		p := &WaylandPointer{input: input, edge: test.edge, rearm: 32, events: make(chan pointerMessage, 5), done: make(chan struct{})}
+		for _, msg := range []pointerMessage{{"zone_origin", 0, 0}, {"zone_extent", 1536, 864}, {"zone_origin", -80, -960}, {"zone_extent", 1707, 960}, {"ready", test.width, test.height}} {
+			p.events <- msg
+		}
+		err := p.waitForWaylandReady(t.Context(), nil, nil)
+		if input.String() != "select "+test.index+"\n" {
+			t.Fatal(test, input.String())
+		}
+		if test.stale {
+			if !errors.Is(err, ErrDisplayGeometryChanged) {
+				t.Fatal("stale geometry accepted", err)
+			}
+		} else if err != nil || !p.size.Valid() {
+			t.Fatal(test, err, p.size)
+		}
+	}
+}
