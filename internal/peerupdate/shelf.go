@@ -153,7 +153,7 @@ func (m *Manager) receiveShelf(peer, id string, body io.Reader, size int64, auth
 	if r == nil || r.Peer != peer || r.ID != id || int64(r.Size) != size || !authorized() {
 		return false
 	}
-	data, err := io.ReadAll(io.LimitReader(body, size+1))
+	data, err := readClipboardBody(body, r.Size)
 	if err != nil || !r.check(data) || !authorized() {
 		return false
 	}

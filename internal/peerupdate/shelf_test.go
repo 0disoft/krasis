@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -341,4 +342,33 @@ func TestShelfUploadRetryAndLateAcknowledgment(t *testing.T) {
 		t.Fatal("successful upload still pending")
 	}
 	push(3)
+}
+
+func BenchmarkReceiveShelfPNG(b *testing.B) {
+	img := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
+	rng := rand.New(rand.NewPCG(1, 2))
+	for i := 0; i < len(img.Pix); i += 4 {
+		v := rng.Uint32()
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = byte(v), byte(v>>8), byte(v>>16), 255
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		b.Fatal(err)
+	}
+	data := buf.Bytes()
+	peer := strings.Repeat("a", 64)
+	offer := ShelfOffer{ID: strings.Repeat("b", 32), Kind: "png", Size: len(data)}
+	req := &shelfRequest{ShelfPending: ShelfPending{peer, offer}, done: make(chan []byte, 1)}
+	m := &Manager{shelf: shelfState{request: req, dismissed: make(map[string]string)}}
+	b.SetBytes(int64(len(data)))
+	b.ReportAllocs()
+	for b.Loop() {
+		delete(m.shelf.dismissed, peer)
+		if !m.receiveShelf(peer, offer.ID, bytes.NewReader(data), int64(len(data)), func() bool { return true }) {
+			b.Fatal("PNG rejected")
+		}
+		if !bytes.Equal(<-req.done, data) {
+			b.Fatal("PNG changed")
+		}
+	}
 }
