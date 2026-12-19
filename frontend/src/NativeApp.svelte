@@ -149,7 +149,7 @@
     noticeTimer = setTimeout(() => shortcutNotice = '',4500);
   }
   function activateShortcut(target) {
-    if (disposed || !canSwitchInput) return;
+    if (disposed || !inputActionsReady || (switchBusy && target !== 'LOCAL')) return;
     const peer = shortcutTarget(target,snapshot.peers,shortcuts.keys);
     if (peer === 'LOCAL') {
       if (canDisconnect) void run('disconnect');
@@ -463,9 +463,10 @@
   const localPlatform = linux ? 'Ubuntu' : 'Windows';
   const peerName = $derived(snapshot.peerAlias || selectedPeer?.alias || '—');
   const canPlace = $derived(snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !busy && !switchBusy);
-  const canSwitchInput = $derived(!!bridge && !busy && !switchBusy && !inputBusy && !pairBusy && !pairing.job &&
+  const inputActionsReady = $derived(!!bridge && !busy && !inputBusy && !pairBusy && !pairing.job &&
     ['LOCAL', 'CONNECTING', 'CONNECTED', 'RECONNECTING'].includes(snapshot.state) &&
     !['INSTALLING', 'RESTARTING'].includes(updatePhase));
+  const canSwitchInput = $derived(inputActionsReady && !switchBusy);
   const activeDirectoryPeer = $derived(snapshot.state !== 'LOCAL' ? snapshot.peerAlias : '');
   const canPair = $derived(snapshot.state === 'LOCAL' && !switchBusy && !pairing.job && !busy && !pairBusy);
   async function setClipboard(peer,enable) {
