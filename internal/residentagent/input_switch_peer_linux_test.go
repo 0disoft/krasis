@@ -13,6 +13,15 @@ import (
 )
 
 func TestInputSwitchProjectsAuthenticatedPeerApprovalAndIgnoresPreviousExpiry(t *testing.T) {
+	exercisePeerApproval(t, false)
+}
+
+func TestInputSwitchBoundsPendingPeerApprovalWithoutExpiryReport(t *testing.T) {
+	exercisePeerApproval(t, true)
+}
+
+func exercisePeerApproval(t *testing.T, stillWaitingAtLimit bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	base, peer := newFlowNode(t, ctx), newFlowNode(t, ctx)
@@ -68,14 +77,41 @@ func TestInputSwitchProjectsAuthenticatedPeerApprovalAndIgnoresPreviousExpiry(t 
 	waitDeviceFile(t, ctx, "authenticated peer permission waiting", func() bool {
 		return check(localapi.SwitchWaitingPeerPermission, "")
 	})
-	close(allowExpiry)
-	waitDeviceFile(t, ctx, "authenticated peer permission expired", func() bool {
-		return check(localapi.SwitchPeerPermissionExpired, localapi.SwitchRemotePermissionExpired)
-	})
 	o := base.operations
 	o.mu.Lock()
 	done := o.sessionDone
 	o.mu.Unlock()
+	if stillWaitingAtLimit {
+		// Drive both deadlines directly while the real peer keeps reporting
+		// a pending prompt. Stop the timers whose callbacks we replace.
+		stopDeadline := func() {
+			t.Helper()
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			if o.sessionDone != done || o.sessionOutcome == nil || o.sessionOutcome.switchTimer == nil || !o.sessionOutcome.switchTimer.Stop() {
+				t.Fatal("expected a live deadline for the original switch")
+			}
+		}
+		stopDeadline()
+		o.checkInputSwitchDeadline(done, peerID, time.Now().Add(inputSwitchPermissionLimit))
+		if !check(localapi.SwitchWaitingPeerPermission, "") {
+			t.Fatal("acquisition deadline interrupted the pending peer prompt")
+		}
+		stopDeadline()
+		o.checkInputSwitchDeadline(done, peerID, time.Now())
+		waitDeviceFile(t, ctx, "local outcome at peer approval limit", func() bool {
+			return check(localapi.SwitchLocal, localapi.SwitchRemotePermissionExpired)
+		})
+		status, err := baseClient.WorkspaceStatusV6(ctx)
+		if err != nil || status.State != "LOCAL" || status.StopReason != localapi.StopReasonInputSwitchTimeout {
+			t.Fatal("unexpected outcome at approval limit", status.State, status.StopReason, err)
+		}
+		return
+	}
+	close(allowExpiry)
+	waitDeviceFile(t, ctx, "authenticated peer permission expired", func() bool {
+		return check(localapi.SwitchPeerPermissionExpired, localapi.SwitchRemotePermissionExpired)
+	})
 	o.checkInputSwitchDeadline(done, peerID, time.Now())
 	waitDeviceFile(t, ctx, "local outcome after peer permission expiry", func() bool {
 		return check(localapi.SwitchLocal, localapi.SwitchRemotePermissionExpired)
