@@ -323,8 +323,7 @@ func (m *Manager) prepareSendBatch(ctx context.Context, q fileQueue, authorized 
 		// A pending file for another recipient may have been removed before preparation.
 		q.Others = f.queue.Others
 		q.Items = updated
-		if !f.saveFileQueue(q) {
-			f.queue.blocked = true
+		if !f.saveWorkerProgress(q) {
 			return
 		}
 	}
@@ -356,9 +355,7 @@ func (f *deviceFiles) rejectQueuedBatchLocked(q fileQueue, state string) {
 			q.Items[i].State, q.Items[i].Source = state, nil
 		}
 	}
-	if !f.saveFileQueue(q) {
-		f.queue.blocked = true
-	}
+	f.saveWorkerProgress(q)
 }
 
 func (b receiveFileBatch) valid() bool {

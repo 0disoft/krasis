@@ -109,9 +109,7 @@ func (f *deviceFiles) advanceDestination(q fileQueue, now time.Time) {
 	if b.Manifest.ID == q.ID && !terminalFileState(b.state) && !f.batchWait.Elapsed(q.ID, now, 3*time.Second) {
 		return
 	}
-	if !f.saveFileQueue(q.selectPeer(i)) {
-		f.queue.blocked = true
-	}
+	f.saveWorkerProgress(q.selectPeer(i))
 }
 
 func (f *deviceFiles) unavailableDestination(q fileQueue, now time.Time) {
@@ -125,7 +123,5 @@ func (f *deviceFiles) unavailableDestination(q fileQueue, now time.Time) {
 			v.State, v.Code, v.Source = fileFailed, "unavailable", nil
 		}
 	}
-	if !f.saveFileQueue(q) {
-		f.queue.blocked = true
-	}
+	f.saveWorkerProgress(q)
 }

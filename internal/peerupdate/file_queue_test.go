@@ -515,3 +515,55 @@ func TestFileQueueRetriesTerminalWriteBeforeNextOffer(t *testing.T) {
 		})
 	}
 }
+
+func TestFileQueueRetriesBeforePublishingOffer(t *testing.T) {
+	for _, stage := range []string{"claim", "recipient"} {
+		t.Run(stage, func(t *testing.T) {
+			m := openFileAgentGeneration(t, t.TempDir(), MultiFileGeneration)
+			peers := []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}
+			for _, peer := range peers {
+				observeFileQueuePeer(m, peer, FileResumeGeneration)
+			}
+			if code := m.QueueRecipients(t.Context(), peers, queueSources(t, "send.txt"), func(string) bool { return true }); code != "ok" {
+				t.Fatal(code)
+			}
+			q := m.FileTransfersWithQueue(false).Queue
+			wantPeer, wantID := q.Peer, q.Items[0].ID
+			if stage == "recipient" {
+				if code := m.EditFileQueue("QUEUE_REMOVE", wantID); code != "ok" {
+					t.Fatal(code)
+				}
+				wantPeer, wantID = q.Others[0].Peer, q.Others[0].Items[0].ID
+			}
+			path := filepath.Join(m.path, fileQueueName)
+			if err := os.Rename(path, path+".bak"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			step := func() { m.runNextQueuedFile(t.Context(), func(context.Context, string) bool { return true }) }
+			step()
+			step()
+			if v := m.FileTransfersWithQueue(false); !v.Queue.Unavailable || v.Outgoing != nil {
+				t.Fatalf("published before persistence: %+v", v)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(path+".bak", path); err != nil {
+				t.Fatal(err)
+			}
+			step()
+			step()
+			got := m.FileTransfersWithQueue(false)
+			if got.Queue.Unavailable || got.Outgoing == nil || got.Outgoing.Peer != wantPeer || got.Outgoing.ID != wantID || got.Outgoing.State != fileWaiting {
+				t.Fatalf("did not resume original offer: %+v", got)
+			}
+			disk, err := readFileQueue(m.files.history.directory)
+			if err != nil || disk.Peer != wantPeer || disk.Items[0].ID != wantID || disk.Items[0].State != fileQueueActive {
+				t.Fatalf("persisted claim: %+v, %v", disk, err)
+			}
+		})
+	}
+}

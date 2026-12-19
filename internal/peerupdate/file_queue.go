@@ -268,7 +268,7 @@ func (m *Manager) RunFileQueue(ctx context.Context, authorized func(context.Cont
 func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context.Context, string) bool) {
 	f := &m.files
 	f.mu.Lock()
-	if f.closed || f.maintenance.Load() || f.preparing || !f.flushSendCompletionLocked() {
+	if f.closed || f.maintenance.Load() || f.preparing || !f.flushQueueWriteLocked() {
 		f.mu.Unlock()
 		return
 	}
@@ -363,7 +363,8 @@ func (f *deviceFiles) claimQueueFile(peer, id string) string {
 	q.Items = slices.Clone(q.Items)
 	q.Items[index].State, q.Items[index].Source = fileQueueActive, nil
 	if !f.saveFileQueue(q) {
-		f.queue.blocked = true
+		// No offer exists yet. Recover the queued source, never an orphan ACTIVE record.
+		f.queue.blocked, f.queue.pendingWrite = true, true
 		return "queue_unavailable"
 	}
 	return "ok"
@@ -377,21 +378,25 @@ func (f *deviceFiles) finishQueueFile(id, state, code string) bool {
 	}
 	q.Items = slices.Clone(q.Items)
 	q.Items[index].State, q.Items[index].Code = state, code
+	return f.saveWorkerProgress(q)
+}
+
+// Only retry the local queue snapshot. User edits and file offers are not replayed.
+func (f *deviceFiles) saveWorkerProgress(q fileQueue) bool {
 	if f.saveFileQueue(q) {
 		return true
 	}
-	// Retain the observed result without advancing past the durable queue.
-	q.blocked, q.pendingResult = true, true
+	q.blocked, q.pendingWrite = true, true
 	f.queue = q
 	return false
 }
 
-func (f *deviceFiles) flushSendCompletionLocked() bool {
-	if !f.queue.pendingResult {
+func (f *deviceFiles) flushQueueWriteLocked() bool {
+	if !f.queue.pendingWrite {
 		return true
 	}
 	q := f.queue
-	q.blocked, q.pendingResult = false, false
+	q.blocked, q.pendingWrite = false, false
 	if !f.writeFileQueue(q) {
 		return false
 	}
