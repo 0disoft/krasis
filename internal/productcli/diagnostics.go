@@ -46,34 +46,25 @@ func dispatchDiagnostics(ctx context.Context, client apiClient, args []string) (
 		return collectDiagnostics(ctx, client, args)
 	}
 	result := diagnosticTransferResult{SchemaVersion: diagnosticTransferSchema, Code: "unavailable"}
-	if len(args) == 1 && args[0] == "status" {
-		status, err := client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "STATUS"})
+	statusOnly := len(args) == 1 && args[0] == "status"
+	var peer string
+	if !statusOnly {
+		if len(args) != 2 || args[0] != "send" {
+			return nil, ExitUsage, usageError("diagnostics requires export, status, or send ALIAS")
+		}
+		result.PeerAlias = args[1]
+		var code string
+		var err error
+		peer, code, err = resolvePeer(ctx, client, result.PeerAlias)
 		if err != nil {
 			return nil, ExitInternal, err
 		}
-		if status.Code != "ok" {
-			if status.Code == "unsupported" {
-				result.Code = "unsupported"
-				return result, ExitPolicyDenied, nil
-			}
+		if code != "" {
+			result.Code = code
 			return result, ExitUnsafeState, nil
 		}
-		result.Code = "ok"
-		result.Transfer = diagnosticTransferState(status.Status.Diagnostic)
-		return result, ExitOK, nil
 	}
-	if len(args) != 2 || args[0] != "send" {
-		return nil, ExitUsage, usageError("diagnostics requires export, status, or send ALIAS")
-	}
-	result.PeerAlias = args[1]
-	peer, code, err := resolvePeer(ctx, client, args[1])
-	if err != nil {
-		return nil, ExitInternal, err
-	}
-	if code != "" {
-		result.Code = code
-		return result, ExitUnsafeState, nil
-	}
+
 	status, err := client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "STATUS"})
 	if err != nil {
 		return nil, ExitInternal, err
@@ -84,6 +75,11 @@ func dispatchDiagnostics(ctx context.Context, client apiClient, args []string) (
 			return result, ExitPolicyDenied, nil
 		}
 		return result, ExitUnsafeState, nil
+	}
+	if statusOnly {
+		result.Code = "ok"
+		result.Transfer = diagnosticTransferState(status.Status.Diagnostic)
+		return result, ExitOK, nil
 	}
 	if status.Status.Diagnostic == "QUEUED" {
 		result.Code, result.Transfer = "already_queued", "QUEUED"
