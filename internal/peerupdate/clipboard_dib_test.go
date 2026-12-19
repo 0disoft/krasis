@@ -162,3 +162,55 @@ func TestStandardBGRAOwnedAndBorrowedPixels(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnedBottomUpDIBMatchesBorrowedRows(t *testing.T) {
+	for _, format := range []struct {
+		compression, alpha uint32
+	}{{0, 0}, {3, 0}, {3, 0xff000000}} {
+		for _, h := range []int32{2, 3, 4, 5} {
+			data := dibHeader(124, 7, h, 32, format.compression)
+			if format.compression == 3 {
+				for i, mask := range []uint32{0xff0000, 0xff00, 0xff, format.alpha} {
+					binary.LittleEndian.PutUint32(data[40+i*4:], mask)
+				}
+			}
+			for i := 0; i < 7*int(h)*4; i++ {
+				data = append(data, byte(i*37))
+			}
+			want, err := DecodeClipboardDIB(t.Context(), data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := DecodeOwnedClipboardDIB(t.Context(), data)
+			if err != nil || !bytes.Equal(got.Pix, want.Pix) || &got.Pix[0] != &data[124] {
+				t.Fatalf("format %+v, height %d: mismatched in-place pixels or error %v", format, h, err)
+			}
+		}
+	}
+}
+
+func BenchmarkOwnedBottomUpDIB4K(b *testing.B) {
+	for _, name := range []string{"RGB", "BGRA"} {
+		b.Run(name, func(b *testing.B) {
+			const size = 3840 * 2160 * 4
+			data := make([]byte, 124+size)
+			copy(data, dibHeader(124, 3840, 2160, 32, 0))
+			if name == "BGRA" {
+				binary.LittleEndian.PutUint32(data[16:], 3)
+				for i, mask := range []uint32{0xff0000, 0xff00, 0xff, 0xff000000} {
+					binary.LittleEndian.PutUint32(data[40+i*4:], mask)
+				}
+			}
+			for i := 124; i < len(data); i++ {
+				data[i] = byte(i)
+			}
+			b.SetBytes(size)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := DecodeOwnedClipboardDIB(b.Context(), data); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

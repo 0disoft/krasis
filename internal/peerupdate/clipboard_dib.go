@@ -55,6 +55,10 @@ func decodeClipboardDIB(ctx context.Context, data []byte, owned bool) (*image.NR
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// Common Windows V4/V5 bitfields already use byte-aligned BGRA.
+	// Keep custom masks on the scaling path below.
+	bgra := layout.bitfields && masks[0].mask == 0x00ff0000 && masks[1].mask == 0xff00 &&
+		masks[2].mask == 0xff && (masks[3].mask == 0 || masks[3].mask == 0xff000000)
 	bounds := image.Rect(0, 0, layout.width, layout.height)
 	var out *image.NRGBA
 	if owned && layout.bits == 32 {
@@ -62,6 +66,12 @@ func decodeClipboardDIB(ctx context.Context, data []byte, owned bool) (*image.NR
 		end := layout.offset + layout.stride*layout.height
 		pixels := data[layout.offset:end:end]
 		if !layout.topDown && layout.height > 1 {
+			if !layout.bitfields || bgra {
+				if err := flipAndConvertBGRA(ctx, pixels, layout.stride, layout.height, masks[3].mask); err != nil {
+					return nil, err
+				}
+				return &image.NRGBA{Pix: pixels, Stride: layout.stride, Rect: bounds}, nil
+			}
 			if err := flipDIBRows(ctx, pixels, layout.stride, layout.height); err != nil {
 				return nil, err
 			}
@@ -71,10 +81,6 @@ func decodeClipboardDIB(ctx context.Context, data []byte, owned bool) (*image.NR
 	} else {
 		out = image.NewNRGBA(bounds)
 	}
-	// Common Windows V4/V5 bitfields already use byte-aligned BGRA.
-	// Keep custom masks on the scaling path below.
-	bgra := layout.bitfields && masks[0].mask == 0x00ff0000 && masks[1].mask == 0xff00 &&
-		masks[2].mask == 0xff && (masks[3].mask == 0 || masks[3].mask == 0xff000000)
 	for y := 0; y < layout.height; y++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -109,6 +115,30 @@ func decodeClipboardDIB(ctx context.Context, data []byte, owned bool) (*image.NR
 		}
 	}
 	return out, nil
+}
+
+// Swap bottom-up rows and convert BGRA to NRGBA in the same pass.
+func flipAndConvertBGRA(ctx context.Context, pixels []byte, stride, height int, alphaMask uint32) error {
+	opaque := uint32(0xff000000) &^ alphaMask
+	convert := func(pixel uint32) uint32 {
+		// Little-endian AARRGGBB becomes AABBGGRR.
+		return bits.RotateLeft32(bits.ReverseBytes32(pixel), -8) | opaque
+	}
+	for top, bottom := 0, height-1; top <= bottom; top, bottom = top+1, bottom-1 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		a := pixels[top*stride : (top+1)*stride]
+		b := pixels[bottom*stride : (bottom+1)*stride]
+		for i := 0; i < stride; i += 4 {
+			// Load both before writing because the middle row aliases itself.
+			x := binary.LittleEndian.Uint32(a[i : i+4])
+			y := binary.LittleEndian.Uint32(b[i : i+4])
+			binary.LittleEndian.PutUint32(a[i:i+4], convert(y))
+			binary.LittleEndian.PutUint32(b[i:i+4], convert(x))
+		}
+	}
+	return nil
 }
 
 func flipDIBRows(ctx context.Context, pixels []byte, stride, height int) error {
