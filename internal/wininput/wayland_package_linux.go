@@ -88,11 +88,11 @@ func parkPackagePointer(ctx context.Context, p *WaylandPointer, pid int, in io.W
 	if c == nil || !iok || !ook || len(peer.fingerprint) != 64 {
 		return false
 	}
-	// A package replacement must already be on disk. Never retain capture
-	// for an ordinary disconnect, screen lock, or network retry.
-	old, err := os.Stat("/proc/self/exe")
-	installed, e := os.Stat(c.agentPath)
-	if err != nil || e != nil || os.SameFile(old, installed) {
+	// Maintenance can restart the current image or replace it. The runner
+	// only parks on clean maintenance cancellation. finishWithArgs requires
+	// a confirmed upgrade stop and opens the trusted image before re-exec.
+	installed, err := os.Stat(c.agentPath)
+	if err != nil || !installed.Mode().IsRegular() {
 		return false
 	}
 	if p.size.Count != 1 || p.HasAlternate() {

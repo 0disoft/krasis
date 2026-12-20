@@ -41,11 +41,16 @@ func TestPackageCaptureReexec(t *testing.T) {
 	if err = next.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"resume", "peer", "layout", "manual", "image", "expired", "revoked"} {
+	for _, mode := range []string{"resume", "restart", "cancelled", "peer", "layout", "manual", "image", "expired", "revoked"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, "/proc/self/exe", "-test.run=^TestPackageCaptureReexec$")
+			program := "/proc/self/exe"
+			if mode == "restart" || mode == "cancelled" {
+				// Start and re-exec the very same file, as on a maintenance restart.
+				program = path
+			}
+			cmd := exec.CommandContext(ctx, program, "-test.run=^TestPackageCaptureReexec$")
 			cmd.Env = append(os.Environ(), "KRASIS_TEST_REEXEC=1", "KRASIS_TEST_AGENT="+path, "KRASIS_TEST_MODE="+mode)
 			cmd.WaitDelay = time.Second
 			output, err := cmd.CombinedOutput()
@@ -100,11 +105,11 @@ func testCaptureImage(t *testing.T) {
 		}
 		defer image.Close()
 		got := resumePackagePointer(CapturePeer(ctx, peer, mode != "manual"), image, edge, 32, control.EdgeSpan{}, WaylandAlternate{}, "")
-		want := map[string]string{"resume": "REUSED", "peer": "CHANGED", "layout": "CHANGED", "manual": "INELIGIBLE", "image": "HELPER", "expired": "EXPIRED", "revoked": "HELPER"}
+		want := map[string]string{"resume": "REUSED", "restart": "REUSED", "peer": "CHANGED", "layout": "CHANGED", "manual": "INELIGIBLE", "image": "HELPER", "expired": "EXPIRED", "revoked": "HELPER"}
 		if observed != want[mode] {
 			t.Fatalf("capture report: got %s, want %s", observed, want[mode])
 		}
-		if mode == "resume" {
+		if mode == "resume" || mode == "restart" {
 			if got != p || got.Geometry().Width != 1920 {
 				t.Fatal("capture lost")
 			}
@@ -153,6 +158,16 @@ func testCaptureImage(t *testing.T) {
 	p.watchHelper(root, in, out, cmd.Wait, cmd.Process.Pid)
 	if !p.PauseForPackage(CapturePeer(ctx, peer, false)) {
 		t.Fatal("pause failed")
+	}
+	if mode == "cancelled" {
+		c.finish(false)
+		select {
+		case <-p.Done():
+			fmt.Println("verified", mode)
+		case <-time.After(time.Second):
+			t.Fatal("cancelled restart retained capture")
+		}
+		return
 	}
 	c.finishWithArgs(true, []string{c.agentPath, "-test.run=^TestPackageCaptureReexec$"})
 	t.Fatal("exec failed")
