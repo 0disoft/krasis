@@ -99,11 +99,30 @@ type WorkspaceInspection struct {
 }
 
 const (
+	InputReconnecting      = "RECONNECTING"
 	InputWaitingPermission = "WAITING_PERMISSION"
 	InputPermissionExpired = "PERMISSION_EXPIRED"
 	InputSendOnly          = "SEND_ONLY"
 	InputSendReceive       = "SEND_RECEIVE"
 )
+
+// ReconnectingPeers returns only the latest fresh management observations.
+// Keep this hint separate from the public workspace input capabilities.
+func (m *Manager) ReconnectingPeers(now time.Time) map[string]time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var peers map[string]time.Time
+	for peer, obs := range m.peers {
+		if obs.info.InputState != InputReconnecting || !m.peers.workspace(peer, now).Online {
+			continue
+		}
+		if peers == nil {
+			peers = make(map[string]time.Time)
+		}
+		peers[peer] = obs.at
+	}
+	return peers
+}
 
 // InspectInput has a shorter freshness window than version inspection because
 // permission prompts and connected input can change on the next status poll.

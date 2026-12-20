@@ -3,6 +3,7 @@ package peerupdate
 import (
 	"bytes"
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -168,5 +169,53 @@ func TestWorkspaceAdvertisedLimits(t *testing.T) {
 	flags.limitFiles(LargeFileGeneration)
 	if flags.DeviceFileBatch || flags.DeviceFileLarge || flags.DeviceFilePacing {
 		t.Fatal("missing dependency")
+	}
+}
+
+func TestReconnectingPeersRequireFreshExplicitSignal(t *testing.T) {
+	m := &Manager{}
+	m.observePeer("other", PeerInfo{InputState: InputWaitingPermission})
+	m.observePeer("peer", PeerInfo{InputState: InputReconnecting})
+	now := time.Now()
+	if got := m.ReconnectingPeers(now); len(got) != 1 || got["peer"].IsZero() {
+		t.Fatal(got)
+	}
+	if len(m.ReconnectingPeers(now.Add(7*time.Second))) != 0 {
+		t.Fatal("stale hint")
+	}
+	if state, _ := m.InspectInput("peer", now); state != "" {
+		t.Fatal("retry became an input capability")
+	}
+	m.observePeer("peer", PeerInfo{})
+	if len(m.ReconnectingPeers(time.Now())) != 0 {
+		t.Fatal("peer stopped retrying")
+	}
+}
+
+func TestReconnectHintOnBothSidesOfStatusExchange(t *testing.T) {
+	sender, receiver := testManager(t), testManager(t)
+	peer := strings.Repeat("a", 64)
+	sender.PeerInputState = func(string) string { return InputReconnecting }
+	receiver.PeerInputState = func(string) string { return InputReconnecting }
+	data, err := json.Marshal(sender.maintenanceStatusInfo(peer, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/", bytes.NewReader(data))
+	req.Header.Set("Content-Type", "application/json")
+	reply := httptest.NewRecorder()
+	receiver.statusHTTP(reply, req, peer)
+	if reply.Code != 200 {
+		t.Fatal(reply.Code)
+	}
+	info, err := readPeerInfo(reply.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender.observePeer(peer, info)
+	for _, m := range []*Manager{sender, receiver} {
+		if m.ReconnectingPeers(time.Now())[peer].IsZero() {
+			t.Fatal("missing retry signal")
+		}
 	}
 }

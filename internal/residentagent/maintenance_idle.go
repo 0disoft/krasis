@@ -120,6 +120,7 @@ func (o *Operations) idleMaintenancePause(ctx context.Context, peer string) (loc
 		}
 		o.lastStopReason = ""
 		o.sessionState = "DISCONNECTING"
+		o.maintenancePaused = true
 		o.sessionStop(agent.ErrIdleMaintenance)
 		paused = true
 	})

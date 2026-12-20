@@ -18,6 +18,12 @@ When protected input is already installed, a verified replacement bundle can req
 
 From g648 the Windows workspace also checks for a stopped protected input service while in the tray. It starts repair automatically and may ask for Windows administrator approval. After repair it resumes the previous connection only if the same pairing is still trusted and the user has not disconnected. If you cancel or repair fails, use the repair button to try again. A disconnected workspace does not select a peer for you.
 
+## When only one computer is reconnecting
+
+With g650 on both computers, a workspace waiting for a connection can rejoin its saved peer when that peer keeps reporting **Reconnecting** over the authenticated management channel. Krasis waits for repeated observations at least five seconds apart and checks the saved identity and input permissions before starting a session. No new pairing is required.
+
+An explicit disconnect, a paused recovery, an expired permission prompt or another active session prevents this automatic start. If the other computer is offline, Krasis has no fresh signal to act on.
+
 ## Open a paired workspace
 
 **Open peer app** uses the authenticated management channel to request the last verified Krasis workspace on the paired computer. It works without an active input connection, checks the peer's input-control consent, and does not accept a remote path or arguments. It submits one request, then polls that request ID. A stopped agent cannot respond.

@@ -216,6 +216,13 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			}
 			updates.UIReady = operations.uiReadySince
 			defer updates.Close()
+			watchCtx, stopWatch := context.WithCancel(operations.Context())
+			watchDone := make(chan struct{})
+			go func() {
+				defer close(watchDone)
+				operations.watchPeerReconnect(watchCtx)
+			}()
+			defer func() { stopWatch(); <-watchDone }()
 			queueCtx, stopQueue := context.WithCancel(operations.Context())
 			queueDone := make(chan struct{})
 			go func() {

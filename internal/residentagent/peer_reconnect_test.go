@@ -1,0 +1,159 @@
+package residentagent
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/0disoft/krasis/internal/agent"
+	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
+	"github.com/0disoft/krasis/internal/truststore"
+)
+
+func reconnectFixture(t *testing.T) (*Operations, appsettings.Resume) {
+	t.Helper()
+	saved := appsettings.Resume{Alias: "peer", Fingerprint: strings.Repeat("b", 64)}
+	o := testOperations(t, func(ctx context.Context, alias string, observer agent.SupervisorObserver) error {
+		if alias != saved.Alias || !observer.(*sessionObserver).automaticResume {
+			t.Error("wrong resume target or mode")
+		}
+		observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorActive})
+		<-ctx.Done()
+		return context.Cause(ctx)
+	})
+	o.localAppData = t.TempDir()
+	o.trust = &stubTrustStore{document: truststore.Document{Peers: []truststore.PeerRecord{{Alias: saved.Alias, Fingerprint: saved.Fingerprint, AllowInboundControl: true}}}}
+	if err := appsettings.SaveResume(o.localAppData, saved); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := o.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return o, saved
+}
+
+func TestRetrySignalOnlyForSelectedPeer(t *testing.T) {
+	o, s := reconnectFixture(t)
+	o.sessionState = "RECONNECTING"
+	o.sessionDone = make(chan struct{})
+	defer func() { o.sessionDone = nil }()
+	o.sessionFingerprint, o.peerAlias = s.Fingerprint, s.Alias
+	if o.peerInputState(s.Fingerprint) != peerupdate.InputReconnecting || o.peerInputState("other") != "" {
+		t.Fatal("wrong peer scope")
+	}
+	o.workspaceInput = sessionWorkspaceInput{peer: s.Fingerprint, waiting: true}
+	if o.peerInputState(s.Fingerprint) != peerupdate.InputWaitingPermission {
+		t.Fatal("masked permission prompt")
+	}
+	o.workspaceInput = sessionWorkspaceInput{}
+	o.sessionState = "CONNECTING"
+	if o.peerInputState(s.Fingerprint) != "" {
+		t.Fatal("initial connection advertised a retry")
+	}
+}
+
+func TestJoinOnlyPersistentPeerRetry(t *testing.T) {
+	o, s := reconnectFixture(t)
+	var w peerRetryWindow
+	now := time.Now()
+	observe := func(at, seen int) {
+		w.observe(t.Context(), o, now.Add(time.Duration(at)*time.Second), map[string]time.Time{s.Fingerprint: now.Add(time.Duration(seen) * time.Second)})
+	}
+	observe(0, 0)
+	observe(5, 0)
+	observe(5, 4)
+	if o.sessionDone != nil {
+		t.Fatal("acted on one sample or a brief interruption")
+	}
+	w.observe(t.Context(), o, now.Add(6*time.Second), nil)
+	observe(7, 7)
+	if o.sessionDone != nil {
+		t.Fatal("lost evidence did not reset window")
+	}
+	observe(12, 12)
+	if o.sessionDone == nil {
+		t.Fatal("did not join waiting peer")
+	}
+	for _, at := range []int{15, 21, 27} {
+		observe(at, at)
+	}
+	o.mu.Lock()
+	starts, fp := o.counters["connect_started"], o.sessionFingerprint
+	o.mu.Unlock()
+	if starts != 1 || fp != s.Fingerprint {
+		t.Fatal("duplicate or wrong target", starts)
+	}
+	if got, err := appsettings.LoadResume(o.localAppData); err != nil || got != s {
+		t.Fatal("saved pairing changed", err)
+	}
+}
+
+func TestPeerRetryHonorsLocalDecisions(t *testing.T) {
+	for _, mode := range []string{"disconnect", "saved stop", "pause", "revoked", "inbound off", "changed target", "upgrade", "maintenance", "permission expired", "switch", "fault"} {
+		t.Run(mode, func(t *testing.T) {
+			o, s := reconnectFixture(t)
+			now := time.Now()
+			var w peerRetryWindow
+			w.observe(t.Context(), o, now, map[string]time.Time{s.Fingerprint: now})
+			p := &o.trust.(*stubTrustStore).document.Peers[0]
+			switch mode {
+			case "disconnect":
+				o.Disconnect(t.Context(), localapi.OperationRequest{})
+			case "saved stop":
+				if err := appsettings.SaveResume(o.localAppData, appsettings.Resume{ManualStop: true}); err != nil {
+					t.Fatal(err)
+				}
+			case "pause":
+				if err := appsettings.PauseRecovery(o.localAppData, true); err != nil {
+					t.Fatal(err)
+				}
+			case "revoked":
+				p.RevokedAt = &now
+			case "inbound off":
+				p.AllowInboundControl = false
+			case "changed target":
+				if err := appsettings.SaveResume(o.localAppData, appsettings.Resume{Alias: "other", Fingerprint: strings.Repeat("c", 64)}); err != nil {
+					t.Fatal(err)
+				}
+			case "upgrade":
+				o.updateApplying = true
+			case "maintenance":
+				o.maintenancePaused = true
+			case "permission expired":
+				o.lastStopReason = localapi.StopReasonInputPermissionExpired
+			case "switch":
+				o.switchHold = true
+			case "fault":
+				o.sessionFaulted = true
+			}
+			for _, d := range []time.Duration{6, 12, 18, 24} {
+				at := now.Add(d * time.Second)
+				w.observe(t.Context(), o, at, map[string]time.Time{s.Fingerprint: at})
+			}
+			if o.sessionDone != nil {
+				t.Fatal("unexpected resume")
+			}
+		})
+	}
+}
+
+func TestPeerRetryRechecksStateAfterPreflight(t *testing.T) {
+	o, s := reconnectFixture(t)
+	o.updates = &peerupdate.Manager{}
+	now := time.Now()
+	var w peerRetryWindow
+	calls := 0
+	o.preflight = func(string) error { calls++; return nil }
+	for i := 0; i < 20; i++ {
+		at := now.Add(time.Duration(i) * 3 * time.Second)
+		w.observe(t.Context(), o, at, map[string]time.Time{s.Fingerprint: at})
+	}
+	if o.sessionDone != nil || calls != 3 {
+		t.Fatal("stale resume or unbounded checks", calls)
+	}
+}

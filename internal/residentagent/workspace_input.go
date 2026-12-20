@@ -59,8 +59,9 @@ func (o *Operations) peerInputState(peer string) string {
 	o.mu.Lock()
 	input, connection, done := o.workspaceInput, o.stateLocked(), o.sessionDone
 	expired := o.peerPermissionExpiredLocked(peer)
+	reconnecting := o.reconnectingToLocked(peer)
 	o.mu.Unlock()
-	if !expired && (input.peer != peer || (!workspaceConnecting(connection) && connection != "CONNECTED")) {
+	if !expired && !reconnecting && (input.peer != peer || (!workspaceConnecting(connection) && connection != "CONNECTED")) {
 		return ""
 	}
 	record, trusted := o.updatePeer(peer)
@@ -77,6 +78,9 @@ func (o *Operations) peerInputState(peer string) string {
 	}
 	if o.sessionDone != done || o.workspaceInput != input {
 		return ""
+	}
+	if reconnecting && record.Alias == o.peerAlias && o.reconnectingToLocked(peer) {
+		return peerupdate.InputReconnecting
 	}
 	return input.state(o.stateLocked(), record.AllowInboundControl)
 }

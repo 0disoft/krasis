@@ -96,6 +96,7 @@ type Operations struct {
 	sessionFingerprint   string // Exact selected peer for this session; never inferred from a later alias lookup.
 	lastStopReason       string
 	manualStop           bool
+	maintenancePaused    bool
 	resumeState          string
 	lastCode             string
 	counters             map[string]uint64
@@ -427,6 +428,7 @@ func (operations *Operations) startConnectionLocked(request localapi.OperationRe
 	operations.sessionFingerprint = request.Fingerprint
 	operations.lastStopReason = ""
 	operations.manualStop = false
+	operations.maintenancePaused = false
 	operations.switchHold = progress != nil
 	operations.recordLocked("connect_started")
 	resumeSaved := progress != nil || operations.rememberConnectionLocked(request.PeerAlias, request.Fingerprint)
@@ -491,6 +493,7 @@ func (operations *Operations) disconnect(ctx context.Context, forget bool) (loca
 	stopCause := errLocalDisconnect
 	if !forget {
 		// Keep the paired supervisor eligible for reconnect after maintenance.
+		operations.maintenancePaused = true
 		stopCause = errMaintenancePause
 	}
 	stop(stopCause)
