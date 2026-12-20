@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -41,4 +42,35 @@ func TestDesktopProgressVersionGatesAndExpiry(t *testing.T) {
 	if _, other := m.InspectDesktopUpdates(strings.Repeat("b", 64), time.Now()); other != nil {
 		t.Fatal("wrong peer")
 	}
+}
+
+func TestFreshPeerCannotRefreshExpiredDesktopReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sender := &Manager{generation: DesktopUpdateGeneration}
+		receiver := &Manager{generation: DesktopUpdateGeneration}
+		peer := strings.Repeat("b", 64)
+		d := DesktopUpdate{App: DesktopUpdateGeneration, Installed: DesktopUpdateGeneration, Channel: "PREVIEW", Phase: "CURRENT"}
+		observe := func(wantReport bool) {
+			t.Helper()
+			sender.observePeer(peer, PeerInfo{Protocol: 2, Generation: DesktopUpdateGeneration})
+			receiver.observePeer(peer, sender.info(peer))
+			now := time.Now()
+			if got := receiver.InspectPeer(peer, now); got.State != "ONLINE" {
+				t.Fatal(got)
+			}
+			_, remote := receiver.InspectDesktopUpdates(peer, now)
+			if wantReport && (remote == nil || *remote != d) || !wantReport && remote != nil {
+				t.Fatalf("desktop=%v want present=%v", remote, wantReport)
+			}
+		}
+		sender.ReportDesktopUpdate(d, time.Now())
+		observe(true)
+		time.Sleep(16 * time.Second)
+		observe(false)
+		for range 12 {
+			sender.ReportDesktopUpdate(d, time.Now())
+			time.Sleep(5 * time.Second)
+			observe(true)
+		}
+	})
 }

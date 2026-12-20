@@ -165,6 +165,13 @@ func (s *WorkspaceService) ServiceStartup(context.Context, application.ServiceOp
 			s.jobs.Add(1)
 			go s.runReleaseUpdater()
 		}
+		s.jobs.Add(1)
+		go func() {
+			defer s.jobs.Done()
+			runDesktopHeartbeat(s.ctx, func() {
+				s.reportReleaseProgress(s.managed.Refresh())
+			})
+		}()
 	}
 	return nil
 }
@@ -208,7 +215,11 @@ func (s *WorkspaceService) Refresh() productpanel.BridgeSnapshot {
 }
 
 func (s *WorkspaceService) withReleaseProgress(value productpanel.BridgeSnapshot) productpanel.BridgeSnapshot {
-	value = s.withInputSetup(value)
+	return s.reportReleaseProgress(s.withInputSetup(value))
+}
+
+// The native heartbeat only needs cached lifecycle and update state.
+func (s *WorkspaceService) reportReleaseProgress(value productpanel.BridgeSnapshot) productpanel.BridgeSnapshot {
 	release := s.ReleaseStatus()
 	switch {
 	case release.State == "APPLYING":

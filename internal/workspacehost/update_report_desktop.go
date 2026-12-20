@@ -5,8 +5,6 @@ package workspacehost
 import (
 	"context"
 	"os"
-	"sync"
-	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
@@ -15,22 +13,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// At most one observation in flight. Disk/package inspection never blocks
-// connection refresh and has no authority over the updater.
-type updateReporter struct {
-	mu                   sync.Mutex
-	next                 time.Time
-	phase                string
-	checked              time.Time
-	installed, candidate int
-}
-
 func (s *WorkspaceService) reportProgress(v productpanel.BridgeSnapshot, state string) productpanel.BridgeSnapshot {
 	if s.ctx == nil || s.control == "" || s.ctx.Err() != nil {
-		return v
-	}
-	r := &s.reporter
-	if !r.mu.TryLock() {
 		return v
 	}
 	phase := v.UpdatePhase
@@ -45,37 +29,25 @@ func (s *WorkspaceService) reportProgress(v productpanel.BridgeSnapshot, state s
 	case "APPLYING":
 		phase = "INSTALLING"
 	}
-	now := time.Now()
-	if r.phase == phase && now.Before(r.next) {
-		r.mu.Unlock()
-		return v
-	}
-	refreshDisk := r.phase != phase || now.Sub(r.checked) >= time.Minute
-	r.next, r.phase = now.Add(4*time.Second), phase
-	go func() {
-		defer r.mu.Unlock()
-		ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
-		defer cancel()
+	s.reporter.submit(s.ctx, phase, func(ctx context.Context, refreshDisk bool) bool {
 		client, err := localapi.OpenClient(s.control)
 		if err != nil {
-			return
+			return false
 		}
 		runtime, err := client.Runtime(ctx)
 		if err != nil || runtime.Generation < peerupdate.DesktopUpdateGeneration || runtime.Protocol != localapi.AgentProtocol {
-			return
+			return false
 		}
 		d := s.desktopVersions(ctx, refreshDisk)
-		if refreshDisk {
-			r.checked = now
-		}
 		d.App = localapi.AgentGeneration
 		d.Phase = phase
 		if !d.Valid() {
-			return
+			return false
 		}
 		// Reports expire by themselves. The next refresh retries a missed report.
-		_, _ = client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "REPORT_DESKTOP", Desktop: &d})
-	}()
+		result, err := client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "REPORT_DESKTOP", Desktop: &d})
+		return err == nil && result.Code == "ok"
+	})
 	return v
 }
 

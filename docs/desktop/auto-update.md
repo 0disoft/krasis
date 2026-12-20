@@ -35,6 +35,10 @@ An explicit disconnect, a paused recovery, an expired permission prompt or anoth
 
 The launch path pins the folder and executable metadata against replacement and rechecks authorization immediately before starting the process. Local protected-input repair can still require Windows administrator consent. From g190, peer app launch and `/v2/status` use a separate client, worker, and server gate from file, clipboard, and diagnostic transfers. The UI reports readiness again when shown or when the agent changes. Scheduled local recovery requires an eligible version to have enabled start-at-login on the peer. It cannot start an older, stopped agent remotely.
 
+## Windows workspace version reporting
+
+Starting with g653, the Windows desktop host reports its cached update state to the local agent every five seconds even when the window is hidden. Renderer refreshes share the same reporting gate. These reports do not poll the release feed or trigger installation. An agent can remain online after the desktop report expires. The existing 15-second local report lifetime and six-second peer observation limit still apply.
+
 ## Windows recovery
 
 Starting with g652, a Windows agent that finds an older registered workspace gives the incoming app 30 seconds to register. If the record remains unchanged and automatic recovery is still enabled, the agent requests one launch of a verified staged workspace matching its generation and revision. The app uses the existing saved connection and checks the recovery token again. A manual stop, a changed recovery token or an updated record cancels the pending request. The scheduled task still leaves a responding agent alone.
