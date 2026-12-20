@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/securefs"
 	"github.com/0disoft/krasis/internal/updatebundle"
 )
@@ -24,6 +25,16 @@ func (m *Manager) RelaunchCurrentUI(ctx context.Context, start func(string) erro
 		return ErrDenied
 	}
 	return relaunchCurrentUI(ctx, m.path, m.generation, m.revision, verifyCurrentUIBundle, start)
+}
+
+// LaunchStagedUI is the read-only counterpart for the fixed Windows launcher.
+// Never open another update manager or perform queue recovery in the CLI.
+func LaunchStagedUI(ctx context.Context, base string, generation int, revision string, start func(string) error) error {
+	paths, err := productidentity.ResolveWindowsPaths(base)
+	if err != nil || start == nil {
+		return ErrDenied
+	}
+	return relaunchCurrentUI(ctx, filepath.Join(paths.Root, "updates"), generation, revision, verifyCurrentUIBundle, start)
 }
 
 func verifyCurrentUIBundle(dir *securefs.Directory) (updatebundle.Metadata, error) {

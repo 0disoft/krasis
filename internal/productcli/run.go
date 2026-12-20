@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/0disoft/krasis/internal/launchrecord"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 const (
@@ -97,6 +99,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, deps depe
 		if parsed.controlDir != "" {
 			writeUsageError(stderr, usageError("relaunch does not use --control-dir"))
 			return ExitUsage
+		}
+		if runtime.GOOS == "windows" {
+			if value, code, handled := relaunchUpdatedUI(ctx, deps, peerupdate.LaunchStagedUI); handled {
+				return writeOutput(stdout, stderr, value, code, parsed.json)
+			}
 		}
 		value, code := relaunch(deps)
 		return writeOutput(stdout, stderr, value, code, parsed.json)

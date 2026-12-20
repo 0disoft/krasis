@@ -93,7 +93,7 @@ func init() {
 	for _, code := range []string{"address_discovery_started", "address_discovery_unavailable", "address_candidate_rejected", "address_discovery_confirmed", "address_discovery_exhausted", "address_save_failed", "address_advertisement_unavailable", "address_listener_rebound", "address_listener_bind_failed", "address_listener_ready"} {
 		allowed[code] = true
 	}
-	for _, code := range []string{"process_started", "process_stopped", "process_failed", "agent_ready", "prepare_started", "prepare_failed", "prepare_completed", "connect_started", "already_active", "not_configured", "credential_unavailable", "connection_not_configured", "peer_not_found", "peer_alias_ambiguous", "no_active_session", "disconnected", "shutdown_timeout", "safe_stop_requested", "session_failed", "session_stopped", "CONNECTED", "CONNECTING", "RECONNECTING", "DISCONNECTING", "upgrade_stop_requested"} {
+	for _, code := range []string{"process_started", "process_stopped", "process_failed", "agent_ready", "update_ui_relaunch_requested", "update_ui_relaunch_failed", "prepare_started", "prepare_failed", "prepare_completed", "connect_started", "already_active", "not_configured", "credential_unavailable", "connection_not_configured", "peer_not_found", "peer_alias_ambiguous", "no_active_session", "disconnected", "shutdown_timeout", "safe_stop_requested", "session_failed", "session_stopped", "CONNECTED", "CONNECTING", "RECONNECTING", "DISCONNECTING", "upgrade_stop_requested"} {
 		allowed[code] = true
 	}
 }

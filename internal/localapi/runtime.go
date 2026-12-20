@@ -12,7 +12,7 @@ import (
 
 const RuntimeSchemaVersion = "krasis.agent.runtime/v1"
 const AgentProtocol = 1
-const AgentGeneration = 651
+const AgentGeneration = 652
 const InputSwitchGeneration = 606
 const ThreeDeviceGeneration = 607
 

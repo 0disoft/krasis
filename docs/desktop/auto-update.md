@@ -37,6 +37,10 @@ The launch path pins the folder and executable metadata against replacement and 
 
 ## Windows recovery
 
+Starting with g652, a Windows agent that finds an older registered workspace gives the incoming app 30 seconds to register. If the record remains unchanged and automatic recovery is still enabled, the agent requests one launch of a verified staged workspace matching its generation and revision. The app uses the existing saved connection and checks the recovery token again. A manual stop, a changed recovery token or an updated record cancels the pending request. The scheduled task still leaves a responding agent alone.
+
+The g652 Start menu launcher also checks the running agent when a launch record exists. If it reports a newer generation, the launcher rechecks the agent instance before opening the matching verified bundle. It does not open the older app if that verification fails. An offline agent can still be started from the registered app.
+
 The fixed recovery path is replaced only after the new agent starts successfully. An unsuccessful update does not displace the last working path. The previous launch record is `launch/previous.json`. Changing the automatic update setting does not change start-at-login. Use `krasis-cli app recovery-status --json` to check registration and the last automatic recovery result.
 
 - g191 reads settings, saved-peer data, and recovery suspension state without requesting directory-delete access. Missing settings use their documented defaults. Reads do not create folders and still enforce size, JSON, ACL, and link checks.

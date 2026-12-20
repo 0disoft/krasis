@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"time"
 
 	"github.com/0disoft/krasis/internal/agentinstance"
@@ -11,6 +12,7 @@ import (
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/crashguard"
 	"github.com/0disoft/krasis/internal/handoff"
+	"github.com/0disoft/krasis/internal/launchrecord"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/productidentity"
@@ -245,6 +247,23 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 		return errors.Join(err, operations.Close(shutdown))
 	}
 	if operations.updates != nil {
+		if runtime.GOOS == "windows" {
+			recoveryCtx, stopRecovery := context.WithCancel(operations.Context())
+			recoveryDone := make(chan struct{})
+			go func() {
+				defer close(recoveryDone)
+				if err := recoverUpdatedUI(recoveryCtx, localAppData, localapi.AgentGeneration, 30*time.Second, operations.updates.RelaunchCurrentUI, func(path, token string) error {
+					if err := launchrecord.StartRecovery(path, token); err != nil {
+						return err
+					}
+					dependencies.log.Event("update_ui_relaunch_requested")
+					return nil
+				}); err != nil && recoveryCtx.Err() == nil {
+					dependencies.log.Event("update_ui_relaunch_failed")
+				}
+			}()
+			defer func() { stopRecovery(); <-recoveryDone }()
+		}
 		stopClipboard := startDesktopClipboard(operations.Context(), paths, operations.updates)
 		defer stopClipboard()
 	}

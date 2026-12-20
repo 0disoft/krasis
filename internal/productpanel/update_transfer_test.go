@@ -17,6 +17,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peercredentials"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/updatebundle"
 )
 
@@ -334,6 +335,17 @@ func TestWorkspaceUpdatePackage(t *testing.T) {
 			t.Fatal("installer missing after staging")
 		}
 		file.Close()
+	}
+	launches := 0
+	err = peerupdate.LaunchStagedUI(context.Background(), base, bundle.Metadata().Generation, bundle.Metadata().Revision, func(path string) error {
+		launches++
+		if path != filepath.Join(parent, id, "krasis.exe") {
+			t.Fatal("unexpected Start menu recovery path", path)
+		}
+		return nil
+	})
+	if err != nil || launches != 1 {
+		t.Fatal("Start menu could not resolve the staged workspace", launches, err)
 	}
 	called := false
 	err = launchReceivedUpdate(filepath.Join(parent, id), bundle.Metadata().Revision, "A", 34, nil, func(cmd *exec.Cmd) error {
