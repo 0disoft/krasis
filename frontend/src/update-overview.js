@@ -22,7 +22,7 @@ export function updateState(d, agent, hold) {
   if (d.phase === 'RECONNECTED') return 'RECONNECTED';
   if (d.phase === 'READY') return 'READY';
   if (d.candidate > d.app) return 'AVAILABLE';
-  if (!agent || !d.installed) return 'UNKNOWN';
+  if (!agent || !d.installed || (d.channel === 'APT' && !d.candidate)) return 'UNKNOWN';
   if (d.candidate && d.app > d.candidate) return 'AHEAD';
   if (d.candidate === agent || d.phase === 'CURRENT') return 'CURRENT';
   return 'UNKNOWN';

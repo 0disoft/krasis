@@ -1,4 +1,4 @@
-//go:build desktop && linux
+//go:build linux
 
 package workspacehost
 
@@ -43,21 +43,24 @@ func packageInstalled(id, installed string) bool {
 	return len(fields) == 4 && fields[0] == "krasis-workspace" && fields[2] == "amd64" && fields[3] == krasisAPTOrigin && packageGeneration(installed) > 0 && fields[1] == installed
 }
 
-func (s *WorkspaceService) desktopVersions(ctx context.Context, refresh bool) peerupdate.DesktopUpdate {
-	status := s.PackageUpdateStatus()
-	if status.State == "UNAVAILABLE" {
-		return peerupdate.DesktopUpdate{Channel: "MANUAL"}
+const automaticAPTConfig = "/usr/lib/krasis/update.conf"
+
+// Read the same private index as the systemd updater. PackageKit observes
+// the system index independently and cannot establish the automatic version.
+func automaticAPTGeneration(ctx context.Context, config string) int {
+	cmd := exec.CommandContext(ctx, "/usr/bin/apt-cache", "-c", config, "madison", "krasis-workspace")
+	cmd.Env = []string{"LC_ALL=C", "PATH=/usr/bin:/bin"}
+	data, err := cmd.Output()
+	if err != nil {
+		return 0
 	}
-	r := &s.reporter
+	return aptChannelGeneration(string(data))
+}
+
+func (r *updateReporter) aptVersions(ctx context.Context, refresh bool) peerupdate.DesktopUpdate {
 	if refresh {
 		r.installed = packageGeneration(installedPackageVersion(ctx))
-		r.candidate = 0
-		// Read only the existing APT index. Never request a network refresh here.
-		cmd := exec.CommandContext(ctx, "/usr/bin/apt-cache", "madison", "krasis-workspace")
-		cmd.Env = []string{"LC_ALL=C", "PATH=/usr/bin:/bin"}
-		if data, err := cmd.Output(); err == nil {
-			r.candidate = aptChannelGeneration(string(data))
-		}
+		r.candidate = automaticAPTGeneration(ctx, automaticAPTConfig)
 	}
-	return peerupdate.DesktopUpdate{Channel: "APT", Installed: r.installed, Candidate: max(status.Generation, r.candidate)}
+	return peerupdate.DesktopUpdate{Channel: "APT", Installed: r.installed, Candidate: r.candidate}
 }

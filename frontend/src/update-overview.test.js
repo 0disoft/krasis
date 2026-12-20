@@ -38,3 +38,21 @@ test('legacy, stale or malformed desktop hints cannot claim an update',async()=>
   assert.equal(desktopUpdate({...current,...bad}),null);
  }
 });
+
+test('Ubuntu and its Windows peer display the same automatic APT candidate',async()=>{
+ const apt={app:653,installed:653,candidate:653,channel:'APT',phase:'CURRENT'};
+ const win={...apt,channel:'PREVIEW'};
+ for(const local of [true,false]){
+  const v={...emptyUpdateSettings(peer),code:'ok',appGeneration:653,localGeneration:653,peerGeneration:653,
+   localDesktop:local?apt:win,peerDesktop:local?win:apt,peerState:'ONLINE'};
+  const bridge=createUpdateSettingsBridge({UpdateSettings:async()=>v});
+  for(const [candidate,state] of [[653,'CURRENT'],[654,'AVAILABLE'],[0,'UNKNOWN'],[651,'AHEAD']]){
+   apt.candidate=candidate;
+   const result=await bridge.status(peer);
+   const report=local?result.localDesktop:result.peerDesktop;
+   assert.equal(report.candidate,candidate);
+   assert.equal(updateState(report,653),state);
+   assert.equal(updateState(local?result.peerDesktop:result.localDesktop,653),'CURRENT');
+  }
+ }
+});

@@ -16,6 +16,7 @@ import (
 	"github.com/0disoft/krasis/internal/buildinfo"
 	"github.com/0disoft/krasis/internal/launcher"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/productpanel"
 	"github.com/godbus/dbus/v5"
 )
@@ -44,6 +45,13 @@ func (s *WorkspaceService) PackageUpdateStatus() PackageUpdateSnapshot {
 		return PackageUpdateSnapshot{State: "IDLE"}
 	}
 	return s.packages.status
+}
+
+func (s *WorkspaceService) desktopVersions(ctx context.Context, refresh bool) peerupdate.DesktopUpdate {
+	if s.PackageUpdateStatus().State == "UNAVAILABLE" {
+		return peerupdate.DesktopUpdate{Channel: "MANUAL"}
+	}
+	return s.reporter.aptVersions(ctx, refresh)
 }
 
 // The renderer supplies neither package IDs nor the version, path or flags.

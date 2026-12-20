@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -302,5 +303,24 @@ func TestIdleReceiptMatchesExactInstalledImage(t *testing.T) {
 	}
 	if matchesIdleReceipt(version, path, receipt) {
 		t.Fatal("different executable credited to timer")
+	}
+}
+
+func TestManualUpdateDoesNotOverrideAutomaticChannel(t *testing.T) {
+	s := &WorkspaceService{self: packagedWorkspace}
+	s.packages.status = PackageUpdateSnapshot{State: "AVAILABLE", Generation: 655}
+	s.reporter.installed = 653
+	for _, candidate := range []int{653, 654, 0} {
+		s.reporter.candidate = candidate
+		report := s.desktopVersions(t.Context(), false)
+		if runtime.GOARCH != "amd64" {
+			if report.Channel != "MANUAL" || report.Candidate != 0 {
+				t.Fatal(report)
+			}
+			continue
+		}
+		if report.Channel != "APT" || report.Installed != 653 || report.Candidate != candidate {
+			t.Fatalf("automatic candidate %d replaced by PackageKit: %+v", candidate, report)
+		}
 	}
 }

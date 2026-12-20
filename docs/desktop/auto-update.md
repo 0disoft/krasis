@@ -107,6 +107,8 @@ An authenticated approval timeout on the saved peer is shown even if the local a
 
 ## Update reporting and preview publication (g623)
 
+Starting with g654, both computers display the Ubuntu automatic channel version from the index selected by `/usr/lib/krasis/update.conf`. This is the last version observed by the Krasis APT timer. If the index is missing or unreadable, the version is unknown. Opening the overview does not refresh the network index. Manual PackageKit checks use the system index separately.
+
 The desktop samples its launch record on Windows or the installed dpkg version and local preview index on Ubuntu. Disk checks run asynchronously on phase changes and at most once per minute during steady state. A failed PackageKit install reply triggers one bounded check of the exact installed package version, including its Debian revision. The running executable replacement check still applies.
 
 For each preview channel, verify the immutable artifact before replacing metadata. Run scripts/publish-channel.sh only from the prepared staging directory through the respective publisher. It saves existing metadata, checks the previous Windows feed against the verified input, publishes the entry point last and downloads each asset for byte comparison. On ordinary failure it attempts to restore and verify touched assets. Run sh scripts/test-publish-channel.sh for offline fault injection.
