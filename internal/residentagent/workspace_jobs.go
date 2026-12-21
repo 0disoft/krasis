@@ -176,7 +176,8 @@ func (o *Operations) ResumeWorkspaceFile(ctx context.Context, r PairRun, open fu
 	}
 	o.mu.Lock()
 	c := o.recoveryLoop
-	if c == nil {
+	// The approved plan fixes the endpoints even before the first vote.
+	if c == nil || (c.local != c.candidate && c.local != c.target) {
 		o.mu.Unlock()
 		return v1.ErrDenied
 	}

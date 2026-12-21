@@ -72,11 +72,11 @@ type WorkspaceResume struct {
 }
 
 type recoveryCycle struct {
-	available                       chan struct{}
-	scope, candidate, target, token string
-	voted                           bool
-	ready                           func() bool
-	cancel                          context.CancelFunc
+	available                              chan struct{}
+	local, scope, candidate, target, token string
+	voted                                  bool
+	ready                                  func() bool
+	cancel                                 context.CancelFunc
 	// Diagnostic and lease state below is protected by Operations.mu.
 	phase, missing, peer string
 	term                 uint64
@@ -85,7 +85,7 @@ type recoveryCycle struct {
 }
 
 func (c *recoveryCycle) matches(s appsettings.PairState, scope string) bool {
-	if scope != c.scope {
+	if s.Document.Local != c.local || scope != c.scope {
 		return false
 	}
 	if s.Leader == nil {
@@ -143,7 +143,7 @@ func (o *Operations) ResumeWorkspace(ctx context.Context, p WorkspaceResume) err
 		return v1.ErrDenied
 	}
 	v := *s.Leader
-	return o.superviseWorkspace(ctx, v, true, p)
+	return o.superviseWorkspace(ctx, v, s, p)
 }
 
 // RunWorkspaceRecovery starts a locally reviewed plan with fresh queues.
@@ -172,10 +172,10 @@ func (o *Operations) RunWorkspaceRecovery(ctx context.Context, plan LeaderRecove
 		}
 		return plan.Witness(ctx, id)
 	}}
-	return o.superviseWorkspace(ctx, appsettings.LeaderVote{Scope: scope, Candidate: plan.Candidate, Target: plan.Target}, s.Leader != nil, p)
+	return o.superviseWorkspace(ctx, appsettings.LeaderVote{Scope: scope, Candidate: plan.Candidate, Target: plan.Target}, s, p)
 }
 
-func (o *Operations) superviseWorkspace(parent context.Context, v appsettings.LeaderVote, saved bool, p WorkspaceResume) error {
+func (o *Operations) superviseWorkspace(parent context.Context, v appsettings.LeaderVote, initial appsettings.PairState, p WorkspaceResume) error {
 	token, e := appsettings.RecoveryToken(o.localAppData)
 	if e != nil {
 		return e
@@ -184,7 +184,11 @@ func (o *Operations) superviseWorkspace(parent context.Context, v appsettings.Le
 	defer cancel()
 	stop := context.AfterFunc(o.root, cancel)
 	defer stop()
-	c := &recoveryCycle{available: make(chan struct{}), scope: v.Scope, candidate: v.Candidate, target: v.Target, voted: saved, token: token, ready: p.Ready, cancel: cancel}
+	c := &recoveryCycle{
+		available: make(chan struct{}), local: initial.Document.Local,
+		scope: v.Scope, candidate: v.Candidate, target: v.Target,
+		voted: initial.Leader != nil, token: token, ready: p.Ready, cancel: cancel,
+	}
 	o.mu.Lock()
 	if o.recoveryLoop != nil || o.workspacePair || o.sessionDone != nil || o.workspaceChanging || o.manualStop || o.switchHold || o.sessionFaulted {
 		o.mu.Unlock()

@@ -193,6 +193,18 @@ func TestWorkspaceResumeAllMembers(t *testing.T) {
 		return q
 	}
 	old := press(30)
+	// This participant can only vote. No lease can wake a file waiter here.
+	witnessRun := w.run
+	witnessRun.Transfer = rx.run.Transfer
+	bounded, stopWait := context.WithTimeout(ctx, time.Second)
+	err := w.operations.ResumeWorkspaceFile(bounded, witnessRun, func(context.Context) (net.Conn, error) {
+		t.Error("witness opened a file socket")
+		return nil, v1.ErrDenied
+	})
+	stopWait()
+	if !errors.Is(err, v1.ErrDenied) {
+		t.Fatalf("witness restore: %v", err)
+	}
 	prior := snapshot()
 	permission.Store(false)
 	select {
