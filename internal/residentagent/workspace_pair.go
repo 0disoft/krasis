@@ -20,15 +20,17 @@ import (
 // One direction is selected per connection. Both endpoints must select the
 // same physical source. A closed Actions stream requests confirmed release.
 type PairRun struct {
-	Layout    *appsettings.LayoutChange
-	Transfer  *PairTransfer
-	Review    v1.PairReview
-	Operation string
-	Stage     uint64
-	Sending   bool
-	Withdraw  bool
-	Actions   <-chan control.InputAction
-	Port      application.InputPort
+	FreshReplacement bool
+	Approval         ReplacementApproval
+	Layout           *appsettings.LayoutChange
+	Transfer         *PairTransfer
+	Review           v1.PairReview
+	Operation        string
+	Stage            uint64
+	Sending          bool
+	Withdraw         bool
+	Actions          <-chan control.InputAction
+	Port             application.InputPort
 }
 
 type pairLink struct {
@@ -48,6 +50,9 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	defer raw.Close()
 	if ctx == nil || o.localAppData == "" || o.credentials == nil || r.Stage == 0 || !v1.ValidHex(r.Operation, 32) ||
 		r.Layout == nil && !r.Withdraw && r.Transfer == nil && (r.Sending && (r.Actions == nil || !r.Review.Send.Input) || !r.Sending && (r.Port == nil || !r.Review.Receive.Input)) {
+		return v1.ErrInvalid
+	}
+	if r.FreshReplacement && (r.Layout == nil || r.Layout.Replacement.Device == "" || r.Layout.Replacement.GrantOnly) {
 		return v1.ErrInvalid
 	}
 	if r.Layout != nil {
@@ -204,11 +209,23 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 		}
 		p = *staged.Proposal
 	}
-	d, err := p.PairDocument(r.Review, local.CertificateSHA256, myKey, theirKey)
-	if err != nil {
-		return nil, err
+	state := j.State()
+	var d v1.Document
+	stagePlan := r.Review.Plan
+	fresh := r.FreshReplacement && state.Stage == 0
+	if fresh {
+		if r.Approval.Confirmed == "" || r.Layout.Replacement.NewPin != local.CertificateSHA256 || r.Layout.Replacement.NewRole != v1.SeedID("role", myKey) {
+			return nil, v1.ErrDenied
+		}
+	} else if state.ReviewedPlan != "" && (!state.Retired || r.Withdraw) || r.Layout != nil && r.Layout.Replacement != (v1.Replacement{}) {
+		stagePlan = state.Plan
+		d, err = reviewedPair(state, r, myKey, theirKey, local.CertificateSHA256, peers)
+	} else {
+		d, err = p.PairDocument(r.Review, local.CertificateSHA256, myKey, theirKey)
+		if err == nil {
+			d, err = activePairDocument(state, d, r)
+		}
 	}
-	d, err = activePairDocument(j.State(), d, r)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +237,7 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 		if err != nil {
 			return err
 		}
-		if s.Proposal == nil || s.Revision != r.Stage || s.Request.Plan != r.Review.Plan {
+		if s.Proposal == nil || s.Revision != r.Stage || s.Request.Plan != stagePlan {
 			return v1.ErrStale
 		}
 		if r.Withdraw {
@@ -255,13 +272,23 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 	if ch.Peer != remote {
 		return nil, v1.ErrDenied
 	}
+	if r.FreshReplacement {
+		if err = exchangeReplacementSeed(ch, j, state, r, fresh); err != nil {
+			return nil, err
+		}
+		if fresh {
+			if _, err = reviewedPair(j.State(), r, myKey, theirKey, local.CertificateSHA256, peers); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if r.Layout != nil {
-		return nil, agreeLayout(ch, listener, j, *r.Layout, validate)
+		return nil, agreeLayout(ch, listener, j, *r.Layout, r.Review.Plan, validate)
 	}
 	if r.Withdraw {
 		state := j.State()
 		digest, e := d.PairDigest()
-		if e != nil || state.Operation != r.Operation || state.Stage != r.Stage || state.Digest != digest || state.Plan != r.Review.Plan || state.Outstanding {
+		if e != nil || state.Operation != r.Operation || state.Stage != r.Stage || state.Digest != digest || state.CurrentPlan() != r.Review.Plan || state.Outstanding {
 			return nil, v1.ErrDenied
 		}
 		m := transport.PairDecision{Version: 1, Phase: "withdraw", Operation: r.Operation, Digest: digest, Floor: state.Floor}
@@ -281,7 +308,7 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 	}
 	m := transport.PairDecision{Version: 1, Phase: "review", Operation: r.Operation, Digest: digest, Floor: 1, Source: d.Local}
 	if !r.Sending {
-		m.Source = v1.SeedID("role", theirKey)
+		m.Source = d.Other()
 	}
 	if r.Transfer != nil {
 		m.Phase = "review-object"
@@ -439,7 +466,7 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 	d := l.doc
 	source := d.Displays[d.Spaces[d.Active].Routes[b.Route].From.Display].Device
 	if b.Workspace != d.Active || b.Revision != d.Revision || b.Term != floor+1 || b.Source != source ||
-		b.Target != d.Local || d.Devices[source].Key != l.Peer.CertificateSHA256 || b.Grant != 1 {
+		b.Target != d.Local || d.Devices[source].Key != l.Peer.CertificateSHA256 || !d.AllowsInput(source, d.Local, b.Grant) {
 		return v1.ErrDenied
 	}
 	if err = l.check(); err != nil {

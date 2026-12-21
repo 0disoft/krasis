@@ -15,7 +15,7 @@ func activePairDocument(s appsettings.PairState, d v1.Document, r PairRun) (v1.D
 		}
 		return d, nil
 	}
-	if s.Operation != r.Operation || s.Stage != r.Stage || s.Plan != r.Review.Plan ||
+	if s.Operation != r.Operation || s.Stage != r.Stage || s.CurrentPlan() != r.Review.Plan ||
 		s.Document.Local != d.Local || s.Document.Active != d.Active || s.Pending != nil && r.Layout == nil {
 		return v1.Document{}, v1.ErrStale
 	}
@@ -32,7 +32,7 @@ func activePairDocument(s appsettings.PairState, d v1.Document, r PairRun) (v1.D
 	return d, nil
 }
 
-func agreeLayout(ch transport.WorkspaceChannel, first bool, j *appsettings.PairJournal, c appsettings.LayoutChange, validate func() error) error {
+func agreeLayout(ch transport.WorkspaceChannel, first bool, j *appsettings.PairJournal, c appsettings.LayoutChange, plan string, validate func() error) error {
 	state := j.State()
 	decision, err := state.PreviewLayout(c)
 	if err != nil {
@@ -40,7 +40,11 @@ func agreeLayout(ch transport.WorkspaceChannel, first bool, j *appsettings.PairJ
 	}
 	// Both the previous and next shared digests, requested revision and
 	// exact operation participate. An old peer cannot acknowledge this phase.
+	replacement := c.Replacement != (v1.Replacement{})
 	exchange := func(phase string) error {
+		if replacement {
+			phase = "replacement-" + phase
+		}
 		if err := validate(); err != nil {
 			return err
 		}
@@ -53,7 +57,12 @@ func agreeLayout(ch transport.WorkspaceChannel, first bool, j *appsettings.PairJ
 	if err = exchange("layout-review"); err != nil {
 		return err
 	}
-	if err = j.PrepareLayout(decision); err != nil {
+	if replacement {
+		err = j.PrepareReplacement(decision, plan)
+	} else {
+		err = j.PrepareLayout(decision)
+	}
+	if err != nil {
 		return err
 	}
 	if err = exchange("layout-prepared"); err != nil {
@@ -86,7 +95,7 @@ func (o *Operations) previewLayout(s appsettings.PairState, revision uint64, rep
 	}
 	review := layout.Review(current)
 	report.PreviewRevision = revision
-	report.Outdated = latest.Digest() != s.Plan
+	report.Outdated = latest.Digest() != s.CurrentPlan()
 	report.UnavailableDevices = len(review.UnavailableDevices)
 	report.UnconfirmedDisplays = len(review.UnconfirmedDisplays)
 	report.Code = "review_required"

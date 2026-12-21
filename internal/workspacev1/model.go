@@ -36,13 +36,14 @@ func ValidHex(s string, n int) bool {
 }
 
 type Device struct {
-	Name       string     `json:"name"`
-	Key        string     `json:"key"`
-	Previous   []string   `json:"previous,omitempty"`
-	Generation uint64     `json:"generation"`
-	Revoked    bool       `json:"revoked,omitempty"`
-	Group      string     `json:"group,omitempty"`
-	Endpoints  []Endpoint `json:"endpoints,omitempty"`
+	ReplacementRoles []string   `json:"replacementRoles,omitempty"`
+	Name             string     `json:"name"`
+	Key              string     `json:"key"`
+	Previous         []string   `json:"previous,omitempty"`
+	Generation       uint64     `json:"generation"`
+	Revoked          bool       `json:"revoked,omitempty"`
+	Group            string     `json:"group,omitempty"`
+	Endpoints        []Endpoint `json:"endpoints,omitempty"`
 }
 type Endpoint struct {
 	Address string `json:"address"`

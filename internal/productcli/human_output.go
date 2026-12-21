@@ -176,6 +176,9 @@ func writeHuman(output io.Writer, value any) {
 	case v1.Report:
 		if item.LayoutRevision != 0 {
 			fmt.Fprintf(output, "Pair %s, layout revision %d, pending=%t\n", item.Code, item.LayoutRevision, item.LayoutPending)
+			if item.ReplacementState != "" {
+				fmt.Fprintf(output, "Device replacement %s, key generations local=%d remote=%d\n", item.ReplacementState, item.LocalKeyGeneration, item.RemoteKeyGeneration)
+			}
 			if item.OldestLayoutRevision != 0 {
 				fmt.Fprintf(output, "Saved revisions %d through %d\n", item.OldestLayoutRevision, item.LayoutRevision-1)
 			}

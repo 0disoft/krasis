@@ -13,6 +13,8 @@ const pairStateName = "workspace-v1-pair.json"
 // A prepared or committed record alone is never authority to start input.
 // Open holds a process-wide file lease through the final OS release.
 type PairState struct {
+	ReviewedPlan            string           `json:"reviewedPlan,omitempty"`
+	PendingPlan             string           `json:"pendingPlan,omitempty"`
 	History                 []LayoutSnapshot `json:"layoutHistory,omitempty"`
 	Pending                 *LayoutDecision  `json:"pendingLayout,omitempty"`
 	Last                    *LayoutDecision  `json:"lastLayout,omitempty"`
@@ -24,10 +26,18 @@ type PairState struct {
 	Sending, Retired        bool
 }
 
+func (s PairState) CurrentPlan() string {
+	if s.ReviewedPlan != "" {
+		return s.ReviewedPlan
+	}
+	return s.Plan
+}
+
 type PairJournal struct {
-	base  string
-	lock  *PreferencesLease
-	state PairState
+	seedChange *LayoutChange
+	base       string
+	lock       *PreferencesLease
+	state      PairState
 }
 
 func OpenPairJournal(base string) (*PairJournal, error) {
@@ -100,6 +110,9 @@ func (s PairState) validate() error {
 }
 
 func (j *PairJournal) save(s PairState) error {
+	if j.seedChange != nil && (s.Pending == nil || s.Pending.Change != *j.seedChange || s.PendingPlan == "") {
+		return v1.ErrDenied
+	}
 	if j.lock == nil || s.validate() != nil {
 		return errInvalidDocument
 	}
@@ -111,6 +124,7 @@ func (j *PairJournal) save(s PairState) error {
 		return err
 	}
 	j.state = s
+	j.seedChange = nil
 	return nil
 }
 
@@ -124,11 +138,15 @@ func (j *PairJournal) Prepare(operation, plan string, stage uint64, d v1.Documen
 		return err
 	}
 	defer lease.Close()
+	sourcePlan := plan
+	if !j.state.Retired && j.state.Stage != 0 {
+		sourcePlan = j.state.Plan
+	}
 	staged, err := ReadStage(j.base)
 	if err != nil {
 		return err
 	}
-	if staged.Proposal == nil || staged.Revision != stage || staged.Request.Plan != plan {
+	if staged.Proposal == nil || staged.Revision != stage || staged.Request.Plan != sourcePlan {
 		return v1.ErrStale
 	}
 	prior := j.state
@@ -142,7 +160,7 @@ func (j *PairJournal) Prepare(operation, plan string, stage uint64, d v1.Documen
 		return v1.ErrDenied
 	}
 	if prior.Stage != 0 {
-		if prior.Operation != operation || prior.Stage != stage || prior.Plan != plan || prior.Digest != digest || prior.Document.Local != d.Local {
+		if prior.Operation != operation || prior.Stage != stage || prior.CurrentPlan() != plan || prior.Digest != digest || prior.Document.Local != d.Local {
 			return v1.ErrStale
 		}
 		return nil

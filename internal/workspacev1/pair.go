@@ -61,15 +61,30 @@ func (d Document) PairDigest() (string, error) {
 		return "", ErrInvalid
 	}
 	s := d.Spaces[d.Active]
-	if len(s.Members) != 2 || len(s.Grants) != 2 || len(s.Routes) != 2 {
+	if len(s.Members) != 2 || (len(s.Grants) != 2 && len(s.Grants) != 0) || len(s.Routes) != 2 {
 		return "", ErrInvalid
 	}
 	members := make([]string, 0, 2)
+	roles := map[string][]string{}
+	used := map[string]bool{}
 	for id := range s.Members {
-		if !d.Live(id) || d.Devices[id].Generation != 1 {
+		dev := d.Devices[id]
+		if !d.Live(id) || dev.Generation-1 != uint64(len(dev.ReplacementRoles)) || len(dev.Previous) != len(dev.ReplacementRoles) {
 			return "", ErrDenied
 		}
+		for _, key := range append([]string{id}, dev.ReplacementRoles...) {
+			if !ValidHex(key, 32) || used[key] {
+				return "", ErrDenied
+			}
+			used[key] = true
+		}
+		if len(dev.ReplacementRoles) > 0 {
+			roles[id] = dev.ReplacementRoles
+		}
 		members = append(members, id)
+	}
+	if len(roles) == 0 && len(s.Grants) != 2 {
+		return "", ErrDenied
 	}
 	slices.Sort(members)
 	data, err := json.Marshal(struct {
@@ -79,7 +94,8 @@ func (d Document) PairDigest() (string, error) {
 		Displays      map[string]Display
 		Routes        map[string]Route
 		Grants        []Grant
-	}{Schema, d.Active, d.Revision, members, d.Displays, s.Routes, s.Grants})
+		Roles         map[string][]string `json:"roles,omitempty"`
+	}{Schema, d.Active, d.Revision, members, d.Displays, s.Routes, s.Grants, roles})
 	if err != nil {
 		return "", err
 	}

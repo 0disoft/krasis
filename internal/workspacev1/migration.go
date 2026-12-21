@@ -38,6 +38,10 @@ type Comparison struct {
 	Invalid    int `json:"invalid"`
 }
 type Report struct {
+	LocalKeyGeneration  uint64 `json:"localKeyGeneration,omitempty"`
+	RemoteKeyGeneration uint64 `json:"remoteKeyGeneration,omitempty"`
+	ReplacementState    string `json:"replacementState,omitempty"`
+
 	PreviewRevision      uint64      `json:"previewRevision,omitempty"`
 	UnavailableDevices   int         `json:"unavailableDevices,omitempty"`
 	UnconfirmedDisplays  int         `json:"unconfirmedDisplays,omitempty"`

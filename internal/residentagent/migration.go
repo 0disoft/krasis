@@ -47,6 +47,24 @@ func (o *Operations) Migration(ctx context.Context, r v1.Request) v1.Report {
 			fail.Code = "pair_prepared"
 		}
 		if s.Committed && !s.Retired {
+			if r.Action == "pair-status" {
+				if s.ReviewedPlan != "" {
+					fail.ReplacementState = "permissions_reviewed"
+					if len(s.Document.Spaces[s.Document.Active].Grants) == 0 {
+						fail.ReplacementState = "no_grants"
+					}
+				}
+				if s.Pending != nil && s.Pending.Change.Replacement != (v1.Replacement{}) {
+					fail.ReplacementState = "replacement_pending"
+					if s.Pending.Change.Replacement.GrantOnly {
+						fail.ReplacementState = "permissions_pending"
+					}
+				}
+				if fail.ReplacementState != "" {
+					fail.LocalKeyGeneration = s.Document.Devices[s.Document.Local].Generation
+					fail.RemoteKeyGeneration = s.Document.Devices[s.Document.Other()].Generation
+				}
+			}
 			fail.LayoutRevision = s.Document.Revision
 			fail.LayoutPending = s.Pending != nil
 			if len(s.History) > 0 {

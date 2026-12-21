@@ -680,6 +680,10 @@ in the existing preferences before trying again. Review permissions separately.
   `pair_release_pending` or `pair_retired`. The revision identifies the local
   stage. A pending release includes a currently held lease. It does not
   by itself indicate a failure. The command returns no pairing identifiers.
+  For a replacement-aware pair the command also prints local and peer key
+  generations and a replacement state. `no_grants` means the old permissions
+  have been cleared. `permissions_reviewed` does not imply every direction
+  was enabled. The CLI cannot authorize a replacement or issue permissions.
 - `migration layout-preview REV` compares a saved topology revision with
   current trust and saved display confirmations. Use a revision from
   `oldestLayoutRevision` up to but excluding `layoutRevision` in

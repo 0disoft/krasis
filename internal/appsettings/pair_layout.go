@@ -19,6 +19,7 @@ type LayoutSnapshot struct {
 // Exactly one of Restore and Edit is populated. Expected is the active
 // topology revision, never the independent staging receipt revision.
 type LayoutChange struct {
+	Replacement       v1.Replacement `json:"replacement,omitzero"`
 	Operation         string
 	Expected, Restore uint64
 	Edit              v1.PairLayout
@@ -57,6 +58,17 @@ func (s PairState) propose(c LayoutChange) (v1.Document, LayoutDecision, error) 
 	if c.Expected != s.Document.Revision || s.Last != nil && s.Last.Change.Operation == c.Operation {
 		return v1.Document{}, LayoutDecision{}, v1.ErrStale
 	}
+	if c.Replacement != (v1.Replacement{}) {
+		if c.Edit != (v1.PairLayout{}) || c.Restore != 0 {
+			return v1.Document{}, LayoutDecision{}, v1.ErrInvalid
+		}
+		next, err := s.Document.ReplacePair(c.Expected, c.Replacement)
+		if err != nil {
+			return v1.Document{}, LayoutDecision{}, err
+		}
+		digest, err := next.PairDigest()
+		return next, LayoutDecision{Change: c, Before: s.Digest, After: digest}, err
+	}
 	layout := c.Edit
 	if c.Restore != 0 {
 		if layout != (v1.PairLayout{}) || c.Restore >= c.Expected {
@@ -93,6 +105,23 @@ func (s PairState) PreviewLayout(c LayoutChange) (LayoutDecision, error) {
 }
 
 func (j *PairJournal) PrepareLayout(x LayoutDecision) error {
+	if x.Change.Replacement != (v1.Replacement{}) {
+		return v1.ErrDenied
+	}
+	return j.prepareDecision(x, "")
+}
+
+func (j *PairJournal) PrepareReplacement(x LayoutDecision, plan string) error {
+	if x.Change.Replacement == (v1.Replacement{}) || !v1.ValidHex(plan, 64) {
+		return v1.ErrDenied
+	}
+	if j.state.Pending != nil && j.state.PendingPlan != plan || j.state.Last != nil && *j.state.Last == x && j.state.CurrentPlan() != plan {
+		return v1.ErrStale
+	}
+	return j.prepareDecision(x, plan)
+}
+
+func (j *PairJournal) prepareDecision(x LayoutDecision, plan string) error {
 	s := j.state
 	expected, err := s.PreviewLayout(x.Change)
 	if err != nil {
@@ -104,6 +133,7 @@ func (j *PairJournal) PrepareLayout(x LayoutDecision) error {
 	if s.Pending != nil || s.Last != nil && *s.Last == x {
 		return nil
 	}
+	s.PendingPlan = plan
 	s.Pending = &x
 	return j.save(s)
 }
@@ -129,11 +159,19 @@ func (j *PairJournal) CommitLayout(x LayoutDecision) error {
 	}
 	history := append([]LayoutSnapshot{{s.Document.Revision, old}}, s.History...)
 	s.History = history[:min(len(history), layoutHistoryLimit)]
+	if s.PendingPlan != "" {
+		s.ReviewedPlan = s.PendingPlan
+		s.PendingPlan = ""
+	}
 	s.Document, s.Digest, s.Last, s.Pending = next, x.After, &x, nil
 	return j.save(s)
 }
 
 func (s PairState) validateLayouts() error {
+	if (s.Pending != nil && s.Pending.Change.Replacement != (v1.Replacement{})) != (s.PendingPlan != "") ||
+		s.PendingPlan != "" && !v1.ValidHex(s.PendingPlan, 64) || s.ReviewedPlan != "" && !v1.ValidHex(s.ReviewedPlan, 64) {
+		return errInvalidDocument
+	}
 	if s.Retired && len(s.History) == 0 && s.Last == nil && s.Pending == nil {
 		return nil
 	}

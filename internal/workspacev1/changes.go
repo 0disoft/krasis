@@ -35,7 +35,7 @@ func (d Document) Rotate(expected uint64, id, oldKey, newKey string, approved bo
 	dev.Generation++
 	next.Devices[id] = dev
 	for key, s := range next.Spaces {
-		retained := s.Grants[:0]
+		var retained []Grant
 		for _, g := range s.Grants {
 			if g.Source != id && g.Target != id {
 				retained = append(retained, g)

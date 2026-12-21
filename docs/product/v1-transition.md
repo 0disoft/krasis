@@ -110,13 +110,53 @@ restoration, agreement failure, authority changes, bounded retention and
 process exit after one commit. The CLI exposes read-only inspection. There
 is no desktop restore action or live screen discovery in this rehearsal.
 
+## 1.2 device replacement rehearsal
+
+The opt-in runner supports replacing one role key while keeping the
+logical device ID, display mapping, routes and bounded layout history.
+A renewed leaf for the same public key is not a new device. Existing
+1.0 and 1.1 pairs keep the original digest until replacement is used.
+
+1. Before retiring the old key, review the proposed identity, previous
+   permissions, new generation and operation with `PreviewReplacement`.
+   If the old key is available, `SignReplacement` signs the reviewed
+   transition on the outgoing device. For a lost key, select recovery
+   explicitly. A failed signature never switches to lost-key mode.
+2. Complete ordinary mutual pairing first. The surviving PC must revoke
+   the previous peer and pin the new certificate. Both participants
+   separately confirm the same decision. No signature or peer message
+   supplies the local confirmation. Existing OS and trust-store controls
+   remain independent prerequisites.
+3. For a new profile, stage the local import and explicitly request
+   `FreshReplacement` on both sides. The surviving host sends a bounded
+   baseline over the pinned channel. This contains pair geometry, public
+   identity references, previous permissions for comparison, layout history
+   and the release floor. Local plans, endpoint addresses and private keys
+   stay on their hosts. The baseline cannot start input. A retained profile
+   uses its protected journal instead.
+4. The replacement decision consumes a revision and removes the old grants.
+   The retired certificate and role identifiers remain reserved. A separate
+   `GrantOnly` revision specifies each input, text, image and file direction.
+   The two participants must approve the new decision before use.
+5. On interrupted commit, repeat the reviewed decision with both local
+   approvals. Once both prepares are stored, retry without fresh seeding.
+   Mismatched or pending decisions block normal sessions. Restoring older
+   geometry cannot restore keys or permissions. Correct a mistaken replacement
+   with another new key and a higher generation. A rotated journal requires
+   a replacement-aware reader. Never restore a pre-rotation backup over it.
+
+The approval API is internal. No desktop workflow for selecting a replacement,
+moving the continuity proof or confirming a recovery is enabled. A retained
+peer must be available. The tests use disposable identities and paired TLS
+channels. Run `go test ./internal/residentagent -run '^TestPairReplacement'`.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |
 | --- | --- | --- |
 | 1.0 | Device and display document, staging, separate TLS and frame codecs with renewable product pins | Cross-host ID agreement, active store cutover and downgrade drills on both platforms |
 | 1.1 | Bounded pair geometry history and interrupted commit replay | Native review UI, physical display validation and two-host power-loss drills |
-| 1.2 | Local replacement retires old keys and removes grants | Signed continuity and explicit reinstall review UI |
+| 1.2 | Signed continuity, explicit lost-key review, fresh profile bootstrap and directional reapproval | Desktop review, proof handoff and physical reinstall drills |
 | 1.3 | Confirmed display spans, inclusive conflict detection and mapping | OS display discovery, editor and hot-plug trials |
 | 1.4 | Direct physical-source authorization, serialized receiver and timed ReleaseAll | Authenticated remote release and OS ReleaseAll evidence |
 | 1.5 | Expiring route reservations without input authority | Network preparation and measured handoff latency |

@@ -164,6 +164,12 @@ committed records fence legacy connection requests with `workspace_active`
 in this build. There is no activation action on this endpoint.
 For a committed pair, `pair-status` also reports `layoutRevision`,
 optional `oldestLayoutRevision` and `layoutPending` when a decision is pending.
+During or after device replacement, `pair-status` can include
+`localKeyGeneration`, `remoteKeyGeneration` and `replacementState`.
+The state is one of `replacement_pending`, `no_grants`,
+`permissions_pending` or `permissions_reviewed`. These counters refer to
+role keys, independently of app versions. The endpoint never returns
+proofs or confirms a decision.
 The read-only `layout-preview` action takes a positive `expectedRevision`
 identifying a historical layout. It returns `previewRevision` and nonzero
 counts for `unavailableDevices` and `unconfirmedDisplays` when applicable.
