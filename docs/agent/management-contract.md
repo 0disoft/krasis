@@ -224,6 +224,13 @@ uncertain response inspect both journals and retry the same request.
 No network request can supply the other machine's local approval.
 Do not log request bodies or confirmation digests.
 
+The additional `input` intent requires the exact committed initial pair
+with reciprocal input grants and no unresolved decision. It has its own
+review digest. `input_starting` acknowledges asynchronous local admission.
+Each peer needs its own request. Observe connection status and peer input
+permission state separately. Neither activation nor a previous session
+authorizes native input after an agent restart.
+
 ## Multi-recipient file selection (g644)
 
 The authenticated local `POST /v1/device-files` operation accepts `QUEUE_MULTI` with a `recipients` array of two to four distinct fingerprints and the existing file `paths` array. Single-peer fields, folder roots and job IDs are excluded. The agent checks every recipient before committing the plan and rechecks the current recipient at dispatch.

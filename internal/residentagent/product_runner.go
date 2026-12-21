@@ -28,6 +28,14 @@ import (
 	"github.com/0disoft/krasis/internal/wininput"
 )
 
+// The preview supplies a dedicated authenticated source. Native hooks,
+// permission prompts and protected desktop recovery remain product-owned.
+type nativeWorkspaceSource interface {
+	agent.ConnectionSource
+	wrap(agent.SessionRunner) agent.SessionRunner
+}
+type nativeWorkspaceFactory func(productConnection) (nativeWorkspaceSource, error)
+
 type productConnection struct {
 	profile  truststore.ConnectionProfile
 	edge     control.ScreenEdge
@@ -140,10 +148,23 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if reporter, ok := observer.(interface{ ObserveInputPermission(string, bool) }); ok {
 			permission = func(waiting bool) { reporter.ObserveInputPermission(fingerprint, waiting) }
 		}
+		var native nativeWorkspaceSource
 		var targets layoutPair
 		var slot control.ScreenEdge
 		if route, ok := observer.(*sessionObserver); ok {
-			targets = route.alternatePeers(prepared)
+			if route.native != nil {
+				native, err = route.native(prepared)
+				if err != nil || native == nil {
+					return errors.Join(err, ErrNotConfigured)
+				}
+				defer func() {
+					if closeErr := native.Close(); closeErr != nil {
+						err = errors.Join(err, closeErr)
+					}
+				}()
+			} else {
+				targets = route.alternatePeers(prepared)
+			}
 			if wininput.DualMonitorPreview && route.operations.localAppData != "" {
 				slot, err = appsettings.MonitorSlot(route.operations.localAppData, prepared.edge)
 				if err != nil {
@@ -161,6 +182,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		pointer, err := wininput.OpenWaylandMonitor(captureCtx, prepared.edge, prepared.profile.Rearm(), prepared.overlap.Local, permission, alt, slot)
 		if err != nil {
 			return err
+		}
+		if native != nil && runtime.GOOS == "linux" && pointer == nil {
+			return wininput.ErrUnsupportedInput
 		}
 		if pointer != nil && len(targets) > 0 && !pointer.HasAlternate() {
 			log.Event("alternate_boundary_unavailable")
@@ -191,7 +215,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				if err != nil {
 					noteReceiver("UNAVAILABLE")
 					log.Event("wayland_inbound_unavailable")
-					if pointer.Geometry().Count == 2 {
+					if native != nil || pointer.Geometry().Count == 2 {
 						pointer.Close()
 						return err
 					}
@@ -213,6 +237,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				}
 				pointer.Close()
 			}()
+			if native != nil && receiver == nil {
+				return wininput.ErrUnsupportedInput
+			}
 			readGeometry = pointer.Geometry
 			geometry = readGeometry()
 			diagnostics.Display = lab.DisplayInfo{MonitorCount: geometry.Count, MouseButtons: 5}
@@ -230,6 +257,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		}
 		if !geometry.Valid() {
 			return errors.New("unsupported input display arrangement")
+		}
+		if native != nil && geometry.Count != 1 {
+			return wininput.ErrUnsupportedInput
 		}
 		dualMonitor := geometry.Count == 2
 		if dualMonitor {
@@ -276,6 +306,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		dialMonitor := netobserve.StartDial(ctx, log.Dial)
 		defer dialMonitor.Close()
 		worker := installedProductInput(prepared.deadline, cancelCause)
+		if native != nil && runtime.GOOS == "windows" && worker == nil {
+			return errPrivilegedInput
+		}
 		if worker != nil {
 			worker.event = log.Event
 			defer func() { err = errors.Join(err, worker.shutdown()) }()
@@ -360,11 +393,16 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			sessionTLS = sessionTLS.Clone()
 			transport.LimitDualMonitorPreview(sessionTLS, prepared.peer.Role == transport.AuthenticatedPeerConnector)
 		}
-		source, err := productNetworkSource(ctx, alias, prepared, sessionTLS, trust, log, observer, dialMonitor)
-		if err != nil {
-			return err
+		var source agent.ConnectionSource
+		if native != nil {
+			source = native
+		} else {
+			source, err = productNetworkSource(ctx, alias, prepared, sessionTLS, trust, log, observer, dialMonitor)
+			if err != nil {
+				return err
+			}
+			defer func() { err = errors.Join(err, source.Close()) }()
 		}
-		defer func() { err = errors.Join(err, source.Close()) }()
 		source = &disconnectSource{ConnectionSource: source, intent: parent, log: log}
 		executable, err := os.Executable()
 		if err != nil {
@@ -598,10 +636,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if worker != nil {
 			boundaryInput = &privilegedBoundary{guardedProductInput: guarded, worker: worker}
 			authorizer = privilegedAuthorizer{LeaseAuthorizer: authorizer, input: worker}
-			runSession = func(ctx context.Context, config agent.Config, dependencies agent.Dependencies) (agent.Result, error) {
-				defer worker.close(nil)
-				return agent.RunSession(ctx, config, dependencies)
-			}
+			runSession = worker.sessionRunner(agent.RunSession, native != nil)
 		}
 		if receiver != nil {
 			runSession = func(ctx context.Context, config agent.Config, dependencies agent.Dependencies) (agent.Result, error) {
@@ -614,6 +649,9 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				}
 				return result, err
 			}
+		}
+		if native != nil {
+			runSession = native.wrap(runSession)
 		}
 		if reporter, ok := observer.(interface{ ObserveInputCapabilities(string, bool) }); ok {
 			reporter.ObserveInputCapabilities(fingerprint, pointer == nil || receiver != nil)

@@ -26,6 +26,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	var finishAdmission func(bool)
 	err := o.withWorkspaceDecision(ctx, func(ctx context.Context, j *appsettings.PairJournal) error {
 		state := j.State()
 		withdraw := q.Intent == "withdraw"
@@ -38,6 +39,9 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 			}
 		} else if state.Retired && (state.Operation == q.Operation || state.Stage >= q.Stage) {
 			return v1.ErrStale
+		}
+		if q.Intent == "input" && !nativeCommitted(state, q) {
+			return v1.ErrDenied
 		}
 		stage, e := appsettings.ReadStage(o.localAppData)
 		if e != nil || stage.Proposal == nil || stage.Request.Plan != q.Review.Plan || stage.Revision != q.Stage {
@@ -81,6 +85,17 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		if approved != digest {
 			return v1.ErrDenied
 		}
+		if q.Intent == "input" {
+			// Launch under the decision gate, but wait for its journal lock
+			// to be released before the session opens its own journal.
+			ready := make(chan struct{})
+			approved := false
+			finishAdmission = func(ok bool) {
+				approved = ok
+				close(ready)
+			}
+			return o.startNativePair(ctx, q, addr.String(), listener, &result, func() bool { <-ready; return approved })
+		}
 		result.Code = "peer_unconfirmed"
 		raw, e := cutoverSocket(ctx, addr.String(), listener)
 		if e != nil {
@@ -99,6 +114,12 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		}
 		return agreeCutover(l, q, listener, &result)
 	})
+	if finishAdmission != nil {
+		finishAdmission(err == nil)
+		if err != nil {
+			return localapi.CutoverResult{Code: "blocked"}
+		}
+	}
 	if err != nil && (result.Code == "activated" || result.Code == "withdrawn") {
 		return localapi.CutoverResult{Code: "replay"}
 	}

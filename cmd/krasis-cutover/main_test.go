@@ -35,3 +35,24 @@ func TestExplicitConfirmation(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitConfirmationNative(t *testing.T) {
+	for _, tc := range []struct {
+		input, result string
+		want          int
+	}{{"activate", "input_starting", 2}, {"input", "activated", 1}, {"input", "input_starting", 0}} {
+		var out bytes.Buffer
+		calls := 0
+		call := func(_ context.Context, q localapi.CutoverRequest) (localapi.CutoverResult, error) {
+			calls++
+			if calls == 1 {
+				return localapi.CutoverResult{Code: "review", Approval: strings.Repeat("b", 64)}, nil
+			}
+			return localapi.CutoverResult{Code: tc.result}, nil
+		}
+		code := confirm(t.Context(), call, localapi.CutoverRequest{Intent: "input"}, strings.NewReader(tc.input+"\n"), &out)
+		if code != tc.want || !strings.Contains(out.String(), "real keyboard") || (calls == 2) != (tc.input == "input") {
+			t.Fatal(code, calls, out.String())
+		}
+	}
+}

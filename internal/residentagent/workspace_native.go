@@ -1,0 +1,182 @@
+//go:build workspace_preview && (linux || windows)
+
+package residentagent
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/0disoft/krasis/internal/agent"
+	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/control"
+	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/transport"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+)
+
+// This first native mode needs two reciprocal grants for one display pair.
+// It never authorizes handoff to a third device or a layout under review.
+func nativeCommitted(s appsettings.PairState, q localapi.CutoverRequest) bool {
+	d, r := s.Document, q.Review
+	remote := d.Other()
+	return s.Committed && !s.Retired && !s.Outstanding && s.Pending == nil && s.Selection == nil && s.Leader == nil && s.Split.Digest == "" && s.ReviewedPlan == "" &&
+		s.Operation == q.Operation && s.Stage == q.Stage && s.Plan == r.Plan && d.Revision == q.Revision &&
+		d.Devices[remote].Key == r.Peer && d.Displays[r.LocalDisplay].Device == d.Local && d.Displays[r.RemoteDisplay].Device == remote &&
+		r.Send.Input && r.Receive.Input && d.Permissions(d.Local, remote) == r.Send && d.Permissions(remote, d.Local) == r.Receive
+}
+
+func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequest, address string, listener bool, result *localapi.CutoverResult, admitted func() bool) error {
+	record, ok := o.updatePeer(q.Review.Peer)
+	if !ok || !record.AllowInboundControl {
+		return v1.ErrDenied
+	}
+	req := localapi.OperationRequest{PeerAlias: record.Alias, Fingerprint: q.Review.Peer}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.workspacePair || o.sessionDone != nil || o.inputSwitch != nil || o.desktopChanging || o.maintenancePaused || ctx.Err() != nil || o.root.Err() != nil ||
+		o.sessionAdmissionLocked(ctx, req) != "" || o.checkConnectionLocked(ctx, req, false) != "" {
+		return v1.ErrDenied
+	}
+	factory := func(p productConnection) (nativeWorkspaceSource, error) {
+		if !admitted() {
+			return nil, v1.ErrDenied
+		}
+		s, e := appsettings.ReadPairState(o.localAppData)
+		if e != nil || !nativeCommitted(s, q) || p.peer.CertificateSHA256 != q.Review.Peer || listener != (p.peer.Role == transport.AuthenticatedPeerConnector) {
+			return nil, v1.ErrStale
+		}
+		d := s.Document
+		route := d.Spaces[d.Active].Routes[v1.SeedID("route", d.Active+d.Local)]
+		span := p.overlap
+		if !span.Enabled() {
+			span.Local = control.EdgeSpan{Start: 2, End: 98}
+			span.Remote = span.Local
+		}
+		if route.From.Edge != p.edge || route.From.Span != span.Local || route.To.Span != span.Remote || route.Rearm != p.profile.Rearm() {
+			return nil, v1.ErrStale
+		}
+		return &nativePairSource{o: o, q: q, address: address, listener: listener, prepared: p}, nil
+	}
+	o.launchSessionLocked(req, nil, nil, factory)
+	result.Code = "input_starting"
+	return nil
+}
+
+type nativePairSource struct {
+	o        *Operations
+	q        localapi.CutoverRequest
+	address  string
+	listener bool
+	prepared productConnection
+	journal  *appsettings.PairJournal
+	term     uint64
+}
+
+func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error) {
+	if s.journal != nil {
+		return nil, agent.ErrRecoveryUnverified
+	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	raw, e := cutoverSocket(ctx, s.address, s.listener)
+	if e != nil {
+		return nil, e
+	}
+	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	defer stop()
+	handed := false
+	defer func() {
+		if !handed {
+			raw.Close()
+		}
+	}()
+	j, e := appsettings.OpenPairJournal(s.o.localAppData)
+	if e != nil {
+		return nil, e
+	}
+	defer func() {
+		if !handed {
+			j.Close()
+		}
+	}()
+	state := j.State()
+	q := s.q
+	if !nativeCommitted(state, q) {
+		return nil, v1.ErrStale
+	}
+	link, e := s.o.preparePair(ctx, raw, PairRun{Review: q.Review, Operation: q.Operation, Stage: q.Stage, decisionOnly: true}, j)
+	if e != nil {
+		return nil, e
+	}
+	if link.Peer != s.prepared.peer {
+		return nil, v1.ErrDenied
+	}
+	digest, e := link.doc.PairDigest()
+	if e != nil || digest != state.Digest {
+		return nil, v1.ErrStale
+	}
+	source := link.doc.Local
+	if !s.listener {
+		source = link.doc.Other()
+	}
+	m := transport.PairDecision{Version: 1, Phase: "native-floor-v1", Operation: q.Operation, Digest: digest, Source: source, Floor: state.Floor}
+	floor, e := link.ExchangePair(m, s.listener)
+	if e != nil {
+		return nil, e
+	}
+	if e = link.check(); e != nil {
+		return nil, e
+	}
+	if e = j.Commit(digest, floor); e != nil {
+		return nil, e
+	}
+	// Both directions can receive. A crash must fence both ends until
+	// release has been established locally, regardless of current focus.
+	if e = j.Reserve(floor+1, false); e != nil {
+		return nil, e
+	}
+	m.Phase, m.Floor = "native-ready-v1", floor+1
+	if _, e = link.ExchangePair(m, s.listener); e == nil {
+		e = link.check()
+	}
+	var conn *transport.PeerConnection
+	if e == nil {
+		conn, e = link.NativeInput(s.prepared.edge, s.prepared.overlap)
+	}
+	if e != nil {
+		// No native hook has received this connection.
+		return nil, errors.Join(e, j.Released(m.Floor))
+	}
+	s.journal, s.term, handed = j, m.Floor, true
+	return conn, nil
+}
+
+func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
+	return func(ctx context.Context, c agent.Config, d agent.Dependencies) (agent.Result, error) {
+		if s.journal == nil {
+			return agent.Result{}, agent.ErrRecoveryUnverified
+		}
+		result, e := run(ctx, c, d)
+		report := result.Recovery
+		if errors.Is(e, agent.ErrRecoveryUnverified) || result.FinalState != control.StateLocal || report.DeadlineExceeded ||
+			report.ForwardingStopped != agent.RecoveryConfirmed || report.WorkersJoined != agent.RecoveryConfirmed ||
+			report.NativeOwnersReleased != agent.RecoveryConfirmed || report.PressedLedgerEmpty != agent.RecoveryConfirmed {
+			return result, errors.Join(e, agent.ErrRecoveryUnverified, s.Close())
+		}
+		if err := errors.Join(s.journal.Released(s.term), s.Close()); err != nil {
+			return result, errors.Join(e, agent.ErrRecoveryUnverified, err)
+		}
+		return result, e
+	}
+}
+
+// Closing a source by itself cannot certify OS key release.
+func (s *nativePairSource) Close() error {
+	if s.journal == nil {
+		return nil
+	}
+	j := s.journal
+	s.journal = nil
+	return j.Close()
+}

@@ -320,6 +320,10 @@ func (operations *Operations) connectionAdmissionLocked(requestContext context.C
 	if operations.workspacePair || !appsettings.LegacyInputAllowed(operations.localAppData) {
 		return "workspace_active"
 	}
+	return operations.sessionAdmissionLocked(requestContext, request)
+}
+
+func (operations *Operations) sessionAdmissionLocked(requestContext context.Context, request localapi.OperationRequest) string {
 	_, remote := requestContext.Value(peerConnectPermissionKey{}).(string)
 	if (remote || request.AutomaticResume) && operations.lastStopReason == localapi.StopReasonInputPermissionExpired {
 		return localapi.StopReasonInputPermissionExpired
@@ -411,10 +415,14 @@ func (operations *Operations) checkConnectionLocked(requestContext context.Conte
 }
 
 func (operations *Operations) startConnectionLocked(request localapi.OperationRequest, progress *inputSwitchProgress, boundary *boundarySwitch) localapi.OperationResult {
+	return operations.launchSessionLocked(request, progress, boundary, nil)
+}
+
+func (operations *Operations) launchSessionLocked(request localapi.OperationRequest, progress *inputSwitchProgress, boundary *boundarySwitch, native nativeWorkspaceFactory) localapi.OperationResult {
 	ctx, cancel := context.WithCancelCause(operations.root)
 	ctx = localapi.WithPeerFingerprint(ctx, request.Fingerprint)
 	done := make(chan struct{})
-	outcome := &sessionOutcome{inputSwitch: progress}
+	outcome := &sessionOutcome{inputSwitch: progress, nativeWorkspace: native != nil}
 	operations.switchProgress = progress
 	if progress != nil {
 		progress.acquiring = time.Now()
@@ -436,8 +444,8 @@ func (operations *Operations) startConnectionLocked(request localapi.OperationRe
 	operations.maintenancePaused = false
 	operations.switchHold = progress != nil
 	operations.recordLocked("connect_started")
-	resumeSaved := progress != nil || operations.rememberConnectionLocked(request.PeerAlias, request.Fingerprint)
-	observer := &sessionObserver{operations: operations, done: done, edgeSwitch: boundary != nil, automaticResume: request.AutomaticResume}
+	resumeSaved := native != nil || progress != nil || operations.rememberConnectionLocked(request.PeerAlias, request.Fingerprint)
+	observer := &sessionObserver{native: native, operations: operations, done: done, edgeSwitch: boundary != nil, automaticResume: request.AutomaticResume}
 	if boundary != nil {
 		observer.gesture = boundary.gesture
 	}
@@ -645,7 +653,7 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 	displayChanged = displayChanged && outcome.connected && !operations.manualStop && operations.root.Err() == nil
 	// This exact error is returned only during portal preparation, after its
 	// helpers have exited and before the transport owns any input lease.
-	timedOut := err == wininput.ErrWaylandPermissionExpired && !outcome.connected
+	timedOut := err == wininput.ErrWaylandPermissionExpired && (!outcome.connected || outcome.nativeWorkspace)
 	permissionExpired := timedOut && !cancelled && !operations.manualStop && operations.root.Err() == nil && operations.sessionState != "DISCONNECTING"
 	cancelled = cancelled || displayChanged || timedOut
 	outcome.failed = !cancelled || operations.sessionFaulted

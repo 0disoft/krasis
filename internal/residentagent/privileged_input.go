@@ -298,3 +298,20 @@ func (input *privilegedBoundary) DisarmReturn(intent control.ReturnIntent) {
 	input.guardedProductInput.DisarmReturn(intent)
 	input.worker.close(&intent)
 }
+
+func (input *privilegedLeaseInput) sessionRunner(run agent.SessionRunner, requireRelease bool) agent.SessionRunner {
+	return func(ctx context.Context, config agent.Config, dependencies agent.Dependencies) (result agent.Result, err error) {
+		defer func() {
+			input.close(nil)
+			if requireRelease {
+				input.mu.Lock()
+				closeErr := input.closeErr
+				input.mu.Unlock()
+				if closeErr != nil {
+					err = errors.Join(agent.ErrRecoveryUnverified, err, closeErr)
+				}
+			}
+		}()
+		return run(ctx, config, dependencies)
+	}
+}

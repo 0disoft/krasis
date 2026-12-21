@@ -130,12 +130,14 @@ func (operations *Operations) handleProtectedTransition(event agentlifecycle.Eve
 		return false
 	}
 	operations.recordLocked("lifecycle_" + string(event))
-	refreshed, refusal := operations.sessionSourceRefresh.handleObserved(event)
-	if refreshed {
-		operations.recordLocked("installed_source_refresh_requested")
-		return true
+	if operations.sessionOutcome == nil || !operations.sessionOutcome.nativeWorkspace {
+		refreshed, refusal := operations.sessionSourceRefresh.handleObserved(event)
+		if refreshed {
+			operations.recordLocked("installed_source_refresh_requested")
+			return true
+		}
+		operations.recordLocked(refusal.code())
 	}
-	operations.recordLocked(refusal.code())
 	operations.desktopChanging = true
 	operations.sessionTransition(&agentlifecycle.TransitionError{Event: event})
 	return true

@@ -15,12 +15,13 @@ import (
 )
 
 type sessionOutcome struct {
-	retryNetwork func()
-	failed       bool
-	inputSwitch  *inputSwitchProgress
-	switchTimer  *time.Timer
-	connected    bool
-	faultCodes   map[string]bool
+	nativeWorkspace bool
+	retryNetwork    func()
+	failed          bool
+	inputSwitch     *inputSwitchProgress
+	switchTimer     *time.Timer
+	connected       bool
+	faultCodes      map[string]bool
 }
 
 func displayChangeOnly(err error) bool {
@@ -132,6 +133,7 @@ func unprovenCancellationOnly(err, cause error) bool {
 // Each observer belongs to exactly one runner generation, identified by its
 // completion channel. Retained callbacks cannot update a later session.
 type sessionObserver struct {
+	native          nativeWorkspaceFactory
 	automaticResume bool
 	operations      *Operations
 	done            chan struct{}

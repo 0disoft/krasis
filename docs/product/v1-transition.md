@@ -469,6 +469,28 @@ approval, grant mismatch, abrupt process exit after a single journal write,
 lost commit and retirement replies, and rollback with a nontrivial term floor.
 They do not prove physical screen identity or cross-host installer behavior.
 
+## 1.12 native input preview
+
+[Explicit input approval](../cli/command-contract.md#native-input-preview)
+starts the product supervisor on the reviewed pair. The preview requires
+one display per host and uses the installed Windows input worker or both
+Wayland portal endpoints. It excludes alternate targets and portable
+fallback. The staged display IDs remain operator supplied.
+
+On a pinned workspace stream the peers reconcile the durable term floor,
+reserve the next term on each receiver and confirm it before passing v2
+frames to the existing bidirectional lease engine. The connection owns
+the term. Each crossing uses the engine's session and epoch checks.
+A desktop switch or lock ends the old input queues. Recovery rechecks
+trust and the committed review on a fresh stream. Portal waiting and
+expiry use the paired management channel. An incomplete recovery report
+or unconfirmed worker release leaves the journal reserved and blocks
+another start and withdrawal.
+
+Loopback tests use substitute desktop devices and real TLS and lease
+processing. Physical key release, service interruption, suspend and
+permission dialogs on real Windows and Wayland hosts remain release gates.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |

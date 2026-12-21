@@ -75,6 +75,14 @@ func NewPeerConnection(ctx context.Context, connection *tls.Conn, anchors ...*x5
 	if err != nil {
 		return nil, err
 	}
+	layoutExit, overlap := peerLayout(connection.ConnectionState().NegotiatedProtocol)
+	if peer.Role == AuthenticatedPeerListener {
+		layoutExit, overlap = layoutExit.Opposite(), overlap.Reversed()
+	}
+	return authenticatedFrames(connection, reader, writer, peer, layoutExit, overlap), nil
+}
+
+func authenticatedFrames(connection *tls.Conn, reader *Reader, writer *Writer, peer AuthenticatedPeerContext, layoutExit control.ScreenEdge, overlap control.EdgeOverlap) *PeerConnection {
 	writeGate := make(chan struct{}, 1)
 	writeGate <- struct{}{}
 	state := connection.ConnectionState()
@@ -84,11 +92,7 @@ func NewPeerConnection(ctx context.Context, connection *tls.Conn, anchors ...*x5
 		clear(material)
 		diagnosticID = hex.EncodeToString(digest[:])
 	}
-	layoutExit, overlap := peerLayout(state.NegotiatedProtocol)
-	if peer.Role == AuthenticatedPeerListener {
-		layoutExit, overlap = layoutExit.Opposite(), overlap.Reversed()
-	}
-	return &PeerConnection{connection: connection, reader: reader, writer: writer, writeGate: writeGate, peer: peer, layoutExit: layoutExit, overlap: overlap, diagnosticID: diagnosticID, keepAlivePolicy: configureConnectionKeepAlive(connection.NetConn()), ackPolicy: configureConnectionACK(connection.NetConn())}, nil
+	return &PeerConnection{connection: connection, reader: reader, writer: writer, writeGate: writeGate, peer: peer, layoutExit: layoutExit, overlap: overlap, diagnosticID: diagnosticID, keepAlivePolicy: configureConnectionKeepAlive(connection.NetConn()), ackPolicy: configureConnectionACK(connection.NetConn())}
 }
 
 // DiagnosticID is a label-specific digest shared only by this TLS connection.

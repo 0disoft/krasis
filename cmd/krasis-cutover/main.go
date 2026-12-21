@@ -54,7 +54,12 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		fmt.Fprintln(out, "Review unavailable. Check the preview agent, staging revision and pairing.")
 		return 1
 	}
-	fmt.Fprintf(out, "Rehearsal only. Activation suspends legacy input until joint withdrawal. No OS input will start.\nOperation %s / revision %d / stage %d / port %d\nLocal display %s -> %s -> remote display %s\nSend %+v\nReceive %+v\nType %s on both PCs to confirm, or press Enter to cancel.\n", q.Operation, q.Revision, q.Stage, q.Port, q.Review.LocalDisplay, review.Edge, q.Review.RemoteDisplay, q.Review.Send, q.Review.Receive, q.Intent)
+	if q.Intent == "input" {
+		fmt.Fprintln(out, "This starts real keyboard and mouse sharing on the approved pair. Use isolated test desktops only. Disconnect or safe-stop to end.")
+	} else {
+		fmt.Fprintln(out, "Rehearsal only. Activation suspends legacy input until joint withdrawal. No OS input will start.")
+	}
+	fmt.Fprintf(out, "Operation %s / revision %d / stage %d / port %d\nLocal display %s -> %s -> remote display %s\nSend %+v\nReceive %+v\nType %s on both PCs to confirm, or press Enter to cancel.\n", q.Operation, q.Revision, q.Stage, q.Port, q.Review.LocalDisplay, review.Edge, q.Review.RemoteDisplay, q.Review.Send, q.Review.Receive, q.Intent)
 	scanner := bufio.NewScanner(in)
 	if !scanner.Scan() || scanner.Text() != q.Intent || ctx.Err() != nil {
 		fmt.Fprintln(out, "Cancelled before preparation.")
@@ -63,11 +68,13 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 	q.Approval = review.Approval
 	result, err := call(ctx, q)
 	if err == nil {
-		switch result.Code {
-		case "activated", "withdrawn":
+		switch {
+		case q.Intent == "activate" && result.Code == "activated",
+			q.Intent == "withdraw" && result.Code == "withdrawn",
+			q.Intent == "input" && result.Code == "input_starting":
 			fmt.Fprintln(out, result.Code)
 			return 0
-		case "blocked":
+		case result.Code == "blocked":
 			fmt.Fprintln(out, "Blocked. Check the local journal and staged review.")
 			return 1
 		}

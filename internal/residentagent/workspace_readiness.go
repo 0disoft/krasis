@@ -43,6 +43,7 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 	}
 	o.mu.Lock()
 	done, active, input, fp := o.sessionDone, o.workspacePair, o.workspaceInput, o.sessionFingerprint
+	native := o.sessionOutcome != nil && o.sessionOutcome.nativeWorkspace
 	o.mu.Unlock()
 	s, e := appsettings.ReadPairState(o.localAppData)
 	switch {
@@ -58,7 +59,7 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 			}
 		}
 	case e == nil:
-		result.Saved = savedDecision(s, active)
+		result.Saved = savedDecision(s, active || native)
 		result.Vote = s.Leader != nil
 	}
 	if peer == "" {

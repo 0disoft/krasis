@@ -719,7 +719,7 @@ does not start an agent or choose a default profile.
 Run `krasis-cutover ABSOLUTE_CONTROL_DIR REVIEW.json` on each PC. Keep
 the JSON private and within 8192 bytes. Its fields are:
 
-- `intent` is `activate` or `withdraw`. Use the same random 32-character
+- `intent` is `activate`, `withdraw` or `input` (see below). Use the same random 32-character
   lowercase hex `operation` on both PCs and retain it for withdrawal.
 - `revision` is the shared initial topology revision 1. `stage` is the
   local staged revision. The two local staging counters may differ.
@@ -742,6 +742,21 @@ is missing, inspect `migration pair-status` and repeat with the same
 files on both PCs. For joint withdrawal change only the intent and
 confirm again. Keep the journals and the original pairing intact.
 The existing migration rollback command only clears a staged proposal.
+
+### Native input preview
+
+After both activations, change only `intent` to `input` in each local
+review. This permits **real keyboard and mouse input**. Use isolated
+test desktops with one display each, reciprocal input grants and working
+Windows installed input or Wayland capture and remote input. Type `input`
+on both PCs. Respond to any OS prompts locally. Exit 0 with
+`input_starting` confirms local startup only. Check session status on
+both hosts before testing. An agent can keep waiting for the other end.
+
+Run `krasis-cli --control-dir ABSOLUTE_CONTROL_DIR disconnect` to end
+sharing. Stop both agents' sessions before joint withdrawal. If readiness
+reports an outstanding release after shutdown, verify local input recovery
+before continuing. Do not delete the journal or bypass the stop.
 
 ## Split-edge lab commands
 

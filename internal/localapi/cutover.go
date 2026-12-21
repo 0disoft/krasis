@@ -29,7 +29,7 @@ type CutoverResult struct {
 
 func (q CutoverRequest) Valid() bool {
 	r := q.Review
-	return (q.Intent == "activate" || q.Intent == "withdraw") && v1.ValidHex(q.Operation, 32) &&
+	return (q.Intent == "activate" || q.Intent == "withdraw" || q.Intent == "input") && v1.ValidHex(q.Operation, 32) &&
 		q.Revision == 1 && q.Stage > 0 && q.Port >= 1024 && v1.ValidHex(r.Plan, 64) && v1.ValidHex(r.Peer, 64) &&
 		v1.ValidHex(r.LocalDisplay, 32) && v1.ValidHex(r.RemoteDisplay, 32) && r.LocalDisplay != r.RemoteDisplay &&
 		(q.Approval == "" || v1.ValidHex(q.Approval, 64))
