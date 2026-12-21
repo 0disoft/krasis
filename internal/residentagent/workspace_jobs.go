@@ -183,6 +183,9 @@ func (o *Operations) ResumeWorkspaceFile(ctx context.Context, r PairRun, open fu
 	}
 	available := c.available
 	o.mu.Unlock()
+	// Waiting for a new lease and dialing both consume the original offer lifetime.
+	ctx, expire := context.WithDeadline(ctx, r.Transfer.File.Until)
+	defer expire()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -200,10 +203,19 @@ func (o *Operations) ResumeWorkspaceFile(ctx context.Context, r PairRun, open fu
 	defer cancel()
 	stop := context.AfterFunc(lease, cancel)
 	defer stop()
-	if !c.ready() || !c.allowed(o) || attempt.Err() != nil {
+	if err := attempt.Err(); err != nil {
+		return err
+	}
+	if !c.ready() || !c.allowed(o) {
 		return v1.ErrDenied
 	}
+	if err := attempt.Err(); err != nil {
+		return err
+	}
 	raw, e := open(attempt)
+	if e == nil {
+		e = attempt.Err()
+	}
 	if e != nil {
 		if raw != nil {
 			raw.Close()

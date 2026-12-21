@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
@@ -498,5 +499,44 @@ func TestWorkspaceRecoveryWaitsForPublication(t *testing.T) {
 	stop()
 	if e := <-done; !errors.Is(e, context.Canceled) {
 		t.Fatal(e)
+	}
+}
+
+func TestWorkspaceResumeFileExpiry(t *testing.T) {
+	for _, mode := range []string{"waiting", "dialing", "parent-first", "already-expired"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				base := t.TempDir()
+				token, err := appsettings.RecoveryToken(base)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c := &recoveryCycle{local: "source", candidate: "source", target: "destination", peer: "pin", token: token, ready: func() bool { return true }, available: make(chan struct{}), live: t.Context(), phase: "active"}
+				o := &Operations{localAppData: base, recoveryLoop: c}
+				if mode != "waiting" {
+					close(c.available)
+				}
+				start := time.Now()
+				lifetime, parent := time.Minute, 2*time.Minute
+				if mode == "parent-first" {
+					parent = time.Second
+				}
+				if mode == "already-expired" {
+					lifetime = 0
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), parent)
+				defer cancel()
+				r := PairRun{Review: v1.PairReview{Peer: c.peer}, Transfer: &PairTransfer{Independent: true, File: &peerupdate.WorkspaceFile{Restore: true, Until: start.Add(lifetime)}}}
+				dialed := false
+				err = o.ResumeWorkspaceFile(ctx, r, func(dial context.Context) (net.Conn, error) {
+					dialed = true
+					<-dial.Done()
+					return nil, dial.Err()
+				})
+				if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != min(lifetime, parent) || dialed != (mode == "dialing" || mode == "parent-first") {
+					t.Fatalf("elapsed=%v dialed=%t error=%v", time.Since(start), dialed, err)
+				}
+			})
+		})
 	}
 }
