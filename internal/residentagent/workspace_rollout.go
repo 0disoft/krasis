@@ -7,6 +7,9 @@ func (o *Operations) workspaceRuntime() peerupdate.WorkspaceRuntime {
 	defer o.mu.Unlock()
 	mode := "IDLE"
 	switch {
+	case o.sessionOutcome != nil && o.sessionOutcome.dataOnly:
+		// A serial transfer occupies the session slot without running input.
+		mode = "IDLE"
 	case o.sessionDone != nil && o.sessionState == "CONNECTED":
 		mode = "LEGACY"
 		if o.workspacePair || o.sessionOutcome != nil && o.sessionOutcome.nativeWorkspace {

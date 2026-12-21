@@ -138,7 +138,7 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	done := make(chan struct{})
-	outcome := &sessionOutcome{}
+	outcome := &sessionOutcome{dataOnly: r.Transfer != nil}
 	o.workspacePair = true
 	o.workspaceInputOnly = inputOnly
 	if r.Sending && r.Transfer == nil && !r.Withdraw && r.Layout == nil {

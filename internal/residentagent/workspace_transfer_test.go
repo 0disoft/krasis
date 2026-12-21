@@ -59,7 +59,15 @@ func TestPairTransfer(t *testing.T) {
 			rx := tx
 			rx.Source = nil
 			rx.Staging = file
-			rx.Publish = func(context.Context) error { published++; return nil }
+			rx.Publish = func(context.Context) error {
+				published++
+				for _, node := range []pairNode{src, dst} {
+					if mode := node.operations.workspaceRuntime().Mode; mode != "IDLE" {
+						t.Errorf("data-only transfer advertised input mode %s", mode)
+					}
+				}
+				return nil
+			}
 			if mode == "resume" || mode == "bad-prefix" || mode == "stale-grant" {
 				d := pairState(t, src).Document
 				target := pairState(t, dst).Document.Local

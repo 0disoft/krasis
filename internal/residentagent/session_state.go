@@ -15,6 +15,7 @@ import (
 )
 
 type sessionOutcome struct {
+	dataOnly        bool
 	nativeWorkspace bool
 	retryNetwork    func()
 	failed          bool
