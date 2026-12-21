@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"sync/atomic"
@@ -407,5 +408,74 @@ func TestWorkspaceResumeOptOutDuringDial(t *testing.T) {
 	after := pairState(t, a)
 	if !errors.Is(err, v1.ErrStale) || opened != 1 || after.Leader != nil || after.Floor != floor {
 		t.Fatal(err, opened, after.Floor)
+	}
+}
+
+func TestWorkspaceResumePauseAndRearmDuringDial(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	src, dst := handoffNodes(t, ctx)
+	a := src[0]
+	runPair(t, ctx, a, dst[0], "clean")
+	s := pairState(t, a)
+	target := s.Document.Other()
+	saveResumeVote(t, a, appsettings.LeaderVote{Scope: s.Digest, Candidate: s.Document.Local, Target: target})
+	before := pairState(t, a)
+	base := a.operations.localAppData
+	local, remote := net.Pipe()
+	defer local.Close()
+	defer remote.Close()
+	deadline, _ := ctx.Deadline()
+	if err := remote.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		_, err := remote.Read(make([]byte, 1))
+		read <- err
+	}()
+
+	opened := 0
+	p := WorkspaceResume{Ready: func() bool { return true }}
+	p.Open = func(_ context.Context, id string) (net.Conn, PairRun, error) {
+		opened++
+		if opened != 1 || id != target {
+			t.Fatal("unexpected stale dial", opened, id)
+		}
+		for _, paused := range []bool{true, false} {
+			if err := appsettings.PauseRecovery(base, paused); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run := a.run
+		run.Sending = true
+		run.Actions = make(chan control.InputAction)
+		return local, run, nil
+	}
+	err := a.operations.ResumeWorkspace(ctx, p)
+	if !errors.Is(err, v1.ErrDenied) || opened != 1 || ctx.Err() != nil {
+		t.Fatal("superseded recovery", err, opened, ctx.Err())
+	}
+	if err := <-read; err != io.EOF {
+		t.Fatal("stale connection must close before handshake", err)
+	}
+	after := pairState(t, a)
+	if after.Leader == nil || *after.Leader != *before.Leader || after.Floor != before.Floor || after.Outstanding {
+		t.Fatal("stale recovery changed the saved decision")
+	}
+
+	// A new supervisor can still dial the saved peer. Stop at that boundary.
+	fresh, stop := context.WithCancel(ctx)
+	defer stop()
+	p.Open = func(_ context.Context, id string) (net.Conn, PairRun, error) {
+		opened++
+		if id != target {
+			t.Fatal("wrong peer after rearm", id)
+		}
+		stop()
+		return nil, PairRun{}, context.Canceled
+	}
+	if err := a.operations.ResumeWorkspace(fresh, p); !errors.Is(err, context.Canceled) || opened != 2 || ctx.Err() != nil {
+		t.Fatal("fresh recovery did not dial once", err, opened, ctx.Err())
 	}
 }
