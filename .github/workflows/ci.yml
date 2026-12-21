@@ -75,7 +75,9 @@ jobs:
         shell: pwsh
         # Bound contention between packages that spawn PowerShell/COM helpers.
         # Keep the same job and test coverage without replaying OS mutations.
-        run: go test -p 2 -timeout 3m ./...
+        # Allow the expanded residentagent suite to finish on Windows.
+        # Individual operation deadlines remain unchanged.
+        run: go test -p 2 -timeout 6m ./...
 
       - name: Rehearse workspace migration, mixed agents, interruption and withdrawal
         run: >-
