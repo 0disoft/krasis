@@ -15,6 +15,7 @@ import (
 	"github.com/0disoft/krasis/internal/agentlifecycle"
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/control"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
@@ -31,6 +32,15 @@ func saveResumeVote(t *testing.T, n pairNode, v appsettings.LeaderVote) {
 }
 
 func TestWorkspaceResumeAllMembers(t *testing.T) {
+	runWorkspaceResume(t, false)
+}
+
+func TestWorkspaceResumeLeaseLostBeforePublish(t *testing.T) {
+	runWorkspaceResume(t, true)
+}
+
+func runWorkspaceResume(t *testing.T, interrupt bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	src, dst, _ := votedRoster(t, ctx, true)
@@ -206,6 +216,46 @@ func TestWorkspaceResumeAllMembers(t *testing.T) {
 		t.Fatalf("witness restore: %v", err)
 	}
 	prior := snapshot()
+	var interrupted <-chan error
+	var unblock chan struct{}
+	if interrupt {
+		verified := make(chan struct{})
+		unblock = make(chan struct{})
+		// Hold the receiver after its final durable checkpoint, before it
+		// can request permission to publish. Keep both caller contexts live.
+		receiving := rx.run
+		transfer := *receiving.Transfer
+		receiving.Transfer = &transfer
+		transfer.Verified = func(offset int64) {
+			if offset != int64(len(data)) {
+				t.Errorf("unexpected checkpoint %d", offset)
+				return
+			}
+			close(verified)
+			select {
+			case <-unblock:
+			case <-ctx.Done():
+			}
+		}
+		l, r := net.Pipe()
+		defer l.Close()
+		defer r.Close()
+		results := make(chan error, 2)
+		interrupted = results
+		go func() {
+			results <- a.operations.ResumeWorkspaceFile(ctx, tx.run, func(context.Context) (net.Conn, error) { return l, nil })
+		}()
+		go func() {
+			results <- b.operations.ResumeWorkspaceFile(ctx, receiving, func(context.Context) (net.Conn, error) { return r, nil })
+		}()
+		select {
+		case <-verified:
+		case err := <-results:
+			t.Fatal("early restore exit", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
 	permission.Store(false)
 	select {
 	case k := <-port.up:
@@ -216,6 +266,27 @@ func TestWorkspaceResumeAllMembers(t *testing.T) {
 		t.Fatal("key stuck")
 	}
 	wait("permission")
+	if interrupt {
+		close(unblock)
+		for range 2 {
+			select {
+			case err := <-interrupted:
+				if err == nil || ctx.Err() != nil {
+					t.Fatal("lost lease must stop restore", err, ctx.Err())
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("published under retired lease", err)
+		}
+		offer, cp, err := peerupdate.ReviewWorkspaceFile(b.operations.localAppData, rx.run.Transfer.ID, false)
+		if err != nil || cp.Offset != int64(len(data)) || offer.SHA256 != tx.run.Transfer.SHA256 {
+			t.Fatal("checkpoint lost", cp.Offset, err)
+		}
+		rx.run.Transfer.Verified = func(int64) { t.Error("completed checkpoint retransmitted") }
+	}
 	files := make(chan error, 2)
 	wires := make(chan net.Conn)
 	go func() {
