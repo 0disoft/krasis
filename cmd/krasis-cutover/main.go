@@ -50,6 +50,19 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) int {
 
 func confirm(ctx context.Context, call func(context.Context, localapi.CutoverRequest) (localapi.CutoverResult, error), q localapi.CutoverRequest, in io.Reader, out io.Writer) int {
 	review, err := call(ctx, q)
+	if err == nil {
+		switch review.Code {
+		case "files_pending":
+			fmt.Fprintln(out, "Finish or cancel pending file jobs before activation.")
+			return 1
+		case "file_grant_mismatch":
+			fmt.Fprintln(out, "Desktop file sharing requires reciprocal file grants. Keep the current mode or review both grants.")
+			return 1
+		case "clipboard_mismatch":
+			fmt.Fprintln(out, "Clipboard selection or scope exceeds this review. Keep the current mode or narrow the clipboard selection.")
+			return 1
+		}
+	}
 	if err != nil || review.Code != "review" || !v1.ValidHex(review.Approval, 64) {
 		fmt.Fprintln(out, "Review unavailable. Check the preview agent, staging revision and pairing.")
 		return 1

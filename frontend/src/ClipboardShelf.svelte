@@ -59,7 +59,8 @@
   async function confirmShare() {
     const target = pendingShare;
     pendingShare = null;
-    if (!target || !allowed(target) || target.peer !== destination || target.alias !== recipient || target.direct !== direct) return;
+    if (busy || !target || !visibleItems.some(item => item.id === target.id && item.kind === target.kind) ||
+        (target.kind === 'png' && (!thumbnail || preview !== target.id)) || !allowed(target) || target.peer !== destination || target.alias !== recipient || target.direct !== direct) return;
     const ok = target.direct
       ? await act(() => bridge.share(target.id, target.peer), 'shelf_queued')
       : await act(() => bridge.offer(target.id, target.peer), 'shelf_offered');
@@ -275,6 +276,7 @@
   }
 
   async function copyResult(id) {
+    pendingShare = null;
     const ok = await act(() => bridge.copy(id), 'shelf_copied');
     if (ok && active) used = [...used.filter(key => key !== id),id].slice(-100);
     return ok;

@@ -30,7 +30,9 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 	case "STATUS_QUEUE", "STATUS_QUEUE_PROGRESS":
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithQueue(request.Action == "STATUS_QUEUE_PROGRESS")}
 	case "QUEUE_MULTI":
-		code := o.updates.QueueRecipients(ctx, request.Recipients, request.Paths, func(fp string) bool { return o.updateAuthorized(ctx, "", fp) })
+		code := o.updates.QueueRecipients(ctx, request.Recipients, request.Paths, func(fp string) bool {
+			return o.updates.DataAuthorization(fp, "device-files", true, func() bool { return o.updateAuthorized(ctx, "", fp) })()
+		})
 		return localapi.DeviceFilesResult{Code: code, Transfers: o.updates.FileTransfersWithQueue(false)}
 	case "QUEUE_PAUSE", "QUEUE_RESUME", "QUEUE_REMOVE", "QUEUE_NEXT":
 		return localapi.DeviceFilesResult{Code: o.updates.EditFileQueue(request.Action, request.ID), Transfers: o.updates.FileTransfersWithQueue(false)}
@@ -39,6 +41,9 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 		result.Code = "ok"
 	} else {
 		authorized := func() bool { return o.updateAuthorized(ctx, "", request.Peer) }
+		if request.Action != "DECLINE" && request.Action != "BATCH_DECLINE" && request.Action != "CANCEL" {
+			authorized = o.updates.DataAuthorization(request.Peer, "device-files", true, authorized)
+		}
 		if !authorized() {
 			return result
 		}

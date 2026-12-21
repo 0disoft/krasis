@@ -199,6 +199,7 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			updates.WorkspaceLayoutHints = trust.WorkspaceBoundaryHints
 			updates.InputSwitchReady = operations.peerBoundarySwitchReady
 			operations.updates = updates
+			operations.configureWorkspaceData()
 			updates.ReceiveDiagnostic = func(peer string, data []byte) (string, error) {
 				return productlog.SaveRemoteSupport(localAppData, peer, data)
 			}

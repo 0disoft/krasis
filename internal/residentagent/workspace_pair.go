@@ -12,6 +12,7 @@ import (
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/peer"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/transport"
 	"github.com/0disoft/krasis/internal/truststore"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
@@ -43,6 +44,7 @@ type PairRun struct {
 }
 
 type pairLink struct {
+	desktop                    *peerupdate.Manager
 	validateJob, beforePublish func() error
 	jobOperation               string
 
@@ -186,6 +188,7 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	}
 	o.mu.Unlock()
 	if r.Transfer != nil {
+		link.desktop = o.updates
 		return link.transfer(ctx, o.localAppData, *r.Transfer, r.Sending)
 	}
 	if r.Sending {

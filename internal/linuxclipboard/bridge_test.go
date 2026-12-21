@@ -296,3 +296,14 @@ func TestFailedNativeApplyRetriesOnlyTheReport(t *testing.T) {
 		t.Fatalf("writes=%d reports=%d pending=%v", n.writes, reports, p.reportPending)
 	}
 }
+
+func TestPortalRejectsReceiptAfterPeerChangesDuringSync(t *testing.T) {
+	p, a, n := setupPump(t)
+	a.send = func(r localapi.ClipboardRequest) (localapi.ClipboardResult, error) {
+		a.peer = strings.Repeat("c", 64)
+		return localapi.ClipboardResult{Code: "ok", Value: peerupdate.ClipboardValue{ID: testReceipt, Text: "old peer"}}, nil
+	}
+	if err := p.stepForPeer(t.Context(), a, n, testPeer); !errors.Is(err, errPeerChanged) || n.writes != 0 || p.pendingAck != "" || len(a.requests) != 1 {
+		t.Fatal("stale receipt", err, n.writes, p.pendingAck)
+	}
+}

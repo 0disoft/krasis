@@ -45,9 +45,13 @@ func (m *Manager) queueClipboardLocal(ctx context.Context, peer string, local *C
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	scope := m.dataScope(peer, local.Format, true)
 	epoch, err := m.reserveClipboardLocal(peer, local.Format)
 	if err != nil {
 		return err
+	}
+	if scope == "" {
+		return ErrDenied
 	}
 	if local.Format != "" {
 		// Keep at most one large copy/validation in flight. Text and selection
@@ -84,6 +88,12 @@ func (m *Manager) queueClipboardLocal(ctx context.Context, peer string, local *C
 	lifetime := 15 * time.Second
 	if value.Format == "files" {
 		lifetime = 75 * time.Second
+	}
+	if m.WorkspaceDataScope != nil {
+		if scope != m.dataScope(peer, value.Format, true) {
+			return ErrDenied
+		}
+		value.workspace = scope
 	}
 	value.expires = time.Now().Add(lifetime)
 	m.clipboard.activeUntil = time.Now().Add(5 * time.Second)

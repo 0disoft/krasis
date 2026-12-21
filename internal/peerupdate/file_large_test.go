@@ -5,8 +5,10 @@ package peerupdate
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,6 +120,17 @@ func TestLargePacing(t *testing.T) {
 func TestFolderRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) { exerciseFolder(t, 2*fileChunkSize+7, 6*time.Hour) })
 }
+func BenchmarkWorkspaceFolderBoundary(b *testing.B) {
+	for _, size := range []int64{LegacyFileBytes - 1, LegacyFileBytes, LegacyFileBytes + 1} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			b.SetBytes(size)
+			for b.Loop() {
+				exerciseFolder(b, size, 0)
+			}
+		})
+	}
+}
+
 func BenchmarkGiBFolderRestart(b *testing.B) {
 	b.SetBytes(1 << 30)
 	for b.Loop() {
@@ -230,6 +243,21 @@ func exerciseFolder(t testing.TB, size int64, downtime time.Duration) {
 	target := filepath.Join(save, receivedDirectory, "Krasis-"+batch.ID[:12], "sub", "photo.bin")
 	if info, err := os.Stat(target); err != nil || info.Size() != size {
 		t.Fatal(info, err)
+	}
+	digest := func(name string) [sha256.Size]byte {
+		f, e := os.Open(name)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer f.Close()
+		h := sha256.New()
+		if n, e := io.Copy(h, f); e != nil || n != size {
+			t.Fatal(n, e)
+		}
+		return [sha256.Size]byte(h.Sum(nil))
+	}
+	if digest(path) != digest(target) {
+		t.Fatal("resumed folder content mismatch")
 	}
 	if _, err := os.Stat(filepath.Join(save, receivedDirectory, "Photos", "sub")); !os.IsNotExist(err) {
 		t.Fatal("modified existing folder")

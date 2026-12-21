@@ -231,6 +231,12 @@ Each peer needs its own request. Observe connection status and peer input
 permission state separately. Neither activation nor a previous session
 authorizes native input after an agent restart.
 
+During initial desktop activation, `files_pending`, `file_grant_mismatch`
+and `clipboard_mismatch` stop the local review before a new prepare.
+Finish or cancel pending work and explicitly review the matching file
+grants and clipboard selection. These results do not grant consent.
+Desktop transfers retain the existing local API request shapes.
+
 ## Multi-recipient file selection (g644)
 
 The authenticated local `POST /v1/device-files` operation accepts `QUEUE_MULTI` with a `recipients` array of two to four distinct fingerprints and the existing file `paths` array. Single-peer fields, folder roots and job IDs are excluded. The agent checks every recipient before committing the plan and rechecks the current recipient at dispatch.

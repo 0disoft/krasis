@@ -61,6 +61,8 @@ type stagedBundle interface {
 	Close() error
 }
 type Manager struct {
+	WorkspaceDataScope func(peer, format string, sending bool) string // Set before Start.
+
 	suggestionMu                   sync.Mutex
 	suggestionPeer, suggestionHost string
 	suggestionUntil                time.Time

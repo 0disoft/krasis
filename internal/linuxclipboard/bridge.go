@@ -189,6 +189,16 @@ func (p *pump) stepForPeer(ctx context.Context, client api, native clipboard, ex
 		return errors.New("invalid clipboard receipt")
 	}
 	value, err := prepareIncomingValue(ctx, result.Value)
+	if err == nil && expected != "" {
+		// The portal may have been reassigned during a slow payload read.
+		latest, e := client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "STATUS"})
+		if e != nil {
+			return e
+		}
+		if latest.Code != "ok" || latest.Status.ClipboardPeer != expected {
+			return errPeerChanged
+		}
+	}
 	if err == nil {
 		var installed observation
 		installed, err = native.write(ctx, current.revision, value)

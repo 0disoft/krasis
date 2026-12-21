@@ -71,8 +71,8 @@ subprocess after recording receiver ownership. It verifies refusal to
 resume without proof of release.
 
 Outstanding gates include the native approval and display selection UI,
-desktop clipboard adapters, real-device latency under concurrent load,
-desktop integration for retained files, durable recovery after an uncertain
+physical clipboard delivery, real-device latency under concurrent load,
+installer integration for retained files, durable recovery after an uncertain
 OS release, and real installer downgrade and crash drills. A committed
 record alone never proves a live desktop session.
 
@@ -523,6 +523,42 @@ The tests use isolated identities, TLS over in-memory streams and a
 recording input port. Compare key-down/up p95 with and without a 16 MiB
 transfer. Keep concurrent jobs opt-in until real devices show at most
 10% regression and no publication to an unintended recipient.
+
+## 1.14 desktop clipboard and file integration
+
+With `workspace_preview`, the existing authenticated desktop channels
+check the committed workspace in addition to local consent and peer trust.
+The local device is the journal owner even when the selected view is rooted
+at another coordinator. A focus change does not change the recipient.
+Clipboard selection remains explicit. The preview neither records history
+automatically nor changes how single-use portal restore tokens are stored.
+
+- Automatic sharing, a direct shelf send and a separately accepted shelf
+  offer keep the existing desktop transport and copy IDs. A local shelf
+  copy cancels any pending send confirmation. On Wayland, recheck the
+  expected peer after reading a remote value and before installing it.
+- The isolated `Operations.WorkspaceCopy` and `RunWorkspaceCopy` adapter
+  accepts a matching descriptor on a dedicated workspace stream. It
+  consumes the current desktop selection and publishes through the same
+  incoming queue. A transfer receipt is distinct from a desktop apply
+  acknowledgement. The caller supplies the reviewed descriptor and socket.
+  The desktop does not start a second background sender.
+- Folders and multiple destinations use the existing batch and recipient
+  queues. Each peer must have reciprocal file grants because a control
+  frame can contain both an offer and a receipt. The retained single-file
+  workspace path also records verified publication in the local received
+  history, keyed by sender and job ID. Only a completed history record
+  enables opening the folder. Replacement approval is still mandatory
+  when resuming against a new receiver key.
+- Before activation, resolve pending files, mismatched clipboard consent
+  or asymmetric file grants. An incompatible review does not start a new
+  local prepare. Keep the previous mode and review both profiles. After
+  activation follow the joint withdrawal procedure to roll back.
+
+Run `go test -tags workspace_preview ./internal/residentagent -run TestWorkspaceDesktop`.
+These are isolated tests with local API clients and paired agents. They do
+not prove physical pastes or desktop shell behavior. The opt-in concurrency
+gate from 1.13 remains unchanged.
 
 ## Release gates
 

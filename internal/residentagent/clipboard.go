@@ -101,7 +101,15 @@ func (o *Operations) clipboard(ctx context.Context, r localapi.ClipboardRequest,
 		v.Code = o.shareShelfItem(ctx, r.Peer, r.ShelfID)
 		return v, nil, nil
 	}
-	if r.Action == "SYNC" && o.privateShelfClipboard(r) {
+	if scope := o.updates.WorkspaceDataScope; scope != nil && strings.HasPrefix(r.Action, "ENABLE") {
+		permits := func(format string) bool {
+			return scope(r.Peer, format, true) != "" && scope(r.Peer, format, false) != ""
+		}
+		if !permits("text") || (r.Action == "ENABLE" || r.Action == "ENABLE_IMAGES") && !permits("png") || r.Action == "ENABLE" && !permits("files") {
+			return v, nil, nil
+		}
+	}
+	if r.Action == "SYNC" && (o.privateShelfClipboard(r) || (r.Text != nil || r.Format != "") && o.updates.WorkspaceDataScope != nil && o.updates.WorkspaceDataScope(r.Peer, r.Format, true) == "") {
 		// A local selection change must still cancel any superseded transfer.
 		r.Text, r.Format, r.Data = nil, "", nil
 		r.LocalChanged = true

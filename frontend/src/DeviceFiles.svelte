@@ -9,7 +9,7 @@
   let folderError = $state(null);
   const batch = $derived(peers.some(peer => peer.fingerprint === result.transfers?.batch?.peer) ? result.transfers.batch : null);
   const chosenFolder = $derived(folder?.id === batch?.id && folder?.peer === batch?.peer ? folder?.path : '');
-  const currentFolderError = $derived(folderError?.id === batch?.id ? folderError?.code : '');
+  const currentFolderError = $derived(folderError?.id === batch?.id && folderError?.peer === batch?.peer ? folderError?.code : '');
   const supported = $derived(peers.filter(peer => peer.deviceFiles));
   const incomingActive = new Set(['WAITING', 'ACCEPTED', 'RECEIVING']);
   const visibleJobs = $derived((result.transfers?.incoming ?? []).filter(job => peers.some(peer => peer.fingerprint === job.peer)));
@@ -85,14 +85,14 @@
     if (selection?.code === 'ok') {
       folder = {id:offer.id, peer:offer.peer, path:selection.path};
     } else if (selection?.code !== 'cancelled') {
-      folderError = {id:offer.id, code:selection?.code ?? 'unavailable'};
+      folderError = {id:offer.id, peer:offer.peer, code:selection?.code ?? 'unavailable'};
     }
   }
 
   async function decideBatch(action, offer) {
     folderError = null;
     const code = await run(action, offer.peer, offer.id);
-    if (code==='folder_exists') folderError={id:offer.id,code};
+    if (code==='folder_exists') folderError={id:offer.id,peer:offer.peer,code};
     else folder=null;
   }
 
@@ -307,7 +307,7 @@
               <span class="file-directory"><bdi>{job.directory}</bdi></span>
             {/if}
           </div>
-          {#if job.state === 'COMPLETED' && job.directory && job.finishedMillis}
+          {#if job.state === 'COMPLETED' && job.directory && job.finishedMillis > 0 && recorded.includes(job)}
             <button disabled={!!busy} onclick={() => run('openFolder', job.peer, job.id)}>{t('device_file_open_folder')}</button>
           {/if}
         </li>

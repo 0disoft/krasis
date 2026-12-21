@@ -63,6 +63,7 @@ type ClipboardValue struct {
 	Data        []byte `json:"data,omitempty"`
 	expires     time.Time
 	legacyFiles bool
+	workspace   string
 }
 type clipboardState struct {
 	changes      clipboardChanges
@@ -158,7 +159,11 @@ func (m *Manager) syncClipboardLocalChange(ctx context.Context, peer string, loc
 	if local != nil {
 		return ClipboardValue{}, m.queueClipboardLocal(ctx, peer, local, prepareClipboardLocal)
 	}
-	return m.clipboardIncomingSnapshot(peer, ack, changed)
+	v, e := m.clipboardIncomingSnapshot(peer, ack, changed)
+	if e == nil && v.ID != "" && m.WorkspaceDataScope != nil && (v.workspace == "" || v.workspace != m.dataScope(peer, v.Format, false)) {
+		return ClipboardValue{}, ErrDenied
+	}
+	return v, e
 }
 
 // Internal snapshot only: its Data remains read-only. Queue replacement and
@@ -211,6 +216,9 @@ func (m *Manager) clipboardOutgoing(peer, id string) *clipboardSnapshot {
 		return nil
 	}
 	out := m.clipboard.out
+	if m.WorkspaceDataScope != nil && (out.workspace == "" || out.workspace != m.dataScope(peer, out.Format, true)) {
+		return nil
+	}
 	var body io.Reader
 	if out.Format == "" {
 		body = strings.NewReader(out.Text)
@@ -296,6 +304,10 @@ func (m *Manager) receiveClipboardPayload(peer, id, format string, r io.Reader, 
 		return true
 	}
 	if r == nil || authorized == nil || !validID(id, 32) || !live() || !authorized() || !live() {
+		return ErrDenied
+	}
+	scope := m.dataScope(peer, format, false)
+	if scope == "" {
 		return ErrDenied
 	}
 	limit := clipboardPayloadLimit(format)
@@ -384,7 +396,10 @@ func (m *Manager) receiveClipboardPayload(peer, id, format string, r io.Reader, 
 	if format == "files" {
 		expires = 60 * time.Second
 	}
-	value := &ClipboardValue{ID: id, Format: format, expires: opt.now().Add(expires)}
+	if scope != m.dataScope(peer, format, false) {
+		return ErrDenied
+	}
+	value := &ClipboardValue{workspace: scope, ID: id, Format: format, expires: opt.now().Add(expires)}
 	if format == "" {
 		value.Text = string(data)
 	} else {

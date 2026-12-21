@@ -41,6 +41,7 @@ func (m *Manager) clipboardHTTP(w http.ResponseWriter, r *http.Request, peer str
 			w.WriteHeader(204)
 			return
 		}
+		authorized = m.DataAuthorization(peer, value.Format, true, authorized)
 		transfer, stop, current := m.clipboardTransferContext(r.Context(), peer, id, value.Format, value.size, true)
 		defer stop()
 		if transfer.Err() != nil || !current() || !authorized() {
@@ -58,6 +59,7 @@ func (m *Manager) clipboardHTTP(w http.ResponseWriter, r *http.Request, peer str
 		}
 		_ = err // A GET write is not receipt or application confirmation; await PUT.
 	case http.MethodPost:
+		authorized = m.DataAuthorization(peer, remote.ClipboardFormat, false, authorized)
 		if id != remote.ClipboardID || r.Header.Get("Content-Type") != clipboardContentType(remote.ClipboardFormat) {
 			w.WriteHeader(400)
 			return
@@ -107,10 +109,17 @@ func (m *Manager) pollClipboard(ctx context.Context, c *http.Client, address, pe
 	outgoing := m.clipboardOutgoing(peer, id)
 	url := "https://" + address + "/v1/clipboard"
 	if outgoing != nil && supportsClipboardPayload(remote.Generation, outgoing.Format, outgoing.legacyFiles) {
-		m.sendClipboard(ctx, c, url, peer, outgoing, authorized)
+		send := m.DataAuthorization(peer, outgoing.Format, true, authorized)
+		if send() {
+			m.sendClipboard(ctx, c, url, peer, outgoing, send)
+		}
 	}
 	remote, ok = m.remoteClipboard(peer)
 	if !ok || remote.ClipboardID == "" || !authorized() || ctx.Err() != nil {
+		return
+	}
+	authorized = m.DataAuthorization(peer, remote.ClipboardFormat, false, authorized)
+	if !authorized() {
 		return
 	}
 	ctx, stop, current := m.clipboardTransferContext(ctx, peer, remote.ClipboardID, remote.ClipboardFormat, remote.ClipboardSize, false)

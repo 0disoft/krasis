@@ -77,6 +77,7 @@ func (o *Operations) runWorkspaceJob(parent context.Context, raw net.Conn, r Pai
 		job.publishing = true
 		return nil
 	}
+	link.desktop = o.updates
 	return link.transfer(ctx, o.localAppData, *r.Transfer, r.Sending)
 }
 

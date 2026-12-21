@@ -40,6 +40,7 @@ func (o ShelfOffer) check(data []byte) bool {
 }
 
 type shelfSend struct {
+	scope   string
 	sending bool // Protected by Manager.mu across management connections.
 	ShelfPending
 	data  []byte
@@ -47,6 +48,7 @@ type shelfSend struct {
 	until time.Time
 }
 type shelfRequest struct {
+	scope string
 	ShelfPending
 	done chan []byte
 }
@@ -88,7 +90,11 @@ func (m *Manager) QueueShelf(peer, kind string, data []byte) bool {
 	if m.closed || m.generation < ShelfGeneration || m.peers[peer].info.Generation < ShelfGeneration || !m.peers.workspace(peer, time.Now()).Online {
 		return false
 	}
-	s := &shelfSend{ShelfPending: ShelfPending{peer, offer}, data: data, until: time.Now().Add(shelfTTL)}
+	scope := m.dataScope(peer, kind, true)
+	if scope == "" {
+		return false
+	}
+	s := &shelfSend{scope: scope, ShelfPending: ShelfPending{peer, offer}, data: data, until: time.Now().Add(shelfTTL)}
 	m.clearShelfLocked(m.shelf.send)
 	m.shelf.send = s
 	s.timer = time.AfterFunc(shelfTTL, func() { m.mu.Lock(); defer m.mu.Unlock(); m.clearShelfLocked(s) })
@@ -128,7 +134,12 @@ func (m *Manager) DecideShelf(ctx context.Context, peer, id string, accept bool)
 		m.mu.Unlock()
 		return ClipboardValue{}, true
 	}
-	r := &shelfRequest{ShelfPending: ShelfPending{peer, *offer}, done: make(chan []byte, 1)}
+	scope := m.dataScope(peer, offer.Kind, false)
+	if scope == "" {
+		m.mu.Unlock()
+		return ClipboardValue{}, false
+	}
+	r := &shelfRequest{scope: scope, ShelfPending: ShelfPending{peer, *offer}, done: make(chan []byte, 1)}
 	m.shelf.request = r
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); m.shelf.request = nil; m.mu.Unlock() }()
@@ -136,7 +147,7 @@ func (m *Manager) DecideShelf(ctx context.Context, peer, id string, accept bool)
 	case <-ctx.Done():
 		return ClipboardValue{}, false
 	case data := <-r.done:
-		if len(data) == 0 || ctx.Err() != nil {
+		if len(data) == 0 || ctx.Err() != nil || scope != m.dataScope(peer, r.Kind, false) {
 			return ClipboardValue{}, false
 		}
 		if r.Kind == "text" {
@@ -150,7 +161,11 @@ func (m *Manager) receiveShelf(peer, id string, body io.Reader, size int64, auth
 	m.mu.Lock()
 	r := m.shelf.request
 	m.mu.Unlock()
-	if r == nil || r.Peer != peer || r.ID != id || int64(r.Size) != size || !authorized() {
+	if r == nil || r.Peer != peer || r.ID != id || int64(r.Size) != size || r.scope != m.dataScope(peer, r.Kind, false) {
+		return false
+	}
+	authorized = m.DataAuthorization(peer, r.Kind, false, authorized)
+	if !authorized() {
 		return false
 	}
 	data, err := readClipboardBody(body, r.Size)
@@ -192,7 +207,7 @@ func (m *Manager) shelfHTTP(w http.ResponseWriter, r *http.Request, peer string,
 			m.mu.Unlock()
 			sent := false
 			defer func() { m.finishShelfSend(s, sent) }()
-			if authorized() {
+			if authorized() && s.scope == m.dataScope(peer, s.Kind, true) {
 				w.Header().Set("Content-Type", "application/octet-stream")
 				w.Header().Set("Content-Length", strconv.Itoa(s.Size))
 				n, err := w.Write(s.data)
@@ -223,6 +238,17 @@ func (m *Manager) exchangeShelf(ctx context.Context, client *http.Client, addres
 	sent := false
 	if s != nil {
 		defer func() { m.finishShelfSend(s, sent) }()
+	}
+	if r != nil {
+		if r.scope != m.dataScope(peer, r.Kind, false) {
+			return
+		}
+		authorized = m.DataAuthorization(peer, r.Kind, false, authorized)
+	} else if s != nil {
+		if s.scope != m.dataScope(peer, s.Kind, true) {
+			return
+		}
+		authorized = m.DataAuthorization(peer, s.Kind, true, authorized)
 	}
 	if r == nil && s == nil || !authorized() {
 		return

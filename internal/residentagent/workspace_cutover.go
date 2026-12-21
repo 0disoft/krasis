@@ -70,6 +70,12 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 			return v1.ErrInvalid
 		}
 
+		if q.Intent == "activate" && (!state.Committed || state.Retired) {
+			if reason := o.desktopCutoverBlock(q.Review); reason != "" {
+				result.Code = reason
+				return v1.ErrDenied
+			}
+		}
 		approved := q.Approval
 		q.Approval = ""
 		data, e := json.Marshal(q)

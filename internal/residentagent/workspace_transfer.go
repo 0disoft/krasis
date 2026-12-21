@@ -22,6 +22,8 @@ import (
 // A receiver writes to private staging. Publish is called only after the
 // entire staged object has been read back and verified.
 type PairTransfer struct {
+	current func() bool
+
 	// Independent opts both reviewed endpoints into a dedicated data channel.
 	Independent        bool
 	ID, Format, SHA256 string
@@ -63,6 +65,18 @@ func (t *PairTransfer) allowed(p v1.Permissions, sending bool) bool {
 }
 
 func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, sending bool) error {
+	if t.current != nil {
+		check := l.check
+		l.check = func() error {
+			if !t.current() {
+				return v1.ErrStale
+			}
+			return check()
+		}
+		if err := l.check(); err != nil {
+			return err
+		}
+	}
 	d := l.doc
 	source, target := d.Local, ""
 	for id := range d.Devices {
@@ -238,6 +252,11 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 		}
 		if err = job.Publish(ctx, authorize); err != nil {
 			return err
+		}
+		if l.desktop != nil {
+			if err = l.desktop.RecordWorkspaceReceipt(job); err != nil {
+				return err
+			}
 		}
 	} else if !sending {
 		if err = t.Staging.Truncate(t.Size); err != nil {

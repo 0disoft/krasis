@@ -276,6 +276,11 @@ func (f *deviceFiles) fileFrameWire(peer string, resumable, batch bool, offeredI
 }
 
 func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer string, authorized func() bool) {
+	authorized = m.DataAuthorization(peer, "device-files", true, authorized)
+	if !authorized() {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	f := &m.files
 	route := deviceFileRouteForPath(r.URL.Path)
 	if route.minimumGeneration == 0 || m.generation < route.minimumGeneration {
@@ -398,6 +403,10 @@ func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient 
 }
 
 func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http.Client, origin, peer string, frame fileFrame, resumable bool, pacing *filePacing, authorized func() bool) bool {
+	authorized = m.DataAuthorization(peer, "device-files", true, authorized)
+	if !authorized() {
+		return false
+	}
 	f := &m.files
 	path := deviceFileControlPath
 	if resumable {
