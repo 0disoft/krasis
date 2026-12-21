@@ -48,6 +48,7 @@ type Operations struct {
 	workspaceInputOnly bool
 	workspaceIdentity  syncgate.Mutex
 
+	workspacePicker        *destinationPicker
 	workspaceDrain         chan struct{}
 	workspacePair          bool
 	appliedInputs          atomic.Uint64

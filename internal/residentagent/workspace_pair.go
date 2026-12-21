@@ -44,6 +44,7 @@ type PairRun struct {
 }
 
 type pairLink struct {
+	alias                      string
 	desktop                    *peerupdate.Manager
 	validateJob, beforePublish func() error
 	jobOperation               string
@@ -235,9 +236,11 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 	if err != nil {
 		return nil, err
 	}
+	var alias string
 	var remote transport.AuthenticatedPeerContext
 	for _, candidate := range peers {
 		if candidate.Fingerprint == r.Review.Peer && candidate.RevokedAt == nil {
+			alias = candidate.Alias
 			remote = transport.AuthenticatedPeerContext{Role: candidate.Role, CertificateSHA256: candidate.Fingerprint}
 		}
 	}
@@ -311,7 +314,7 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 				return nil, e
 			}
 			scope, e := active.HandoffDigest()
-			if e != nil || r.Scope != scope || r.Layout != nil || r.Withdraw || r.Handoff != nil || r.Split != nil || state.Operation != r.Operation || state.Stage != r.Stage || state.CurrentPlan() != r.Review.Plan {
+			if e != nil || r.Scope != scope || r.Layout != nil || r.Withdraw || !r.matchesSelection(active, state.Document.Local) || state.Operation != r.Operation || state.Stage != r.Stage || state.CurrentPlan() != r.Review.Plan {
 				return nil, v1.ErrDenied
 			}
 		} else if r.Scope != "" {
@@ -388,7 +391,7 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 	if ch.Peer != remote {
 		return nil, v1.ErrDenied
 	}
-	base := &pairLink{drain: r.drain, WorkspaceChannel: ch, doc: d, journal: j, check: check, raw: raw}
+	base := &pairLink{alias: alias, drain: r.drain, WorkspaceChannel: ch, doc: d, journal: j, check: check, raw: raw}
 	if r.decisionOnly {
 		base.check = validate
 		return base, nil
@@ -641,6 +644,12 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 	if err != nil {
 		return err
 	}
+	var choices <-chan destinationRequest
+	if l.hop != nil && l.journal.State().Selection != nil {
+		picker := l.hop.destinations(b.Target, l.alias)
+		defer l.hop.ops.closePicker(picker)
+		choices = picker.requests
+	}
 	ticker := time.NewTicker(v1.LeaseTTL / 3)
 	defer ticker.Stop()
 	var seq uint64
@@ -672,6 +681,16 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 		case <-l.drain:
 			// The normal release path below must still receive the authenticated
 			// peer's confirmation before the journal lock can be handed over.
+		case choice := <-choices:
+			if choice.ctx.Err() != nil {
+				continue
+			}
+			select {
+			case <-l.drain:
+			default:
+				l.hop.next = choice.event
+				l.hop.arrival = choice.entered
+			}
 		case a, ok = <-actions:
 		case ev, open := <-events:
 			if open && ev.Candidates != nil {

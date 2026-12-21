@@ -381,10 +381,9 @@ Run `go test -race ./internal/residentagent -run '^TestWorkspaceSelection'`.
 Tests include a subprocess that exits after one of the two participants
 applies the decision, followed by journal recovery and replay. These are
 temporary profiles, local TLS pipes and recording input ports. Selection
-uses direct links only. Split routing, handoff overlays, pair layout edits
-and withdrawal are excluded while this experimental mode is in use.
-Native UI, automatic recovery scheduling, real host failure tests and
-coordinator replacement remain outside this rehearsal.
+uses direct links only. See the 1.16 restrictions below for selected input.
+Pair layout edits, withdrawal, automatic recovery scheduling and coordinator
+replacement remain outside this rehearsal.
 
 ## 1.9 unanimous leader recovery rehearsal
 
@@ -583,6 +582,46 @@ its own screen. ReconfirmTarget drafts only the changed destination with
 the same physical identity. Approve the new split digest separately.
 Multiple destinations cannot be restored through two-device history.
 Physical hotplug, mixed-DPI and pointer accuracy still need native trials.
+
+## 1.16 selected three-device input
+
+Use the existing selection protocol with a coordinator A and two peers B
+and C. Both direct links need independently approved pair projections.
+The selected space can also describe B to C and C to B crossings. These
+routes describe display adjacency. They grant no input authority.
+
+1. Read the completed selection with `SelectionRecord.Current`. Keep its
+   full `HandoffDigest` as `PairRun.Scope`. A prepared or partially
+   delivered decision cannot start the coordinator.
+2. For continuous input, call `InputView(local)` on that same document at
+   each endpoint. Review the resulting active view digest and supply it
+   with the view in `HandoffRun`. Only A is the physical source.
+   Keep the receiver's independent entry check. The A to B stream must
+   release all pressed input and acknowledge release before A can open
+   input to C. A warm connection never grants a lease.
+3. For one split crossing, use `SelectedSplit(display, edge, screens)`
+   on the coordinator-rooted document. Snapshots are keyed by device ID.
+   Review the split digest on each endpoint. The two routes, device
+   assignments and projected pair digests are derived from the selection.
+   Each receiver still checks its current screen. A gap selects no peer.
+4. In a running selected handoff, the main device cards can request the
+   next directly authorized device without choosing a profile. A manual
+   switch uses the midpoint of a single unambiguous outgoing span.
+   The input owner, rather than the saved default, determines the return
+   card. A stale click cannot transfer into a later lease.
+
+Both modes record the actual peer in the existing selection journal.
+An uncertain release blocks a different destination. Reconcile with the
+recorded peer through a scoped pair run before attempting another move.
+Cancel a pending selection with the same review before commitment.
+After commitment finish delivery and choose the earlier space with a new
+attempt and higher revision. No history or pairing reset is necessary.
+
+Run `go test -race ./internal/residentagent -run TestWorkspaceSelection`.
+The harness supplies trusted boundary events, direct connections and
+recording input ports. The desktop picker operates inside an already
+started selected handoff. It cannot bootstrap three native desktops,
+approve a new roster or enable arbitrary peer routing.
 
 ## Release gates
 

@@ -37,6 +37,7 @@ type HandoffRun struct {
 	Dial                    func(context.Context, string) (net.Conn, v1.PairReview, error)
 	Enter                   func(context.Context, v1.Port, control.EdgeHeight) error
 
+	arrival       chan struct{}
 	ops           *Operations
 	pending       map[string]*warmCandidate
 	selected      *pairLink
@@ -103,8 +104,8 @@ func (h *HandoffRun) link(listener bool, pair v1.Document, r PairRun, l *pairLin
 	}
 	j := l.journal
 	state := j.State()
-	branch := state.Stage != 0 && state.Document.Active != pair.Active
-	if state.Pending != nil || state.Retired || state.Outstanding && state.Split.Digest != h.Approved ||
+	branch := state.Selection == nil && state.Stage != 0 && state.Document.Active != pair.Active
+	if state.Pending != nil || state.Retired || state.Outstanding && (state.Selection != nil || state.Split.Digest != h.Approved) ||
 		branch && (!r.Sending || !state.Committed || state.Document.Local != src || state.Stage != r.Stage ||
 			state.Operation != r.Operation || state.CurrentPlan() != r.Review.Plan || state.ReviewedPlan != "") {
 		return nil, v1.ErrDenied
@@ -124,6 +125,9 @@ func (h *HandoffRun) link(listener bool, pair v1.Document, r PairRun, l *pairLin
 		return nil, err
 	}
 	m := transport.PairDecision{Version: 1, Phase: "handoff", Source: src, Operation: v1.SeedID("handoff", r.Operation+h.Route+pd), Digest: h.Approved, Floor: max(1, state.Floor)}
+	if state.Selection != nil {
+		m.Operation = v1.SeedID("selected-handoff", m.Operation+r.Scope)
+	}
 	floor, err := l.ExchangePair(m, listener)
 	if err != nil {
 		return nil, err
@@ -153,7 +157,7 @@ func (h *HandoffRun) link(listener bool, pair v1.Document, r PairRun, l *pairLin
 	if err = l.check(); err != nil {
 		return nil, err
 	}
-	if !branch {
+	if !branch && state.Selection == nil {
 		if err = j.Prepare(r.Operation, r.Review.Plan, r.Stage, pair); err != nil {
 			return nil, err
 		}
@@ -167,7 +171,7 @@ func (h *HandoffRun) link(listener bool, pair v1.Document, r PairRun, l *pairLin
 	if err = l.check(); err != nil {
 		return nil, err
 	}
-	if err = j.CommitSplit(d.Revision, h.Approved, pair.Other(), floor); err != nil {
+	if err = commitRoute(j, d.Revision, h.Approved, pair.Other(), floor); err != nil {
 		return nil, err
 	}
 	m.Phase, m.Floor = "handoff-committed", floor
@@ -184,6 +188,7 @@ func (h *HandoffRun) link(listener bool, pair v1.Document, r PairRun, l *pairLin
 func (o *Operations) driveHandoff(ctx context.Context, r PairRun, l *pairLink) (result error) {
 	h := r.Handoff
 	h.ops = o
+	h.arrival = nil
 	defer h.workers.Wait()
 	defer h.discard()
 	space := h.Plan.Spaces[h.Plan.Active]

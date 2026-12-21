@@ -257,3 +257,17 @@ pending item ID and no peer or path, under the same input restrictions as
 or terminal items. It leaves a paused queue paused. Unknown or terminal IDs
 return `stale_offer`. A preparation in flight returns `busy`. A persistence
 failure returns `queue_unavailable`. No new peer transfer message is needed.
+
+
+## Selected handoff destination
+
+While the local coordinator owns an entered three-device workspace handoff,
+the existing authenticated `POST /v1/input/switch` can choose a destination
+by its exact trusted alias and fingerprint. No new request fields are
+required. The current display must have exactly one confirmed route to the
+requested peer and the physical source must have a direct input grant.
+A choice is scoped to the current lease. Duplicate or ambiguous choices
+cannot start a second stream. Success requires the new peer to acknowledge
+entry. On an uncertain response refresh status before making a new choice.
+The operation does not change the stored workspace default or approve
+membership. Outside this mode the ordinary switch contract still applies.

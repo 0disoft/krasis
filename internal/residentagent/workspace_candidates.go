@@ -84,6 +84,18 @@ func (h *HandoffRun) warm(session, ctx context.Context, p *warmCandidate, j *app
 		return
 	}
 	r := PairRun{Sending: true, Stage: state.Stage, Operation: state.Operation, Review: review, Handoff: h}
+	if state.Selection != nil {
+		active, e := state.Selection.Current()
+		if e != nil {
+			p.cancel()
+			return
+		}
+		r.Scope, e = active.HandoffDigest()
+		if e != nil {
+			p.cancel()
+			return
+		}
+	}
 	link, err := h.ops.openPair(session, raw, r, j, state, ctx)
 	if err != nil || ctx.Err() != nil {
 		p.cancel()

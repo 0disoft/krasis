@@ -29,6 +29,11 @@ func (o *Operations) switchInput(ctx context.Context, request localapi.Operation
 		o.mu.Unlock()
 		return rejected("input_switch_busy"), nil
 	}
+	if p := o.workspacePicker; p != nil && boundary == nil && o.workspaceDrain != nil && !o.workspaceChanging && !o.manualStop && !o.switchHold && !o.sessionFaulted && !o.updateApplying && !o.maintenancePaused && o.root.Err() == nil && o.sessionState == "CONNECTED" {
+		done := o.sessionDone
+		o.mu.Unlock()
+		return o.pickDestination(ctx, p, done, request)
+	}
 	if code := o.connectionAdmissionLocked(ctx, request); code != "" {
 		o.mu.Unlock()
 		return rejected(code), nil

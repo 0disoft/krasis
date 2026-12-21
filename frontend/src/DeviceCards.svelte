@@ -1,8 +1,7 @@
 <script>
+  import { destinationCards } from "./device-switch.js";
   let { peers, selected, back, bindings, switchAllowed, filesReady, shelfReady, act, t, locale } = $props();
-  const others = $derived(peers.filter(p => p.fingerprint !== selected && !p.inputConnected)
-    .sort((a,b) => rank(b) - rank(a)));
-  function rank(p) { return p.online ? (p.fingerprint === back ? 2 : 1) : 0; }
+  const others = $derived(destinationCards(peers, selected, back));
   const format = $derived(new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'}));
 </script>
 
@@ -20,7 +19,7 @@
           </small>
         </div>
         {#if p.online}
-          <button disabled={!switchAllowed} onclick={() => act('connect',id)}>{t(back === id ? 'switch_back' : 'input_switch')}</button>
+          <button class="destination" aria-label={t(back === id ? 'switch_back' : 'input_switch')+' · '+p.alias} disabled={!switchAllowed} onclick={() => act('connect',id)}>{t(back === id ? 'switch_back' : 'input_switch')}</button>
           <button disabled={!filesReady || !p.deviceFiles} onclick={() => act('files',id)}>{t('shelf_files')}</button>
           <button disabled={!shelfReady} onclick={() => act('shelf',id)}>{t('send_clip')}</button>
         {/if}
@@ -37,7 +36,7 @@
   small {color:var(--muted); font-size:12px}
   .online {color:#73ebbc}
   button {font-size:13px; min-height:32px; padding:5px 10px; white-space:nowrap}
-  button:first-of-type {color:#d6bcff}
+  .destination {color:#e4d6ff; border-color:#8365b5; background:#332949}
   @media(max-width:820px) {
     article {gap:4px; padding:4px 6px}
     button {padding:4px 6px; font-size:12px}

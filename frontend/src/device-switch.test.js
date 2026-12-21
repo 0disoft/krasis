@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {beginReturn,observeReturn} from './device-switch.js';
+import {beginReturn,observeReturn,destinationCards} from './device-switch.js';
 import {largeSupport} from './device-compatibility.js';
 
 const from = {alias:'One',fingerprint:'a'.repeat(64),online:true};
@@ -51,4 +51,12 @@ test('large file support requires a current negotiated report',()=>{
   assert.equal(largeSupport(true,{...report,large:false},t),'cap_no');
   assert.equal(largeSupport(true,{...report,files:'peer_update'},t),'feature_peer_update');
   assert.equal(largeSupport(true,{...report,files:'not_advertised'},t),'ws_unknown');
+});
+
+test('destination cards follow actual ownership even when the toolbar still selects the previous peer',()=>{
+  const peers = connected(to).peers;
+  const available = destinationCards(peers,from.fingerprint,third.fingerprint);
+  assert.deepEqual(available.map(p=>p.fingerprint),[third.fingerprint,from.fingerprint]);
+  assert.deepEqual(destinationCards([from,to],from.fingerprint,''),[to]);
+  assert.deepEqual(peers,connected(to).peers);
 });

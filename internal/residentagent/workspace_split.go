@@ -147,7 +147,7 @@ func (s SplitRun) link(ch transport.WorkspaceChannel, listener bool, d v1.Docume
 	state := j.State()
 	// A hub may address an additional member of the same reviewed
 	// directory. The original pair remains the fallback and owns the floor.
-	branch := state.Stage != 0 && state.Document.Active != d.Active
+	branch := state.Selection == nil && state.Stage != 0 && state.Document.Active != d.Active
 	if branch {
 		if !r.Sending || state.ReviewedPlan != "" || state.Retired || !state.Committed ||
 			state.Document.Local != d.Local || state.CurrentPlan() != r.Review.Plan || state.Stage != r.Stage ||
@@ -155,10 +155,13 @@ func (s SplitRun) link(ch transport.WorkspaceChannel, listener bool, d v1.Docume
 			return nil, v1.ErrDenied
 		}
 	}
-	if state.Pending != nil || state.Retired {
+	if state.Pending != nil || state.Retired || state.Selection != nil && state.Outstanding {
 		return nil, v1.ErrDenied
 	}
 	m := transport.PairDecision{Version: 1, Phase: "split-review", Digest: s.Approved, Operation: r.Operation, Source: s.Plan.Source, Floor: max(1, state.Floor)}
+	if state.Selection != nil {
+		m.Operation = v1.SeedID("selected-split", m.Operation+r.Scope)
+	}
 	if _, err = ch.ExchangePair(m, listener); err != nil {
 		return nil, err
 	}
@@ -169,7 +172,7 @@ func (s SplitRun) link(ch transport.WorkspaceChannel, listener bool, d v1.Docume
 	if err = validate(); err != nil {
 		return nil, err
 	}
-	if !branch {
+	if !branch && state.Selection == nil {
 		if err = j.Prepare(r.Operation, r.Review.Plan, r.Stage, d); err != nil {
 			return nil, err
 		}
@@ -185,7 +188,7 @@ func (s SplitRun) link(ch transport.WorkspaceChannel, listener bool, d v1.Docume
 	if err = validate(); err != nil {
 		return nil, err
 	}
-	if err = j.CommitSplit(s.Plan.Revision, s.Approved, d.Other(), floor); err != nil {
+	if err = commitRoute(j, s.Plan.Revision, s.Approved, d.Other(), floor); err != nil {
 		return nil, err
 	}
 	m.Phase, m.Floor = "split-committed", floor

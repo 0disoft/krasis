@@ -28,3 +28,12 @@ export function observeReturn(plan, snapshot) {
       (!status.reason || ['connection_timeout','connection_unavailable'].includes(status.reason))) return {pending:plan};
   return {};
 }
+
+// After a boundary crossing the toolbar may still show the original peer.
+// Keep the way back visible and address each action by fingerprint.
+export function destinationCards(peers, selected, back) {
+  const owner = peers.find(p => p.inputConnected)?.fingerprint ?? selected;
+  const rank = p => p.online ? (p.fingerprint === back ? 2 : 1) : 0;
+  return peers.filter(p => !p.inputConnected && p.fingerprint !== owner)
+    .sort((a,b) => rank(b) - rank(a));
+}
