@@ -21,7 +21,8 @@ import (
 // One direction is selected per connection. Both endpoints must select the
 // same physical source. A closed Actions stream requests confirmed release.
 type PairRun struct {
-	drain <-chan struct{}
+	Recovery *LeaderRecovery
+	drain    <-chan struct{}
 	// Scope is the digest of the currently applied workspace view.
 	Scope            string
 	selection        bool
@@ -41,11 +42,13 @@ type PairRun struct {
 }
 
 type pairLink struct {
-	drain    <-chan struct{}
-	prepared *transport.PreparedInput
-	activate func() (*pairLink, error)
-	hop      *HandoffRun
-	enter    func(context.Context) error
+	recovered *v1.Coordinator
+	pulse     func() error
+	drain     <-chan struct{}
+	prepared  *transport.PreparedInput
+	activate  func() (*pairLink, error)
+	hop       *HandoffRun
+	enter     func(context.Context) error
 	transport.WorkspaceChannel
 	doc     v1.Document
 	journal *appsettings.PairJournal
@@ -154,6 +157,12 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 		return err
 	}
 	defer func() { result = errors.Join(result, j.Close()) }()
+	if r.Recovery != nil {
+		return o.recoverWorkspace(ctx, raw, r, j)
+	}
+	if j.State().Leader != nil {
+		return v1.ErrDenied
+	}
 	link, err := o.preparePair(ctx, raw, r, j)
 	if err != nil {
 		return err
@@ -501,7 +510,7 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 	var events <-chan HandoffEvent
 	route := v1.SeedID("route", l.doc.Active+l.doc.Local)
 	floor := l.journal.State().Floor
-	var c *v1.Coordinator
+	c := l.recovered
 	var err error
 	if l.hop != nil {
 		events, route, c = l.hop.Events, l.hop.Route, l.hop.owner
@@ -595,6 +604,11 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 		case <-ticker.C:
 			if err = l.check(); err != nil {
 				return err
+			}
+			if l.pulse != nil {
+				if err = l.pulse(); err != nil {
+					return err
+				}
 			}
 			if err = c.Renew(b, time.Now()); err != nil {
 				return err

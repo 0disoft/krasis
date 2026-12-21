@@ -13,6 +13,7 @@ const pairStateName = "workspace-v1-pair.json"
 // A prepared or committed record alone is never authority to start input.
 // Open holds a process-wide file lease through the final OS release.
 type PairState struct {
+	Leader                  *LeaderVote      `json:"leaderVote,omitempty"`
 	Selection               *SelectionRecord `json:"selection,omitempty"`
 	Split                   SplitReceipt     `json:"split,omitzero"`
 	ReviewedPlan            string           `json:"reviewedPlan,omitempty"`
@@ -97,6 +98,10 @@ func (j *PairJournal) Close() error {
 
 func (j *PairJournal) State() PairState {
 	s := j.state
+	if s.Leader != nil {
+		v := *s.Leader
+		s.Leader = &v
+	}
 	s.Document = s.Document.Clone()
 	if s.Selection != nil {
 		r := *s.Selection
@@ -116,7 +121,7 @@ func (s PairState) validate() error {
 	if s.Split != (SplitReceipt{}) && (!s.Committed || s.Split.Revision == 0 || !v1.ValidHex(s.Split.Digest, 64) || s.Split.Peer != "" && !v1.ValidHex(s.Split.Peer, 32)) {
 		return errInvalidDocument
 	}
-	if !s.validSelection() {
+	if !s.validSelection() || !s.validLeader() {
 		return errInvalidDocument
 	}
 	return s.validateLayouts()

@@ -385,6 +385,44 @@ and withdrawal are excluded while this experimental mode is in use.
 Native UI, automatic recovery scheduling, real host failure tests and
 coordinator replacement remain outside this rehearsal.
 
+## 1.9 unanimous leader recovery rehearsal
+
+`Operations.RunWorkspaceRecovery` retries an explicitly reviewed candidate
+and destination with fresh connections and input queues. The local supervisor
+supplies the opener, input port and any witness dialer. A closed input queue
+requests a confirmed stop. Cancellation stops retries. Only the isolated
+runner uses this protocol. A connection alone cannot authorize input.
+
+1. Begin with a committed pair or a completed 1.8 decision. Set
+   `PairRun.Scope` to the saved pair digest or the current selection's
+   handoff digest. All members independently approve the same
+   `LeaderRecovery`. The candidate needs direct pinned links to every
+   active member. An observer holds its journal lock without injecting input.
+2. Each member holds its exclusive journal through cleanup. A receiver
+   with uncertain key release cannot vote, even after lease expiry. A
+   disconnected sender can reconcile its reservation at the fresh barrier.
+   Compare all term floors, propose a higher term and persist one
+   `leaderVote` per member before acknowledging. Each vote binds the view
+   (including revision and membership), candidate, target and term.
+3. Only unanimous replies permit `RecoverDirect` to project the active
+   workspace to the reviewed route. Reserve a still higher input term and
+   create a new session, lease and stream. Witnesses acknowledge pulses
+   before activation and each renewal. A failed pulse stops the sender.
+   Both wall and monotonic gaps invalidate stale agreement or input.
+4. On interruption, discard the coordinator and stop the receiver. Retry
+   with bounded backoff and a new election above every persisted floor.
+   Neither partial votes nor an expired two-second lease authorize a
+   successor. Permanent absence or uncertain OS cleanup keeps recovery
+   blocked. The runner never changes the approved candidate on its own.
+
+To roll back, cancel the retry loops and confirm release on every member.
+Call `PairJournal.DisableLeaderRecovery` locally under each exclusive lock.
+This clears the optional vote and retains the highest term. While enrolled,
+ordinary pair operations and workspace changes are blocked. Resume reviewed
+pair operation only after leaving recovery mode. Do not delete the journal.
+The tests use pinned in-memory connections, disposable stores and test input
+ports. They do not establish native suspend behavior or physical host safety.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |
@@ -398,7 +436,7 @@ coordinator replacement remain outside this rehearsal.
 | 1.6 | Opt-in prepared codecs, identity checks and stale-frame rejection | Deferred pending repeatable 10% p99 reduction and native validation |
 | 1.7 | Protected file checkpoints, one receiver replacement and publication replay | Desktop review, expiry cleanup and physical reinstall trials |
 | 1.8 | Union voting, durable commit or cancellation, crash replay and scoped data | Native integration, physical network partitions and coordinator recovery |
-| 1.9 | Unanimous release model and stale-term rejection | Persistent terms, authenticated votes, partition and suspend trials |
+| 1.9 | Persistent unanimous votes, automatic retry and witnessed lease renewal | Desktop wiring, real network partitions, host power loss and native suspend trials |
 
 The coordinator consumes trusted local decisions. Its booleans and acknowledgement
 maps are never wire authority. The receiver expires idle leases and retries outstanding key releases on Stop.

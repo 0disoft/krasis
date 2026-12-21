@@ -299,3 +299,25 @@ func (d Document) HandoffDigest() (string, error) {
 	h := sha256.Sum256(raw)
 	return hex.EncodeToString(h[:]), nil
 }
+
+// RecoverDirect verifies the entire active roster before narrowing the
+// recovered owner to one reviewed direct route for this lease.
+func RecoverDirect(view, pair Document, floor, term uint64, votes map[string]uint64) (*Coordinator, error) {
+	c, err := NewCoordinator(view, floor)
+	if err != nil {
+		return nil, err
+	}
+	c.LoseLeader()
+	if err = c.RecoverLeader(term, pair.Local, votes); err != nil {
+		return nil, err
+	}
+	if _, err = pair.PairDigest(); err != nil || pair.Active != view.Active || pair.Revision != view.Revision {
+		return nil, ErrDenied
+	}
+	projected, err := view.Project(pair)
+	if err != nil {
+		return nil, err
+	}
+	c.doc = projected
+	return c, nil
+}

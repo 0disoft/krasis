@@ -46,7 +46,7 @@ func (o *Operations) withSelection(ctx context.Context, review SelectionReview, 
 	}
 	defer func() { result = errors.Join(result, j.Close()) }()
 	state := j.State()
-	if state.Pending != nil || state.Outstanding || state.Retired {
+	if state.Leader != nil || state.Pending != nil || state.Outstanding || state.Retired {
 		return v1.ErrDenied
 	}
 	if err = ctx.Err(); err != nil {
