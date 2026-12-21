@@ -708,3 +708,19 @@ Retry the latest mutation with identical arguments after a lost response.
 These operations never activate the proposal. While the integration journal
 holds a non-retired decision, changing or clearing its staged proposal is
 blocked. A repeat of the last successful staging operation is still readable.
+
+## Split-edge lab commands
+
+- `krasis-lab split-screens` reads the local GNOME Mutter or Windows
+  display configuration as JSON. Keep the opaque display IDs and desktop
+  geometry private. It does not request input control.
+- `krasis-lab split-edit PLAN.json SEGMENT START END` edits one source
+  span by one-based index in an existing experimental split draft (regular
+  file up to 64 KiB). Use integer percentages, e.g. `1 2 49`. The command
+  validates the entire result and writes a sorted, incremented revision to
+  stdout. Save it separately. It never overwrites, approves or activates
+  the input file. Reconfirm the new revision before use.
+
+Exit codes are 0 for success, 1 for runtime errors, 2 for invalid arguments
+or draft, and 3 for unsupported discovery. Neither command changes the
+desktop configuration or opens a peer connection.

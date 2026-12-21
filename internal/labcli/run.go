@@ -32,6 +32,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, platform 
 	command := args[0]
 	commandArgs := args[1:]
 	switch command {
+	case "split-screens", "split-edit":
+		return runSplit(ctx, args, stdout, stderr, platform)
 	case "help", "-h", "--help":
 		writeUsage(stdout)
 		return exitSuccess
@@ -577,6 +579,8 @@ func writeError(stderr io.Writer, err error) int {
 
 func writeUsage(output io.Writer) {
 	fmt.Fprintln(output, "Usage:")
+	fmt.Fprintln(output, "  krasis-lab split-screens")
+	fmt.Fprintln(output, "  krasis-lab split-edit PLAN.json SEGMENT START END")
 	fmt.Fprintln(output, "  krasis-lab diagnose [--json]")
 	fmt.Fprintln(output, "  krasis-lab capture [--json] [--duration DURATION]")
 	fmt.Fprintln(output, "  krasis-lab selftest-inject [--json]")

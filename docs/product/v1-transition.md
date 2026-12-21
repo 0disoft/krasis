@@ -150,6 +150,35 @@ moving the continuity proof or confirming a recovery is enabled. A retained
 peer must be available. The tests use disposable identities and paired TLS
 channels. Run `go test ./internal/residentagent -run '^TestPairReplacement'`.
 
+## 1.3 split-edge rehearsal
+
+The isolated runner can select one of 2–16 direct peers on one exterior
+edge. Start with each outbound pair's original route using
+`Document.SplitSegment`. Keep the primary pair committed. Edit a copy with
+`Split.Edit`, then confirm its digest independently on the source and
+selected receiver. The draft includes physical display snapshots, paired
+route digests and the revision. Never derive approval from a received hash.
+
+Source intervals are inclusive, measured from the top or left, within
+2–98 percent and at least five percentage points wide. Both percentage
+overlap and rounded pixel overlap block review. Gaps stay local.
+Coordinates use the visible desktop after scaling and rotation. A changed
+snapshot, ambiguous match or internal seam blocks that path until reviewed.
+
+`SplitRun.SelectSplitPeer` selects before dialing. Each crossing checks
+the direct pair's input grant and exchanges the approved digest over
+the isolated channel. The receiver resolves the offset independently and
+calls its entry hook only after lease admission. The pair journal retains
+the highest split revision and digest and fences outstanding releases.
+This is one active peer at a time, without relay or group-wide consensus.
+
+To roll back, finish the release and run the original pair without the
+overlay. Never redirect an unapproved crossing to the primary. A peer
+without split support needs this explicit single-target path. A changed
+roster requires fresh review. Secondary routes with a replacement plan
+remain blocked. The runner supplies approval, current snapshots and entry
+hooks. Desktop activation and physical replug validation remain pending.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |
@@ -157,7 +186,7 @@ channels. Run `go test ./internal/residentagent -run '^TestPairReplacement'`.
 | 1.0 | Device and display document, staging, separate TLS and frame codecs with renewable product pins | Cross-host ID agreement, active store cutover and downgrade drills on both platforms |
 | 1.1 | Bounded pair geometry history and interrupted commit replay | Native review UI, physical display validation and two-host power-loss drills |
 | 1.2 | Signed continuity, explicit lost-key review, fresh profile bootstrap and directional reapproval | Desktop review, proof handoff and physical reinstall drills |
-| 1.3 | Confirmed display spans, inclusive conflict detection and mapping | OS display discovery, editor and hot-plug trials |
+| 1.3 | Split runner, GNOME and Windows discovery, offline draft editing | Desktop review and input wiring, mixed-DPI and physical hot-plug trials |
 | 1.4 | Direct physical-source authorization, serialized receiver and timed ReleaseAll | Authenticated remote release and OS ReleaseAll evidence |
 | 1.5 | Expiring route reservations without input authority | Network preparation and measured handoff latency |
 | 1.6 | Full control binding, 38-byte input referencing one binding | Live stream negotiation, measurements and fault injection |

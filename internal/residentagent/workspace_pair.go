@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/0disoft/krasis/internal/application"
@@ -20,6 +21,7 @@ import (
 // One direction is selected per connection. Both endpoints must select the
 // same physical source. A closed Actions stream requests confirmed release.
 type PairRun struct {
+	Split            *SplitRun
 	FreshReplacement bool
 	Approval         ReplacementApproval
 	Layout           *appsettings.LayoutChange
@@ -34,6 +36,7 @@ type PairRun struct {
 }
 
 type pairLink struct {
+	enter func(context.Context) error
 	transport.WorkspaceChannel
 	doc     v1.Document
 	journal *appsettings.PairJournal
@@ -51,6 +54,14 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	if ctx == nil || o.localAppData == "" || o.credentials == nil || r.Stage == 0 || !v1.ValidHex(r.Operation, 32) ||
 		r.Layout == nil && !r.Withdraw && r.Transfer == nil && (r.Sending && (r.Actions == nil || !r.Review.Send.Input) || !r.Sending && (r.Port == nil || !r.Review.Receive.Input)) {
 		return v1.ErrInvalid
+	}
+	if r.Split != nil {
+		if r.Layout != nil || r.Withdraw || r.Transfer != nil {
+			return v1.ErrInvalid
+		}
+		split := *r.Split
+		split.Plan.Segments = slices.Clone(split.Plan.Segments)
+		r.Split = &split
 	}
 	if r.FreshReplacement && (r.Layout == nil || r.Layout.Replacement.Device == "" || r.Layout.Replacement.GrantOnly) {
 		return v1.ErrInvalid
@@ -222,7 +233,7 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 		d, err = reviewedPair(state, r, myKey, theirKey, local.CertificateSHA256, peers)
 	} else {
 		d, err = p.PairDocument(r.Review, local.CertificateSHA256, myKey, theirKey)
-		if err == nil {
+		if err == nil && !(r.Split != nil && r.Sending && state.Stage != 0 && d.Active != state.Document.Active) {
 			d, err = activePairDocument(state, d, r)
 		}
 	}
@@ -271,6 +282,10 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 	}
 	if ch.Peer != remote {
 		return nil, v1.ErrDenied
+	}
+	base := &pairLink{WorkspaceChannel: ch, doc: d, journal: j, check: check, raw: raw}
+	if r.Split != nil {
+		return r.Split.link(ch, listener, d, r, j, base, validate)
 	}
 	if r.FreshReplacement {
 		if err = exchangeReplacementSeed(ch, j, state, r, fresh); err != nil {
@@ -340,7 +355,7 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 	if err = validate(); err != nil {
 		return nil, err
 	}
-	return &pairLink{ch, d, j, check, raw}, nil
+	return base, nil
 }
 
 func (l *pairLink) control(kind string, b v1.Binding) error {
@@ -498,6 +513,17 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 	}()
 	if err = rx.Start(d, l.Peer, b, commit); err != nil {
 		return err
+	}
+	if l.enter != nil {
+		if err = l.check(); err != nil {
+			return err
+		}
+		bounded, cancel := context.WithTimeout(ctx, v1.LeaseTTL)
+		err = l.enter(bounded)
+		cancel()
+		if err != nil {
+			return err
+		}
 	}
 	for {
 		if err = l.deadline(); err != nil {

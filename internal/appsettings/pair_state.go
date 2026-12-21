@@ -13,6 +13,7 @@ const pairStateName = "workspace-v1-pair.json"
 // A prepared or committed record alone is never authority to start input.
 // Open holds a process-wide file lease through the final OS release.
 type PairState struct {
+	Split                   SplitReceipt     `json:"split,omitzero"`
 	ReviewedPlan            string           `json:"reviewedPlan,omitempty"`
 	PendingPlan             string           `json:"pendingPlan,omitempty"`
 	History                 []LayoutSnapshot `json:"layoutHistory,omitempty"`
@@ -106,6 +107,9 @@ func (s PairState) validate() error {
 		s.Outstanding && (!s.Committed || s.Retired) || s.Sending && !s.Outstanding {
 		return errInvalidDocument
 	}
+	if s.Split != (SplitReceipt{}) && (!s.Committed || s.Split.Revision == 0 || !v1.ValidHex(s.Split.Digest, 64) || s.Split.Peer != "" && !v1.ValidHex(s.Split.Peer, 32)) {
+		return errInvalidDocument
+	}
 	return s.validateLayouts()
 }
 
@@ -172,12 +176,13 @@ func (j *PairJournal) Prepare(operation, plan string, stage uint64, d v1.Documen
 // even if the other endpoint never receives our response.
 func (j *PairJournal) Commit(digest string, floor uint64) error {
 	s := j.state
-	if s.Pending != nil || s.Digest != digest || floor < s.Floor || floor >= ^uint64(0)-1 || s.Retired || s.Outstanding && !s.Sending {
+	if s.Outstanding && s.Split.Peer != "" || s.Pending != nil || s.Digest != digest || floor < s.Floor || floor >= ^uint64(0)-1 || s.Retired || s.Outstanding && !s.Sending {
 		return v1.ErrStale
 	}
 	// The remote prepare is also a fresh release barrier: a receiver
 	// cannot prepare until its previous OS cleanup is durable.
 	s.Outstanding, s.Sending = false, false
+	s.Split.Peer = ""
 	s.Committed = true
 	s.Floor = floor
 	return j.save(s)
@@ -215,6 +220,7 @@ func (j *PairJournal) Retire(operation string, stage uint64) error {
 	// and term, but omit extension fields so the 1.0 reader can load the
 	// tombstone during a coordinated downgrade.
 	s.History, s.Last = nil, nil
+	s.Split = SplitReceipt{}
 	s.Retired = true
 	return j.save(s)
 }
