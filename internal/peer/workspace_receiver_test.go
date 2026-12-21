@@ -34,13 +34,19 @@ func (p *workspacePort) Release(_ context.Context, t control.PressedToken) error
 func (p *workspacePort) Move(context.Context, int32, int32) error  { return nil }
 func (p *workspacePort) Wheel(context.Context, int32, int32) error { return nil }
 
-func TestWorkspaceV1Receiver(t *testing.T) {
+func receiverDocument() v1.Document {
 	a, b := v1.SeedID("device", "a"), v1.SeedID("device", "b")
 	span := control.EdgeSpan{Start: 2, End: 98}
 	s := v1.Space{Members: map[string]string{a: "", b: ""}, Routes: map[string]v1.Route{a: {
 		From: v1.Port{Display: a, Edge: control.ScreenEdgeRight, Span: span}, To: v1.Port{Display: b, Edge: control.ScreenEdgeLeft, Span: span}, Rearm: 64,
 	}}, Grants: []v1.Grant{{Source: a, Target: b, Revision: 1, Input: true}}}
 	d := v1.Document{Schema: v1.Schema, Revision: 1, Local: a, Active: a, Devices: map[string]v1.Device{a: {Generation: 1, Key: strings.Repeat("a", 64)}, b: {Generation: 1, Key: strings.Repeat("b", 64)}}, Displays: map[string]v1.Display{a: {Device: a, Confirmed: true}, b: {Device: b, Confirmed: true}}, Spaces: map[string]v1.Space{a: s}}
+	return d
+}
+
+func TestWorkspaceV1Receiver(t *testing.T) {
+	d := receiverDocument()
+	a, b := d.Local, d.Other()
 	c, err := v1.NewCoordinator(d, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -114,5 +120,93 @@ func TestWorkspaceV1Receiver(t *testing.T) {
 	}
 	if rx.Deliver(t.Context(), lease, frame) == nil || rx.Renew(lease) == nil {
 		t.Fatal("expired lease revived")
+	}
+}
+
+func TestPreparedInputAdmission(t *testing.T) {
+	d := receiverDocument()
+	a, b := d.Local, d.Other()
+	c, err := v1.NewCoordinator(d, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Local = b
+	p := transport.AuthenticatedPeerContext{Role: transport.AuthenticatedPeerConnector, CertificateSHA256: d.Devices[a].Key}
+	port := &workspacePort{make(chan uint32, 4), make(chan uint32, 4), make(chan bool, 1)}
+	rx, err := NewWorkspaceReceiver(port, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rx.Stop()
+	var prior transport.Frame
+	for i := 0; i < 3; i++ {
+		lease, e := c.Prepare(a, time.Now())
+		if e != nil {
+			t.Fatal(e)
+		}
+		pre, e := transport.PrepareInput(lease, p)
+		if e != nil {
+			t.Fatal(e)
+		}
+		codec, e := transport.NewInputContext(lease)
+		if e != nil {
+			t.Fatal(e)
+		}
+		frame, e := codec.Encode(1, control.InputAction{Kind: control.InputKeyDown, Code: 30})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if rx.Deliver(t.Context(), lease, frame) == nil {
+			t.Fatal("input before commit")
+		}
+		msg := transport.WorkspaceControl{Kind: "prepare", Version: 4, Binding: lease}
+		wire, e := msg.Frame()
+		if e != nil || rx.StartPrepared(d, p, lease, wire, pre) == nil {
+			t.Fatal("prepare admitted")
+		}
+		msg.Kind = "commit"
+		wire, e = msg.Frame()
+		if e != nil || c.Commit(lease, time.Now(), true, true) != nil {
+			t.Fatal("commit failed")
+		}
+		other := lease
+		other.Epoch = v1.SeedID("epoch", "old")
+		stale, e := transport.PrepareInput(other, p)
+		if e != nil || rx.StartPrepared(d, p, lease, wire, stale) == nil {
+			t.Fatal("stale candidate")
+		}
+		foreign := p
+		foreign.Role = transport.AuthenticatedPeerListener
+		if rx.StartPrepared(d, foreign, lease, wire, pre) == nil {
+			t.Fatal("role change")
+		}
+		revoked := d.Clone()
+		revoked.Spaces[d.Active].Grants[0].Input = false
+		if rx.StartPrepared(revoked, p, lease, wire, pre) == nil {
+			t.Fatal("revoked grant")
+		}
+		if e = rx.StartPrepared(d, p, lease, wire, pre); e != nil {
+			t.Fatal(e)
+		}
+		if len(port.keys) != 0 {
+			t.Fatal("early frame replayed")
+		}
+		if i == 1 {
+			if rx.Deliver(t.Context(), lease, prior) == nil || len(port.keys) != 0 || rx.Deliver(t.Context(), lease, frame) == nil {
+				t.Fatal("stale frame did not retire stream")
+			}
+		} else {
+			if e = rx.Deliver(t.Context(), lease, frame); e != nil || len(port.keys) != 1 || <-port.keys != 30 {
+				t.Fatal("first press", e)
+			}
+			prior = frame
+		}
+		if rx.Stop() != nil || rx.StartPrepared(d, p, lease, wire, pre) == nil {
+			t.Fatal("retired lease reused")
+		}
+		c.Release(true)
+	}
+	if len(port.released) != 2 {
+		t.Fatal("release count", len(port.released))
 	}
 }

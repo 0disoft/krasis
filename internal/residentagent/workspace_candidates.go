@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/transport"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
@@ -87,6 +88,13 @@ func (h *HandoffRun) warm(session, ctx context.Context, p *warmCandidate, j *app
 	if err != nil || ctx.Err() != nil {
 		p.cancel()
 		return
+	}
+	if h.PrepareInputContexts {
+		link.prepared, err = transport.PrepareInput(p.binding, link.Peer)
+		if err != nil {
+			p.cancel()
+			return
+		}
 	}
 	p.link, p.detach = link, detach
 	close(p.ready)

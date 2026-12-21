@@ -27,6 +27,7 @@ type HandoffRun struct {
 	// Opt-in only. Dial must support concurrent cancellable calls. Prepared
 	// reports TLS readiness without granting input or waiting for a reader.
 	PrepareCandidates       bool
+	PrepareInputContexts    bool
 	Prepared                chan<- string
 	Plan                    v1.Document
 	Approved, Source, Route string

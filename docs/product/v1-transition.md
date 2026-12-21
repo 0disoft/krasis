@@ -251,6 +251,51 @@ to the first recorded key press, excluding initial connection and warmup.
 Keep preparation opt-in until equivalent physical Wi-Fi loads demonstrate
 at least a 20% p95 reduction with zero input on unselected devices.
 
+## 1.6 prepared input context experiment
+
+Status — adoption deferred. `HandoffRun.PrepareInputContexts` is off by
+default and independent on each endpoint. No setting, wire negotiation,
+journal field or frame size changes. Leave it off to build the codec
+after commit as in 1.5.
+
+The sender prepares a read-only codec per authenticated candidate.
+If the reservation expires or the term floor changes, discard the old
+codec and prepare against the final binding before sending prepare.
+The receiver learns the selected binding only in the existing prepare
+frame. It checks local policy and prepares its own codec before ready.
+Unselected peers receive no binding. There is no candidate input queue.
+
+After commit, compare the complete binding and the authenticated peer's
+role and certificate fingerprint. The 16-byte discriminator inside the
+38-byte payload is insufficient for admission. Each start still requires
+a fresh sequence stream, current direct grant, matching commit, valid
+term and confirmed route. Reject a mismatch without trying a different
+codec. Input before commit or from a previous epoch must never be replayed.
+
+Run the isolated timing experiment separately from race instrumentation:
+
+```sh
+go test -tags krasis_latency ./internal/residentagent -run '^TestInputContextLatency$' -v -count=3
+```
+
+Each trial alternates 200 samples per mode after four warmups per mode.
+Timing starts at the return of the policy check immediately before the
+sender's coordinator commit and ends at the receiver's first recorded
+press. The test includes both journal reservations, pinned TLS over an
+in-memory connection, and entry acknowledgement. It excludes dialing,
+edge prediction, physical input capture and OS injection. Candidate
+selection and mixed settings are covered separately by `TestCandidateHandoff`.
+
+| Trial | 1.5 p99 (ms) | Prepared p99 (ms) | Reduction |
+| --- | ---: | ---: | ---: |
+| 1 | 2.000 | 1.873 | 6.3% |
+| 2 | 55.060 | 50.338 | 8.6% |
+| 3 | 2.294 | 2.074 | 9.6% |
+
+The local results vary substantially. None reached the 10% p99 gate.
+Keep the experiment disabled pending repeatable evidence and zero stale
+input acceptance. These timings do not establish native desktop latency.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |
@@ -261,7 +306,7 @@ at least a 20% p95 reduction with zero input on unselected devices.
 | 1.3 | Split runner, GNOME and Windows discovery, offline draft editing | Desktop review and input wiring, mixed-DPI and physical hot-plug trials |
 | 1.4 | Direct source, authenticated release before next dial, three-agent round trip | Native crossing events, desktop review and three-host OS release evidence |
 | 1.5 | Two bounded TLS candidates, exclusive selection and loopback latency trials | Physical Wi-Fi p95 gate and OS-level nonselection checks |
-| 1.6 | Full control binding, 38-byte input referencing one binding | Live stream negotiation, measurements and fault injection |
+| 1.6 | Opt-in prepared codecs, identity checks and stale-frame rejection | Deferred pending repeatable 10% p99 reduction and native validation |
 | 1.7 | Checkpoint admission checks both endpoints, content, grants and expiry | Persist verified offsets, file scope and transfer integration |
 | 1.8 | Revision agreement across both member sets | Durable distributed commit and recovery |
 | 1.9 | Unanimous release model and stale-term rejection | Persistent terms, authenticated votes, partition and suspend trials |

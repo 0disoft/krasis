@@ -37,6 +37,7 @@ type PairRun struct {
 }
 
 type pairLink struct {
+	prepared *transport.PreparedInput
 	activate func() (*pairLink, error)
 	hop      *HandoffRun
 	enter    func(context.Context) error
@@ -462,6 +463,20 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 	if err = l.deadline(); err != nil {
 		return err
 	}
+	// A higher floor or expired reservation can replace the speculative
+	// binding. Rebuild before sending prepare, never after a failed match.
+	prepared := l.prepared
+	l.prepared = nil
+	if l.hop != nil && l.hop.PrepareInputContexts {
+		if prepared == nil || !prepared.Matches(b, l.Peer) {
+			prepared, err = transport.PrepareInput(b, l.Peer)
+			if err != nil {
+				return err
+			}
+		}
+	} else {
+		prepared = nil
+	}
 	if err = l.control("prepare", b); err != nil {
 		return err
 	}
@@ -499,7 +514,7 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 			return v1.ErrDenied
 		}
 	}
-	codec, err := transport.NewInputContext(b)
+	codec, err := prepared.AfterCommit(b, l.Peer)
 	if err != nil {
 		return err
 	}
@@ -610,6 +625,13 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 	if err = l.check(); err != nil {
 		return err
 	}
+	var prepared *transport.PreparedInput
+	if l.hop != nil && l.hop.PrepareInputContexts {
+		prepared, err = transport.PrepareInput(b, l.Peer)
+		if err != nil {
+			return err
+		}
+	}
 	if err = l.control("ready", b); err != nil {
 		return err
 	}
@@ -638,7 +660,7 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 		return nil
 	}
 	defer func() { result = errors.Join(result, cleanup()) }()
-	if err = rx.Start(d, l.Peer, b, commit); err != nil {
+	if err = rx.StartPrepared(d, l.Peer, b, commit, prepared); err != nil {
 		return err
 	}
 	if l.enter != nil {

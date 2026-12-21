@@ -84,3 +84,46 @@ func TestWorkspaceV1Channel(t *testing.T) {
 		}
 	}
 }
+
+func TestPreparedInputIdentity(t *testing.T) {
+	id := v1.SeedID("test", "source")
+	dest := v1.SeedID("test", "target")
+	b := v1.Binding{Source: id, Target: dest, Workspace: id, Session: id, Lease: id, Route: id, Epoch: id, Grant: 1, Revision: 2, Term: 3}
+	peer := AuthenticatedPeerContext{Role: AuthenticatedPeerConnector, CertificateSHA256: id + id}
+	pre, err := PrepareInput(b, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := NewInputContext(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codec, err := pre.AfterCommit(b, peer)
+	if err != nil || codec != fresh {
+		t.Fatal("changed codec", err)
+	}
+	a := control.InputAction{Kind: control.InputPointerMove, DeltaX: 12, DeltaY: -3}
+	f, err := codec.Encode(1, a)
+	base, e := fresh.Encode(1, a)
+	if err != nil || e != nil || len(f.Payload) != 38 || !bytes.Equal(f.Payload, base.Payload) {
+		t.Fatal("wire drift")
+	}
+	for _, change := range []func(*v1.Binding){
+		func(x *v1.Binding) { x.Term++ }, func(x *v1.Binding) { x.Revision++ }, func(x *v1.Binding) { x.Grant++ },
+		func(x *v1.Binding) { x.Route = dest }, func(x *v1.Binding) { x.Source = v1.SeedID("test", "other") }, func(x *v1.Binding) { x.Target = v1.SeedID("test", "other") },
+		func(x *v1.Binding) { x.Workspace = dest }, func(x *v1.Binding) { x.Epoch = dest }, func(x *v1.Binding) { x.Session = dest }, func(x *v1.Binding) { x.Lease = dest },
+	} {
+		other := b
+		change(&other)
+		// Even a matching compact reference cannot stand in for the binding.
+		collision := *pre
+		collision.codec.ref = other.Reference()
+		if _, err := collision.AfterCommit(other, peer); err == nil {
+			t.Fatal("accepted different binding", other)
+		}
+	}
+	peer.CertificateSHA256 = dest + dest
+	if _, err := pre.AfterCommit(b, peer); err == nil {
+		t.Fatal("changed peer")
+	}
+}

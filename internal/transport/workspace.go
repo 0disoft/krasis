@@ -110,7 +110,42 @@ func DecodeWorkspaceControl(f Frame) (WorkspaceControl, error) {
 	return m, nil
 }
 
-// InputContext is derived once per approved lease. Its reference is a
+// PreparedInput caches only the codec. It exposes no input operations,
+// stream, queue or authority. The owner must independently verify commit.
+type PreparedInput struct {
+	binding v1.Binding
+	peer    AuthenticatedPeerContext
+	codec   InputContext
+}
+
+func PrepareInput(b v1.Binding, peer AuthenticatedPeerContext) (*PreparedInput, error) {
+	if peer.Validate() != nil {
+		return nil, ErrPeerAuthentication
+	}
+	codec, err := NewInputContext(b)
+	if err != nil {
+		return nil, err
+	}
+	return &PreparedInput{binding: b, peer: peer, codec: codec}, nil
+}
+
+func (p *PreparedInput) Matches(b v1.Binding, peer AuthenticatedPeerContext) bool {
+	return p != nil && p.codec.valid && p.binding == b && p.peer == peer
+}
+
+// AfterCommit compares the full binding and authenticated role and pin.
+// A nil preparation is the ordinary post-commit construction path.
+func (p *PreparedInput) AfterCommit(b v1.Binding, peer AuthenticatedPeerContext) (InputContext, error) {
+	if p == nil {
+		return NewInputContext(b)
+	}
+	if !p.Matches(b, peer) {
+		return InputContext{}, ErrInvalidFrame
+	}
+	return p.codec, nil
+}
+
+// InputContext is derived once per lease. Its reference is a
 // discriminator, never a credential or a substitute for sequence validation.
 type InputContext struct {
 	ref   [16]byte

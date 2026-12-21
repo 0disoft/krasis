@@ -37,6 +37,12 @@ func NewWorkspaceReceiver(port application.InputPort, floor uint64) (*WorkspaceR
 // Start requires an independently approved binding, verified peer and matching
 // wire commit. A peer never selects its own grant, destination or term.
 func (r *WorkspaceReceiver) Start(d v1.Document, peer transport.AuthenticatedPeerContext, approved v1.Binding, commit transport.Frame) error {
+	return r.StartPrepared(d, peer, approved, commit, nil)
+}
+
+// StartPrepared applies the same admission checks to speculative codecs.
+// The stream and its sequence state are always fresh.
+func (r *WorkspaceReceiver) StartPrepared(d v1.Document, peer transport.AuthenticatedPeerContext, approved v1.Binding, commit transport.Frame, prepared *transport.PreparedInput) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	m, err := transport.DecodeWorkspaceControl(commit)
@@ -56,7 +62,7 @@ func (r *WorkspaceReceiver) Start(d v1.Document, peer transport.AuthenticatedPee
 		if err != nil {
 			return err
 		}
-		codec, err := transport.NewInputContext(approved)
+		codec, err := prepared.AfterCommit(approved, peer)
 		if err != nil {
 			return err
 		}

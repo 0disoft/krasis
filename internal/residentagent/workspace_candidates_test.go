@@ -29,7 +29,7 @@ func (p lostCandidateAck) Release(ctx context.Context, k control.PressedToken) e
 }
 
 func TestCandidateHandoff(t *testing.T) {
-	for _, mode := range []string{"cold", "warm", "cancel", "expiry", "suspend", "slow", "revision", "limit", "lost-release"} {
+	for _, mode := range []string{"cold", "warm", "contexts", "send-context", "receive-context", "cancel", "expiry", "suspend", "slow", "revision", "limit", "lost-release"} {
 		t.Run(mode, func(t *testing.T) { measureCandidate(t, mode) })
 	}
 }
@@ -108,6 +108,8 @@ func measureCandidate(t *testing.T, mode string) time.Duration {
 		ports[i] = &pairPort{make(chan uint32, 4), make(chan uint32, 4)}
 		finished[i] = make(chan error, 3)
 	}
+	sendContext := mode == "contexts" || mode == "send-context"
+	receiveContext := mode == "contexts" || mode == "receive-context"
 	open := func(i int) net.Conn {
 		calls[i].Add(1)
 		left, right := net.Pipe()
@@ -118,7 +120,7 @@ func measureCandidate(t *testing.T, mode string) time.Duration {
 		}
 		plan := doc.Clone()
 		plan.Local = ids[i]
-		n.run.Handoff = &HandoffRun{Plan: plan, Source: a, Route: routes[i], Approved: digest, Check: ctx.Err, Enter: func(context.Context, v1.Port, control.EdgeHeight) error { entered[i].Add(1); return nil }}
+		n.run.Handoff = &HandoffRun{PrepareInputContexts: receiveContext, Plan: plan, Source: a, Route: routes[i], Approved: digest, Check: ctx.Err, Enter: func(context.Context, v1.Port, control.EdgeHeight) error { entered[i].Add(1); return nil }}
 		go func() { finished[i] <- n.operations.RunWorkspacePair(ctx, right, n.run) }()
 		return left
 	}
@@ -131,7 +133,7 @@ func measureCandidate(t *testing.T, mode string) time.Duration {
 	}
 	tx := src[0]
 	tx.run.Sending = true
-	tx.run.Handoff = &HandoffRun{Plan: doc, Source: a, Route: ab, Approved: digest, Height: 32768, Check: check, Events: events, PrepareCandidates: mode != "cold", Prepared: ready, Dial: func(dialCtx context.Context, id string) (net.Conn, v1.PairReview, error) {
+	tx.run.Handoff = &HandoffRun{PrepareInputContexts: sendContext, Plan: doc, Source: a, Route: ab, Approved: digest, Height: 32768, Check: check, Events: events, PrepareCandidates: mode != "cold", Prepared: ready, Dial: func(dialCtx context.Context, id string) (net.Conn, v1.PairReview, error) {
 		i := slices.Index(ids, id)
 		if i < 1 {
 			return nil, v1.PairReview{}, v1.ErrDenied
@@ -247,7 +249,7 @@ func measureCandidate(t *testing.T, mode string) time.Duration {
 			t.Fatal(e)
 		}
 	}
-	if mode == "warm" || mode == "slow" {
+	if mode == "warm" || sendContext || receiveContext || mode == "slow" {
 		awaitDiscard(2)
 	}
 	expected := int32(1)
