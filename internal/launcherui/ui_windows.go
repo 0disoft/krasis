@@ -328,7 +328,7 @@ func (app *application) createControls() error {
 		enable(app.prepare, false)
 		enable(app.start, false)
 		setText(app.status, "패키지 검증 실패 · 실행 차단")
-		appendLog(app.log, "패키지 파일이 손상됐거나 교체됨: "+err.Error()+"\r\n")
+		appendLog(app.log, "패키지 파일이 손상됐거나 교체됨: "+startupLogReason(err)+"\r\n")
 		return nil
 	}
 	appendLog(app.log, "패키지 파일 SHA-256 검증 완료\r\n")
@@ -336,7 +336,7 @@ func (app *application) createControls() error {
 	if loaded, err := launcher.LoadConfig(app.configPath); err == nil {
 		config = loaded
 	} else if !errors.Is(err, os.ErrNotExist) {
-		appendLog(app.log, "설정 파일을 읽지 못해 기본값을 사용함: "+err.Error()+"\r\n")
+		appendLog(app.log, "설정 파일을 읽지 못해 기본값을 사용함: "+startupLogReason(err)+"\r\n")
 	}
 	app.applyConfig(config)
 	setText(app.status, "준비됨")
