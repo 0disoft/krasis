@@ -101,7 +101,7 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 		cp := *t.Resume
 		// Resume is expressed from the physical sender's perspective.
 		d.Local = source
-		if cp.Target != target || cp.Size != t.Size || !filetransfer.VerifiedOffset(cp.Offset, t.Size, 1<<20) {
+		if cp.Target != target || cp.Size != t.Size || !filetransfer.VerifiedOffset(cp.Offset, t.Size, filetransfer.CheckpointSize) {
 			return v1.ErrDenied
 		}
 		if _, err := d.Resume(cp, time.Now(), t.SHA256, false); err != nil {
@@ -180,7 +180,7 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 			h.Write(block)
 		}
 		pos += int64(len(block))
-		if job != nil && (pos%(1<<20) == 0 || pos == t.Size) {
+		if job != nil && filetransfer.VerifiedOffset(pos, t.Size, filetransfer.CheckpointSize) {
 			if !sending {
 				if err = t.Staging.Sync(); err != nil {
 					return err
@@ -369,7 +369,7 @@ func (l *pairLink) openWorkspaceFile(ctx context.Context, base string, t *PairTr
 			return nil, 0, v1.ErrDenied
 		}
 		offset = int64(binary.BigEndian.Uint64(f.Payload))
-		if !filetransfer.VerifiedOffset(offset, t.Size, 1<<20) || !t.File.Restore && offset != 0 {
+		if !filetransfer.VerifiedOffset(offset, t.Size, filetransfer.CheckpointSize) || !t.File.Restore && offset != 0 {
 			return nil, 0, v1.ErrDenied
 		}
 	} else {

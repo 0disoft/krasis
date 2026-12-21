@@ -19,7 +19,7 @@ import (
 const (
 	FileResumeGeneration  = 602
 	fileResumeLifetime    = 15 * time.Minute
-	fileChunkSize         = 1 << 20
+	fileChunkSize         = filetransfer.CheckpointSize
 	fileBytesPerSecond    = 4 << 20
 	sendCheckpointName    = "device-send.json"
 	receiveCheckpointName = "device-receive.json"

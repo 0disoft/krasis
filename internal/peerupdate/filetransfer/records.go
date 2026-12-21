@@ -5,6 +5,8 @@ import (
 	"io"
 )
 
+const CheckpointSize = 1 << 20
+
 // VerifiedOffset is shared by durable checkpoints and live acknowledgements.
 // The final chunk need not fill the entire block.
 func VerifiedOffset(offset, size, block int64) bool {
