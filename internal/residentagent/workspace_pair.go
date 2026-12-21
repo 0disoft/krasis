@@ -20,6 +20,7 @@ import (
 // One direction is selected per connection. Both endpoints must select the
 // same physical source. A closed Actions stream requests confirmed release.
 type PairRun struct {
+	Layout    *appsettings.LayoutChange
 	Transfer  *PairTransfer
 	Review    v1.PairReview
 	Operation string
@@ -46,8 +47,15 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	}
 	defer raw.Close()
 	if ctx == nil || o.localAppData == "" || o.credentials == nil || r.Stage == 0 || !v1.ValidHex(r.Operation, 32) ||
-		!r.Withdraw && r.Transfer == nil && (r.Sending && (r.Actions == nil || !r.Review.Send.Input) || !r.Sending && (r.Port == nil || !r.Review.Receive.Input)) {
+		r.Layout == nil && !r.Withdraw && r.Transfer == nil && (r.Sending && (r.Actions == nil || !r.Review.Send.Input) || !r.Sending && (r.Port == nil || !r.Review.Receive.Input)) {
 		return v1.ErrInvalid
+	}
+	if r.Layout != nil {
+		if r.Transfer != nil || r.Withdraw || r.Sending || r.Port != nil || r.Actions != nil {
+			return v1.ErrInvalid
+		}
+		change := *r.Layout
+		r.Layout = &change
 	}
 	if r.Transfer != nil {
 		transfer := *r.Transfer
@@ -106,7 +114,7 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	if err != nil {
 		return err
 	}
-	if r.Withdraw {
+	if r.Withdraw || r.Layout != nil {
 		return nil
 	}
 	o.mu.Lock()
@@ -150,7 +158,7 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if r.Sending || r.Withdraw || r.Transfer != nil {
+		if r.Sending || r.Withdraw || r.Transfer != nil || r.Layout != nil {
 			return monitor.CheckAnchor(time.Now(), nil)
 		}
 		allowed, err := monitor.InboundControlAllowed(remote, time.Now())
@@ -200,6 +208,10 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 	if err != nil {
 		return nil, err
 	}
+	d, err = activePairDocument(j.State(), d, r)
+	if err != nil {
+		return nil, err
+	}
 	validate := func() error {
 		if err := check(); err != nil {
 			return err
@@ -242,6 +254,9 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 	}
 	if ch.Peer != remote {
 		return nil, v1.ErrDenied
+	}
+	if r.Layout != nil {
+		return nil, agreeLayout(ch, listener, j, *r.Layout, validate)
 	}
 	if r.Withdraw {
 		state := j.State()

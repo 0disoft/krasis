@@ -17,6 +17,8 @@ type Request struct {
 
 func (r Request) Valid() bool {
 	switch r.Action {
+	case "layout-preview":
+		return r.Expected > 0 && r.Operation == "" && r.Plan == ""
 	case "status":
 		return r.Expected == 0 && r.Plan == "" && (r.Operation == "" || ValidHex(r.Operation, 32))
 	case "check", "pair-status":
@@ -36,21 +38,27 @@ type Comparison struct {
 	Invalid    int `json:"invalid"`
 }
 type Report struct {
-	Comparison *Comparison `json:"comparison,omitempty"`
-	Schema     string      `json:"schemaVersion"`
-	Code       string      `json:"code"`
-	Revision   uint64      `json:"revision"`
-	Plan       string      `json:"plan,omitempty"`
-	Operation  string      `json:"operationId,omitempty"`
-	Devices    int         `json:"devices"`
-	Spaces     int         `json:"spaces"`
-	Routes     int         `json:"proposedRoutes"`
-	Conflicts  int         `json:"conflicts"`
-	Missing    int         `json:"missingReferences"`
-	Revoked    int         `json:"revoked"`
-	Review     int         `json:"reviewPermissions"`
-	Outdated   bool        `json:"outdated,omitempty"`
-	Staged     bool        `json:"staged"`
+	PreviewRevision      uint64      `json:"previewRevision,omitempty"`
+	UnavailableDevices   int         `json:"unavailableDevices,omitempty"`
+	UnconfirmedDisplays  int         `json:"unconfirmedDisplays,omitempty"`
+	LayoutRevision       uint64      `json:"layoutRevision,omitempty"`
+	OldestLayoutRevision uint64      `json:"oldestLayoutRevision,omitempty"`
+	LayoutPending        bool        `json:"layoutPending,omitempty"`
+	Comparison           *Comparison `json:"comparison,omitempty"`
+	Schema               string      `json:"schemaVersion"`
+	Code                 string      `json:"code"`
+	Revision             uint64      `json:"revision"`
+	Plan                 string      `json:"plan,omitempty"`
+	Operation            string      `json:"operationId,omitempty"`
+	Devices              int         `json:"devices"`
+	Spaces               int         `json:"spaces"`
+	Routes               int         `json:"proposedRoutes"`
+	Conflicts            int         `json:"conflicts"`
+	Missing              int         `json:"missingReferences"`
+	Revoked              int         `json:"revoked"`
+	Review               int         `json:"reviewPermissions"`
+	Outdated             bool        `json:"outdated,omitempty"`
+	Staged               bool        `json:"staged"`
 }
 type Proposal struct {
 	Workspace Document `json:"workspace"`

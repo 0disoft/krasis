@@ -76,12 +76,46 @@ automatic checkpoint persistence, durable recovery after an uncertain
 OS release, and real installer downgrade and crash drills. A committed
 record alone never proves a live desktop session.
 
+## 1.1 shared layout history
+
+The isolated two-endpoint runner accepts a local `PairRun.Layout` change
+on a dedicated pinned connection. The initial committed pair document is
+revision 1. Its active geometry is always the newest snapshot. Each edit
+or restore archives the preceding geometry in the same protected atomic
+write as the new document and receipt. Up to 16 earlier layouts survive.
+This is separate from the staging receipts. No history entry holds grants,
+pairing keys, clipboard data or prior display confirmation flags.
+
+Both users must select the same operation, expected topology revision and
+either a canonical two-display route or an earlier revision. The agent
+checks the live trust snapshot and local review before accepting the
+change. Each endpoint reconstructs both routes from its own history and
+keeps current permissions. The peers compare the request and both document
+digests before persisting a pending decision, then exchange prepared and
+committed acknowledgements. These phases require two supporting agents.
+A layout operation cannot run alongside input or a transfer.
+
+A pending decision prevents input, transfers, competing edits and withdrawal.
+After an interrupted commit, retry the same request on both hosts using
+the pending or last committed change. A peer that already committed only
+replays the receipt. The runner does not automatically schedule this retry.
+If only one prepare was written, the other host needs the original reviewed
+request. No timestamp or majority vote overrides a missing decision.
+Undo selects the previous layout as a new revision. A successful bilateral
+withdrawal discards history and leaves a 1.0-readable retirement record.
+Do not downgrade while an extended journal is active.
+
+Run `go test ./internal/residentagent -run '^TestPairLayout'` to exercise
+restoration, agreement failure, authority changes, bounded retention and
+process exit after one commit. The CLI exposes read-only inspection. There
+is no desktop restore action or live screen discovery in this rehearsal.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |
 | --- | --- | --- |
 | 1.0 | Device and display document, staging, separate TLS and frame codecs with renewable product pins | Cross-host ID agreement, active store cutover and downgrade drills on both platforms |
-| 1.1 | Atomic proposal and bounded operation history | Versioned active snapshots, verified restore after crash |
+| 1.1 | Bounded pair geometry history and interrupted commit replay | Native review UI, physical display validation and two-host power-loss drills |
 | 1.2 | Local replacement retires old keys and removes grants | Signed continuity and explicit reinstall review UI |
 | 1.3 | Confirmed display spans, inclusive conflict detection and mapping | OS display discovery, editor and hot-plug trials |
 | 1.4 | Direct physical-source authorization, serialized receiver and timed ReleaseAll | Authenticated remote release and OS ReleaseAll evidence |

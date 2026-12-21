@@ -680,6 +680,14 @@ in the existing preferences before trying again. Review permissions separately.
   `pair_release_pending` or `pair_retired`. The revision identifies the local
   stage. A pending release includes a currently held lease. It does not
   by itself indicate a failure. The command returns no pairing identifiers.
+- `migration layout-preview REV` compares a saved topology revision with
+  current trust and saved display confirmations. Use a revision from
+  `oldestLayoutRevision` up to but excluding `layoutRevision` in
+  `migration pair-status`. These numbers are independent of the staging
+  revision. The active layout is not a restore candidate. `layout_checked`
+  is a local inspection only. A changed plan, unavailable device, unconfirmed
+  display, identical layout or unsettled decision requires review. No
+  physical display is probed and no changes are applied.
 - `migration stage REV OP PLAN` checks a fresh import against the digest and staging revision.
 - `migration status [OP]` reads the current receipt or looks up one of the last
   17 operations. `previous_stage` and `previous_rollback` describe historical

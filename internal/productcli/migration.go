@@ -16,17 +16,20 @@ func parseMigration(args []string) (v1.Request, error) {
 		r.Action = "status"
 		r.Operation = args[1]
 	}
-	if len(args) == 4 && args[0] == "stage" || len(args) == 3 && args[0] == "rollback" {
+	if len(args) == 2 && args[0] == "layout-preview" || len(args) == 4 && args[0] == "stage" || len(args) == 3 && args[0] == "rollback" {
 		rev, err := strconv.ParseUint(args[1], 10, 64)
 		if err == nil && strconv.FormatUint(rev, 10) == args[1] {
-			r.Action, r.Expected, r.Operation = args[0], rev, args[2]
+			r.Action, r.Expected = args[0], rev
+			if len(args) > 2 {
+				r.Operation = args[2]
+			}
 			if len(args) == 4 {
 				r.Plan = args[3]
 			}
 		}
 	}
 	if !r.Valid() {
-		return r, usageError("migration requires check, pair-status, status [OP], stage REV OP PLAN or rollback REV OP")
+		return r, usageError("migration requires check, pair-status, layout-preview REV, status [OP], stage REV OP PLAN or rollback REV OP")
 	}
 	return r, nil
 }
@@ -43,7 +46,7 @@ func dispatchMigration(ctx context.Context, client apiClient, args []string) (an
 	}
 	result, err := m.Migration(ctx, r)
 	switch result.Code {
-	case "pair_none", "pair_prepared", "pair_committed", "pair_release_pending", "pair_retired", "previous_stage", "previous_rollback", "checked", "staged", "rolled_back", "empty":
+	case "layout_checked", "pair_none", "pair_prepared", "pair_committed", "pair_release_pending", "pair_retired", "previous_stage", "previous_rollback", "checked", "staged", "rolled_back", "empty":
 		return result, ExitOK, err
 	}
 	return result, ExitUnsafeState, err

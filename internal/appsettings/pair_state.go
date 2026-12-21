@@ -13,6 +13,9 @@ const pairStateName = "workspace-v1-pair.json"
 // A prepared or committed record alone is never authority to start input.
 // Open holds a process-wide file lease through the final OS release.
 type PairState struct {
+	History                 []LayoutSnapshot `json:"layoutHistory,omitempty"`
+	Pending                 *LayoutDecision  `json:"pendingLayout,omitempty"`
+	Last                    *LayoutDecision  `json:"lastLayout,omitempty"`
 	Schema                  string
 	Operation, Plan, Digest string
 	Stage, Floor            uint64
@@ -83,7 +86,7 @@ func (j *PairJournal) Close() error {
 func (j *PairJournal) State() PairState {
 	s := j.state
 	s.Document = s.Document.Clone()
-	return s
+	return s.copyLayouts()
 }
 
 func (s PairState) validate() error {
@@ -93,7 +96,7 @@ func (s PairState) validate() error {
 		s.Outstanding && (!s.Committed || s.Retired) || s.Sending && !s.Outstanding {
 		return errInvalidDocument
 	}
-	return nil
+	return s.validateLayouts()
 }
 
 func (j *PairJournal) save(s PairState) error {
@@ -135,7 +138,7 @@ func (j *PairJournal) Prepare(operation, plan string, stage uint64, d v1.Documen
 		}
 		return j.save(PairState{Schema: "krasis.pair-state/v1", Operation: operation, Plan: plan, Stage: stage, Digest: digest, Document: d.Clone(), Floor: prior.Floor})
 	}
-	if prior.Outstanding && !prior.Sending {
+	if prior.Pending != nil || prior.Outstanding && !prior.Sending {
 		return v1.ErrDenied
 	}
 	if prior.Stage != 0 {
@@ -151,7 +154,7 @@ func (j *PairJournal) Prepare(operation, plan string, stage uint64, d v1.Documen
 // even if the other endpoint never receives our response.
 func (j *PairJournal) Commit(digest string, floor uint64) error {
 	s := j.state
-	if s.Digest != digest || floor < s.Floor || floor >= ^uint64(0)-1 || s.Retired || s.Outstanding && !s.Sending {
+	if s.Pending != nil || s.Digest != digest || floor < s.Floor || floor >= ^uint64(0)-1 || s.Retired || s.Outstanding && !s.Sending {
 		return v1.ErrStale
 	}
 	// The remote prepare is also a fresh release barrier: a receiver
@@ -164,7 +167,7 @@ func (j *PairJournal) Commit(digest string, floor uint64) error {
 
 func (j *PairJournal) Reserve(term uint64, sending bool) error {
 	s := j.state
-	if s.Retired || !s.Committed || s.Outstanding || term != s.Floor+1 || term == 0 || term == ^uint64(0) {
+	if s.Pending != nil || s.Retired || !s.Committed || s.Outstanding || term != s.Floor+1 || term == 0 || term == ^uint64(0) {
 		return v1.ErrDenied
 	}
 	s.Floor = term
@@ -187,9 +190,13 @@ func (j *PairJournal) Released(term uint64) error {
 // of a never-committed local proposal. Keep the term and operation tombstone.
 func (j *PairJournal) Retire(operation string, stage uint64) error {
 	s := j.state
-	if s.Operation != operation || s.Stage != stage || s.Outstanding || s.Retired {
+	if s.Pending != nil || s.Operation != operation || s.Stage != stage || s.Outstanding || s.Retired {
 		return v1.ErrDenied
 	}
+	// No layout is reusable across retirement. Keep the final document
+	// and term, but omit extension fields so the 1.0 reader can load the
+	// tombstone during a coordinated downgrade.
+	s.History, s.Last = nil, nil
 	s.Retired = true
 	return j.save(s)
 }

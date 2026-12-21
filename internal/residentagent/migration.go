@@ -30,7 +30,7 @@ func (o *Operations) Migration(ctx context.Context, r v1.Request) v1.Report {
 	if !r.Valid() || o.localAppData == "" || ctx.Err() != nil {
 		return fail
 	}
-	if r.Action == "pair-status" {
+	if r.Action == "pair-status" || r.Action == "layout-preview" {
 		s, err := appsettings.ReadPairState(o.localAppData)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
@@ -46,7 +46,21 @@ func (o *Operations) Migration(ctx context.Context, r v1.Request) v1.Report {
 		default:
 			fail.Code = "pair_prepared"
 		}
+		if s.Committed && !s.Retired {
+			fail.LayoutRevision = s.Document.Revision
+			fail.LayoutPending = s.Pending != nil
+			if len(s.History) > 0 {
+				fail.OldestLayoutRevision = s.History[len(s.History)-1].Revision
+			}
+		}
 		fail.Revision = s.Stage
+		if r.Action == "layout-preview" {
+			fail.Code = "unavailable"
+			if err != nil || !s.Committed || s.Retired {
+				return fail
+			}
+			return o.previewLayout(s, r.Expected, fail)
+		}
 		return fail
 	}
 	current, err := appsettings.ReadStage(o.localAppData)

@@ -162,6 +162,13 @@ reports the local journal phase and staging revision with no operation ID
 or plan digest. An unreadable decision returns `unavailable`. Prepared and
 committed records fence legacy connection requests with `workspace_active`
 in this build. There is no activation action on this endpoint.
+For a committed pair, `pair-status` also reports `layoutRevision`,
+optional `oldestLayoutRevision` and `layoutPending` when a decision is pending.
+The read-only `layout-preview` action takes a positive `expectedRevision`
+identifying a historical layout. It returns `previewRevision` and nonzero
+counts for `unavailableDevices` and `unconfirmedDisplays` when applicable.
+A missing or nonhistorical revision yields `stale`. Inspection does not
+grant input or initiate restoration.
 Malformed requests receive 400. An unsupported operations backend returns 404.
 No response contains peer addresses, aliases, keys or screen coordinates.
 The plan digest and operation ID are local correlation data. Avoid publishing them.

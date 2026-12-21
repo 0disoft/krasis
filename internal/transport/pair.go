@@ -22,7 +22,7 @@ func (m PairDecision) valid() bool {
 		return false
 	}
 	switch m.Phase {
-	case "withdraw":
+	case "withdraw", "layout-review", "layout-prepared", "layout-committed":
 		return m.Source == ""
 	case "review", "review-object", "prepare", "committed", "object", "stored":
 		return v1.ValidHex(m.Source, 32)

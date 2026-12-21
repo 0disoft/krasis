@@ -174,6 +174,17 @@ func writeHuman(output io.Writer, value any) {
 			fmt.Fprintf(output, "%s %s inbound=%t revoked=%t fingerprint=%s\n", peer.Alias, peer.Role, peer.AllowInboundControl, peer.Revoked, peer.Fingerprint)
 		}
 	case v1.Report:
+		if item.LayoutRevision != 0 {
+			fmt.Fprintf(output, "Pair %s, layout revision %d, pending=%t\n", item.Code, item.LayoutRevision, item.LayoutPending)
+			if item.OldestLayoutRevision != 0 {
+				fmt.Fprintf(output, "Saved revisions %d through %d\n", item.OldestLayoutRevision, item.LayoutRevision-1)
+			}
+			if item.PreviewRevision != 0 {
+				fmt.Fprintf(output, "Preview %d, unavailable devices %d, unconfirmed displays %d, plan changed=%t\n", item.PreviewRevision, item.UnavailableDevices, item.UnconfirmedDisplays, item.Outdated)
+				fmt.Fprintln(output, "Uses saved display confirmations. Physical screens have not been probed.")
+			}
+			return
+		}
 		if item.Outdated {
 			fmt.Fprintln(output, "Staged proposal is outdated. Review the new plan.")
 		}
