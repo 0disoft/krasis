@@ -4,7 +4,9 @@ package residentagent
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"slices"
 	"sync"
@@ -48,7 +50,7 @@ func (handoffPort) Move(context.Context, int32, int32) error  { return nil }
 func (handoffPort) Wheel(context.Context, int32, int32) error { return nil }
 
 func TestHandoffDirect(t *testing.T) {
-	for _, mode := range []string{"roundtrip", "no-direct", "lost-release", "refuse", "disable", "wrong-display"} {
+	for _, mode := range []string{"roundtrip", "no-direct", "lost-release", "refuse", "disable", "wrong-display", "partial-dial"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
@@ -142,10 +144,18 @@ func TestHandoffDirect(t *testing.T) {
 				go func() { done <- n.operations.RunWorkspacePair(ctx, right, n.run) }()
 				return left
 			}
+			var remoteDial net.Conn
+			dialErr := errors.New("dial failed after opening connection")
 			tx := src[0]
 			tx.run.Sending = true
 			tx.run.Handoff = &HandoffRun{Plan: doc, Source: a, Approved: digest, Route: ab, Height: height, Check: check, Events: ch, Dial: func(_ context.Context, id string) (net.Conn, v1.PairReview, error) {
 				if id == c {
+					if mode == "partial-dial" {
+						local, remote := net.Pipe()
+						t.Cleanup(func() { local.Close(); remote.Close() })
+						remoteDial = remote
+						return local, v1.PairReview{}, dialErr
+					}
 					return open(1, bc), src[1].run.Review, nil
 				}
 				if id == b {
@@ -154,6 +164,17 @@ func TestHandoffDirect(t *testing.T) {
 				return nil, v1.PairReview{}, v1.ErrDenied
 			}}
 			err = tx.operations.RunWorkspacePair(ctx, open(0, ab), tx.run)
+			if mode == "partial-dial" {
+				if remoteDial == nil || !errors.Is(err, dialErr) {
+					t.Fatal("missing dial error", err)
+				}
+				if e := remoteDial.SetReadDeadline(time.Now().Add(time.Second)); e != nil && !errors.Is(e, io.ErrClosedPipe) {
+					t.Fatal(e)
+				}
+				if _, e := remoteDial.Read(make([]byte, 1)); !errors.Is(e, io.EOF) {
+					t.Errorf("expected closed handoff connection, got %v", e)
+				}
+			}
 			good := mode == "roundtrip" || mode == "disable"
 			if (err == nil) != good {
 				t.Errorf("sender: %v", err)

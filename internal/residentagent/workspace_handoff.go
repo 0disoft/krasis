@@ -271,6 +271,9 @@ func (o *Operations) driveHandoff(ctx context.Context, r PairRun, l *pairLink) (
 		raw, review, err := h.Dial(bounded, dst)
 		cancel()
 		if err != nil {
+			if raw != nil {
+				raw.Close()
+			}
 			return err
 		}
 		if raw == nil {
