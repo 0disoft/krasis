@@ -24,7 +24,7 @@ func (m PairDecision) valid() bool {
 	switch m.Phase {
 	case "replacement-layout-review", "replacement-layout-prepared", "replacement-layout-committed", "withdraw", "layout-review", "layout-prepared", "layout-committed":
 		return m.Source == ""
-	case "native-floor-v1", "native-ready-v1", "activate-v1", "retire-v1", "activation-prepared", "retirement-prepared", "activation-done", "retirement-done", "leader-pulse", "leader-end", "leader-floor", "leader-term", "leader-vote", "leader-ready", "space-prepare", "space-commit", "space-abort", "review-file-v1", "file-progress", "handoff-prepared", "handoff", "handoff-committed", "split-review", "split-prepare", "split-committed", "review", "review-object", "prepare", "committed", "object", "stored":
+	case "data-verified-v1", "data-release-v1", "data-job-v1", "data-file-v1", "native-floor-v1", "native-ready-v1", "activate-v1", "retire-v1", "activation-prepared", "retirement-prepared", "activation-done", "retirement-done", "leader-pulse", "leader-end", "leader-floor", "leader-term", "leader-vote", "leader-ready", "space-prepare", "space-commit", "space-abort", "review-file-v1", "file-progress", "handoff-prepared", "handoff", "handoff-committed", "split-review", "split-prepare", "split-committed", "review", "review-object", "prepare", "committed", "object", "stored":
 		return v1.ValidHex(m.Source, 32)
 	}
 	return false

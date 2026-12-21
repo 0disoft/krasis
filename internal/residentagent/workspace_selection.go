@@ -19,14 +19,20 @@ type SelectionReview struct {
 }
 type SelectionDial func(context.Context, string) (net.Conn, PairRun, error)
 
-// One local exclusion boundary covers leases, retained files, clipboard,
-// handoffs and membership votes. Do not interpret cancellation as release.
-func (o *Operations) withSelection(ctx context.Context, review SelectionReview, fn func(context.Context, *appsettings.PairJournal, v1.Selection) error) (result error) {
+// Stop independent jobs before acquiring the exclusive membership vote.
+func (o *Operations) withSelection(ctx context.Context, review SelectionReview, coordinator bool, fn func(context.Context, *appsettings.PairJournal, v1.Selection) error) (result error) {
 	change := review.Change
 	change.Before = change.Before.Clone()
 	digest, err := change.Digest()
 	if err != nil || digest != review.Approved {
 		return v1.ErrDenied
+	}
+	if !coordinator {
+		release, err := o.drainWorkspaceJobs(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 	return o.withWorkspaceDecision(ctx, func(ctx context.Context, j *appsettings.PairJournal) error {
 		if j.State().Retired {
@@ -41,7 +47,7 @@ func (o *Operations) withWorkspaceDecision(ctx context.Context, fn func(context.
 		return v1.ErrDenied
 	}
 	o.mu.Lock()
-	if o.workspacePair || o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
+	if len(o.workspaceJobs) != 0 || o.workspacePair || o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
 		o.mu.Unlock()
 		return v1.ErrDenied
 	}
@@ -112,7 +118,7 @@ func (o *Operations) AcceptSelection(ctx context.Context, raw net.Conn, p PairRu
 		return v1.ErrInvalid
 	}
 	defer raw.Close()
-	return o.withSelection(ctx, review, func(ctx context.Context, j *appsettings.PairJournal, c v1.Selection) error {
+	return o.withSelection(ctx, review, false, func(ctx context.Context, j *appsettings.PairJournal, c v1.Selection) error {
 		stop := context.AfterFunc(ctx, func() { raw.Close() })
 		defer stop()
 		leader := c.Before.Local
@@ -165,10 +171,10 @@ func (o *Operations) SelectWorkspace(ctx context.Context, review SelectionReview
 	// Gracefully drain an active local sender. Other active work must
 	// finish or be explicitly cancelled before this transaction can vote.
 	o.mu.Lock()
-	if o.workspaceDrain != nil {
+	drain := o.workspaceDrain
+	if drain != nil || len(o.workspaceJobs) > 0 {
 		// Check retries before disturbing the current session. Revalidate
 		// the same sender under the mutex after reading its durable receipt.
-		drain := o.workspaceDrain
 		o.mu.Unlock()
 		state, e := appsettings.ReadPairState(o.localAppData)
 		if e != nil {
@@ -188,6 +194,15 @@ func (o *Operations) SelectWorkspace(ctx context.Context, review SelectionReview
 				return v1.ErrStale
 			}
 		}
+	} else {
+		o.mu.Unlock()
+	}
+	release, err := o.drainWorkspaceJobs(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if drain != nil {
 		o.mu.Lock()
 		if o.workspaceDrain != drain {
 			o.mu.Unlock()
@@ -202,10 +217,8 @@ func (o *Operations) SelectWorkspace(ctx context.Context, review SelectionReview
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	} else {
-		o.mu.Unlock()
 	}
-	return o.withSelection(ctx, review, func(ctx context.Context, j *appsettings.PairJournal, c v1.Selection) error {
+	return o.withSelection(ctx, review, true, func(ctx context.Context, j *appsettings.PairJournal, c v1.Selection) error {
 		d := c.Before
 		state := j.State()
 		if state.Document.Local != d.Local || !state.Committed {

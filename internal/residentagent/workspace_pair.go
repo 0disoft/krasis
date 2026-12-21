@@ -43,6 +43,9 @@ type PairRun struct {
 }
 
 type pairLink struct {
+	validateJob, beforePublish func() error
+	jobOperation               string
+
 	recovered *v1.Coordinator
 	pulse     func() error
 	drain     <-chan struct{}
@@ -115,8 +118,12 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 			return v1.ErrDenied
 		}
 	}
+	if r.Transfer != nil && r.Transfer.Independent {
+		return o.runWorkspaceJob(ctx, raw, r)
+	}
+	inputOnly := r.Transfer == nil && r.Layout == nil && !r.Withdraw && r.Recovery == nil && r.Split == nil && r.Handoff == nil
 	o.mu.Lock()
-	if o.workspacePair || o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || !r.Withdraw && (o.manualStop || o.switchHold) || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
+	if o.workspaceChanging || !inputOnly && len(o.workspaceJobs) > 0 || o.workspacePair || o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || !r.Withdraw && (o.manualStop || o.switchHold) || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
 		o.mu.Unlock()
 		return v1.ErrDenied
 	}
@@ -124,6 +131,7 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	done := make(chan struct{})
 	outcome := &sessionOutcome{}
 	o.workspacePair = true
+	o.workspaceInputOnly = inputOnly
 	if r.Sending && r.Transfer == nil && !r.Withdraw && r.Layout == nil {
 		o.workspaceDrain = make(chan struct{})
 		r.drain = o.workspaceDrain
@@ -140,6 +148,7 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 		o.mu.Lock()
 		outcome.failed = result != nil
 		o.workspacePair = false
+		o.workspaceInputOnly = false
 		o.workspaceDrain = nil
 		o.sessionState = ""
 		o.sessionStop, o.sessionDone, o.sessionOutcome = nil, nil, nil
@@ -258,7 +267,11 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 	if listener {
 		role = transport.AuthenticatedPeerListener
 	}
+	if err := o.workspaceIdentity.LockContext(ctx); err != nil {
+		return nil, err
+	}
 	cert, err := o.credentials.OpenTransport(role, time.Now())
+	o.workspaceIdentity.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -460,6 +473,32 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 		if r.Transfer.File != nil {
 			m.Phase = "review-file-v1"
 		}
+	}
+	if r.Transfer != nil && r.Transfer.Independent {
+		// A separate phase prevents an older peer from committing a lease term.
+		m.Phase = "data-job-v1"
+		if r.Transfer.File != nil {
+			m.Phase = "data-file-v1"
+		}
+		m.Operation = v1.SeedID("job", m.Operation+r.Transfer.ID)
+		base.jobOperation = m.Operation
+		base.validateJob = func() error {
+			if err := validate(); err != nil {
+				return err
+			}
+			live, e := appsettings.ReadPairState(o.localAppData)
+			if e != nil {
+				return e
+			}
+			if live.Digest != state.Digest || live.Document.Revision != state.Document.Revision {
+				return v1.ErrStale
+			}
+			return jobView(live, r)
+		}
+		if _, err = ch.ExchangePair(m, listener); err != nil {
+			return nil, err
+		}
+		return base, base.validateJob()
 	}
 	if _, err = ch.ExchangePair(m, listener); err != nil {
 		return nil, err

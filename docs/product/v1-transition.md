@@ -71,7 +71,7 @@ subprocess after recording receiver ownership. It verifies refusal to
 resume without proof of release.
 
 Outstanding gates include the native approval and display selection UI,
-OS input and clipboard adapters for this path, concurrent data and input,
+desktop clipboard adapters, real-device latency under concurrent load,
 desktop integration for retained files, durable recovery after an uncertain
 OS release, and real installer downgrade and crash drills. A committed
 record alone never proves a live desktop session.
@@ -349,8 +349,9 @@ groups in the desktop UI.
 
 1. `Operations.SelectWorkspace` requests normal release from a local
    sending session. A missing release blocks the switch. Other busy sessions
-   must finish or be explicitly stopped. The same pair journal lock excludes
-   input, file and clipboard sessions throughout each local decision.
+   must finish or be explicitly stopped. Independent jobs drain before
+   the membership vote. New input and data sessions are excluded during
+   the decision.
 2. The coordinator persists `prepared` and contacts the union of both
    rosters. Each `Operations.AcceptSelection` request uses fresh pinned
    TLS. A vote binds the coordinator, participant, next revision and digest
@@ -490,6 +491,38 @@ another start and withdrawal.
 Loopback tests use substitute desktop devices and real TLS and lease
 processing. Physical key release, service interruption, suspend and
 permission dialogs on real Windows and Wayland hosts remain release gates.
+
+## 1.13 independent input and data jobs
+
+This internal experiment is off by default. On both ends of a dedicated
+pinned connection, pass a locally approved `PairTransfer` with
+`Independent: true` to `Operations.RunWorkspacePair`. No remote message
+enables the mode. A mixed-mode connection fails before any object data.
+Keep the default for serial sessions and for deployment.
+
+- Start only after commit. Up to four distinct local job IDs may run.
+  Each job uses its own connection and context. A job never commits an
+  input term, changes the selected input peer or releases pressed keys.
+  A direct input session can control C while A sends a file to B in the
+  same approved space. Layout edits and leader recovery remain exclusive.
+- Both ends bind the job to the operation, projected pair, direction and
+  active selection digest. They recheck the durable review and live trust
+  after staging and exchange verified and release decisions before
+  publication. Cancellation before release blocks publication. Once
+  publication wins admission, a new membership vote must retry after
+  completion. A lost final receipt can still leave a published file.
+- A new selection closes admission and cancels outstanding jobs before
+  voting. Retained files keep their last verified checkpoint. Resume
+  requires the original job ID, fresh authorization and matching proof.
+  A focus change never retargets a staged object. To revert, stop the
+  independent jobs and omit the flag at both ends. No schema change is
+  required.
+
+Run `go test ./internal/residentagent -run '^TestWorkspaceJobs' -v`.
+The tests use isolated identities, TLS over in-memory streams and a
+recording input port. Compare key-down/up p95 with and without a 16 MiB
+transfer. Keep concurrent jobs opt-in until real devices show at most
+10% regression and no publication to an unintended recipient.
 
 ## Release gates
 

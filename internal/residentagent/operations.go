@@ -17,6 +17,7 @@ import (
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/productlog"
+	"github.com/0disoft/krasis/internal/syncgate"
 	"github.com/0disoft/krasis/internal/truststore"
 	"github.com/0disoft/krasis/internal/wininput"
 )
@@ -42,6 +43,11 @@ type trustStore interface {
 }
 
 type Operations struct {
+	workspaceJobs      map[string]*workspaceJob
+	workspaceChanging  bool
+	workspaceInputOnly bool
+	workspaceIdentity  syncgate.Mutex
+
 	workspaceDrain         chan struct{}
 	workspacePair          bool
 	appliedInputs          atomic.Uint64

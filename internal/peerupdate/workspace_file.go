@@ -297,6 +297,9 @@ func (j *WorkspaceJob) Publish(ctx context.Context, check func() error) error {
 		return err
 	}
 	j.file = nil
+	if ctx.Err() != nil || !time.Now().Before(f.Until) {
+		return ErrDenied
+	}
 	if err := j.dir.PromoteNoReplace(j.part, f.Offer.Name); err != nil {
 		return err
 	}

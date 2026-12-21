@@ -22,6 +22,8 @@ import (
 // A receiver writes to private staging. Publish is called only after the
 // entire staged object has been read back and verified.
 type PairTransfer struct {
+	// Independent opts both reviewed endpoints into a dedicated data channel.
+	Independent        bool
 	ID, Format, SHA256 string
 	Size               int64
 	Source             io.ReaderAt
@@ -112,8 +114,11 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 		return err
 	}
 	digest := sha256.Sum256(meta)
-	state := l.journal.State()
-	m := transport.PairDecision{Version: 1, Phase: "object", Digest: hex.EncodeToString(digest[:]), Operation: state.Operation, Source: source, Floor: state.Floor}
+	m := transport.PairDecision{Version: 1, Phase: "object", Digest: hex.EncodeToString(digest[:]), Operation: l.jobOperation, Source: source, Floor: 1}
+	if l.jobOperation == "" {
+		state := l.journal.State()
+		m.Operation, m.Floor = state.Operation, state.Floor
+	}
 	if job == nil {
 		err = l.deadline()
 	} else {
@@ -190,11 +195,48 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 			offset = pos
 		}
 	}
-	if job != nil && !sending {
+	authorize := func() error {
+		if err := l.check(); err != nil {
+			return err
+		}
+		if l.beforePublish != nil {
+			// The receiver requests release only after verifying the full
+			// object. A cancelled sender cannot authorize that request.
+			release := m
+			release.Phase = "data-verified-v1"
+			deadline := time.Now().Add(30 * time.Second)
+			if job != nil {
+				deadline = fileProofDeadline(t)
+			}
+			if err := l.raw.SetDeadline(deadline); err != nil {
+				return err
+			}
+			if _, err := l.ExchangePair(release, !sending); err != nil {
+				return err
+			}
+			if err := l.beforePublish(); err != nil {
+				return err
+			}
+			release.Phase = "data-release-v1"
+			if _, err := l.ExchangePair(release, sending); err != nil {
+				return err
+			}
+			if err := l.check(); err != nil {
+				return err
+			}
+			return l.validateJob()
+		}
+		return ctx.Err()
+	}
+	if sending && l.beforePublish != nil {
+		if err = authorize(); err != nil {
+			return err
+		}
+	} else if job != nil && !sending {
 		if err = l.check(); err != nil {
 			return err
 		}
-		if err = job.Publish(ctx, l.check); err != nil {
+		if err = job.Publish(ctx, authorize); err != nil {
 			return err
 		}
 	} else if !sending {
@@ -224,7 +266,7 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 				return v1.ErrDenied
 			}
 		}
-		if err = l.check(); err != nil {
+		if err = authorize(); err != nil {
 			return err
 		}
 		if err = t.Publish(ctx); err != nil {

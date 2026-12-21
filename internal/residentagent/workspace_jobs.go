@@ -1,0 +1,135 @@
+package residentagent
+
+import (
+	"context"
+	"net"
+
+	"github.com/0disoft/krasis/internal/appsettings"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+)
+
+// Jobs never own the input journal. The ID also names the private spool,
+// so even opposite directions cannot use the same local ID concurrently.
+type workspaceJob struct {
+	cancel     context.CancelCauseFunc
+	done       chan struct{}
+	publishing bool
+}
+
+func (o *Operations) runWorkspaceJob(parent context.Context, raw net.Conn, r PairRun) error {
+	if r.Recovery != nil || r.selection || r.Port != nil || r.Actions != nil {
+		return v1.ErrInvalid
+	}
+	id := r.Transfer.ID
+	o.mu.Lock()
+	native := o.sessionOutcome != nil && o.sessionOutcome.nativeWorkspace
+	if o.workspaceChanging || o.workspaceJobs[id] != nil || len(o.workspaceJobs) >= 4 ||
+		(o.workspacePair || o.sessionDone != nil) && !o.workspaceInputOnly && !native ||
+		o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || o.manualStop || o.switchHold || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
+		o.mu.Unlock()
+		return v1.ErrDenied
+	}
+	if o.workspaceJobs == nil {
+		o.workspaceJobs = make(map[string]*workspaceJob)
+	}
+	ctx, cancel := context.WithCancelCause(parent)
+	job := &workspaceJob{cancel: cancel, done: make(chan struct{})}
+	o.workspaceJobs[id] = job
+	o.mu.Unlock()
+	stopRoot := context.AfterFunc(o.root, func() { cancel(context.Canceled) })
+	stopIO := context.AfterFunc(ctx, func() { raw.Close() })
+	defer func() {
+		stopRoot()
+		stopIO()
+		cancel(context.Canceled)
+		o.mu.Lock()
+		delete(o.workspaceJobs, id)
+		close(job.done)
+		o.mu.Unlock()
+	}()
+	if o.inputGate != nil {
+		release, e := o.inputGate.Admit(ctx, cancel)
+		if e != nil {
+			return e
+		}
+		defer release()
+	}
+	initial, e := appsettings.ReadPairState(o.localAppData)
+	if e != nil {
+		return e
+	}
+	if e = jobView(initial, r); e != nil {
+		return e
+	}
+	link, e := o.openPair(ctx, raw, r, nil, initial, nil)
+	if e != nil {
+		return e
+	}
+	link.beforePublish = func() error {
+		if e := link.validateJob(); e != nil {
+			return e
+		}
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if o.workspaceChanging || ctx.Err() != nil || o.root.Err() != nil || o.updateApplying || o.desktopChanging {
+			return v1.ErrDenied
+		}
+		job.publishing = true
+		return nil
+	}
+	return link.transfer(ctx, o.localAppData, *r.Transfer, r.Sending)
+}
+
+// The active input peer and term may change without changing the job.
+// A selection digest binds all members, grants, displays and revisions.
+func jobView(s appsettings.PairState, r PairRun) error {
+	if !s.Committed || s.Retired || s.Leader != nil || s.Pending != nil || s.Split.Digest != "" || s.Stage != r.Stage || s.Operation != r.Operation || s.CurrentPlan() != r.Review.Plan {
+		return v1.ErrStale
+	}
+	if s.Selection != nil {
+		d, e := s.Selection.Current()
+		if e != nil {
+			return e
+		}
+		scope, e := d.HandoffDigest()
+		if e != nil || scope != r.Scope {
+			return v1.ErrStale
+		}
+	} else if r.Scope != "" {
+		return v1.ErrStale
+	}
+	return nil
+}
+
+// Do not hold Operations.mu across disk, TLS, or user callbacks.
+// Once a publication has won the gate, a new vote must wait for a retry.
+func (o *Operations) drainWorkspaceJobs(ctx context.Context) (func(), error) {
+	o.mu.Lock()
+	if o.workspaceChanging {
+		o.mu.Unlock()
+		return nil, v1.ErrDenied
+	}
+	for _, j := range o.workspaceJobs {
+		if j.publishing {
+			o.mu.Unlock()
+			return nil, v1.ErrDenied
+		}
+	}
+	o.workspaceChanging = true
+	var pending []<-chan struct{}
+	for _, j := range o.workspaceJobs {
+		pending = append(pending, j.done)
+		j.cancel(v1.ErrStale)
+	}
+	o.mu.Unlock()
+	release := func() { o.mu.Lock(); o.workspaceChanging = false; o.mu.Unlock() }
+	for _, done := range pending {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			release()
+			return nil, ctx.Err()
+		}
+	}
+	return release, nil
+}
