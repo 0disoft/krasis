@@ -1,0 +1,107 @@
+package residentagent
+
+import (
+	"context"
+	"errors"
+	"os"
+
+	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
+)
+
+func savedDecision(s appsettings.PairState, active bool) string {
+	switch {
+	case s.Retired:
+		return "retired"
+	case s.Outstanding:
+		if active {
+			return "reserved"
+		}
+		return "release"
+	case s.Pending != nil:
+		return "layout"
+	case s.Selection != nil:
+		if _, err := s.Selection.Current(); err != nil {
+			return "selection"
+		}
+		if s.Selection.Phase == appsettings.SelectionCancelled {
+			return "cancelled"
+		}
+		return "applied"
+	case !s.Committed:
+		return "prepared"
+	default:
+		return "committed"
+	}
+}
+
+func (o *Operations) Readiness(ctx context.Context, peer string) localapi.WorkspaceReadiness {
+	result := localapi.WorkspaceReadiness{Saved: "unknown", Link: "UNKNOWN"}
+	if o.localAppData == "" || ctx.Err() != nil {
+		return result
+	}
+	o.mu.Lock()
+	done, active, input, fp := o.sessionDone, o.workspacePair, o.workspaceInput, o.sessionFingerprint
+	o.mu.Unlock()
+	s, e := appsettings.ReadPairState(o.localAppData)
+	switch {
+	case errors.Is(e, os.ErrNotExist) || e == nil && s.Retired:
+		if stage, err := appsettings.ReadStage(o.localAppData); err == nil {
+			switch {
+			case stage.Proposal != nil && stage.Revision > s.Stage:
+				result.Saved = "staged"
+			case s.Retired:
+				result.Saved = "retired"
+			default:
+				result.Saved = "none"
+			}
+		}
+	case e == nil:
+		result.Saved = savedDecision(s, active)
+		result.Vote = s.Leader != nil
+	}
+	if peer == "" {
+		return result
+	}
+	status, err := o.workspaceStatusForPeer(ctx, 6, peer)
+	if err != nil || status.WorkspaceInput == nil {
+		return result
+	}
+	p, ok := status.WorkspaceInput.Peers[peer]
+	if !ok {
+		return result
+	}
+	result.LastSeenMillis = p.LastSeenMillis
+	result.Online = p.Online
+	if p.Online {
+		result.PeerInput = p.State
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if fp != o.sessionFingerprint || input != o.workspaceInput || done != o.sessionDone || active != o.workspacePair || status.State != o.stateLocked() {
+		return result
+	}
+	// Experimental sessions do not publish legacy permission observations.
+	if active {
+		return result
+	}
+	selected := o.sessionFingerprint
+	if selected == "" {
+		selected = o.workspaceInput.peer
+	}
+	if selected == peer {
+		result.Link = status.State
+		if o.workspaceInput.peer == peer {
+			result.LocalInput = status.WorkspaceInput.State
+		}
+		if o.peerPermissionExpiredLocked(peer) {
+			result.LocalInput = peerupdate.InputPermissionExpired
+		}
+	} else if status.State == "FAULTED" {
+		result.Link = "FAULTED"
+	} else {
+		result.Link = "LOCAL"
+	}
+	return result
+}

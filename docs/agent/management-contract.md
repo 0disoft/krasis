@@ -181,6 +181,29 @@ The plan digest and operation ID are local correlation data. Avoid publishing th
 
 For a read-only `check`, the optional request header `X-Krasis-Compare-Routes: 1` enables an aggregate `comparison` response on g645. The fields are `routes` (comparisons attempted on valid documents), `mismatches` (routes that differed) and `invalid` (checks that could not run). Older agents may omit the object. Responses without the header and all staging operations retain their existing shape.
 
+## Workspace readiness (1.10 preview)
+
+Authenticated local `POST /v2/workspace/readiness` reads a snapshot without
+initiating a connection or changing the journal. Pass a selected pairing
+fingerprint as `peer` (64 lowercase hex digits) or omit it for local records
+only. Query parameters and unknown fields are rejected. An unsupported
+backend returns 404. Existing status projections 1–6 remain unchanged.
+
+- `saved` describes this PC's transition record independently of the selected
+  peer. Values are `none`, `staged`, `prepared`, `committed`, `layout`,
+  `selection`, `applied`, `cancelled`, `retired`, `reserved`, `release`
+  or `unknown`. A reservation on a running workspace is distinct from an
+  outstanding release after the runner stops. `vote` indicates a saved
+  leader vote. It does not prove unanimity or an active lease.
+- `link` reports the local connection state for the selected peer.
+  `localInput` and `peerInput` describe observed input capabilities or
+  permission prompts. An empty string means unconfirmed. A revoked or
+  unknown peer cannot supply readiness evidence.
+- `lastSeenMillis` is the local Unix timestamp of the last observed peer
+  response, or zero if unknown. `online` requires an observation within
+  six seconds. Discard expired capability observations even if the last
+  local session state was connected. These fields never authorize input.
+
 ## Multi-recipient file selection (g644)
 
 The authenticated local `POST /v1/device-files` operation accepts `QUEUE_MULTI` with a `recipients` array of two to four distinct fingerprints and the existing file `paths` array. Single-peer fields, folder roots and job IDs are excluded. The agent checks every recipient before committing the plan and rechecks the current recipient at dispatch.

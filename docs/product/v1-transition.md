@@ -423,6 +423,20 @@ pair operation only after leaving recovery mode. Do not delete the journal.
 The tests use pinned in-memory connections, disposable stores and test input
 ports. They do not establish native suspend behavior or physical host safety.
 
+## 1.10 read-only desktop readiness
+
+Open Diagnostics and expand Device details to inspect the saved local
+transition, the selected connection, both input capabilities and the last
+peer response. The desktop requests the [local readiness snapshot](../agent/management-contract.md#workspace-readiness-110-preview)
+only while the details are visible. It expires evidence after six seconds
+and offers one next action per PC. Earlier agents retain the existing
+diagnostic view. The original aggregate migration check remains separate.
+
+A saved decision is local to the machine. No remote journal is fetched.
+Experimental runners do not expose legacy session capabilities. Their
+link remains unconfirmed in this view. This step enables no new input
+route, peer activation, automatic recovery or installer behavior.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |

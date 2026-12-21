@@ -97,6 +97,7 @@
   let diagnosticsDlg;
   let diagnosticsOpen = $state(false);
   let recoveryNames = $state.raw();
+  let readiness = $state.raw();
   let migrationCheck = $state.raw();
   let migrationResult = $state.raw();
   let migrationBusy = $state(false);
@@ -729,6 +730,7 @@
           canChange: () => snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !inputBusy,
           apply: (value, peer) => { layout = value; layoutPeer = peer; },
         });
+        readiness = fp => Call.ByName(name+'WorkspaceReadiness',fp);
         migrationCheck = () => Call.ByName(name+'MigrationCheck');
         diagnosticsBridge = services.diagnosticsBridge(Call, name);
         updateSettingsBridge = services.updateSettingsBridge(Call, name);
@@ -882,7 +884,7 @@
         <InputCheck {t} {recoveryNames} connected={snapshot.state === 'CONNECTED'} />
       {/key}
     {/if}
-    <DiagnosticOverview peer={selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
+    <DiagnosticOverview visible={diagnosticsOpen} {readiness} peer={selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
       queue={fileResult.transfers?.queue} networkNotice={snapshot.listenerStage === 'address_listener_bind_failed' ? t('address_listener_bind_failed') : ''} {recoveryNames} />
     <p role="status">{#if !diag.acting && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnosticNoticeCode(diagnostics))}{t('diag_local_saved')} {/if}{diag.acting ? t('diag_busy') : diag.notice ? t(diag.notice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>
     <button disabled={migrationBusy || !migrationCheck} onclick={checkMigration}>{t('migration_check')}</button>

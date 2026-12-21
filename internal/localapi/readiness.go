@@ -1,0 +1,54 @@
+package localapi
+
+import (
+	"context"
+	"net/http"
+
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+)
+
+const readinessPath = "/v2/workspace/readiness"
+
+type readinessQuery struct {
+	Peer string `json:"peer"`
+}
+
+// WorkspaceReadiness is a local diagnostic snapshot, never an input grant.
+type WorkspaceReadiness struct {
+	Saved          string `json:"saved"`
+	Vote           bool   `json:"vote"`
+	Link           string `json:"link"`
+	LocalInput     string `json:"localInput"`
+	PeerInput      string `json:"peerInput"`
+	Online         bool   `json:"online"`
+	LastSeenMillis int64  `json:"lastSeenMillis"`
+}
+
+func (c *Client) Readiness(ctx context.Context, peer string) (WorkspaceReadiness, error) {
+	var result WorkspaceReadiness
+	if peer != "" && !v1.ValidHex(peer, 64) {
+		return result, ErrProtocol
+	}
+	err := c.request(ctx, http.MethodPost, readinessPath, readinessQuery{peer}, &result)
+	return result, err
+}
+
+func (h *handler) readiness(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w)
+		return
+	}
+	var q readinessQuery
+	if r.URL.RawQuery != "" || decodeStrict(r.Body, &q) != nil || q.Peer != "" && !v1.ValidHex(q.Peer, 64) {
+		writeJSON(w, http.StatusBadRequest, WorkspaceReadiness{})
+		return
+	}
+	op, ok := h.operations.(interface {
+		Readiness(context.Context, string) WorkspaceReadiness
+	})
+	if !ok {
+		writeJSON(w, http.StatusNotFound, WorkspaceReadiness{})
+		return
+	}
+	writeJSON(w, http.StatusOK, op.Readiness(r.Context(), q.Peer))
+}

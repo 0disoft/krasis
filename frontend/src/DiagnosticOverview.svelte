@@ -1,6 +1,7 @@
 <script>
   import { workspaceName,deviceName } from './workspace-profiles.js';
-  let { peer, clipboard, profiles, shortcuts, windowVersion, queue, networkNotice, recoveryNames, t } = $props();
+  import { readinessView } from './readiness.js';
+  let { visible, readiness, peer, clipboard, profiles, shortcuts, windowVersion, queue, networkNotice, recoveryNames, t } = $props();
   let open = $state(false), report = $state.raw();
   let timing = $state.raw();
   $effect(() => {
@@ -11,6 +12,28 @@
     return () => { active = false; };
   });
   const id = $derived(peer?.fingerprint);
+  let sample = $state.raw(), now = $state(0);
+  const view = $derived(sample && sample.id === id ? readinessView(sample.value,now,sample.started) : null);
+  $effect(() => {
+    const read = readiness, selected = id;
+    sample = undefined;
+    if (!visible || !open || !read) return;
+    let active = true, retry;
+    const tick = () => { now = Date.now(); };
+    tick();
+    const clock = setInterval(tick, 250);
+    async function poll() {
+      const started = Date.now();
+      let value;
+      try { value = await read(selected ?? ''); } catch { /* Older hosts have no summary. */ }
+      if (!active) return;
+      tick();
+      sample = {id:selected, value, started};
+      retry = setTimeout(poll, 2000);
+    }
+    void poll();
+    return () => { active = false; clearInterval(clock); clearTimeout(retry); };
+  });
   const online = $derived(peer?.online === true);
   $effect(() => {
     report = undefined;
@@ -34,8 +57,21 @@
         {/each}
       {:else}{t('ws_unknown')}{/if}
     </dd>
-    {#if peer}
+    {#if view}
+      <dt>{t('rd_saved')}</dt><dd>{t(view.saved)}{view.vote ? ' · '+t('rd_vote') : ''}</dd>
+      {#if peer}
+        <dt>{t('ws_input')}</dt><dd>{t(view.link)}</dd>
+        <dt>{t('rd_seen')}</dt><dd>{view.seen ? new Date(view.seen).toLocaleString() : t('ws_unknown')}{view.seen && !view.fresh ? ' · '+t('rd_expired') : ''}</dd>
+        <dt>{t('local')}</dt><dd>{t(view.local)} · {t(view.here)}</dd>
+        <dt>{t('peer')}</dt><dd>{t(view.remote)} · {t(view.there)}</dd>
+      {/if}
+    {:else if visible && readiness && sample?.value?.saved}
+      <dt>{t('rd_saved')}</dt><dd>{t('diag_unavailable')}</dd>
+      {#if peer}<dt>{t('ws_input')}</dt><dd>{t('ws_unknown')}</dd>{/if}
+    {:else if peer}
       <dt>{t('ws_input')}</dt><dd>{t(peer.inputConnected ? 'device_input_connected' : online ? 'device_online' : peer.lastSeenMillis ? 'ws_offline' : 'ws_unknown')}</dd>
+    {/if}
+    {#if peer}
       <dt>{t('clipboard')}</dt><dd>{t(clipboard.code !== 'ok' ? 'ws_unknown' : clipboard.peer === id ? 'clipboard_enabled' : 'clipboard_disabled')}</dd>
       <dt>{t('device_files')}</dt><dd>{t('feature_' + (report?.files ?? 'unknown'))}</dd>
       {#if queue?.peer === id}

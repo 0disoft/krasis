@@ -38,3 +38,17 @@ func (s *WorkspaceService) MigrationCheck() MigrationSummary {
 	}
 	return MigrationSummary{r.Code, r.Devices, r.Conflicts, r.Missing, r.Review, r.Comparison, r.Outdated}
 }
+
+// WorkspaceReadiness returns only the selected peer's diagnostic fields.
+func (s *WorkspaceService) WorkspaceReadiness(peer string) localapi.WorkspaceReadiness {
+	if s.live() {
+		ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
+		defer cancel()
+		if client, err := localapi.OpenClient(s.control); err == nil {
+			if result, err := client.Readiness(ctx, peer); err == nil {
+				return result
+			}
+		}
+	}
+	return localapi.WorkspaceReadiness{}
+}

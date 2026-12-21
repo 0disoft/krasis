@@ -110,6 +110,12 @@ func (o *Operations) WorkspaceStatusV6(ctx context.Context) (localapi.Status, er
 }
 
 func (o *Operations) WorkspaceStatusFor(ctx context.Context, version int) (localapi.Status, error) {
+	return o.workspaceStatusForPeer(ctx, version, "")
+}
+
+// A selected peer is included even without observations, so the local
+// diagnostic can distinguish an unseen peer from a revoked pairing.
+func (o *Operations) workspaceStatusForPeer(ctx context.Context, version int, selected string) (localapi.Status, error) {
 	projection, ok := localapi.WorkspaceProjectionFor(version)
 	if !ok {
 		return localapi.Status{}, localapi.ErrProtocol
@@ -140,7 +146,7 @@ func (o *Operations) WorkspaceStatusFor(ctx context.Context, version int) (local
 	workspace := &localapi.WorkspaceInput{Peers: make(map[string]localapi.WorkspacePeerInput)}
 	now := time.Now()
 	for _, peer := range trust.Peers {
-		if peer.Revoked {
+		if peer.Revoked || selected != "" && peer.Fingerprint != selected {
 			continue
 		}
 		if peer.Fingerprint == input.peer {
@@ -168,7 +174,7 @@ func (o *Operations) WorkspaceStatusFor(ctx context.Context, version int) (local
 				v.Features.OverlapAvailable, v.Features.EdgeProfile = cap.OverlapAvailable, cap.EdgeProfile
 			}
 		}
-		if v.State != "" || v.Platform != "" || v.Features != nil || v.InputConnected || v.LastSeenMillis != 0 {
+		if selected != "" || v.State != "" || v.Platform != "" || v.Features != nil || v.InputConnected || v.LastSeenMillis != 0 {
 			workspace.Peers[peer.Fingerprint] = v
 		}
 	}
