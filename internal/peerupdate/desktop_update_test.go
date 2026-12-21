@@ -74,3 +74,36 @@ func TestFreshPeerCannotRefreshExpiredDesktopReport(t *testing.T) {
 		}
 	})
 }
+
+func TestWorkspaceRuntimeHints(t *testing.T) {
+	m := &Manager{generation: 654}
+	peer := strings.Repeat("c", 64)
+	for _, value := range []string{`{}`, `{"workspaceV1":null}`, `{"workspaceV1":{"ring":"TEST","mode":"bad"}}`, `{"workspaceV1":{"mode":"IDLE","ring":"unknown"}}`} {
+		var cap PeerCapabilities
+		if e := json.Unmarshal([]byte(value), &cap); e != nil || cap.Workspace.Valid() {
+			t.Fatal(value, e)
+		}
+	}
+	m.WorkspaceRuntime = func() WorkspaceRuntime { return WorkspaceRuntime{Mode: "LEGACY", Ring: "TEST"} }
+	raw, e := json.Marshal(m.info(peer))
+	if e != nil {
+		t.Fatal(e)
+	}
+	info, e := readPeerInfo(bytes.NewReader(raw))
+	if e != nil {
+		t.Fatal(e)
+	}
+	m.observePeer(peer, info)
+	now := time.Now()
+	if got, platform := m.InspectWorkspaceRuntime(peer, now); got != m.WorkspaceRuntime() || platform == "" {
+		t.Fatal(got, platform)
+	}
+	if got, _ := m.InspectWorkspaceRuntime(peer, now.Add(7*time.Second)); got.Valid() {
+		t.Fatal("expired")
+	}
+	info.Features.Workspace = WorkspaceRuntime{}
+	m.observePeer(peer, info)
+	if got, _ := m.InspectWorkspaceRuntime(peer, time.Now()); got.Valid() {
+		t.Fatal("legacy response retained preview state")
+	}
+}

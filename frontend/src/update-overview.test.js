@@ -56,3 +56,22 @@ test('Ubuntu and its Windows peer display the same automatic APT candidate',asyn
   }
  }
 });
+
+test('agent mode and cohort are independent of version, channel and desktop heartbeat', async () => {
+ const v={...emptyUpdateSettings(peer), code:'ok', localGeneration:654, peerGeneration:654, peerState:'ONLINE',
+   localWorkspace:{mode:'LEGACY',ring:'TEST'},peerWorkspace:{mode:'IDLE',ring:'OFF',private:'discard'}};
+ const bridge=createUpdateSettingsBridge({UpdateSettings:async()=>v});
+ const result=await bridge.status(peer);
+ assert.deepEqual(result.localWorkspace,v.localWorkspace);
+ assert.deepEqual(result.peerWorkspace,{mode:'IDLE',ring:'OFF'});
+ v.peerState='STALE';
+ assert.equal((await bridge.status(peer)).peerWorkspace,undefined);
+ v.peerState='ONLINE';
+ for(const value of [undefined,{mode:'IDLE',ring:'OTHER'},{mode:'OTHER',ring:'TEST'}]){
+  v.peerWorkspace=value;
+  assert.equal((await bridge.status(peer)).peerWorkspace,undefined);
+ }
+ for(const catalog of Object.values(nativeCatalogs)){
+  for(const key of ['mode','support','IDLE','LEGACY','V1','TRANSITION','OFF','TEST','OPT_IN','VERIFIED']) assert.ok(catalog['rollout_'+key]);
+ }
+});

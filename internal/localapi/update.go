@@ -21,6 +21,9 @@ type UpdateRequest struct {
 	ID        string                    `json:"id,omitempty"`
 }
 type UpdateResult struct {
+	LocalWorkspace peerupdate.WorkspaceRuntime `json:"localWorkspace,omitzero"`
+	PeerWorkspace  peerupdate.WorkspaceRuntime `json:"peerWorkspace,omitzero"`
+
 	Features     *peerupdate.FeatureReport  `json:"features,omitempty"`
 	RecoveryName string                     `json:"recoveryName,omitempty"`
 	LocalDesktop *peerupdate.DesktopUpdate  `json:"localDesktop,omitempty"`
@@ -87,7 +90,11 @@ func (r UpdateRequest) Valid() bool {
 }
 func (client *Client) Update(ctx context.Context, request UpdateRequest) (UpdateResult, error) {
 	var result UpdateResult
-	err := client.request(ctx, http.MethodPost, "/v1/update", request, &result)
+	var headers map[string]string
+	if request.Action == "INSPECT_PROGRESS" {
+		headers = map[string]string{"X-Krasis-Workspace": "1"}
+	}
+	err := client.requestHeaders(ctx, http.MethodPost, "/v1/update", request, &result, headers)
 	if err == nil && result.Schema != UpdateSchema {
 		err = ErrProtocol
 	}
@@ -114,6 +121,10 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeInternalFailure(w)
 		return
+	}
+	if r.Header.Get("X-Krasis-Workspace") != "1" || request.Action != "INSPECT_PROGRESS" {
+		result.LocalWorkspace = peerupdate.WorkspaceRuntime{}
+		result.PeerWorkspace = peerupdate.WorkspaceRuntime{}
 	}
 	writeJSON(w, http.StatusOK, result)
 }

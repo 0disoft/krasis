@@ -202,3 +202,30 @@ func TestUpdateProgressNegotiatesAndRejectsChangedInstance(t *testing.T) {
 		t.Fatalf("mixed instances: %+v", v)
 	}
 }
+
+type workspaceSettingsClient struct{ *settingsClient }
+
+func (c workspaceSettingsClient) Update(ctx context.Context, r localapi.UpdateRequest) (localapi.UpdateResult, error) {
+	v, e := c.settingsClient.Update(ctx, r)
+	v.LocalWorkspace = peerupdate.WorkspaceRuntime{Mode: "LEGACY", Ring: "OFF"}
+	v.PeerWorkspace = peerupdate.WorkspaceRuntime{Mode: "IDLE", Ring: "TEST"}
+	return v, e
+}
+
+func TestWorkspaceRuntimeProjection(t *testing.T) {
+	c, peer := newSettingsTestClient()
+	c.runtime.Generation = 654
+	bridge := NewUpdateSettingsBridge(t.Context(), func() (UpdateSettingsClient, error) { return workspaceSettingsClient{c}, nil })
+	if v := bridge.Status(peer); v.LocalWorkspace.Mode != "LEGACY" || v.PeerWorkspace.Ring != "TEST" {
+		t.Fatal(v)
+	}
+	c.info.State = "STALE"
+	if v := bridge.Status(peer); v.PeerWorkspace.Valid() || v.LocalWorkspace.Mode != "LEGACY" {
+		t.Fatal(v)
+	}
+	c.changed = true
+	c.runtimeCalls = 0
+	if v := bridge.Status(peer); v.Code != "agent_changed" || v.PeerWorkspace.Valid() || v.LocalWorkspace.Valid() {
+		t.Fatal(v)
+	}
+}

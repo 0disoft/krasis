@@ -106,6 +106,10 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		if approved != digest {
 			return v1.ErrDenied
 		}
+		// Never gate bilateral withdrawal on rollout eligibility.
+		if !withdraw && !o.rolloutAllows(q.Review.Peer) {
+			return v1.ErrDenied
+		}
 		if q.Intent == "input" {
 			// Launch under the decision gate, but wait for its journal lock
 			// to be released before the session opens its own journal.

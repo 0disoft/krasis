@@ -32,9 +32,8 @@ func attachDesktop(t *testing.T, n flowNode) {
 	t.Cleanup(func() { m.Close() })
 }
 
-func TestWorkspaceDesktopFirstCopy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
-	defer cancel()
+func desktopRolloutPair(t *testing.T, ctx context.Context) (flowNode, flowNode, *previewPair, *deviceFilePorts) {
+	t.Helper()
 	a, b := newFlowNode(t, ctx), newFlowNode(t, ctx)
 	attachDesktop(t, a)
 	attachDesktop(t, b)
@@ -59,6 +58,13 @@ func TestWorkspaceDesktopFirstCopy(t *testing.T) {
 		p.clients[i] = deviceFileTestClient(t, n)
 		p.requests[i] = localapi.CutoverRequest{Operation: v1.SeedID("test", "desktop"), Revision: 1, Stage: stage.Revision, Port: port, Review: v1.PairReview{Peer: deviceFileTestPeer(t, n, aliases[1-i]), Plan: check.Plan, LocalDisplay: v1.SeedID("display", aliases[i]), RemoteDisplay: v1.SeedID("display", aliases[1-i]), Send: full, Receive: full}}
 	}
+	return a, b, p, ports
+}
+
+func TestWorkspaceDesktopFirstCopy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
+	defer cancel()
+	a, b, p, ports := desktopRolloutPair(t, ctx)
 	nodes := []flowNode{a, b}
 	clip := func(i int, r localapi.ClipboardRequest) peerupdate.ClipboardValue {
 		t.Helper()
@@ -81,9 +87,12 @@ func TestWorkspaceDesktopFirstCopy(t *testing.T) {
 	if r, e := p.clients[0].Cutover(ctx, q); e != nil || r.Code != "clipboard_mismatch" || !appsettings.LegacyInputAllowed(a.operations.localAppData) {
 		t.Fatal("unsafe activation", r, e)
 	}
+	for _, n := range nodes {
+		n.operations.updates.WorkspaceRuntime = n.operations.workspaceRuntime
+	}
+	ports.start(t, ctx)
 	p.review(t, ctx, "activate")
 	p.both(t, ctx, "activated")
-	ports.start(t, ctx)
 	var encoded bytes.Buffer
 	if e := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 3, 3))); e != nil {
 		t.Fatal(e)

@@ -69,6 +69,10 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 			info.UpdateChannel = ""
 		}
 		if r.Action == "INSPECT_PROGRESS" {
+			result.LocalWorkspace = o.workspaceRuntime()
+			if info.State == "ONLINE" {
+				result.PeerWorkspace, _ = o.updates.InspectWorkspaceRuntime(r.Peer, time.Now())
+			}
 			result.LocalDesktop, result.PeerDesktop = o.updates.InspectDesktopUpdates(r.Peer, time.Now())
 			if info.State != "ONLINE" {
 				result.PeerDesktop = nil

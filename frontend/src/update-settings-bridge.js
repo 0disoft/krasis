@@ -14,6 +14,11 @@ export const transferStates = new Set(['IDLE','BUSY','UNAVAILABLE','INVALID_PEER
 export const emptyUpdateTransfer = (peer = '', state = 'IDLE') => ({schema:transferSchema,peer,state,id:'',bytes:0,total:0,generation:0,build:''});
 export const transferActive = state => ['PREPARING','QUEUED','SENDING','VERIFYING','DELIVERED'].includes(state);
 
+function workspaceRuntime(value) {
+  if (['IDLE','LEGACY','V1','TRANSITION'].includes(value?.mode) &&
+      ['OFF','TEST','OPT_IN','VERIFIED'].includes(value.ring)) return { mode:value.mode, ring:value.ring };
+}
+
 export function createUpdateSettingsBridge(binding) {
   let busy = false;
   async function transfer(method,peer) {
@@ -44,6 +49,9 @@ export function createUpdateSettingsBridge(binding) {
           !validBuild(v.localBuild) || !validBuild(v.peerBuild)) return emptyUpdateSettings(peer);
       const result = Object.fromEntries(Object.keys(emptyUpdateSettings()).map(key => [key, v[key]]));
       result.peerUpdateChannel = result.peerState === 'ONLINE' && v.peerUpdateChannel === 'APT' ? 'APT' : '';
+      const here = workspaceRuntime(v.localWorkspace), there = workspaceRuntime(v.peerWorkspace);
+      if (here && result.localGeneration) result.localWorkspace = here;
+      if (there && result.peerState === 'ONLINE' && result.peerGeneration) result.peerWorkspace = there;
       const local = desktopUpdate(v.localDesktop);
       const remote = desktopUpdate(v.peerDesktop);
       if (local && local.app === result.appGeneration) {

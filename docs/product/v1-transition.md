@@ -742,6 +742,44 @@ three-PC trial remain release gates. Measure readiness-to-input p95 against
 owner return and protected input interruption. Require zero overlapping
 owners and zero stuck keys before rollout.
 
+## 1.19 staged cutover and rollback
+
+The initial ceiling is **TEST**. Standard agents report **OFF** and retain
+the legacy management and update contracts. The Linux dedicated APT index
+and the Windows launch record and signed feed remain the sources for
+installed and candidate versions. The desktop heartbeat reports the app
+version. The running agent supplies mode and cohort independently through
+[update inspection](../agent/management-contract.md#workspace-rollout-reporting).
+A matching generation never implies peer support.
+
+1. Use isolated `workspace_preview` builds on disposable paired test PCs.
+   The running management services must have a fresh matching cohort before
+   activation. Standalone protocol rehearsals without a management service
+   still require mutual pinned agreement before the first journal write.
+2. After passing the physical gates, review a change to
+   `reviewedWorkspaceStage` in `internal/residentagent/workspace_desktop_preview.go`.
+   Build the applicant cohort with the linker setting
+   `-X github.com/0disoft/krasis/internal/residentagent.workspaceAudience=OPT_IN`.
+   Both operators must still review and approve the same direct pairing.
+3. For VERIFIED, record approved local and remote OS combinations in
+   `verifiedCombinations` in both directions before raising the ceiling and
+   building that cohort. The allowlist is empty. Verify each release again.
+   Keep the 1.17 speculative path disabled. Do not promote a rehearsal
+   artifact to the signed Windows or APT channels.
+
+Before widening, test Windows first, Ubuntu first, both upgrades together,
+an offline return, active input and files during updates, and interrupted
+withdrawal on physical devices. Require no lost pairings, concurrent owners
+or duplicate publications. The CI role-order simulations are not OS trials.
+
+On failure, freeze distribution. A ceiling of OFF blocks new admissions
+in a preview build while preserving withdrawal. Stop the running input
+source and confirm OS release. Drain jobs and leave recovery mode using the
+1.9 procedure. Withdraw on both hosts, replay the same withdrawal if needed,
+and verify both tombstones and original pairing pins. Only then return to a
+compatible signed build. Never delete the journal or boot a legacy binary
+that cannot honor the fence while either side is still enrolled.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |

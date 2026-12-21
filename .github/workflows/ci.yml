@@ -77,6 +77,12 @@ jobs:
         # Keep the same job and test coverage without replaying OS mutations.
         run: go test -p 2 -timeout 3m ./...
 
+      - name: Rehearse workspace migration, mixed agents, interruption and withdrawal
+        run: >-
+          go test -tags workspace_preview -p 1 -count=1 -timeout 4m
+          -run '^(TestWorkspaceMigration|TestMigrationAgent|TestJointCutover|TestWorkspaceRollout|TestWorkspaceRuntime|TestNativeWorkspace|TestWorkspaceResume|TestWorkspaceJobsStopBeforePublish|TestIdleMaintenance|TestProgressHold|TestWorkspaceDesktopFirstCopy)'
+          ./internal/appsettings ./internal/localapi ./internal/productpanel ./internal/peerupdate ./internal/residentagent
+
       - name: Repeat loopback management and input switch checks
         shell: pwsh
         run: go test -count=3 -timeout 6m -run '^(TestThreePairedAgentsTransferFilesWithTheRoomTransportOpen|TestInputSwitchReleasesOldSessionAndKeepsItsFileTransfer)$' ./internal/residentagent
@@ -187,6 +193,12 @@ jobs:
 
       - name: Test Linux packages
         run: go test -p 2 -count=1 -timeout 3m ./...
+
+      - name: Rehearse workspace migration, mixed agents, interruption and withdrawal
+        run: >-
+          go test -tags workspace_preview -p 1 -count=1 -timeout 4m
+          -run '^(TestWorkspaceMigration|TestMigrationAgent|TestJointCutover|TestWorkspaceRollout|TestWorkspaceRuntime|TestNativeWorkspace|TestWorkspaceResume|TestWorkspaceJobsStopBeforePublish|TestIdleMaintenance|TestProgressHold|TestWorkspaceDesktopFirstCopy)'
+          ./internal/appsettings ./internal/localapi ./internal/productpanel ./internal/peerupdate ./internal/residentagent
 
       - name: Vet Linux packages
         run: go vet ./...

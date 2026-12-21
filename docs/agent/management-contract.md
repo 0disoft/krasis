@@ -204,6 +204,23 @@ backend returns 404. Existing status projections 1–6 remain unchanged.
   six seconds. Discard expired capability observations even if the last
   local session state was connected. These fields never authorize input.
 
+## Workspace rollout reporting
+
+Authenticated `POST /v1/update` with `action=INSPECT_PROGRESS` accepts
+`X-Krasis-Workspace: 1`. Only this combination can return optional
+`localWorkspace` and `peerWorkspace` objects. Omission means unknown.
+Clients must tolerate an older agent returning neither field. No additional
+status polling or changes to `REPORT_DESKTOP` are required.
+
+- `mode` is the active input path (`LEGACY` or `V1`), `TRANSITION` during
+  admission or reconnection, and `IDLE` when there is no running session.
+- `ring` is the agent's admission cohort (`OFF`, `TEST`, `OPT_IN` or
+  `VERIFIED`). It describes eligibility for review, never authorization.
+- The pinned management exchange carries this pair under
+  `features.workspaceV1`. Invalid values, missing reports, unknown platforms
+  and observations older than six seconds provide no evidence of support.
+  An agent instance change invalidates both displayed observations.
+
 ## Joint cutover preview
 
 Authenticated local `POST /v2/workspace/cutover` requires a

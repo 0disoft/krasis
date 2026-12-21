@@ -2,8 +2,8 @@
   import { updateState } from './update-overview.js';
   let { current, selectedName, t } = $props();
   const columns = $derived([
-    { name:t('local'), app:current.appGeneration, agent:current.localGeneration, report:current.localDesktop, hold:current.hold },
-    { name:selectedName || t('peer'), app:current.peerDesktop?.app, agent:current.peerGeneration, report:current.peerDesktop }
+    { name:t('local'), workspace:current.localWorkspace, app:current.appGeneration, agent:current.localGeneration, report:current.localDesktop, hold:current.hold },
+    { name:selectedName || t('peer'), workspace:current.peerWorkspace, app:current.peerDesktop?.app, agent:current.peerGeneration, report:current.peerDesktop }
   ]);
   const version = n => n ? 'g'+n : '—';
 </script>
@@ -13,6 +13,11 @@
     <tr><th scope="row">{t('overview_installed')}</th>{#each columns as col}<td>{version(col.report?.installed)}</td>{/each}</tr>
     <tr><th scope="row">{t('upd_app_version')}</th>{#each columns as col}<td>{version(col.app)}</td>{/each}</tr>
     <tr><th scope="row">{t('overview_agent')}</th>{#each columns as col}<td>{version(col.agent)}</td>{/each}</tr>
+    {#each ['mode','ring'] as field}
+      <tr><th scope="row">{t(field === 'mode' ? 'rollout_mode' : 'rollout_support')}</th>
+        {#each columns as col}<td>{col.workspace ? t('rollout_'+col.workspace[field]) : '—'}</td>{/each}
+      </tr>
+    {/each}
     <tr><th scope="row">{t('overview_candidate')}</th>{#each columns as col}<td>{version(col.report?.candidate)}</td>{/each}</tr>
     <tr><th scope="row">{t('overview_route')}</th>{#each columns as col}<td>{col.report ? t('overview_'+col.report.channel) : col===columns[1] && current.peerUpdateChannel==='APT' ? 'Ubuntu APT' : '—'}</td>{/each}</tr>
     <tr><th scope="row">{t('overview_status')}</th>{#each columns as col}

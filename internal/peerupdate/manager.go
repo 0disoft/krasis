@@ -76,6 +76,7 @@ type Manager struct {
 	appOpen              appOpenState
 	peerConnect          peerConnectState
 	ConnectPeer          func(context.Context, string) string
+	WorkspaceRuntime     func() WorkspaceRuntime
 	PeerInputState       func(string) string
 	VerticalLayout       bool // Native availability, set before workers start.
 	WorkspaceLayoutHints func(string) (placement, overlapProfile string, edge control.ScreenEdge)

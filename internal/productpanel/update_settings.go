@@ -24,6 +24,9 @@ const (
 )
 
 type UpdateSettingsSnapshot struct {
+	LocalWorkspace peerupdate.WorkspaceRuntime `json:"localWorkspace,omitzero"`
+	PeerWorkspace  peerupdate.WorkspaceRuntime `json:"peerWorkspace,omitzero"`
+
 	LocalDesktop      *peerupdate.DesktopUpdate `json:"localDesktop,omitempty"`
 	PeerDesktop       *peerupdate.DesktopUpdate `json:"peerDesktop,omitempty"`
 	Hold              string                    `json:"hold,omitempty"`
@@ -212,6 +215,12 @@ func inspectUpdateSettings(ctx context.Context, c UpdateSettingsClient, v Update
 	if action == "INSPECT_PROGRESS" {
 		if after, err := c.Runtime(ctx); err != nil || before.Instance == "" || after.Instance != before.Instance {
 			return updateSettingsFailure(v.Peer, "agent_changed")
+		}
+		if inspection.LocalWorkspace.Valid() {
+			v.LocalWorkspace = inspection.LocalWorkspace
+		}
+		if inspection.PeerWorkspace.Valid() && v.PeerState == "ONLINE" {
+			v.PeerWorkspace = inspection.PeerWorkspace
 		}
 		if d := inspection.LocalDesktop; d != nil && d.Valid() && d.App == v.AppGeneration {
 			v.LocalDesktop = d

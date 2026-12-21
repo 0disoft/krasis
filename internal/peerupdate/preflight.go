@@ -57,6 +57,9 @@ func (m *Manager) info(peer string) PeerInfo {
 		info.UpdateChannel = PackageUpdateChannel
 	}
 	info.Platform = runtime.GOOS
+	if m.WorkspaceRuntime != nil {
+		info.Features.Workspace = m.WorkspaceRuntime()
+	}
 	info.Features.RecoveryName = m.recoverySuggestion(peer, time.Now())
 	info.Features.ClipboardAccess = m.clipboardAccessForPeer(peer, time.Now())
 	switch info.Platform {

@@ -11,6 +11,8 @@ import (
 // PeerCapabilities are additive hints in the authenticated management exchange.
 // Unknown fields and invalid optional values cannot break older negotiation.
 type PeerCapabilities struct {
+	Workspace WorkspaceRuntime `json:"workspaceV1,omitzero"`
+
 	RecoveryName     string          `json:"recoveryName,omitempty"`
 	DeviceFileLarge  bool            `json:"deviceFileLarge,omitempty"`
 	ClipboardAccess  ClipboardAccess `json:"clipboardAccess,omitempty"`
@@ -35,6 +37,10 @@ func (v *PeerCapabilities) UnmarshalJSON(data []byte) error {
 	var f map[string]json.RawMessage
 	if json.Unmarshal(data, &f) != nil {
 		return nil
+	}
+	var workspace WorkspaceRuntime
+	if json.Unmarshal(f["workspaceV1"], &workspace) == nil && workspace.Valid() {
+		v.Workspace = workspace
 	}
 	var name string
 	if json.Unmarshal(f["recoveryName"], &name) == nil && name == appsettings.LocalName(name) {
