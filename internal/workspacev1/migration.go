@@ -19,7 +19,7 @@ func (r Request) Valid() bool {
 	switch r.Action {
 	case "status":
 		return r.Expected == 0 && r.Plan == "" && (r.Operation == "" || ValidHex(r.Operation, 32))
-	case "check":
+	case "check", "pair-status":
 		return r.Expected == 0 && r.Operation == "" && r.Plan == ""
 	case "stage":
 		return ValidHex(r.Operation, 32) && ValidHex(r.Plan, 64)

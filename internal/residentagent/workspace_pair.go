@@ -1,0 +1,499 @@
+package residentagent
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"net"
+	"time"
+
+	"github.com/0disoft/krasis/internal/application"
+	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/control"
+	"github.com/0disoft/krasis/internal/peer"
+	"github.com/0disoft/krasis/internal/transport"
+	"github.com/0disoft/krasis/internal/truststore"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+)
+
+// PairRun comes exclusively from a local review. No wire message creates it.
+// One direction is selected per connection. Both endpoints must select the
+// same physical source. A closed Actions stream requests confirmed release.
+type PairRun struct {
+	Transfer  *PairTransfer
+	Review    v1.PairReview
+	Operation string
+	Stage     uint64
+	Sending   bool
+	Withdraw  bool
+	Actions   <-chan control.InputAction
+	Port      application.InputPort
+}
+
+type pairLink struct {
+	transport.WorkspaceChannel
+	doc     v1.Document
+	journal *appsettings.PairJournal
+	check   func() error
+	raw     net.Conn
+}
+
+// RunWorkspacePair is an opt-in integration entry point, not a g-series
+// auto-resume fallback. It takes ownership of the dedicated connection.
+func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairRun) (result error) {
+	if raw == nil {
+		return v1.ErrInvalid
+	}
+	defer raw.Close()
+	if ctx == nil || o.localAppData == "" || o.credentials == nil || r.Stage == 0 || !v1.ValidHex(r.Operation, 32) ||
+		!r.Withdraw && r.Transfer == nil && (r.Sending && (r.Actions == nil || !r.Review.Send.Input) || !r.Sending && (r.Port == nil || !r.Review.Receive.Input)) {
+		return v1.ErrInvalid
+	}
+	if r.Transfer != nil {
+		transfer := *r.Transfer
+		if transfer.Resume != nil {
+			cp := *transfer.Resume
+			transfer.Resume = &cp
+		}
+		r.Transfer = &transfer
+		permissions := r.Review.Receive
+		if r.Sending {
+			permissions = r.Review.Send
+		}
+		if r.Withdraw || !r.Transfer.allowed(permissions, r.Sending) {
+			return v1.ErrDenied
+		}
+	}
+	o.mu.Lock()
+	if o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || !r.Withdraw && (o.manualStop || o.switchHold) || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
+		o.mu.Unlock()
+		return v1.ErrDenied
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	done := make(chan struct{})
+	outcome := &sessionOutcome{}
+	o.workspacePair = true
+	o.sessionState = "CONNECTING"
+	o.sessionDone, o.sessionStop, o.sessionOutcome = done, cancel, outcome
+	o.mu.Unlock()
+	stopRoot := context.AfterFunc(o.root, func() { cancel(context.Canceled) })
+	stopIO := context.AfterFunc(ctx, func() { raw.Close() })
+	defer func() {
+		stopRoot()
+		stopIO()
+		cancel(context.Canceled)
+		o.mu.Lock()
+		outcome.failed = result != nil
+		o.workspacePair = false
+		o.sessionState = ""
+		o.sessionStop, o.sessionDone, o.sessionOutcome = nil, nil, nil
+		close(done)
+		o.mu.Unlock()
+	}()
+	if o.inputGate != nil && !r.Withdraw {
+		release, err := o.inputGate.Admit(ctx, cancel)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	j, err := appsettings.OpenPairJournal(o.localAppData)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, j.Close()) }()
+	link, err := o.preparePair(ctx, raw, r, j)
+	if err != nil {
+		return err
+	}
+	if r.Withdraw {
+		return nil
+	}
+	o.mu.Lock()
+	if ctx.Err() == nil {
+		o.sessionState = "CONNECTED"
+	}
+	o.mu.Unlock()
+	if r.Transfer != nil {
+		return link.transfer(ctx, *r.Transfer, r.Sending)
+	}
+	if r.Sending {
+		return link.send(ctx, r.Actions)
+	}
+	return link.receive(ctx, r.Port)
+}
+
+func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j *appsettings.PairJournal) (*pairLink, error) {
+	store, ok := o.trust.(*truststore.Store)
+	if !ok {
+		return nil, v1.ErrDenied
+	}
+	p, peers, err := o.importProposal()
+	if err != nil {
+		return nil, err
+	}
+	var remote transport.AuthenticatedPeerContext
+	for _, candidate := range peers {
+		if candidate.Fingerprint == r.Review.Peer && candidate.RevokedAt == nil {
+			remote = transport.AuthenticatedPeerContext{Role: candidate.Role, CertificateSHA256: candidate.Fingerprint}
+		}
+	}
+	anchor, err := store.PeerKeyAnchor(remote, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	monitor, err := store.NewPeerPolicyMonitor(remote, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	check := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if r.Sending || r.Withdraw || r.Transfer != nil {
+			return monitor.CheckAnchor(time.Now(), nil)
+		}
+		allowed, err := monitor.InboundControlAllowed(remote, time.Now())
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return v1.ErrDenied
+		}
+		return nil
+	}
+	listener := remote.Role == transport.AuthenticatedPeerConnector
+	role := transport.AuthenticatedPeerConnector
+	if listener {
+		role = transport.AuthenticatedPeerListener
+	}
+	cert, err := o.credentials.OpenTransport(role, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	local, err := transport.AuthenticatedPeerFromCertificate(cert.Leaf)
+	if err != nil {
+		return nil, err
+	}
+	myKey, err := transport.ProductKeyFingerprint(cert.Leaf)
+	if err != nil {
+		return nil, err
+	}
+	theirKey, err := transport.ProductKeyFingerprint(anchor)
+	if err != nil {
+		return nil, err
+	}
+	// Withdrawal evaluates the last reviewed layout. A later display or
+	// preference change must not strand a committed pair. The live peer
+	// still has to authenticate against the current trust store above.
+	if r.Withdraw {
+		staged, e := appsettings.ReadStage(o.localAppData)
+		if e != nil {
+			return nil, e
+		}
+		if staged.Proposal == nil {
+			return nil, v1.ErrStale
+		}
+		p = *staged.Proposal
+	}
+	d, err := p.PairDocument(r.Review, local.CertificateSHA256, myKey, theirKey)
+	if err != nil {
+		return nil, err
+	}
+	validate := func() error {
+		if err := check(); err != nil {
+			return err
+		}
+		s, err := appsettings.ReadStage(o.localAppData)
+		if err != nil {
+			return err
+		}
+		if s.Proposal == nil || s.Revision != r.Stage || s.Request.Plan != r.Review.Plan {
+			return v1.ErrStale
+		}
+		if r.Withdraw {
+			return nil
+		}
+		latest, _, err := o.importProposal()
+		if err != nil {
+			return err
+		}
+		if latest.Digest() != r.Review.Plan {
+			return v1.ErrStale
+		}
+		resume, err := appsettings.LoadResume(o.localAppData)
+		if err != nil {
+			return err
+		}
+		if resume.ManualStop {
+			return v1.ErrDenied
+		}
+		return nil
+	}
+	if err = validate(); err != nil {
+		return nil, err
+	}
+	if err = raw.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		return nil, err
+	}
+	ch, err := transport.OpenPinnedWorkspace(ctx, raw, func() (tls.Certificate, error) { return cert, nil }, anchor, listener, check)
+	if err != nil {
+		return nil, err
+	}
+	if ch.Peer != remote {
+		return nil, v1.ErrDenied
+	}
+	if r.Withdraw {
+		state := j.State()
+		digest, e := d.PairDigest()
+		if e != nil || state.Operation != r.Operation || state.Stage != r.Stage || state.Digest != digest || state.Plan != r.Review.Plan || state.Outstanding {
+			return nil, v1.ErrDenied
+		}
+		m := transport.PairDecision{Version: 1, Phase: "withdraw", Operation: r.Operation, Digest: digest, Floor: state.Floor}
+		if _, e = ch.ExchangePair(m, listener); e != nil {
+			return nil, e
+		}
+		if !state.Retired {
+			if e = j.Retire(r.Operation, r.Stage); e != nil {
+				return nil, e
+			}
+		}
+		return nil, nil
+	}
+	digest, err := d.PairDigest()
+	if err != nil {
+		return nil, err
+	}
+	m := transport.PairDecision{Version: 1, Phase: "review", Operation: r.Operation, Digest: digest, Floor: 1, Source: d.Local}
+	if !r.Sending {
+		m.Source = v1.SeedID("role", theirKey)
+	}
+	if r.Transfer != nil {
+		m.Phase = "review-object"
+	}
+	if _, err = ch.ExchangePair(m, listener); err != nil {
+		return nil, err
+	}
+	if err = validate(); err != nil {
+		return nil, err
+	}
+	if err = j.Prepare(r.Operation, r.Review.Plan, r.Stage, d); err != nil {
+		return nil, err
+	}
+	m.Phase, m.Floor = "prepare", j.State().Floor
+	floor, err := ch.ExchangePair(m, listener)
+	if err != nil {
+		return nil, err
+	}
+	if err = validate(); err != nil {
+		return nil, err
+	}
+	if err = j.Commit(m.Digest, floor); err != nil {
+		return nil, err
+	}
+	m.Phase, m.Floor = "committed", floor
+	if _, err = ch.ExchangePair(m, listener); err != nil {
+		return nil, err
+	}
+	if err = validate(); err != nil {
+		return nil, err
+	}
+	return &pairLink{ch, d, j, check, raw}, nil
+}
+
+func (l *pairLink) control(kind string, b v1.Binding) error {
+	f, err := (transport.WorkspaceControl{Version: 4, Kind: kind, Binding: b}).Frame()
+	if err != nil {
+		return err
+	}
+	return l.Writer.WriteFrame(f)
+}
+func (l *pairLink) expect(kind string, b v1.Binding) (transport.Frame, error) {
+	f, err := l.Reader.ReadFrame()
+	if err != nil {
+		return f, err
+	}
+	m, err := transport.DecodeWorkspaceControl(f)
+	if err != nil || m.Kind != kind || m.Binding != b {
+		return f, v1.ErrDenied
+	}
+	return f, nil
+}
+func (l *pairLink) deadline() error { return l.raw.SetDeadline(time.Now().Add(v1.LeaseTTL)) }
+func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction) error {
+	c, err := v1.NewCoordinator(l.doc, l.journal.State().Floor)
+	if err != nil {
+		return err
+	}
+	b, err := c.Prepare(v1.SeedID("route", l.doc.Active+l.doc.Local), time.Now())
+	if err != nil {
+		return err
+	}
+	if err = l.deadline(); err != nil {
+		return err
+	}
+	if err = l.control("prepare", b); err != nil {
+		return err
+	}
+	if _, err = l.expect("ready", b); err != nil {
+		return err
+	}
+	if err = l.check(); err != nil {
+		return err
+	}
+	if err = l.journal.Reserve(b.Term, true); err != nil {
+		return err
+	}
+	if err = c.Commit(b, time.Now(), true, true); err != nil {
+		return err
+	}
+	if err = l.control("commit", b); err != nil {
+		return err
+	}
+	codec, err := transport.NewInputContext(b)
+	if err != nil {
+		return err
+	}
+	ticker := time.NewTicker(v1.LeaseTTL / 3)
+	defer ticker.Stop()
+	var seq uint64
+	for {
+		if err = l.deadline(); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if err = l.check(); err != nil {
+				return err
+			}
+			if err = c.Renew(b, time.Now()); err != nil {
+				return err
+			}
+			if err = l.control("renew", b); err != nil {
+				return err
+			}
+		case a, ok := <-actions:
+			if !ok {
+				if err = l.control("release", b); err != nil {
+					return err
+				}
+				if _, err = l.expect("released", b); err != nil {
+					return err
+				}
+				c.Release(true)
+				return l.journal.Released(b.Term)
+			}
+			if err = l.check(); err != nil {
+				return err
+			}
+			seq++
+			if err = c.Accept(b, seq, time.Now()); err != nil {
+				return err
+			}
+			f, err := codec.Encode(seq, a)
+			if err != nil {
+				return err
+			}
+			if err = l.Writer.WriteFrame(f); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (l *pairLink) receive(ctx context.Context, port application.InputPort) (result error) {
+	floor := l.journal.State().Floor
+	rx, err := peer.NewWorkspaceReceiver(port, floor)
+	if err != nil {
+		return err
+	}
+	if err = l.deadline(); err != nil {
+		return err
+	}
+	f, err := l.Reader.ReadFrame()
+	if err != nil {
+		return err
+	}
+	m, err := transport.DecodeWorkspaceControl(f)
+	if err != nil || m.Kind != "prepare" {
+		return v1.ErrDenied
+	}
+	b := m.Binding
+	d := l.doc
+	source := d.Displays[d.Spaces[d.Active].Routes[b.Route].From.Display].Device
+	if b.Workspace != d.Active || b.Revision != d.Revision || b.Term != floor+1 || b.Source != source ||
+		b.Target != d.Local || d.Devices[source].Key != l.Peer.CertificateSHA256 || b.Grant != 1 {
+		return v1.ErrDenied
+	}
+	if err = l.check(); err != nil {
+		return err
+	}
+	if err = l.control("ready", b); err != nil {
+		return err
+	}
+	commit, err := l.expect("commit", b)
+	if err != nil {
+		return err
+	}
+	if err = l.check(); err != nil {
+		return err
+	}
+	if err = l.journal.Reserve(b.Term, false); err != nil {
+		return err
+	}
+	released := false
+	defer func() {
+		if released {
+			return
+		}
+		release := rx.Stop()
+		if release == nil {
+			release = l.journal.Released(b.Term)
+		}
+		result = errors.Join(result, release)
+	}()
+	if err = rx.Start(d, l.Peer, b, commit); err != nil {
+		return err
+	}
+	for {
+		if err = l.deadline(); err != nil {
+			return err
+		}
+		f, err = l.Reader.ReadFrame()
+		if err != nil {
+			return err
+		}
+		if err = l.check(); err != nil {
+			return err
+		}
+		if f.Kind == transport.MessageInput {
+			if err = rx.Deliver(ctx, b, f); err != nil {
+				return err
+			}
+			continue
+		}
+		m, err = transport.DecodeWorkspaceControl(f)
+		if err != nil || m.Binding != b {
+			return v1.ErrDenied
+		}
+		switch m.Kind {
+		case "renew":
+			if err = rx.Renew(b); err != nil {
+				return err
+			}
+		case "release":
+			if err = rx.Stop(); err != nil {
+				return err
+			}
+			if err = l.journal.Released(b.Term); err != nil {
+				return err
+			}
+			released = true
+			return l.control("released", b)
+		default:
+			return v1.ErrDenied
+		}
+	}
+}

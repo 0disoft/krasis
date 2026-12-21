@@ -205,7 +205,7 @@ func read(base, name string, value any) error {
 	if name == workspaceHistoryName {
 		limit = 4*workspaceMaxBytes + 5
 	}
-	if name == previewName {
+	if name == previewName || name == pairStateName {
 		limit = previewLimit
 	}
 	if name == workspaceV2Name || name == workspaceBackupName {

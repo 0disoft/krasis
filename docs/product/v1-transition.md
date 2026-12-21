@@ -1,6 +1,8 @@
 # Workspace v1 transition
 
-Status — experimental, opt-in staging only. No release or live protocol change.
+Status — experimental. Desktop migration remains staging only. A separate
+two-endpoint integration path exercises the proposed 1.0 contracts. No
+production listener, installer cutover or release is enabled.
 
 ## What runs today
 
@@ -29,6 +31,50 @@ A desktop check compares each configured, non-revoked peer independently. For an
 Each comparison constructs a temporary document with the corresponding imported display hints, no endpoints and no grants. Only the disposable display copies are marked confirmed for geometric resolution. Validation failures and unreadable or incompatible layouts count as unavailable checks. The proposal, its digest and staged data remain unchanged.
 
 For each valid route the checker compares the target, opposite edge, rearm distance and mapped entry coordinate at half-percent steps, including both corners. A route counts at most once as a mismatch. This samples normalized positions and cannot certify every pixel, hardware boundary, remote setting or input permission. Live input keeps using the legacy router regardless of the outcome.
+
+## Two-endpoint cutover rehearsal
+
+`residentagent.Operations.RunWorkspacePair` is an internal entry point for
+isolated integrations. The caller supplies a dedicated connection, local
+review, matching operation ID, staged revision, physical display IDs and
+explicit directional permissions. It takes ownership of the connection.
+Neither the CLI nor a peer can start this path. Use disposable profiles.
+
+1. Re-read the staged plan and current import. Require a live pairing and
+   a fresh pinned TLS connection negotiating `krasis/2`. Derive shared IDs
+   from role public keys. Compare the normalized pair, including both
+   routes, physical displays and grants. Device labels, local endpoints,
+   per-host revisions and renewable leaf certificates stay local.
+2. Compare the operation, source and review digest before writing a
+   protected `workspace-v1-pair.json` record. Serialize by a separate file
+   lock. Record prepare and commit with atomic file replacement and require
+   a matching remote decision before opening input. The staging rollback
+   cannot discard the plan while a pair record is in use.
+3. Reserve a strictly increasing term before input. One connection carries
+   one physical direction. The receiver checks current inbound permission,
+   binding, sequence and lease. It persists successful release before its
+   acknowledgement. A sender missing that acknowledgement needs another
+   authenticated prepare. An unclean receiver remains blocked.
+4. A separate object run requires local agreement on the type, hash, size,
+   ID and verified prefix. The integration accepts text, PNG, DIB and file
+   data. Each side supplies its own checkpoint for resume. Staging and
+   publication belong to the caller. Publication follows readback verification.
+5. After clean release, matching withdrawal requests retire the operation
+   and restore legacy connection admission in this build. Preserve the
+   term floor. A fresh operation needs a newer staging revision. No old
+   binary is made aware of this fence. Never run both agents concurrently.
+
+Run `go test ./internal/residentagent -run '^TestPair(Cutover|Transfer|ReceiverCrash)$'`.
+The tests use temporary paired identities, in-memory connections with real
+TLS, a recording input port and temporary files. The crash test exits a
+subprocess after recording receiver ownership. It verifies refusal to
+resume without proof of release.
+
+Outstanding gates include the native approval and display selection UI,
+OS input and clipboard adapters for this path, concurrent data and input,
+automatic checkpoint persistence, durable recovery after an uncertain
+OS release, and real installer downgrade and crash drills. A committed
+record alone never proves a live desktop session.
 
 ## Release gates
 

@@ -3,6 +3,7 @@ package residentagent
 import (
 	"context"
 	"errors"
+	"os"
 
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/control"
@@ -27,6 +28,25 @@ func stageReport(s appsettings.Stage) v1.Report {
 func (o *Operations) Migration(ctx context.Context, r v1.Request) v1.Report {
 	fail := v1.Report{Schema: v1.MigrationSchema, Code: "unavailable"}
 	if !r.Valid() || o.localAppData == "" || ctx.Err() != nil {
+		return fail
+	}
+	if r.Action == "pair-status" {
+		s, err := appsettings.ReadPairState(o.localAppData)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			fail.Code = "pair_none"
+		case err != nil:
+			return fail
+		case s.Retired:
+			fail.Code = "pair_retired"
+		case s.Outstanding:
+			fail.Code = "pair_release_pending"
+		case s.Committed:
+			fail.Code = "pair_committed"
+		default:
+			fail.Code = "pair_prepared"
+		}
+		fail.Revision = s.Stage
 		return fail
 	}
 	current, err := appsettings.ReadStage(o.localAppData)

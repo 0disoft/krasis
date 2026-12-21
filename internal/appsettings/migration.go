@@ -69,6 +69,9 @@ func CommitStage(base string, req workspacev1.Request, p *workspacev1.Proposal) 
 	if old.Request == req {
 		return old, nil
 	}
+	if !LegacyInputAllowed(base) {
+		return Stage{}, workspacev1.ErrDenied
+	}
 	if old.Revision != req.Expected || old.Request.Operation == req.Operation || old.Revision == ^uint64(0) {
 		return Stage{}, workspacev1.ErrStale
 	}

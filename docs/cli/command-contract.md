@@ -675,6 +675,11 @@ It returns counts, a staging revision and the SHA-256 plan digest. `outdated` on
 check indicates drift since staging. Resolve conflicts and missing references
 in the existing preferences before trying again. Review permissions separately.
 
+- `migration pair-status` reads the isolated two-device journal without
+  starting a session. It reports `pair_none`, `pair_prepared`, `pair_committed`,
+  `pair_release_pending` or `pair_retired`. The revision identifies the local
+  stage. A pending release includes a currently held lease. It does not
+  by itself indicate a failure. The command returns no pairing identifiers.
 - `migration stage REV OP PLAN` checks a fresh import against the digest and staging revision.
 - `migration status [OP]` reads the current receipt or looks up one of the last
   17 operations. `previous_stage` and `previous_rollback` describe historical
@@ -688,4 +693,6 @@ hex string. PLAN is the 64-character lowercase hex digest from check.
 Retry the latest mutation with identical arguments after a lost response.
 `stale`, `unknown_operation`, `unavailable` and `review_required` return
 `ExitUnsafeState`. Invalid command arguments return `ExitUsage`.
-These operations never activate the proposal.
+These operations never activate the proposal. While the integration journal
+holds a non-retired decision, changing or clearing its staged proposal is
+blocked. A repeat of the last successful staging operation is still readable.

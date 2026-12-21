@@ -9,7 +9,7 @@ import (
 
 func parseMigration(args []string) (v1.Request, error) {
 	var r v1.Request
-	if len(args) == 1 && (args[0] == "check" || args[0] == "status") {
+	if len(args) == 1 && (args[0] == "check" || args[0] == "pair-status" || args[0] == "status") {
 		r.Action = args[0]
 	}
 	if len(args) == 2 && args[0] == "status" && args[1] != "" {
@@ -26,7 +26,7 @@ func parseMigration(args []string) (v1.Request, error) {
 		}
 	}
 	if !r.Valid() {
-		return r, usageError("migration requires check, status [OP], stage REV OP PLAN or rollback REV OP")
+		return r, usageError("migration requires check, pair-status, status [OP], stage REV OP PLAN or rollback REV OP")
 	}
 	return r, nil
 }
@@ -43,7 +43,7 @@ func dispatchMigration(ctx context.Context, client apiClient, args []string) (an
 	}
 	result, err := m.Migration(ctx, r)
 	switch result.Code {
-	case "previous_stage", "previous_rollback", "checked", "staged", "rolled_back", "empty":
+	case "pair_none", "pair_prepared", "pair_committed", "pair_release_pending", "pair_retired", "previous_stage", "previous_rollback", "checked", "staged", "rolled_back", "empty":
 		return result, ExitOK, err
 	}
 	return result, ExitUnsafeState, err

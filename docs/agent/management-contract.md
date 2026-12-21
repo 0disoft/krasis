@@ -157,6 +157,11 @@ A support bundle may report that a management action failed with a stable code a
 Authenticated POST `/v2/migration` accepts the [CLI operations](../cli/command-contract.md#workspace-migration-preview)
 with `action`, `expectedRevision`, `operationId` and `plan`. Omit unused fields.
 The response schema is `krasis.migration/v1`. Inspect `code` on HTTP 200.
+The read-only action `pair-status` accepts no additional parameters. It
+reports the local journal phase and staging revision with no operation ID
+or plan digest. An unreadable decision returns `unavailable`. Prepared and
+committed records fence legacy connection requests with `workspace_active`
+in this build. There is no activation action on this endpoint.
 Malformed requests receive 400. An unsupported operations backend returns 404.
 No response contains peer addresses, aliases, keys or screen coordinates.
 The plan digest and operation ID are local correlation data. Avoid publishing them.

@@ -1,0 +1,195 @@
+package appsettings
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+)
+
+const pairStateName = "workspace-v1-pair.json"
+
+// A prepared or committed record alone is never authority to start input.
+// Open holds a process-wide file lease through the final OS release.
+type PairState struct {
+	Schema                  string
+	Operation, Plan, Digest string
+	Stage, Floor            uint64
+	Document                v1.Document
+	Committed, Outstanding  bool
+	Sending, Retired        bool
+}
+
+type PairJournal struct {
+	base  string
+	lock  *PreferencesLease
+	state PairState
+}
+
+func OpenPairJournal(base string) (*PairJournal, error) {
+	l, err := lockDocument(base, ".workspace-v1-pair.lock")
+	if err != nil {
+		return nil, err
+	}
+	j := &PairJournal{base: base, lock: l}
+	j.state, err = ReadPairState(base)
+	if errors.Is(err, os.ErrNotExist) {
+		j.state = PairState{}
+		return j, nil
+	}
+
+	if err != nil {
+		l.Close()
+		return nil, err
+	}
+	return j, nil
+}
+
+func ReadPairState(base string) (PairState, error) {
+	var state PairState
+	if err := read(base, pairStateName, &state); err != nil {
+		return PairState{}, err
+	}
+	if err := state.validate(); err != nil {
+		return PairState{}, err
+	}
+	return state, nil
+}
+
+func LegacyInputAllowed(base string) bool {
+	if base == "" {
+		return true
+	}
+	s, err := ReadPairState(base)
+	if err == nil {
+		return s.Retired
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	// A regular file cannot contain a workspace. Preserve the legacy
+	// connection-without-persistence path, but reject corrupt journals.
+	info, statErr := os.Lstat(base)
+	return statErr == nil && info.Mode().IsRegular()
+}
+
+func (j *PairJournal) Close() error {
+	l := j.lock
+	j.lock = nil
+	return l.Close()
+}
+
+func (j *PairJournal) State() PairState {
+	s := j.state
+	s.Document = s.Document.Clone()
+	return s
+}
+
+func (s PairState) validate() error {
+	digest, err := s.Document.PairDigest()
+	if err != nil || s.Schema != "krasis.pair-state/v1" || s.Digest != digest ||
+		!v1.ValidHex(s.Operation, 32) || !v1.ValidHex(s.Plan, 64) || s.Stage == 0 || s.Floor == 0 ||
+		s.Outstanding && (!s.Committed || s.Retired) || s.Sending && !s.Outstanding {
+		return errInvalidDocument
+	}
+	return nil
+}
+
+func (j *PairJournal) save(s PairState) error {
+	if j.lock == nil || s.validate() != nil {
+		return errInvalidDocument
+	}
+	b, err := json.Marshal(s)
+	if err != nil || len(b) > previewLimit {
+		return errInvalidDocument
+	}
+	if err = write(j.base, pairStateName, s); err != nil {
+		return err
+	}
+	j.state = s
+	return nil
+}
+
+func (j *PairJournal) Prepare(operation, plan string, stage uint64, d v1.Document) error {
+	digest, err := d.PairDigest()
+	if err != nil {
+		return err
+	}
+	lease, err := LockPreferences(j.base)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
+	staged, err := ReadStage(j.base)
+	if err != nil {
+		return err
+	}
+	if staged.Proposal == nil || staged.Revision != stage || staged.Request.Plan != plan {
+		return v1.ErrStale
+	}
+	prior := j.state
+	if prior.Retired {
+		if stage <= prior.Stage || operation == prior.Operation {
+			return v1.ErrStale
+		}
+		return j.save(PairState{Schema: "krasis.pair-state/v1", Operation: operation, Plan: plan, Stage: stage, Digest: digest, Document: d.Clone(), Floor: prior.Floor})
+	}
+	if prior.Outstanding && !prior.Sending {
+		return v1.ErrDenied
+	}
+	if prior.Stage != 0 {
+		if prior.Operation != operation || prior.Stage != stage || prior.Plan != plan || prior.Digest != digest || prior.Document.Local != d.Local {
+			return v1.ErrStale
+		}
+		return nil
+	}
+	return j.save(PairState{Schema: "krasis.pair-state/v1", Operation: operation, Plan: plan, Stage: stage, Digest: digest, Document: d.Clone(), Floor: 1})
+}
+
+// Commit records a matching authenticated prepare. No old term may be reused
+// even if the other endpoint never receives our response.
+func (j *PairJournal) Commit(digest string, floor uint64) error {
+	s := j.state
+	if s.Digest != digest || floor < s.Floor || floor >= ^uint64(0)-1 || s.Retired || s.Outstanding && !s.Sending {
+		return v1.ErrStale
+	}
+	// The remote prepare is also a fresh release barrier: a receiver
+	// cannot prepare until its previous OS cleanup is durable.
+	s.Outstanding, s.Sending = false, false
+	s.Committed = true
+	s.Floor = floor
+	return j.save(s)
+}
+
+func (j *PairJournal) Reserve(term uint64, sending bool) error {
+	s := j.state
+	if s.Retired || !s.Committed || s.Outstanding || term != s.Floor+1 || term == 0 || term == ^uint64(0) {
+		return v1.ErrDenied
+	}
+	s.Floor = term
+	s.Outstanding = true
+	s.Sending = sending
+	return j.save(s)
+}
+
+func (j *PairJournal) Released(term uint64) error {
+	s := j.state
+	if !s.Outstanding || term != s.Floor {
+		return v1.ErrStale
+	}
+	s.Outstanding = false
+	s.Sending = false
+	return j.save(s)
+}
+
+// Retire only follows an authenticated bilateral withdrawal or cancellation
+// of a never-committed local proposal. Keep the term and operation tombstone.
+func (j *PairJournal) Retire(operation string, stage uint64) error {
+	s := j.state
+	if s.Operation != operation || s.Stage != stage || s.Outstanding || s.Retired {
+		return v1.ErrDenied
+	}
+	s.Retired = true
+	return j.save(s)
+}

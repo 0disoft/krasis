@@ -42,6 +42,7 @@ type trustStore interface {
 }
 
 type Operations struct {
+	workspacePair          bool
 	appliedInputs          atomic.Uint64
 	consentMu              sync.Mutex
 	localAppData           string
@@ -314,6 +315,9 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 func (operations *Operations) connectionAdmissionLocked(requestContext context.Context, request localapi.OperationRequest) string {
 	if requestContext.Err() != nil || operations.root.Err() != nil {
 		return "operation_cancelled"
+	}
+	if operations.workspacePair || !appsettings.LegacyInputAllowed(operations.localAppData) {
+		return "workspace_active"
 	}
 	_, remote := requestContext.Value(peerConnectPermissionKey{}).(string)
 	if (remote || request.AutomaticResume) && operations.lastStopReason == localapi.StopReasonInputPermissionExpired {

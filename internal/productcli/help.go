@@ -29,6 +29,7 @@ func commandHelp() helpResult {
 		{"app connect-status ALIAS ID", "Read the exact peer connection receipt without repeating the request", true, false},
 		{"doctor", "Check UI, agent, installation and service without changing state", false, false},
 		{"status", "Read connection state", true, false},
+		{"migration pair-status", "Read the isolated pair decision without showing device identities", true, false},
 		{"migration check", "Check v1 migration without changing the active workspace", true, false},
 		{"migration status [OP]", "Show the current or a recent v1 staging receipt", true, false},
 		{"migration stage REV OP PLAN", "Write an isolated v1 proposal without activation", true, true},
