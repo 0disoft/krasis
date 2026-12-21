@@ -83,6 +83,12 @@ func (reader *Reader) Read(data []byte) (int, error) {
 }
 
 func (reader *Reader) ReadFrame() (Frame, error) {
+	return reader.ReadFrameInto(nil)
+}
+
+// ReadFrameInto borrows buf for the payload if it fits. Consume the returned
+// frame before reusing buf. Larger frames get their own allocation.
+func (reader *Reader) ReadFrameInto(buf []byte) (Frame, error) {
 	var header [headerSize]byte
 	if _, err := io.ReadFull(reader, header[:]); errors.Is(err, io.EOF) {
 		return Frame{}, io.EOF
@@ -109,7 +115,12 @@ func (reader *Reader) ReadFrame() (Frame, error) {
 	if payloadSize > reader.maxPayload {
 		return Frame{}, fmt.Errorf("%w: declared=%d maximum=%d", ErrPayloadTooLarge, payloadSize, reader.maxPayload)
 	}
-	payload := make([]byte, payloadSize)
+	var payload []byte
+	if buf != nil && int(payloadSize) <= cap(buf) {
+		payload = buf[:payloadSize:payloadSize]
+	} else {
+		payload = make([]byte, payloadSize)
+	}
 	if _, err := io.ReadFull(reader, payload); err != nil {
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			err = errors.Join(ErrFramePayloadTruncated, err)

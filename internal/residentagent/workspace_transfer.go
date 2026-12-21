@@ -161,7 +161,7 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 				return err
 			}
 		} else {
-			f, e := l.Reader.ReadFrame()
+			f, e := l.Reader.ReadFrameInto(buf)
 			if e != nil {
 				return e
 			}

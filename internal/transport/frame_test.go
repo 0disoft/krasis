@@ -270,3 +270,55 @@ func (reader oneByteReader) Read(target []byte) (int, error) {
 	}
 	return reader.source.Read(target)
 }
+
+func BenchmarkWorkspaceFrame(b *testing.B) {
+	var wire bytes.Buffer
+	w, err := NewWriter(&wire)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := w.WriteFrame(Frame{Kind: MessageControl, Payload: make([]byte, MaxPayloadSize)}); err != nil {
+		b.Fatal(err)
+	}
+	var src bytes.Reader
+	r, err := NewReader(&src)
+	if err != nil {
+		b.Fatal(err)
+	}
+	buf := make([]byte, MaxPayloadSize)
+	b.SetBytes(int64(MaxPayloadSize))
+	b.ReportAllocs()
+	for b.Loop() {
+		src.Reset(wire.Bytes())
+		f, err := r.ReadFrameInto(buf)
+		if err != nil || len(f.Payload) != int(MaxPayloadSize) {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestFrameIntoReusesOnlySufficientStorage(t *testing.T) {
+	var wire bytes.Buffer
+	w, err := NewWriter(&wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{"longer", "end"} {
+		if err := w.WriteFrame(Frame{Kind: MessageControl, Payload: []byte(data)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := NewReader(&wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4)
+	first, err := r.ReadFrameInto(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, err := r.ReadFrameInto(buf)
+	if err != nil || string(first.Payload) != "longer" || string(last.Payload) != "end" || &last.Payload[0] != &buf[0] {
+		t.Fatal(first, last, err)
+	}
+}
