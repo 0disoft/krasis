@@ -129,13 +129,19 @@ func jobView(s appsettings.PairState, r PairRun) error {
 // Do not hold Operations.mu across disk, TLS, or user callbacks.
 // Once a publication has won the gate, a new vote must wait for a retry.
 func (o *Operations) drainWorkspaceJobs(ctx context.Context) (func(), error) {
+	return o.drainJobs(ctx, false)
+}
+
+// Recovery can wait for an already authorized publication. Explicit
+// membership votes still reject the conflict and require a fresh request.
+func (o *Operations) drainJobs(ctx context.Context, waitForPublication bool) (func(), error) {
 	o.mu.Lock()
 	if o.workspaceChanging {
 		o.mu.Unlock()
 		return nil, v1.ErrDenied
 	}
 	for _, j := range o.workspaceJobs {
-		if j.publishing {
+		if j.publishing && !waitForPublication {
 			o.mu.Unlock()
 			return nil, v1.ErrDenied
 		}
@@ -144,7 +150,9 @@ func (o *Operations) drainWorkspaceJobs(ctx context.Context) (func(), error) {
 	var pending []<-chan struct{}
 	for _, j := range o.workspaceJobs {
 		pending = append(pending, j.done)
-		j.cancel(v1.ErrStale)
+		if !j.publishing {
+			j.cancel(v1.ErrStale)
+		}
 	}
 	o.mu.Unlock()
 	release := func() { o.mu.Lock(); o.workspaceChanging = false; o.mu.Unlock() }

@@ -222,7 +222,7 @@ func (o *Operations) superviseWorkspace(parent context.Context, v appsettings.Le
 		if !c.allowed(o) {
 			return v1.ErrDenied
 		}
-		release, err := o.drainWorkspaceJobs(ctx)
+		release, err := o.drainJobs(ctx, true)
 		if err != nil {
 			return err
 		}

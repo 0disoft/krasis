@@ -415,3 +415,88 @@ func TestWorkspaceJobsParallelAndResume(t *testing.T) {
 		t.Fatal("resume", e)
 	}
 }
+
+func TestWorkspaceRecoveryWaitsForPublication(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	a, b := pairNodes(t, ctx)
+	runPair(t, ctx, a, b, "clean")
+	s := pairState(t, a)
+	data := []byte("publish before recovery")
+	hash := sha256.Sum256(data)
+	tx := PairTransfer{Independent: true, ID: v1.SeedID("job", "publication"), Format: "file", Size: int64(len(data)), SHA256: hex.EncodeToString(hash[:]), Source: bytes.NewReader(data)}
+	rx := tx
+	rx.Source = nil
+	file, e := os.CreateTemp(t.TempDir(), "stage")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer file.Close()
+	rx.Staging = file
+	publishing, finish := make(chan struct{}), make(chan struct{})
+	rx.Publish = func(ctx context.Context) error {
+		close(publishing)
+		select {
+		case <-finish:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	a.run.Sending, a.run.Transfer, b.run.Transfer = true, &tx, &rx
+	jobs := startJobPair(ctx, a, b)
+	select {
+	case <-publishing:
+	case e := <-jobs:
+		t.Fatal(e)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	o := a.operations
+	plan := LeaderRecovery{Candidate: s.Document.Local, Target: s.Document.Other()}
+	done := make(chan error, 1)
+	dialed := make(chan struct{}, 1)
+	retry, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		done <- o.RunWorkspaceRecovery(retry, plan, func(ctx context.Context) (net.Conn, PairRun, error) {
+			dialed <- struct{}{}
+			<-ctx.Done()
+			return nil, PairRun{}, ctx.Err()
+		})
+	}()
+	for {
+		o.mu.Lock()
+		waiting := o.workspaceChanging
+		o.mu.Unlock()
+		if waiting {
+			break
+		}
+		select {
+		case e := <-done:
+			t.Fatal("recovery exited during publication", e)
+		case <-dialed:
+			t.Fatal("early dial")
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	close(finish)
+	for range 2 {
+		if e := <-jobs; e != nil {
+			t.Fatal(e)
+		}
+	}
+	select {
+	case <-dialed:
+	case e := <-done:
+		t.Fatal(e)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	stop()
+	if e := <-done; !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
+	}
+}
