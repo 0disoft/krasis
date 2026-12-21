@@ -480,69 +480,51 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 	if !r.Sending {
 		m.Source = d.Other()
 	}
+	if r.Transfer != nil && r.Transfer.Independent {
+		return base.reviewJob(o.localAppData, state, r, m, listener, validate)
+	}
+	return base.commitReview(state, r, m, listener, validate)
+}
+
+func (base *pairLink) commitReview(state appsettings.PairState, r PairRun, m transport.PairDecision, listener bool, validate func() error) (*pairLink, error) {
+	j := base.journal
 	if r.Transfer != nil {
 		m.Phase = "review-object"
 		if r.Transfer.File != nil {
 			m.Phase = "review-file-v1"
 		}
 	}
-	if r.Transfer != nil && r.Transfer.Independent {
-		// A separate phase prevents an older peer from committing a lease term.
-		m.Phase = "data-job-v1"
-		if r.Transfer.File != nil {
-			m.Phase = "data-file-v1"
-		}
-		m.Operation = v1.SeedID("job", m.Operation+r.Transfer.ID)
-		base.jobOperation = m.Operation
-		base.validateJob = func() error {
-			if err := validate(); err != nil {
-				return err
-			}
-			live, e := appsettings.ReadPairState(o.localAppData)
-			if e != nil {
-				return e
-			}
-			if live.Digest != state.Digest || live.Document.Revision != state.Document.Revision {
-				return v1.ErrStale
-			}
-			return jobView(live, r)
-		}
-		if _, err = ch.ExchangePair(m, listener); err != nil {
-			return nil, err
-		}
-		return base, base.validateJob()
-	}
-	if _, err = ch.ExchangePair(m, listener); err != nil {
+	if _, err := base.ExchangePair(m, listener); err != nil {
 		return nil, err
 	}
-	if err = validate(); err != nil {
+	if err := validate(); err != nil {
 		return nil, err
 	}
 	if state.Selection == nil {
-		if err = j.Prepare(r.Operation, r.Review.Plan, r.Stage, d); err != nil {
+		if err := j.Prepare(r.Operation, r.Review.Plan, r.Stage, base.doc); err != nil {
 			return nil, err
 		}
 	}
 	m.Phase, m.Floor = "prepare", j.State().Floor
-	floor, err := ch.ExchangePair(m, listener)
+	floor, err := base.ExchangePair(m, listener)
 	if err != nil {
 		return nil, err
 	}
-	if err = validate(); err != nil {
+	if err := validate(); err != nil {
 		return nil, err
 	}
 	localDigest := m.Digest
 	if state.Selection != nil {
 		localDigest = state.Digest
 	}
-	if err = j.CommitForPeer(localDigest, floor, d.Other()); err != nil {
+	if err := j.CommitForPeer(localDigest, floor, base.doc.Other()); err != nil {
 		return nil, err
 	}
 	m.Phase, m.Floor = "committed", floor
-	if _, err = ch.ExchangePair(m, listener); err != nil {
+	if _, err := base.ExchangePair(m, listener); err != nil {
 		return nil, err
 	}
-	if err = validate(); err != nil {
+	if err := validate(); err != nil {
 		return nil, err
 	}
 	return base, nil

@@ -6,6 +6,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/peerupdate"
+	"github.com/0disoft/krasis/internal/transport"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
@@ -15,6 +16,33 @@ type workspaceJob struct {
 	cancel     context.CancelCauseFunc
 	done       chan struct{}
 	publishing bool
+}
+
+func (base *pairLink) reviewJob(localAppData string, state appsettings.PairState, r PairRun, m transport.PairDecision, listener bool, validate func() error) (*pairLink, error) {
+	// A separate phase prevents an older peer from committing a lease term.
+	m.Phase = "data-job-v1"
+	if r.Transfer.File != nil {
+		m.Phase = "data-file-v1"
+	}
+	m.Operation = v1.SeedID("job", m.Operation+r.Transfer.ID)
+	base.jobOperation = m.Operation
+	base.validateJob = func() error {
+		if err := validate(); err != nil {
+			return err
+		}
+		live, e := appsettings.ReadPairState(localAppData)
+		if e != nil {
+			return e
+		}
+		if live.Digest != state.Digest || live.Document.Revision != state.Document.Revision {
+			return v1.ErrStale
+		}
+		return jobView(live, r)
+	}
+	if _, err := base.ExchangePair(m, listener); err != nil {
+		return nil, err
+	}
+	return base, base.validateJob()
 }
 
 func (o *Operations) runWorkspaceJob(parent context.Context, raw net.Conn, r PairRun) error {
