@@ -11,6 +11,8 @@ import (
 
 const maxCandidates = 2
 
+type codecPreparation func(v1.Binding, transport.AuthenticatedPeerContext, *transport.PreparedInput) (*transport.PreparedInput, error)
+
 // A warmed channel stops at pinned TLS. Only the session goroutine can
 // exchange the handoff decision, mutate the journal or start a receiver.
 type warmCandidate struct {
@@ -101,8 +103,8 @@ func (h *HandoffRun) warm(session, ctx context.Context, p *warmCandidate, j *app
 		p.cancel()
 		return
 	}
-	if h.PrepareInputContexts {
-		link.prepared, err = transport.PrepareInput(p.binding, link.Peer)
+	if h.prepareCodec != nil {
+		link.prepared, err = h.prepareCodec(p.binding, link.Peer, nil)
 		if err != nil {
 			p.cancel()
 			return
@@ -138,4 +140,13 @@ func (h *HandoffRun) selectCandidate(previous v1.Binding) error {
 	}
 	clear(h.pending)
 	return h.owner.SelectHandoff(previous, selected, now)
+}
+
+func (l *pairLink) prepareCodec(b v1.Binding) (*transport.PreparedInput, error) {
+	if l.hop == nil || l.hop.prepareCodec == nil {
+		return nil, nil
+	}
+	cached := l.prepared
+	l.prepared = nil
+	return l.hop.prepareCodec(b, l.Peer, cached)
 }

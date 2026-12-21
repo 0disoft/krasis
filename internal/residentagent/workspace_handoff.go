@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/transport"
@@ -14,11 +15,23 @@ import (
 // HandoffEvent is ordered by the physical source. A route event comes from
 // the trusted display supervisor, never from a forwarded input packet.
 type HandoffEvent struct {
+	// Timestamp from the local boundary observer. Manual switches omit it.
+	ObservedAt time.Time `json:"-"`
 	// A non-nil list replaces the current hints. An empty list cancels them.
 	Candidates []string
 	Action     control.InputAction
 	Route      string
 	Height     control.EdgeHeight
+}
+
+// BoundaryHandoff keeps the detector's timestamp across queueing. The
+// sender still verifies continuity and the physical source's direct grant.
+func BoundaryHandoff(view v1.Document, display string, intent control.BoundaryIntent) (HandoffEvent, error) {
+	id, _, ok := view.Resolve(display, intent.Edge, intent.Height)
+	if !ok || intent.DecidedAt.IsZero() {
+		return HandoffEvent{}, v1.ErrDenied
+	}
+	return HandoffEvent{Route: id, Height: intent.Height, ObservedAt: intent.DecidedAt}, nil
 }
 
 // HandoffRun is a locally reviewed overlay. Each destination independently
@@ -27,7 +40,7 @@ type HandoffRun struct {
 	// Opt-in only. Dial must support concurrent cancellable calls. Prepared
 	// reports TLS readiness without granting input or waiting for a reader.
 	PrepareCandidates       bool
-	PrepareInputContexts    bool
+	Timing                  chan<- HandoffMark
 	Prepared                chan<- string
 	Plan                    v1.Document
 	Approved, Source, Route string
@@ -37,6 +50,8 @@ type HandoffRun struct {
 	Dial                    func(context.Context, string) (net.Conn, v1.PairReview, error)
 	Enter                   func(context.Context, v1.Port, control.EdgeHeight) error
 
+	// Only the comparative test harness supplies speculative codec preparation.
+	prepareCodec  codecPreparation
 	arrival       chan struct{}
 	ops           *Operations
 	pending       map[string]*warmCandidate
@@ -60,10 +75,12 @@ func (h HandoffRun) snapshot(sender bool) (*HandoffRun, error) {
 	h.blocked = make(map[control.PressedToken]bool)
 	h.owner = nil
 	h.selected = nil
-	h.pending = make(map[string]*warmCandidate)
-	h.workers = new(sync.WaitGroup)
-	h.lookup = make(chan struct{}, 1)
-	h.slots = make(chan struct{}, maxCandidates)
+	if sender && h.PrepareCandidates {
+		h.pending = make(map[string]*warmCandidate)
+		h.workers = new(sync.WaitGroup)
+		h.lookup = make(chan struct{}, 1)
+		h.slots = make(chan struct{}, maxCandidates)
+	}
 	h.next = HandoffEvent{}
 	return &h, h.Check()
 }
@@ -189,8 +206,10 @@ func (o *Operations) driveHandoff(ctx context.Context, r PairRun, l *pairLink) (
 	h := r.Handoff
 	h.ops = o
 	h.arrival = nil
-	defer h.workers.Wait()
-	defer h.discard()
+	if h.PrepareCandidates {
+		defer h.workers.Wait()
+		defer h.discard()
+	}
 	space := h.Plan.Spaces[h.Plan.Active]
 	defer func() {
 		if h.owner != nil {

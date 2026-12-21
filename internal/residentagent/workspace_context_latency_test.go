@@ -40,7 +40,7 @@ func TestInputContextLatency(t *testing.T) {
 	route := v1.SeedID("route", d.Active+d.Local)
 	sample := func(prepared bool) time.Duration {
 		events := make(chan HandoffEvent, 1)
-		run := HandoffRun{PrepareInputContexts: prepared, Plan: d, Source: d.Local, Route: route, Approved: digest, Height: 32768, Check: ctx.Err, Events: events}
+		run := HandoffRun{prepareCodec: codecExperiment(prepared), Plan: d, Source: d.Local, Route: route, Approved: digest, Height: 32768, Check: ctx.Err, Events: events}
 		remote := run
 		remote.Plan = d.Clone()
 		remote.Plan.Local = d.Other()
@@ -74,24 +74,20 @@ func TestInputContextLatency(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		// The first policy check inside send returns immediately before
-		// Coordinator.Commit. Timestamp its return, excluding the check itself.
-		check := l.check
-		var start time.Time
-		l.check = func() error {
-			err := check()
-			if start.IsZero() {
-				start = time.Now()
-			}
-			return err
-		}
+		marks := make(chan HandoffMark, 1)
+		l.hop.Timing = marks
 		if e = l.send(ctx, nil); e != nil {
 			t.Fatal(e)
 		}
 		if e = <-done; e != nil {
 			t.Fatal(e)
 		}
-		if start.IsZero() || !port.at.After(start) || len(port.down) != 1 || len(port.up) != 1 {
+		if len(marks) != 1 {
+			t.Fatal("missing commit mark")
+		}
+		mark := <-marks
+		start := mark.At
+		if mark.Phase != LeaseCommitted || start.IsZero() || !port.at.After(start) || len(port.down) != 1 || len(port.up) != 1 {
 			t.Fatal("invalid sample")
 		}
 		return port.at.Sub(start)

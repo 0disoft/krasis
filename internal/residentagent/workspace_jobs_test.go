@@ -24,6 +24,11 @@ import (
 // One voted space has two direct routes from A. Data goes to B, input to C.
 func jobRoster(t *testing.T, ctx context.Context) ([]pairNode, []pairNode, SelectionReview) {
 	t.Helper()
+	return votedRoster(t, ctx, false)
+}
+
+func votedRoster(t *testing.T, ctx context.Context, adjacent bool) ([]pairNode, []pairNode, SelectionReview) {
+	t.Helper()
 	src, dst, review := selectionFixture(t, ctx)
 	d := review.Change.Before
 	old, next := d.Spaces[d.Active], d.Spaces[review.Change.Target]
@@ -34,6 +39,13 @@ func jobRoster(t *testing.T, ctx context.Context) ([]pairNode, []pairNode, Selec
 		r.From.Edge = r.From.Edge.Opposite()
 		r.To.Edge = r.To.Edge.Opposite()
 		next.Routes[id] = r
+	}
+	if adjacent {
+		for i, edge := range []control.ScreenEdge{"BOTTOM", "TOP"} {
+			from, to := src[i].run.Review.RemoteDisplay, src[1-i].run.Review.RemoteDisplay
+			span := control.EdgeSpan{Start: 2, End: 98}
+			next.Routes[v1.SeedID("route", from+to)] = v1.Route{From: v1.Port{Display: from, Edge: edge, Span: span}, To: v1.Port{Display: to, Edge: edge.Opposite(), Span: span}, Rearm: 64}
+		}
 	}
 	d.Spaces[review.Change.Target] = next
 	var e error

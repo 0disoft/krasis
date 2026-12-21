@@ -120,7 +120,7 @@ func measureCandidate(t *testing.T, mode string) time.Duration {
 		}
 		plan := doc.Clone()
 		plan.Local = ids[i]
-		n.run.Handoff = &HandoffRun{PrepareInputContexts: receiveContext, Plan: plan, Source: a, Route: routes[i], Approved: digest, Check: ctx.Err, Enter: func(context.Context, v1.Port, control.EdgeHeight) error { entered[i].Add(1); return nil }}
+		n.run.Handoff = &HandoffRun{prepareCodec: codecExperiment(receiveContext), Plan: plan, Source: a, Route: routes[i], Approved: digest, Check: ctx.Err, Enter: func(context.Context, v1.Port, control.EdgeHeight) error { entered[i].Add(1); return nil }}
 		go func() { finished[i] <- n.operations.RunWorkspacePair(ctx, right, n.run) }()
 		return left
 	}
@@ -133,7 +133,7 @@ func measureCandidate(t *testing.T, mode string) time.Duration {
 	}
 	tx := src[0]
 	tx.run.Sending = true
-	tx.run.Handoff = &HandoffRun{PrepareInputContexts: sendContext, Plan: doc, Source: a, Route: ab, Approved: digest, Height: 32768, Check: check, Events: events, PrepareCandidates: mode != "cold", Prepared: ready, Dial: func(dialCtx context.Context, id string) (net.Conn, v1.PairReview, error) {
+	tx.run.Handoff = &HandoffRun{prepareCodec: codecExperiment(sendContext), Plan: doc, Source: a, Route: ab, Approved: digest, Height: 32768, Check: check, Events: events, PrepareCandidates: mode != "cold", Prepared: ready, Dial: func(dialCtx context.Context, id string) (net.Conn, v1.PairReview, error) {
 		i := slices.Index(ids, id)
 		if i < 1 {
 			return nil, v1.PairReview{}, v1.ErrDenied
@@ -260,4 +260,18 @@ func measureCandidate(t *testing.T, mode string) time.Duration {
 		t.Fatal("unexpected dial, release or entry")
 	}
 	return elapsed
+}
+
+// A higher floor or expired reservation can replace a speculative binding.
+// Rebuild before sending prepare, never after a failed commit match.
+func codecExperiment(enabled bool) codecPreparation {
+	if !enabled {
+		return nil
+	}
+	return func(b v1.Binding, peer transport.AuthenticatedPeerContext, cached *transport.PreparedInput) (*transport.PreparedInput, error) {
+		if cached.Matches(b, peer) {
+			return cached, nil
+		}
+		return transport.PrepareInput(b, peer)
+	}
 }

@@ -253,10 +253,10 @@ at least a 20% p95 reduction with zero input on unselected devices.
 
 ## 1.6 prepared input context experiment
 
-Status — adoption deferred. `HandoffRun.PrepareInputContexts` is off by
-default and independent on each endpoint. No setting, wire negotiation,
-journal field or frame size changes. Leave it off to build the codec
-after commit as in 1.5.
+Status — retired from normal runs in 1.17. Only the comparative test
+harness can request early preparation, independently on each endpoint.
+The ordinary runner builds the codec after commit. No setting, wire
+negotiation, journal field or frame size changes.
 
 The sender prepares a read-only codec per authenticated candidate.
 If the reservation expires or the term floor changes, discard the old
@@ -279,9 +279,9 @@ go test -tags krasis_latency ./internal/residentagent -run '^TestInputContextLat
 ```
 
 Each trial alternates 200 samples per mode after four warmups per mode.
-Timing starts at the return of the policy check immediately before the
-sender's coordinator commit and ends at the receiver's first recorded
-press. The test includes both journal reservations, pinned TLS over an
+The historical measurements below started at the last policy check.
+Since 1.17 the timer starts immediately after the coordinator commits
+and ends at the receiver's first recorded press. The test includes both journal reservations, pinned TLS over an
 in-memory connection, and entry acknowledgement. It excludes dialing,
 edge prediction, physical input capture and OS injection. Candidate
 selection and mixed settings are covered separately by `TestCandidateHandoff`.
@@ -623,6 +623,87 @@ recording input ports. The desktop picker operates inside an already
 started selected handoff. It cannot bootstrap three native desktops,
 approve a new roster or enable arbitrary peer routing.
 
+## 1.17 crossing measurements and experiment retirement
+
+The selected three-agent trial keeps A as the physical source and
+alternates B → C and C → B. Each round uses the same voted roster, pinned
+TLS over in-memory connections, real journal writes and a recording input
+port. Cold, candidate TLS and candidate TLS with early codec preparation
+rotate first position. The driver waits for candidate readiness before
+the measured event. These are successful prediction trials, not estimates
+of the prediction hit rate. Expiry, slow preparation, cancellation and
+unselected receivers are tested separately.
+
+- `BoundaryHandoff` maps a supervisor's boundary intent to a reviewed
+  route and retains `DecidedAt` from before queueing. Manual switches
+  without a detector timestamp do not produce a boundary interval.
+- `LeaseCommitted` follows a successful coordinator commit, before the
+  durable sender reservation and wire commit. This interval excludes
+  release, connection setup and most preparation work.
+- `InputDelivered` follows the first successful receiver delivery per
+  lease. Both durations end at this mark and overlap. Do not add them.
+  An input port is not evidence that a target application processed input.
+
+`HandoffRun.Timing` is an optional nonblocking local channel of phase and
+timestamp only. No input, clipboard data, peer identifiers or timing frames
+are sent or persisted. Keep it open until the run exits. Discard incomplete
+or unordered samples. Use a common monotonic clock for loopback. For real
+Wi-Fi qualification, measure the physical edge and first target app event
+with a shared external time base. Never subtract local clocks on different
+PCs. Count unselected input independently on all receivers.
+
+Run timing trials without race instrumentation or concurrent builds.
+
+```sh
+go test -tags krasis_latency ./internal/residentagent -run '^TestSelectedCrossingLatency$' -v -count=3 -timeout 18m
+go test ./internal/residentagent -run '^TestSelectedCrossing(Equivalence|Conditions)$' -count=1 -v
+```
+
+Each idle trial excludes four warmups per mode and reports nearest-rank
+p95 and p99 for 200 samples per mode **per direction**. The conditions
+test uses the boundary detector with synthetic movement during an
+independent 16 MiB transfer and after a simulated suspend drain followed
+by a new session. It checks the published bytes and confirms speculative
+connections cannot enter during the drain. These are functional checks,
+not percentile samples or real OS sleep measurements.
+
+Selected handoffs can overlap independent jobs within the same committed
+scope. Existing job admission and publication checks still apply. No
+split, roster edit or unscoped handoff gains concurrent file access.
+
+Keep the ordinary path as default. At most two candidate connections
+can be prepared for 750 ms each, including dial time. Enable TLS by
+default only after at least 20% lower physical boundary p95 in both
+directions across three independent Wi-Fi trials with at least 200
+samples per mode and direction and zero unselected input. Require a
+further repeatable 10% p99 reduction for early codec preparation.
+The harness retains the comparison and identity checks. No desktop
+preference or automatic rollout is enabled by loopback performance.
+
+### Local comparison
+
+Three complete runs, with 200 observations per row and mode, recorded
+zero deliveries to unselected ports. Entries below are milliseconds.
+Each cell gives boundary p95/p99 followed by commit p95/p99. The idle
+driver submits a timestamped synthetic event immediately before the
+first move. A separate incomplete run hit the per-round deadline and
+was discarded in full, then repeated without changing the deadline.
+
+| Run | Direction | Ordinary | TLS candidate | TLS plus codec |
+| --- | --- | --- | --- | --- |
+| 1 | B → C | 62.48/107.29 · 10.94/29.74 | 38.25/75.78 · 12.25/33.94 | 39.51/86.13 · 13.19/46.02 |
+| 1 | C → B | 55.50/136.13 · 8.02/45.30 | 39.24/91.81 · 9.42/24.92 | 46.96/96.04 · 14.47/43.66 |
+| 2 | B → C | 97.87/140.23 · 27.99/50.36 | 69.37/93.05 · 28.32/49.19 | 74.62/109.60 · 28.32/50.93 |
+| 2 | C → B | 98.99/150.54 · 21.72/47.20 | 61.57/99.83 · 17.65/44.19 | 71.78/104.50 · 28.35/42.38 |
+| 3 | B → C | 38.29/100.75 · 6.71/44.19 | 20.25/68.02 · 5.86/31.82 | 27.17/113.89 · 7.22/42.70 |
+| 3 | C → B | 37.93/98.64 · 7.61/38.99 | 30.89/74.99 · 7.85/35.57 | 41.05/97.38 · 10.08/43.34 |
+
+Candidate TLS reduced local boundary p95 by 18.6–47.1%. It missed the
+20% threshold on one return direction and remains experimental. Adding
+codec preparation increased boundary p99 on all six comparisons.
+Neither path qualifies for adoption. Treat these host-dependent results
+as a reproducible procedure, not a latency guarantee.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |
@@ -633,7 +714,7 @@ approve a new roster or enable arbitrary peer routing.
 | 1.3 | Split runner, GNOME and Windows discovery, offline draft editing | Desktop review and input wiring, mixed-DPI and physical hot-plug trials |
 | 1.4 | Direct source, authenticated release before next dial, three-agent round trip | Native crossing events, desktop review and three-host OS release evidence |
 | 1.5 | Two bounded TLS candidates, exclusive selection and loopback latency trials | Physical Wi-Fi p95 gate and OS-level nonselection checks |
-| 1.6 | Opt-in prepared codecs, identity checks and stale-frame rejection | Deferred pending repeatable 10% p99 reduction and native validation |
+| 1.6 | Test-only prepared codecs, identity checks and stale-frame rejection | Deferred pending repeatable 10% p99 reduction and native validation |
 | 1.7 | Protected file checkpoints, one receiver replacement and publication replay | Desktop review, expiry cleanup and physical reinstall trials |
 | 1.8 | Union voting, durable commit or cancellation, crash replay and scoped data | Native integration, physical network partitions and coordinator recovery |
 | 1.9 | Persistent unanimous votes, automatic retry and witnessed lease renewal | Desktop wiring, real network partitions, host power loss and native suspend trials |

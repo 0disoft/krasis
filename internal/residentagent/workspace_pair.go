@@ -124,7 +124,9 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	if r.Transfer != nil && r.Transfer.Independent {
 		return o.runWorkspaceJob(ctx, raw, r)
 	}
-	inputOnly := r.Transfer == nil && r.Layout == nil && !r.Withdraw && r.Recovery == nil && r.Split == nil && r.Handoff == nil
+	// Selected handoffs move only the input lease. Independent jobs still
+	// validate the same committed scope before admission and publication.
+	inputOnly := r.Transfer == nil && r.Layout == nil && !r.Withdraw && r.Recovery == nil && r.Split == nil && (r.Handoff == nil || r.Scope != "")
 	o.mu.Lock()
 	if o.workspaceChanging || !inputOnly && len(o.workspaceJobs) > 0 || o.workspacePair || o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || !r.Withdraw && (o.manualStop || o.switchHold) || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
 		o.mu.Unlock()
@@ -589,19 +591,9 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 	if err = l.deadline(); err != nil {
 		return err
 	}
-	// A higher floor or expired reservation can replace the speculative
-	// binding. Rebuild before sending prepare, never after a failed match.
-	prepared := l.prepared
-	l.prepared = nil
-	if l.hop != nil && l.hop.PrepareInputContexts {
-		if prepared == nil || !prepared.Matches(b, l.Peer) {
-			prepared, err = transport.PrepareInput(b, l.Peer)
-			if err != nil {
-				return err
-			}
-		}
-	} else {
-		prepared = nil
+	prepared, err := l.prepareCodec(b)
+	if err != nil {
+		return err
 	}
 	if err = l.control("prepare", b); err != nil {
 		return err
@@ -617,6 +609,7 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 	if err = c.Commit(b, time.Now(), true, true); err != nil {
 		return err
 	}
+	l.hop.mark(LeaseCommitted, time.Time{})
 	if err = l.journal.Reserve(b.Term, true); err != nil {
 		c.Release(true)
 		return err
@@ -706,6 +699,7 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 					continue
 				}
 			} else if open {
+				l.hop.mark(BoundaryObserved, ev.ObservedAt)
 				l.hop.next = ev
 			}
 		}
@@ -775,12 +769,9 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 	if err = l.check(); err != nil {
 		return err
 	}
-	var prepared *transport.PreparedInput
-	if l.hop != nil && l.hop.PrepareInputContexts {
-		prepared, err = transport.PrepareInput(b, l.Peer)
-		if err != nil {
-			return err
-		}
+	prepared, err := l.prepareCodec(b)
+	if err != nil {
+		return err
 	}
 	if err = l.control("ready", b); err != nil {
 		return err
@@ -835,6 +826,7 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 			return err
 		}
 	}
+	first := l.hop != nil && l.hop.Timing != nil
 	for {
 		if err = l.deadline(); err != nil {
 			return err
@@ -849,6 +841,10 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 		if f.Kind == transport.MessageInput {
 			if err = rx.Deliver(ctx, b, f); err != nil {
 				return err
+			}
+			if first {
+				l.hop.mark(InputDelivered, time.Time{})
+				first = false
 			}
 			continue
 		}
