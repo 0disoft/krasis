@@ -68,6 +68,14 @@ func NewCoordinator(doc Document, term uint64) (*Coordinator, error) {
 	}
 	return &Coordinator{doc: doc.Clone(), leader: doc.Local, term: term, prepared: map[string]reservation{}}, nil
 }
+
+// DiscardCandidates revokes hints without changing the current input owner.
+func (c *Coordinator) DiscardCandidates() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.prepared)
+}
+
 func (c *Coordinator) Prepare(route string, now time.Time) (Binding, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -91,6 +99,9 @@ func (c *Coordinator) Prepare(route string, now time.Time) (Binding, error) {
 		if c.releasedDisplay != r.From.Display {
 			return Binding{}, ErrDenied
 		}
+		if p, ok := c.prepared[route]; ok && now.Before(p.expires) && !now.Before(p.expires.Add(-CandidateTTL)) {
+			return p.binding, nil
+		}
 	} else if from.Device != source {
 		return Binding{}, ErrDenied
 	}
@@ -100,7 +111,7 @@ func (c *Coordinator) Prepare(route string, now time.Time) (Binding, error) {
 		return Binding{}, ErrDenied
 	}
 	b := Binding{Workspace: d.Active, Revision: d.Revision, Term: c.term + 1, Session: nonce(), Lease: nonce(), Epoch: nonce(), Source: source, Target: to.Device, Route: route, Grant: g.Revision}
-	c.prepared[route] = reservation{b, previous, now.Add(750 * time.Millisecond)}
+	c.prepared[route] = reservation{b, previous, now.Add(CandidateTTL)}
 	return b, nil
 }
 
@@ -116,7 +127,7 @@ func (c *Coordinator) Commit(b Binding, now time.Time, ready, released bool) err
 	if !ok || p.binding != b || p.previous != c.active || c.fault || !b.Valid() {
 		return ErrStale
 	}
-	if !ready || !now.Before(p.expires) || now.Before(p.expires.Add(-750*time.Millisecond)) {
+	if !ready || !now.Before(p.expires) || now.Before(p.expires.Add(-CandidateTTL)) {
 		delete(c.prepared, b.Route)
 		return ErrStale
 	}
@@ -197,6 +208,7 @@ func (c *Coordinator) RecoverLeader(term uint64, leader string, acks map[string]
 	return nil
 }
 
+const CandidateTTL = 750 * time.Millisecond
 const LeaseTTL = 2 * time.Second
 
 func (c *Coordinator) Renew(b Binding, now time.Time) error {
@@ -235,12 +247,23 @@ func (c *Coordinator) Apply(next Document, released bool) error {
 // ConfirmHandoff retires a positively released lease without losing its
 // arrival display. The supervisor calls this only after durable release.
 func (c *Coordinator) ConfirmHandoff(b Binding) error {
+	return c.SelectHandoff(b, Binding{}, time.Time{})
+}
+
+// SelectHandoff consumes the released binding and all its competitors
+// together. An expired or unrelated hint falls back to ordinary preparation.
+func (c *Coordinator) SelectHandoff(b, candidate Binding, now time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.fault || !b.Valid() || c.active != b {
 		return ErrDenied
 	}
+	p, ok := c.prepared[candidate.Route]
 	c.stop(false)
+	if ok && p.binding == candidate && p.previous == b && now.Before(p.expires) && !now.Before(p.expires.Add(-CandidateTTL)) {
+		p.previous = Binding{}
+		c.prepared[candidate.Route] = p
+	}
 	c.releasedDisplay = c.doc.Spaces[c.doc.Active].Routes[b.Route].To.Display
 	return nil
 }
@@ -250,8 +273,11 @@ func (c *Coordinator) ConfirmHandoff(b Binding) error {
 func (c *Coordinator) AdvanceFloor(floor uint64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.fault || c.releasedDisplay == "" || floor < c.term || floor >= math.MaxUint64-1 || len(c.prepared) != 0 {
+	if c.fault || c.releasedDisplay == "" || floor < c.term || floor >= math.MaxUint64-1 {
 		return ErrDenied
+	}
+	if c.term != floor {
+		clear(c.prepared)
 	}
 	c.term = floor
 	return nil

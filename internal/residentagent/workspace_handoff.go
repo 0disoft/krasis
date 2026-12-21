@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"sync"
 
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/transport"
@@ -13,14 +14,20 @@ import (
 // HandoffEvent is ordered by the physical source. A route event comes from
 // the trusted display supervisor, never from a forwarded input packet.
 type HandoffEvent struct {
-	Action control.InputAction
-	Route  string
-	Height control.EdgeHeight
+	// A non-nil list replaces the current hints. An empty list cancels them.
+	Candidates []string
+	Action     control.InputAction
+	Route      string
+	Height     control.EdgeHeight
 }
 
 // HandoffRun is a locally reviewed overlay. Each destination independently
 // selects its incoming route. Dial returns a direct channel to the next peer.
 type HandoffRun struct {
+	// Opt-in only. Dial must support concurrent cancellable calls. Prepared
+	// reports TLS readiness without granting input or waiting for a reader.
+	PrepareCandidates       bool
+	Prepared                chan<- string
 	Plan                    v1.Document
 	Approved, Source, Route string
 	Height                  control.EdgeHeight
@@ -29,6 +36,12 @@ type HandoffRun struct {
 	Dial                    func(context.Context, string) (net.Conn, v1.PairReview, error)
 	Enter                   func(context.Context, v1.Port, control.EdgeHeight) error
 
+	ops           *Operations
+	pending       map[string]*warmCandidate
+	selected      *pairLink
+	slots         chan struct{}
+	lookup        chan struct{}
+	workers       *sync.WaitGroup
 	owner         *v1.Coordinator
 	next          HandoffEvent
 	held, blocked map[control.PressedToken]bool
@@ -44,6 +57,11 @@ func (h HandoffRun) snapshot(sender bool) (*HandoffRun, error) {
 	h.held = make(map[control.PressedToken]bool)
 	h.blocked = make(map[control.PressedToken]bool)
 	h.owner = nil
+	h.selected = nil
+	h.pending = make(map[string]*warmCandidate)
+	h.workers = new(sync.WaitGroup)
+	h.lookup = make(chan struct{}, 1)
+	h.slots = make(chan struct{}, maxCandidates)
 	h.next = HandoffEvent{}
 	return &h, h.Check()
 }
@@ -164,6 +182,9 @@ func (h *HandoffRun) link(listener bool, pair v1.Document, r PairRun, l *pairLin
 
 func (o *Operations) driveHandoff(ctx context.Context, r PairRun, l *pairLink) (result error) {
 	h := r.Handoff
+	h.ops = o
+	defer h.workers.Wait()
+	defer h.discard()
 	space := h.Plan.Spaces[h.Plan.Active]
 	defer func() {
 		if h.owner != nil {
@@ -182,7 +203,7 @@ func (o *Operations) driveHandoff(ctx context.Context, r PairRun, l *pairLink) (
 			return err
 		}
 		// send returns success only after a matching released frame and a
-		// durable local release. No new target is contacted before this point.
+		// durable local release. No candidate can receive input before this point.
 		if h.next.Route == "" {
 			return nil
 		}
@@ -207,6 +228,19 @@ func (o *Operations) driveHandoff(ctx context.Context, r PairRun, l *pairLink) (
 		clear(h.held)
 		h.Route, h.Height = h.next.Route, h.next.Height
 		h.next = HandoffEvent{}
+		if h.selected != nil {
+			next := h.selected
+			h.selected = nil
+			stop := context.AfterFunc(ctx, func() { next.raw.Close() })
+			l, err = next.activate()
+			stop()
+			next.activate = nil
+			if err != nil {
+				next.raw.Close()
+				return err
+			}
+			continue
+		}
 		bounded, cancel := context.WithTimeout(ctx, v1.LeaseTTL)
 		raw, review, err := h.Dial(bounded, dst)
 		cancel()

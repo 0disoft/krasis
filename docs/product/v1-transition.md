@@ -217,6 +217,40 @@ ports. The desktop does not yet produce these events or expose review
 controls. Physical key release, pointer placement and docking changes
 still require native three-host trials.
 
+## 1.5 candidate preparation rehearsal
+
+The internal source runner defaults to the 1.4 path. With
+`HandoffRun.PrepareCandidates` enabled, an ordered `HandoffEvent.Candidates`
+list replaces the current hints. An empty list cancels them. Submit at most
+two routes from the arrival display to distinct, directly authorized peers.
+The dialer must support concurrent calls and respect context cancellation.
+`Prepared` is an optional nonblocking TLS readiness notification only.
+
+Reservations live in memory for 750 ms from preparation, including the dial.
+Local identity lookups are serialized. Each candidate can complete a pinned
+TLS handshake while the current owner continues receiving input. No candidate
+gets a handoff decision, journal reservation, entry or input in this phase.
+A speculative connection does occupy a receiving runner until closed.
+
+After the previous receiver confirms release, the coordinator retires the
+previous binding and discards every competing reservation under one lock.
+Only a matching, unexpired choice from that binding can survive. An unavailable
+candidate uses the ordinary dial path. A higher peer term requires a new
+binding. Recheck the stage, trust and display policy before activation.
+An expired commit cannot start input. A lost release still blocks control.
+
+Cancel the runner on suspend or invalidation. Reject obsolete revisions
+through the live check and start a new reviewed run. To roll back, cancel
+hints and stop cleanly, then leave preparation disabled. No reservations
+survive restart or require a storage migration.
+
+Run `go test ./internal/workspacev1 ./internal/residentagent -run TestCandidate -count=1 -v`.
+The four-agent experiment alternates 20 cold and 20 prepared crossings
+with pinned TLS over in-memory connections. It measures the crossing event
+to the first recorded key press, excluding initial connection and warmup.
+Keep preparation opt-in until equivalent physical Wi-Fi loads demonstrate
+at least a 20% p95 reduction with zero input on unselected devices.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |
@@ -226,7 +260,7 @@ still require native three-host trials.
 | 1.2 | Signed continuity, explicit lost-key review, fresh profile bootstrap and directional reapproval | Desktop review, proof handoff and physical reinstall drills |
 | 1.3 | Split runner, GNOME and Windows discovery, offline draft editing | Desktop review and input wiring, mixed-DPI and physical hot-plug trials |
 | 1.4 | Direct source, authenticated release before next dial, three-agent round trip | Native crossing events, desktop review and three-host OS release evidence |
-| 1.5 | Expiring route reservations without input authority | Network preparation and measured handoff latency |
+| 1.5 | Two bounded TLS candidates, exclusive selection and loopback latency trials | Physical Wi-Fi p95 gate and OS-level nonselection checks |
 | 1.6 | Full control binding, 38-byte input referencing one binding | Live stream negotiation, measurements and fault injection |
 | 1.7 | Checkpoint admission checks both endpoints, content, grants and expiry | Persist verified offsets, file scope and transfer integration |
 | 1.8 | Revision agreement across both member sets | Durable distributed commit and recovery |

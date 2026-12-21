@@ -128,10 +128,20 @@ func TestPairSplitThreeAgents(t *testing.T) {
 
 func handoffNodes(t *testing.T, ctx context.Context) ([]pairNode, []pairNode) {
 	t.Helper()
+	return handoffPeers(t, ctx, false)
+}
+
+func handoffPeers(t *testing.T, ctx context.Context, extra bool) ([]pairNode, []pairNode) {
+	t.Helper()
 	hub, b, c := newFlowNode(t, ctx), newFlowNode(t, ctx), newFlowNode(t, ctx)
 	ports := newDeviceFilePorts()
 	ports.link(t, hub, b, "hub", "upper", ports.reserve(t).Addr().String())
 	ports.link(t, hub, c, "hub", "lower", ports.reserve(t).Addr().String())
+	var d flowNode
+	if extra {
+		d = newFlowNode(t, ctx)
+		ports.link(t, hub, d, "hub", "side", ports.reserve(t).Addr().String())
+	}
 	stage := func(n flowNode) string {
 		n.operations.localAppData = t.TempDir()
 		check := n.operations.Migration(ctx, v1.Request{Action: "check"})
@@ -148,7 +158,12 @@ func handoffNodes(t *testing.T, ctx context.Context) ([]pairNode, []pairNode) {
 	}
 	source := []pairNode{makeNode(hub, "upper", "hub", "b", plan), makeNode(hub, "lower", "hub", "c", plan)}
 	targets := []pairNode{makeNode(b, "hub", "b", "hub", stage(b)), makeNode(c, "hub", "c", "hub", stage(c))}
-	targets[0].run.Operation = source[0].run.Operation
-	targets[1].run.Operation = source[1].run.Operation
+	if extra {
+		source = append(source, makeNode(hub, "side", "hub", "d", plan))
+		targets = append(targets, makeNode(d, "hub", "d", "hub", stage(d)))
+	}
+	for i := range targets {
+		targets[i].run.Operation = source[i].run.Operation
+	}
 	return source, targets
 }

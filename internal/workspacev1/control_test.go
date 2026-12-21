@@ -176,3 +176,53 @@ func TestHandoffReleasedDisplay(t *testing.T) {
 		t.Fatal("return retained foreign display")
 	}
 }
+
+func TestCandidateSelection(t *testing.T) {
+	for _, mode := range []string{"chosen", "expired", "cancel", "higher-floor", "revision"} {
+		t.Run(mode, func(t *testing.T) {
+			d := fixture()
+			s := d.Spaces[d.Active]
+			first := s.Routes[bc]
+			first.From.Span.End = 49
+			second := first
+			second.From.Span = control.EdgeSpan{Start: 50, End: 98}
+			s.Routes[bc], s.Routes[ac] = first, second
+			x, err := NewCoordinator(d, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			old, e := x.Prepare(ab, now)
+			if e != nil || x.Commit(old, now, true, true) != nil {
+				t.Fatal(e)
+			}
+			p, e := x.Prepare(bc, now)
+			q, f := x.Prepare(ac, now)
+			if e != nil || f != nil || x.Accept(p, 1, now) == nil || x.Accept(q, 1, now) == nil || x.Accept(old, 1, now) != nil {
+				t.Fatal("authority before selection")
+			}
+			floor := old.Term
+			switch mode {
+			case "expired":
+				now = now.Add(CandidateTTL)
+			case "cancel":
+				x.DiscardCandidates()
+			case "higher-floor":
+				floor += 5
+			case "revision":
+				d.Revision++
+				if x.Apply(d, true) != nil || x.SelectHandoff(old, p, now) == nil || x.Commit(q, now, true, true) == nil {
+					t.Fatal("accepted stale revision")
+				}
+				return
+			}
+			if x.SelectHandoff(old, p, now) != nil || x.Commit(q, now, true, true) == nil || x.Accept(old, 2, now) == nil || x.AdvanceFloor(floor) != nil {
+				t.Fatal("selection fence")
+			}
+			next, e := x.Prepare(bc, now)
+			if e != nil || (next == p) != (mode == "chosen") || next.Term != floor+1 || x.Commit(next, now, true, true) != nil || x.Accept(next, 1, now) != nil {
+				t.Fatal("wrong reservation", e)
+			}
+		})
+	}
+}

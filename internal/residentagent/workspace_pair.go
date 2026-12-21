@@ -37,8 +37,9 @@ type PairRun struct {
 }
 
 type pairLink struct {
-	hop   *HandoffRun
-	enter func(context.Context) error
+	activate func() (*pairLink, error)
+	hop      *HandoffRun
+	enter    func(context.Context) error
 	transport.WorkspaceChannel
 	doc     v1.Document
 	journal *appsettings.PairJournal
@@ -163,6 +164,32 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 }
 
 func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j *appsettings.PairJournal) (*pairLink, error) {
+	return o.openPair(ctx, raw, r, j, j.State(), nil)
+}
+
+// A speculative open uses only a snapshot. The live journal belongs to
+// the session goroutine and cannot be accessed until activation.
+func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *appsettings.PairJournal, state appsettings.PairState, candidate context.Context) (*pairLink, error) {
+	// The identity store takes a nonblocking exclusive lock. Serialize local
+	// lookups, including a cold fallback, but allow overlapping TLS handshakes.
+	var releaseLookup func()
+	if h := r.Handoff; h != nil && h.PrepareCandidates && r.Sending {
+		lookupCtx := ctx
+		if candidate != nil {
+			lookupCtx = candidate
+		}
+		select {
+		case <-lookupCtx.Done():
+			return nil, lookupCtx.Err()
+		case h.lookup <- struct{}{}:
+			releaseLookup = func() { <-h.lookup }
+		}
+	}
+	defer func() {
+		if releaseLookup != nil {
+			releaseLookup()
+		}
+	}()
 	store, ok := o.trust.(*truststore.Store)
 	if !ok {
 		return nil, v1.ErrDenied
@@ -235,7 +262,6 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 		}
 		p = *staged.Proposal
 	}
-	state := j.State()
 	var d v1.Document
 	stagePlan := r.Review.Plan
 	fresh := r.FreshReplacement && state.Stage == 0
@@ -288,6 +314,10 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 	if err = validate(); err != nil {
 		return nil, err
 	}
+	if releaseLookup != nil {
+		releaseLookup()
+		releaseLookup = nil
+	}
 	if err = raw.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		return nil, err
 	}
@@ -299,6 +329,15 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 		return nil, v1.ErrDenied
 	}
 	base := &pairLink{WorkspaceChannel: ch, doc: d, journal: j, check: check, raw: raw}
+	if candidate != nil {
+		base.activate = func() (*pairLink, error) {
+			if err := validate(); err != nil {
+				return nil, err
+			}
+			return r.Handoff.link(listener, d, r, base, validate)
+		}
+		return base, nil
+	}
 	if r.Handoff != nil {
 		return r.Handoff.link(listener, d, r, base, validate)
 	}
@@ -432,10 +471,13 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 	if err = l.check(); err != nil {
 		return err
 	}
-	if err = l.journal.Reserve(b.Term, true); err != nil {
+	// Reject expired reservations before recording an outstanding lease.
+	// The wire commit still follows successful durable reservation.
+	if err = c.Commit(b, time.Now(), true, true); err != nil {
 		return err
 	}
-	if err = c.Commit(b, time.Now(), true, true); err != nil {
+	if err = l.journal.Reserve(b.Term, true); err != nil {
+		c.Release(true)
 		return err
 	}
 	if err = l.control("commit", b); err != nil {
@@ -486,6 +528,13 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 			continue
 		case a, ok = <-actions:
 		case ev, open := <-events:
+			if open && ev.Candidates != nil {
+				if err = l.check(); err != nil {
+					return err
+				}
+				l.hop.hints(ctx, l, b, ev.Candidates)
+				continue
+			}
 			if open && ev.Route == "" {
 				a, ok = ev.Action, true
 				if l.hop.suppress(a) {
@@ -506,7 +555,7 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 				return err
 			}
 			if l.hop != nil {
-				return c.ConfirmHandoff(b)
+				return l.hop.selectCandidate(b)
 			}
 			c.Release(true)
 			return nil
