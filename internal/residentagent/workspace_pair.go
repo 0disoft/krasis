@@ -21,6 +21,7 @@ import (
 // One direction is selected per connection. Both endpoints must select the
 // same physical source. A closed Actions stream requests confirmed release.
 type PairRun struct {
+	Handoff          *HandoffRun
 	Split            *SplitRun
 	FreshReplacement bool
 	Approval         ReplacementApproval
@@ -36,6 +37,7 @@ type PairRun struct {
 }
 
 type pairLink struct {
+	hop   *HandoffRun
 	enter func(context.Context) error
 	transport.WorkspaceChannel
 	doc     v1.Document
@@ -52,8 +54,18 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	}
 	defer raw.Close()
 	if ctx == nil || o.localAppData == "" || o.credentials == nil || r.Stage == 0 || !v1.ValidHex(r.Operation, 32) ||
-		r.Layout == nil && !r.Withdraw && r.Transfer == nil && (r.Sending && (r.Actions == nil || !r.Review.Send.Input) || !r.Sending && (r.Port == nil || !r.Review.Receive.Input)) {
+		r.Layout == nil && !r.Withdraw && r.Transfer == nil && (r.Sending && (r.Actions == nil && r.Handoff == nil || !r.Review.Send.Input) || !r.Sending && (r.Port == nil || !r.Review.Receive.Input)) {
 		return v1.ErrInvalid
+	}
+	if r.Handoff != nil {
+		if r.Split != nil || r.Layout != nil || r.Transfer != nil || r.Withdraw || r.Actions != nil {
+			return v1.ErrInvalid
+		}
+		h, err := r.Handoff.snapshot(r.Sending)
+		if err != nil {
+			return err
+		}
+		r.Handoff = h
 	}
 	if r.Split != nil {
 		if r.Layout != nil || r.Withdraw || r.Transfer != nil {
@@ -142,6 +154,9 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 		return link.transfer(ctx, *r.Transfer, r.Sending)
 	}
 	if r.Sending {
+		if r.Handoff != nil {
+			return o.driveHandoff(ctx, r, link)
+		}
 		return link.send(ctx, r.Actions)
 	}
 	return link.receive(ctx, r.Port)
@@ -233,7 +248,7 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 		d, err = reviewedPair(state, r, myKey, theirKey, local.CertificateSHA256, peers)
 	} else {
 		d, err = p.PairDocument(r.Review, local.CertificateSHA256, myKey, theirKey)
-		if err == nil && !(r.Split != nil && r.Sending && state.Stage != 0 && d.Active != state.Document.Active) {
+		if err == nil && !((r.Split != nil || r.Handoff != nil) && r.Sending && state.Stage != 0 && d.Active != state.Document.Active) {
 			d, err = activePairDocument(state, d, r)
 		}
 	}
@@ -284,6 +299,9 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 		return nil, v1.ErrDenied
 	}
 	base := &pairLink{WorkspaceChannel: ch, doc: d, journal: j, check: check, raw: raw}
+	if r.Handoff != nil {
+		return r.Handoff.link(listener, d, r, base, validate)
+	}
 	if r.Split != nil {
 		return r.Split.link(ch, listener, d, r, j, base, validate)
 	}
@@ -378,11 +396,27 @@ func (l *pairLink) expect(kind string, b v1.Binding) (transport.Frame, error) {
 }
 func (l *pairLink) deadline() error { return l.raw.SetDeadline(time.Now().Add(v1.LeaseTTL)) }
 func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction) error {
-	c, err := v1.NewCoordinator(l.doc, l.journal.State().Floor)
+	var events <-chan HandoffEvent
+	route := v1.SeedID("route", l.doc.Active+l.doc.Local)
+	floor := l.journal.State().Floor
+	var c *v1.Coordinator
+	var err error
+	if l.hop != nil {
+		events, route, c = l.hop.Events, l.hop.Route, l.hop.owner
+		if c != nil {
+			err = c.AdvanceFloor(floor)
+		}
+	}
+	if c == nil {
+		c, err = v1.NewCoordinator(l.doc, floor)
+	}
+	if l.hop != nil {
+		l.hop.owner = c
+	}
 	if err != nil {
 		return err
 	}
-	b, err := c.Prepare(v1.SeedID("route", l.doc.Active+l.doc.Local), time.Now())
+	b, err := c.Prepare(route, time.Now())
 	if err != nil {
 		return err
 	}
@@ -407,6 +441,22 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 	if err = l.control("commit", b); err != nil {
 		return err
 	}
+	if l.hop != nil {
+		f, e := l.Reader.ReadFrame()
+		if e != nil {
+			return e
+		}
+		m, e := transport.DecodeWorkspaceControl(f)
+		if e != nil || m.Binding != b {
+			return v1.ErrDenied
+		}
+		if m.Kind == "released" {
+			return errors.Join(v1.ErrDenied, l.journal.Released(b.Term))
+		}
+		if m.Kind != "entered" {
+			return v1.ErrDenied
+		}
+	}
 	codec, err := transport.NewInputContext(b)
 	if err != nil {
 		return err
@@ -418,6 +468,8 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 		if err = l.deadline(); err != nil {
 			return err
 		}
+		var a control.InputAction
+		var ok bool
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -431,31 +483,47 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 			if err = l.control("renew", b); err != nil {
 				return err
 			}
-		case a, ok := <-actions:
-			if !ok {
-				if err = l.control("release", b); err != nil {
-					return err
+			continue
+		case a, ok = <-actions:
+		case ev, open := <-events:
+			if open && ev.Route == "" {
+				a, ok = ev.Action, true
+				if l.hop.suppress(a) {
+					continue
 				}
-				if _, err = l.expect("released", b); err != nil {
-					return err
-				}
-				c.Release(true)
-				return l.journal.Released(b.Term)
+			} else if open {
+				l.hop.next = ev
 			}
-			if err = l.check(); err != nil {
+		}
+		if !ok {
+			if err = l.control("release", b); err != nil {
 				return err
 			}
-			seq++
-			if err = c.Accept(b, seq, time.Now()); err != nil {
+			if _, err = l.expect("released", b); err != nil {
 				return err
 			}
-			f, err := codec.Encode(seq, a)
-			if err != nil {
+			if err = l.journal.Released(b.Term); err != nil {
 				return err
 			}
-			if err = l.Writer.WriteFrame(f); err != nil {
-				return err
+			if l.hop != nil {
+				return c.ConfirmHandoff(b)
 			}
+			c.Release(true)
+			return nil
+		}
+		if err = l.check(); err != nil {
+			return err
+		}
+		seq++
+		if err = c.Accept(b, seq, time.Now()); err != nil {
+			return err
+		}
+		f, err := codec.Encode(seq, a)
+		if err != nil {
+			return err
+		}
+		if err = l.Writer.WriteFrame(f); err != nil {
+			return err
 		}
 	}
 }
@@ -480,6 +548,12 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 	b := m.Binding
 	d := l.doc
 	source := d.Displays[d.Spaces[d.Active].Routes[b.Route].From.Display].Device
+	if l.hop != nil {
+		if b.Route != l.hop.Route {
+			return v1.ErrDenied
+		}
+		source = l.hop.Source
+	}
 	if b.Workspace != d.Active || b.Revision != d.Revision || b.Term != floor+1 || b.Source != source ||
 		b.Target != d.Local || d.Devices[source].Key != l.Peer.CertificateSHA256 || !d.AllowsInput(source, d.Local, b.Grant) {
 		return v1.ErrDenied
@@ -501,16 +575,20 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 		return err
 	}
 	released := false
-	defer func() {
+	cleanup := func() error {
 		if released {
-			return
+			return nil
 		}
-		release := rx.Stop()
-		if release == nil {
-			release = l.journal.Released(b.Term)
+		if e := rx.Stop(); e != nil {
+			return e
 		}
-		result = errors.Join(result, release)
-	}()
+		if e := l.journal.Released(b.Term); e != nil {
+			return e
+		}
+		released = true
+		return nil
+	}
+	defer func() { result = errors.Join(result, cleanup()) }()
 	if err = rx.Start(d, l.Peer, b, commit); err != nil {
 		return err
 	}
@@ -519,9 +597,20 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 			return err
 		}
 		bounded, cancel := context.WithTimeout(ctx, v1.LeaseTTL)
-		err = l.enter(bounded)
+		err = errors.Join(l.enter(bounded), bounded.Err())
 		cancel()
 		if err != nil {
+			if l.hop != nil {
+				if e := cleanup(); e != nil {
+					return errors.Join(err, e)
+				}
+				return errors.Join(err, l.control("released", b))
+			}
+			return err
+		}
+	}
+	if l.hop != nil {
+		if err = l.control("entered", b); err != nil {
 			return err
 		}
 	}
@@ -552,13 +641,9 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 				return err
 			}
 		case "release":
-			if err = rx.Stop(); err != nil {
+			if err = cleanup(); err != nil {
 				return err
 			}
-			if err = l.journal.Released(b.Term); err != nil {
-				return err
-			}
-			released = true
 			return l.control("released", b)
 		default:
 			return v1.ErrDenied

@@ -179,6 +179,44 @@ roster requires fresh review. Secondary routes with a replacement plan
 remain blocked. The runner supplies approval, current snapshots and entry
 hooks. Desktop activation and physical replug validation remain pending.
 
+## 1.4 physical-source handoff rehearsal
+
+In the isolated runner, use `PairRun.Handoff` with one independently
+approved workspace document per endpoint. Confirm `Document.HandoffDigest`
+locally. Use a newer revision when switching from a split draft, since
+both overlays share the journal's revision, digest and outstanding peer.
+Reconfirm changed device pins. Preserve the primary pair for rollback.
+
+A owns the event stream for the entire walk. The supervisor supplies
+ordered input and confirmed route events, a live policy/display check,
+a direct dialer and a destination entry hook. No peer may request
+forwarding. The first route starts on A. Every subsequent route starts
+on the last arrival display. The next target must have a direct pairing
+and an input grant from A even if B has permission to control C.
+
+1. On a crossing or stream close, B calls `WorkspaceReceiver.Stop` and
+   persists release before replying over the pinned channel. A checks
+   the full binding, records release and retires that stream.
+2. A return to A ends the walk. Otherwise A checks the next direct
+   grant and opens a fresh pinned channel. The peers compare the route,
+   source, direct pair digest and topology, independently map the
+   coordinate, and agree on the higher durable term floor.
+3. C reserves a new lease and acknowledges entry before receiving
+   actions. Held keys and mouse buttons from B stay suppressed through
+   their physical release. A fresh press works normally.
+4. A refused entry ends the run. A positive cleanup response allows
+   rollback. A lost release acknowledgement blocks further control
+   until a fresh matching prepare with that peer confirms cleanup.
+   Never discard an outstanding journal. After a clean stop, omit the
+   overlay to use the saved single-target pair.
+
+Run `go test ./internal/workspacev1 ./internal/residentagent -run TestHandoff`.
+The three-agent rehearsal uses temporary identities, pinned TLS over
+in-memory connections, ordered simulated crossings and recording input
+ports. The desktop does not yet produce these events or expose review
+controls. Physical key release, pointer placement and docking changes
+still require native three-host trials.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |
@@ -187,7 +225,7 @@ hooks. Desktop activation and physical replug validation remain pending.
 | 1.1 | Bounded pair geometry history and interrupted commit replay | Native review UI, physical display validation and two-host power-loss drills |
 | 1.2 | Signed continuity, explicit lost-key review, fresh profile bootstrap and directional reapproval | Desktop review, proof handoff and physical reinstall drills |
 | 1.3 | Split runner, GNOME and Windows discovery, offline draft editing | Desktop review and input wiring, mixed-DPI and physical hot-plug trials |
-| 1.4 | Direct physical-source authorization, serialized receiver and timed ReleaseAll | Authenticated remote release and OS ReleaseAll evidence |
+| 1.4 | Direct source, authenticated release before next dial, three-agent round trip | Native crossing events, desktop review and three-host OS release evidence |
 | 1.5 | Expiring route reservations without input authority | Network preparation and measured handoff latency |
 | 1.6 | Full control binding, 38-byte input referencing one binding | Live stream negotiation, measurements and fault injection |
 | 1.7 | Checkpoint admission checks both endpoints, content, grants and expiry | Persist verified offsets, file scope and transfer integration |

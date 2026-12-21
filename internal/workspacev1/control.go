@@ -45,15 +45,16 @@ func nonce() string { var buf [16]byte; rand.Read(buf[:]); return hex.EncodeToSt
 // Coordinator models a single serialized owner. It must be driven by a
 // trusted supervisor. Network messages alone are never approval or release.
 type Coordinator struct {
-	mu       sync.Mutex
-	doc      Document
-	term     uint64
-	active   Binding
-	prepared map[string]reservation
-	stream   control.InputStream
-	fault    bool
-	leader   string
-	deadline time.Time
+	mu              sync.Mutex
+	doc             Document
+	term            uint64
+	releasedDisplay string
+	active          Binding
+	prepared        map[string]reservation
+	stream          control.InputStream
+	fault           bool
+	leader          string
+	deadline        time.Time
 }
 type reservation struct {
 	binding  Binding
@@ -84,6 +85,10 @@ func (c *Coordinator) Prepare(route string, now time.Time) (Binding, error) {
 	if previous.Valid() {
 		prior := d.Spaces[d.Active].Routes[previous.Route]
 		if prior.To.Display != r.From.Display || previous.Target != from.Device {
+			return Binding{}, ErrDenied
+		}
+	} else if c.releasedDisplay != "" {
+		if c.releasedDisplay != r.From.Display {
 			return Binding{}, ErrDenied
 		}
 	} else if from.Device != source {
@@ -125,12 +130,14 @@ func (c *Coordinator) Commit(b Binding, now time.Time, ready, released bool) err
 		c.stop(true)
 		return err
 	}
+	c.releasedDisplay = ""
 	c.deadline = now.Add(LeaseTTL)
 	c.term, c.active, c.stream = b.Term, b, stream
 	return nil
 }
 func (c *Coordinator) stop(fault bool) {
 	clear(c.prepared)
+	c.releasedDisplay = ""
 	c.active = Binding{}
 	c.stream = control.InputStream{}
 	c.fault = fault
@@ -223,4 +230,46 @@ func (c *Coordinator) Apply(next Document, released bool) error {
 		return ErrDenied
 	}
 	return nil
+}
+
+// ConfirmHandoff retires a positively released lease without losing its
+// arrival display. The supervisor calls this only after durable release.
+func (c *Coordinator) ConfirmHandoff(b Binding) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fault || !b.Valid() || c.active != b {
+		return ErrDenied
+	}
+	c.stop(false)
+	c.releasedDisplay = c.doc.Spaces[c.doc.Active].Routes[b.Route].To.Display
+	return nil
+}
+
+// AdvanceFloor joins the next authenticated peer's durable high-water mark
+// while no stream is active.
+func (c *Coordinator) AdvanceFloor(floor uint64) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fault || c.releasedDisplay == "" || floor < c.term || floor >= math.MaxUint64-1 || len(c.prepared) != 0 {
+		return ErrDenied
+	}
+	c.term = floor
+	return nil
+}
+
+// HandoffDigest binds the reviewed topology, not local UI preferences.
+func (d Document) HandoffDigest() (string, error) {
+	if err := d.Validate(); err != nil {
+		return "", err
+	}
+	shared := d
+	shared.Local = ""
+	shared.Shortcuts = nil
+	shared.SourceRevision = 0
+	raw, err := json.Marshal(shared)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.Sum256(raw)
+	return hex.EncodeToString(h[:]), nil
 }

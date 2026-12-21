@@ -15,27 +15,8 @@ import (
 func TestPairSplitThreeAgents(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	hub, b, c := newFlowNode(t, ctx), newFlowNode(t, ctx), newFlowNode(t, ctx)
-	ports := newDeviceFilePorts()
-	ports.link(t, hub, b, "hub", "upper", ports.reserve(t).Addr().String())
-	ports.link(t, hub, c, "hub", "lower", ports.reserve(t).Addr().String())
-	stage := func(n flowNode) string {
-		n.operations.localAppData = t.TempDir()
-		check := n.operations.Migration(ctx, v1.Request{Action: "check"})
-		staged := n.operations.Migration(ctx, v1.Request{Action: "stage", Plan: check.Plan, Operation: v1.SeedID("stage", check.Plan)})
-		if !staged.Staged {
-			t.Fatal(check, staged)
-		}
-		return check.Plan
-	}
-	plan := stage(hub)
-	makeNode := func(n flowNode, alias, local, remote, digest string) pairNode {
-		allow := v1.Permissions{Input: true}
-		return pairNode{n, PairRun{Stage: 1, Operation: v1.SeedID("operation", digest), Review: v1.PairReview{Plan: digest, Peer: deviceFileTestPeer(t, n, alias), LocalDisplay: v1.SeedID("display", local), RemoteDisplay: v1.SeedID("display", remote), Send: allow, Receive: allow}}}
-	}
-	source := []pairNode{makeNode(hub, "upper", "hub", "b", plan), makeNode(hub, "lower", "hub", "c", plan)}
-	targets := []pairNode{makeNode(b, "hub", "b", "hub", stage(b)), makeNode(c, "hub", "c", "hub", stage(c))}
-	targets[0].run.Operation = source[0].run.Operation
+	source, targets := handoffNodes(t, ctx)
+	hub := source[0].flowNode
 	runPair(t, ctx, source[0], targets[0], "clean")
 	prior := pairState(t, source[0])
 	screen := func(name string, w, h int32, scale uint32, rotation uint16) v1.Screen {
@@ -143,4 +124,31 @@ func TestPairSplitThreeAgents(t *testing.T) {
 	rx.run.Split.Plan, rx.run.Split.Approved = split, approved
 	runPair(t, ctx, tx, rx, "reject")
 	runPair(t, ctx, source[0], targets[0], "clean")
+}
+
+func handoffNodes(t *testing.T, ctx context.Context) ([]pairNode, []pairNode) {
+	t.Helper()
+	hub, b, c := newFlowNode(t, ctx), newFlowNode(t, ctx), newFlowNode(t, ctx)
+	ports := newDeviceFilePorts()
+	ports.link(t, hub, b, "hub", "upper", ports.reserve(t).Addr().String())
+	ports.link(t, hub, c, "hub", "lower", ports.reserve(t).Addr().String())
+	stage := func(n flowNode) string {
+		n.operations.localAppData = t.TempDir()
+		check := n.operations.Migration(ctx, v1.Request{Action: "check"})
+		staged := n.operations.Migration(ctx, v1.Request{Action: "stage", Plan: check.Plan, Operation: v1.SeedID("stage", check.Plan)})
+		if !staged.Staged {
+			t.Fatal(check, staged)
+		}
+		return check.Plan
+	}
+	plan := stage(hub)
+	makeNode := func(n flowNode, alias, local, remote, digest string) pairNode {
+		allow := v1.Permissions{Input: true}
+		return pairNode{n, PairRun{Stage: 1, Operation: v1.SeedID("operation", digest), Review: v1.PairReview{Plan: digest, Peer: deviceFileTestPeer(t, n, alias), LocalDisplay: v1.SeedID("display", local), RemoteDisplay: v1.SeedID("display", remote), Send: allow, Receive: allow}}}
+	}
+	source := []pairNode{makeNode(hub, "upper", "hub", "b", plan), makeNode(hub, "lower", "hub", "c", plan)}
+	targets := []pairNode{makeNode(b, "hub", "b", "hub", stage(b)), makeNode(c, "hub", "c", "hub", stage(c))}
+	targets[0].run.Operation = source[0].run.Operation
+	targets[1].run.Operation = source[1].run.Operation
+	return source, targets
 }

@@ -141,3 +141,38 @@ func TestWorkspaceV1Rotation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestHandoffReleasedDisplay(t *testing.T) {
+	d := fixture()
+	x, err := NewCoordinator(d, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	first, err := x.Prepare(ab, now)
+	if err != nil || x.Commit(first, now, true, true) != nil {
+		t.Fatal(err)
+	}
+	wrong := first
+	wrong.Term++
+	if x.AdvanceFloor(40) == nil || x.ConfirmHandoff(wrong) == nil || x.Accept(first, 1, now) != nil {
+		t.Fatal("stale confirmation")
+	}
+	if x.ConfirmHandoff(first) != nil || x.Accept(first, 2, now) == nil || x.ConfirmHandoff(first) == nil {
+		t.Fatal("release did not retire binding")
+	}
+	if x.AdvanceFloor(40) != nil || x.AdvanceFloor(39) == nil {
+		t.Fatal("floor regression")
+	}
+	if _, err = x.Prepare(ac, now); err == nil {
+		t.Fatal("jumped from wrong screen")
+	}
+	next, err := x.Prepare(bc, now)
+	if err != nil || next.Term != 41 || next.Source != a || next.Target != c || x.Commit(next, now, true, true) != nil {
+		t.Fatal(next, err)
+	}
+	x.Release(true)
+	if _, err = x.Prepare(bc, now); err == nil {
+		t.Fatal("return retained foreign display")
+	}
+}

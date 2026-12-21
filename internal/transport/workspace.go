@@ -91,7 +91,7 @@ func (m WorkspaceControl) Frame() (Frame, error) {
 		return Frame{}, ErrInvalidFrame
 	}
 	switch m.Kind {
-	case "prepare", "ready", "commit", "release", "released", "renew":
+	case "prepare", "ready", "entered", "commit", "release", "released", "renew":
 	default:
 		return Frame{}, ErrInvalidFrame
 	}

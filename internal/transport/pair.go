@@ -24,7 +24,7 @@ func (m PairDecision) valid() bool {
 	switch m.Phase {
 	case "replacement-layout-review", "replacement-layout-prepared", "replacement-layout-committed", "withdraw", "layout-review", "layout-prepared", "layout-committed":
 		return m.Source == ""
-	case "split-review", "split-prepare", "split-committed", "review", "review-object", "prepare", "committed", "object", "stored":
+	case "handoff-prepared", "handoff", "handoff-committed", "split-review", "split-prepare", "split-committed", "review", "review-object", "prepare", "committed", "object", "stored":
 		return v1.ValidHex(m.Source, 32)
 	}
 	return false
@@ -59,7 +59,7 @@ func (c WorkspaceChannel) ExchangePair(local PairDecision, first bool) (uint64, 
 		return 0, ErrInvalidFrame
 	}
 	want := local
-	if local.Phase == "prepare" || local.Phase == "split-review" || local.Phase == "split-prepare" {
+	if local.Phase == "handoff" || local.Phase == "prepare" || local.Phase == "split-review" || local.Phase == "split-prepare" {
 		want.Floor = remote.Floor
 	}
 	canonical, err := json.Marshal(want)
