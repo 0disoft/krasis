@@ -43,6 +43,7 @@ type trustStore interface {
 }
 
 type Operations struct {
+	recoveryLoop       *recoveryCycle
 	workspaceJobs      map[string]*workspaceJob
 	workspaceChanging  bool
 	workspaceInputOnly bool
@@ -489,6 +490,9 @@ func (operations *Operations) disconnect(ctx context.Context, forget bool) (loca
 	}
 	var resumeErr error
 	if forget {
+		if operations.recoveryLoop != nil {
+			operations.recoveryLoop.cancel()
+		}
 		resumeErr = operations.forgetConnectionLocked()
 		if p := operations.switchProgress; p != nil && p.status.Phase == localapi.SwitchConnecting {
 			p.set(localapi.SwitchStopping, localapi.SwitchCancelled)
@@ -501,6 +505,10 @@ func (operations *Operations) disconnect(ctx context.Context, forget bool) (loca
 	stop, done := operations.sessionStop, operations.sessionDone
 	outcome := operations.sessionOutcome
 	if stop == nil || done == nil {
+		if forget && operations.recoveryLoop != nil && resumeErr == nil {
+			operations.mu.Unlock()
+			return completed("disconnected"), nil
+		}
 		operations.recordLocked("no_active_session")
 		operations.mu.Unlock()
 		if resumeErr != nil {

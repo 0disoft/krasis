@@ -5,6 +5,7 @@ import (
 	"net"
 
 	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
@@ -22,9 +23,21 @@ func (o *Operations) runWorkspaceJob(parent context.Context, raw net.Conn, r Pai
 	}
 	id := r.Transfer.ID
 	o.mu.Lock()
+	var lease context.Context
+	if c := o.recoveryLoop; c != nil {
+		if r.restoredTerm != 0 && r.restoredTerm != c.term || c.live == nil || c.live.Err() != nil || c.phase != "active" || c.peer != r.Review.Peer || r.Transfer.File == nil || !r.Transfer.File.Restore || r.Transfer.File.Approval != (peerupdate.FileReplacement{}) {
+			o.mu.Unlock()
+			return v1.ErrDenied
+		}
+		lease = c.live
+		r.restoredTerm = c.term
+	} else if r.restoredTerm != 0 {
+		o.mu.Unlock()
+		return v1.ErrStale
+	}
 	native := o.sessionOutcome != nil && o.sessionOutcome.nativeWorkspace
 	if o.workspaceChanging || o.workspaceJobs[id] != nil || len(o.workspaceJobs) >= 4 ||
-		(o.workspacePair || o.sessionDone != nil) && !o.workspaceInputOnly && !native ||
+		(o.workspacePair || o.sessionDone != nil) && !o.workspaceInputOnly && !native && lease == nil ||
 		o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || o.manualStop || o.switchHold || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
 		o.mu.Unlock()
 		return v1.ErrDenied
@@ -36,6 +49,10 @@ func (o *Operations) runWorkspaceJob(parent context.Context, raw net.Conn, r Pai
 	job := &workspaceJob{cancel: cancel, done: make(chan struct{})}
 	o.workspaceJobs[id] = job
 	o.mu.Unlock()
+	if lease != nil {
+		stop := context.AfterFunc(lease, func() { cancel(v1.ErrStale) })
+		defer stop()
+	}
 	stopRoot := context.AfterFunc(o.root, func() { cancel(context.Canceled) })
 	stopIO := context.AfterFunc(ctx, func() { raw.Close() })
 	defer func() {
@@ -71,7 +88,7 @@ func (o *Operations) runWorkspaceJob(parent context.Context, raw net.Conn, r Pai
 		}
 		o.mu.Lock()
 		defer o.mu.Unlock()
-		if o.workspaceChanging || ctx.Err() != nil || o.root.Err() != nil || o.updateApplying || o.desktopChanging {
+		if lease != nil && lease.Err() != nil || o.workspaceChanging || ctx.Err() != nil || o.root.Err() != nil || o.updateApplying || o.desktopChanging {
 			return v1.ErrDenied
 		}
 		job.publishing = true
@@ -84,7 +101,14 @@ func (o *Operations) runWorkspaceJob(parent context.Context, raw net.Conn, r Pai
 // The active input peer and term may change without changing the job.
 // A selection digest binds all members, grants, displays and revisions.
 func jobView(s appsettings.PairState, r PairRun) error {
-	if !s.Committed || s.Retired || s.Leader != nil || s.Pending != nil || s.Split.Digest != "" || s.Stage != r.Stage || s.Operation != r.Operation || s.CurrentPlan() != r.Review.Plan {
+	if r.restoredTerm != 0 {
+		if s.Leader == nil || !s.Outstanding || s.Floor != r.restoredTerm || s.Leader.Term+1 != s.Floor {
+			return v1.ErrStale
+		}
+	} else if s.Leader != nil {
+		return v1.ErrStale
+	}
+	if !s.Committed || s.Retired || s.Pending != nil || s.Split.Digest != "" || s.Stage != r.Stage || s.Operation != r.Operation || s.CurrentPlan() != r.Review.Plan {
 		return v1.ErrStale
 	}
 	if s.Selection != nil {
@@ -133,4 +157,49 @@ func (o *Operations) drainWorkspaceJobs(ctx context.Context) (func(), error) {
 		}
 	}
 	return release, nil
+}
+
+// ResumeWorkspaceFile waits without opening a socket or locking the spool.
+// A lost lease invalidates the dial as well as the transfer. A new request
+// must re-open the verified checkpoint, never replay a publication.
+func (o *Operations) ResumeWorkspaceFile(ctx context.Context, r PairRun, open func(context.Context) (net.Conn, error)) error {
+	if ctx == nil || open == nil || r.Transfer == nil || !r.Transfer.Independent || r.Transfer.File == nil || !r.Transfer.File.Restore {
+		return v1.ErrInvalid
+	}
+	o.mu.Lock()
+	c := o.recoveryLoop
+	if c == nil {
+		o.mu.Unlock()
+		return v1.ErrDenied
+	}
+	available := c.available
+	o.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-available:
+	}
+	o.mu.Lock()
+	if o.recoveryLoop != c || c.available != available || c.live == nil || c.live.Err() != nil || c.phase != "active" || r.Review.Peer != c.peer {
+		o.mu.Unlock()
+		return v1.ErrStale
+	}
+	lease := c.live
+	r.restoredTerm = c.term
+	o.mu.Unlock()
+	attempt, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(lease, cancel)
+	defer stop()
+	if !c.ready() || !c.allowed(o) || attempt.Err() != nil {
+		return v1.ErrDenied
+	}
+	raw, e := open(attempt)
+	if e != nil {
+		if raw != nil {
+			raw.Close()
+		}
+		return e
+	}
+	return o.RunWorkspacePair(attempt, raw, r)
 }

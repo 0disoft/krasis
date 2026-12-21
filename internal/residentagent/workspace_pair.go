@@ -22,8 +22,10 @@ import (
 // One direction is selected per connection. Both endpoints must select the
 // same physical source. A closed Actions stream requests confirmed release.
 type PairRun struct {
-	Recovery *LeaderRecovery
-	drain    <-chan struct{}
+	cycle        *recoveryCycle
+	restoredTerm uint64
+	Recovery     *LeaderRecovery
+	drain        <-chan struct{}
 	// Scope is the digest of the currently applied workspace view.
 	Scope            string
 	selection        bool
@@ -49,6 +51,8 @@ type pairLink struct {
 	validateJob, beforePublish func() error
 	jobOperation               string
 
+	retire    func()
+	committed func(uint64)
 	recovered *v1.Coordinator
 	pulse     func() error
 	drain     <-chan struct{}
@@ -128,7 +132,7 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	// validate the same committed scope before admission and publication.
 	inputOnly := r.Transfer == nil && r.Layout == nil && !r.Withdraw && r.Recovery == nil && r.Split == nil && (r.Handoff == nil || r.Scope != "")
 	o.mu.Lock()
-	if o.workspaceChanging || !inputOnly && len(o.workspaceJobs) > 0 || o.workspacePair || o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || !r.Withdraw && (o.manualStop || o.switchHold) || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
+	if o.recoveryLoop != r.cycle || o.workspaceChanging || !inputOnly && len(o.workspaceJobs) > 0 || o.workspacePair || o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || !r.Withdraw && (o.manualStop || o.switchHold) || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
 		o.mu.Unlock()
 		return v1.ErrDenied
 	}
@@ -633,6 +637,9 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 			return v1.ErrDenied
 		}
 	}
+	if l.committed != nil {
+		l.committed(b.Term)
+	}
 	codec, err := prepared.AfterCommit(b, l.Peer)
 	if err != nil {
 		return err
@@ -704,6 +711,9 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 			}
 		}
 		if !ok {
+			if l.retire != nil {
+				l.retire()
+			}
 			if err = l.control("release", b); err != nil {
 				return err
 			}
@@ -791,6 +801,9 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 		if released {
 			return nil
 		}
+		if l.retire != nil {
+			l.retire()
+		}
 		if e := rx.Stop(); e != nil {
 			return e
 		}
@@ -825,6 +838,9 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 		if err = l.control("entered", b); err != nil {
 			return err
 		}
+	}
+	if l.committed != nil {
+		l.committed(b.Term)
 	}
 	first := l.hop != nil && l.hop.Timing != nil
 	for {

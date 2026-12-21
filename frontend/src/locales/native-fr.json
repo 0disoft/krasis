@@ -120,6 +120,7 @@
   "rd_check": "Vérifiez que Krasis est en cours d’exécution.",
   "rd_review": "Vérifiez les réglages de réception des entrées.",
   "rd_ok": "Aucune action requise",
+  "rd_unlock": "Déverrouillez ce PC et attendez que la saisie soit prête.",
   "rd_keep": "Gardez Krasis ouvert sur les PC concernés.",
   "rd_stop": "Vérifiez que les touches et boutons sont relâchés avant la reconnexion.",
   "migration_check": "Vérifier la migration v1",

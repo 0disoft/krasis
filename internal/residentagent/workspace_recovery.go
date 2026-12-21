@@ -18,44 +18,6 @@ type LeaderRecovery struct {
 	Witness           SelectionDial
 }
 
-// RunWorkspaceRecovery owns the retry cycle until a confirmed release or
-// cancellation. Open must obtain fresh connections and fresh input queues.
-// Never reuse a buffered action from the previous ownership interval.
-func (o *Operations) RunWorkspaceRecovery(ctx context.Context, plan LeaderRecovery, open func(context.Context) (net.Conn, PairRun, error)) error {
-	if ctx == nil || open == nil || !v1.ValidHex(plan.Candidate, 32) || !v1.ValidHex(plan.Target, 32) || plan.Target == plan.Candidate {
-		return v1.ErrInvalid
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stop := context.AfterFunc(o.root, cancel)
-	defer stop()
-	delay := 100 * time.Millisecond
-	for ctx.Err() == nil {
-		o.mu.Lock()
-		stopped := o.manualStop || o.switchHold || o.sessionFaulted
-		o.mu.Unlock()
-		if stopped {
-			return v1.ErrDenied
-		}
-		raw, r, err := open(ctx)
-		if err == nil {
-			r.Recovery = &plan
-			if err = o.RunWorkspacePair(ctx, raw, r); err == nil {
-				return nil
-			}
-		} else if raw != nil {
-			raw.Close()
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(delay):
-		}
-		delay = min(delay*2, 2*time.Second)
-	}
-	return ctx.Err()
-}
-
 // Linux monotonic time can pause during suspend. A wall-clock jump or
 // an expired monotonic interval both require a new agreement.
 func recoveryFresh(start, now time.Time) bool {
@@ -70,6 +32,9 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 	view, scope, e := s.LeaderView()
 	if e != nil {
 		return e
+	}
+	if r.cycle != nil && (!r.cycle.matches(s, scope) || !r.cycle.allowed(o) || !r.cycle.ready()) {
+		return v1.ErrStale
 	}
 	self := s.Document.Local
 	leader := self == plan.Candidate
@@ -131,6 +96,7 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 			conn, p, err := plan.Witness(bounded, id)
 			cancel()
 			if conn == nil || err != nil {
+				o.recoveryStatus(r.cycle, "network", view.Devices[id].Key)
 				if conn != nil {
 					conn.Close()
 				}
@@ -144,6 +110,7 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 			defer stop()
 			links[id], err = link(conn, p, id)
 			if err != nil {
+				o.recoveryStatus(r.cycle, "network", view.Devices[id].Key)
 				return err
 			}
 		}
@@ -156,9 +123,10 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 	}
 	m := transport.PairDecision{Version: 1, Operation: plan.Target, Source: plan.Candidate, Digest: scope, Floor: s.Floor, Phase: "leader-floor"}
 	floor := s.Floor
-	for _, l := range links {
+	for id, l := range links {
 		n, err := l.ExchangePair(m, leader)
 		if err != nil {
+			o.recoveryStatus(r.cycle, "network", view.Devices[id].Key)
 			return err
 		}
 		floor = max(floor, n)
@@ -172,9 +140,10 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 	} else {
 		m.Floor = 1
 	}
-	for _, l := range links {
+	for id, l := range links {
 		term, err := l.ExchangePair(m, leader)
 		if err != nil {
+			o.recoveryStatus(r.cycle, "network", view.Devices[id].Key)
 			return err
 		}
 		if term <= floor || leader && term != m.Floor {
@@ -190,13 +159,20 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 	if !recoveryFresh(started, time.Now()) {
 		return v1.ErrStale
 	}
+	if r.cycle != nil && (!r.cycle.allowed(o) || !r.cycle.ready() || ctx.Err() != nil) {
+		return v1.ErrDenied
+	}
 	if e = j.VoteLeader(appsettings.LeaderVote{Scope: scope, Candidate: plan.Candidate, Target: plan.Target, Term: m.Floor}); e != nil {
 		return e
+	}
+	if r.cycle != nil {
+		r.cycle.voted = true
 	}
 	votes := map[string]uint64{self: m.Floor}
 	m.Phase = "leader-vote"
 	for id, l := range links {
 		if _, e = l.ExchangePair(m, leader); e != nil {
+			o.recoveryStatus(r.cycle, "network", view.Devices[id].Key)
 			return e
 		}
 		votes[id] = m.Floor
@@ -209,11 +185,12 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 		defer main.recovered.LoseLeader()
 	}
 	m.Phase = "leader-ready"
-	for _, l := range links {
+	for id, l := range links {
 		if e = l.check(); e != nil {
 			return e
 		}
 		if _, e = l.ExchangePair(m, leader); e != nil {
+			o.recoveryStatus(r.cycle, "network", view.Devices[id].Key)
 			return e
 		}
 	}
@@ -221,6 +198,10 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 	check := main.check
 	main.check = func() error {
 		now := time.Now()
+		if r.cycle != nil && !r.cycle.ready() {
+			o.recoveryStatus(r.cycle, "permission", "")
+			return v1.ErrDenied
+		}
 		if !recoveryFresh(last, now) {
 			return v1.ErrStale
 		}
@@ -230,13 +211,30 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 	if e = main.check(); e != nil {
 		return e
 	}
-	o.mu.Lock()
-	o.sessionState = "CONNECTED"
-	o.mu.Unlock()
+	main.committed = func(term uint64) {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		o.sessionState = "CONNECTED"
+		if c := r.cycle; c != nil {
+			c.phase, c.missing = "active", ""
+			c.peer = r.Review.Peer
+			c.term = term
+			c.live, c.end = context.WithCancel(ctx)
+			close(c.available)
+		}
+	}
+	if r.cycle != nil {
+		main.retire = func() { o.endRecoveryLease(r.cycle) }
+		defer main.retire()
+	}
 	if !leader {
 		if self == plan.Target {
 			return main.receive(ctx, r.Port)
 		}
+		o.recoveryStatus(r.cycle, "witness", "")
+		o.mu.Lock()
+		o.sessionState = "CONNECTED"
+		o.mu.Unlock()
 		finished := false
 		for !finished {
 			if e = main.deadline(); e != nil {
@@ -251,7 +249,7 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 	delete(links, other)
 	pulse := func(phase string) error {
 		m.Phase = phase
-		for _, l := range links {
+		for id, l := range links {
 			if err := l.check(); err != nil {
 				return err
 			}
@@ -259,6 +257,7 @@ func (o *Operations) recoverWorkspace(ctx context.Context, raw net.Conn, r PairR
 				return err
 			}
 			if _, err := l.ExchangePair(m, true); err != nil {
+				o.recoveryStatus(r.cycle, "network", view.Devices[id].Key)
 				return err
 			}
 		}

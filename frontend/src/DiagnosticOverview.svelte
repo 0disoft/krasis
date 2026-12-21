@@ -63,7 +63,7 @@
         <dt>{t('ws_input')}</dt><dd>{t(view.link)}</dd>
         <dt>{t('rd_seen')}</dt><dd>{view.seen ? new Date(view.seen).toLocaleString() : t('ws_unknown')}{view.seen && !view.fresh ? ' · '+t('rd_expired') : ''}</dd>
         <dt>{t('local')}</dt><dd>{t(view.local)} · {t(view.here)}</dd>
-        <dt>{t('peer')}</dt><dd>{t(view.remote)} · {t(view.there)}</dd>
+        <dt>{t('peer')}</dt><dd>{view.missing ? peer.alias : t(view.remote)} · {t(view.there)}</dd>
       {/if}
     {:else if visible && readiness && sample?.value?.saved}
       <dt>{t('rd_saved')}</dt><dd>{t('diag_unavailable')}</dd>

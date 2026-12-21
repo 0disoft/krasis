@@ -44,3 +44,13 @@ test('stale, future, and missing observations cannot imply readiness', () => {
   assert.equal(read({link:'private'}),null);
   assert.equal(read({peerInput:'private'}).remote,'ws_unknown');
 });
+
+test('unanimous recovery distinguishes the missing peer and local input gates', () => {
+  const recovery = {saved:'applied', vote:true, link:'RECONNECTING'};
+  assert.equal(read({...recovery, recovery:'network', missing:true}).there, 'rd_check');
+  assert.equal(read({...recovery, recovery:'network'}).there, 'rd_wait');
+  assert.equal(read({...recovery, recovery:'permission'}).here, 'rd_allow');
+  assert.equal(read({...recovery, recovery:'locked'}).here, 'rd_unlock');
+  assert.equal(read({...recovery, recovery:'locked', saved:'release'}).here, 'rd_stop');
+  for (const catalog of Object.values(nativeCatalogs)) assert.ok(catalog.rd_unlock);
+});

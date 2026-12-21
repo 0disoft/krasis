@@ -15,6 +15,8 @@ type readinessQuery struct {
 
 // WorkspaceReadiness is a local diagnostic snapshot, never an input grant.
 type WorkspaceReadiness struct {
+	Recovery       string `json:"recovery,omitempty"`
+	Missing        bool   `json:"missing,omitempty"`
 	Saved          string `json:"saved"`
 	Vote           bool   `json:"vote"`
 	Link           string `json:"link"`
@@ -29,7 +31,7 @@ func (c *Client) Readiness(ctx context.Context, peer string) (WorkspaceReadiness
 	if peer != "" && !v1.ValidHex(peer, 64) {
 		return result, ErrProtocol
 	}
-	err := c.request(ctx, http.MethodPost, readinessPath, readinessQuery{peer}, &result)
+	err := c.requestHeaders(ctx, http.MethodPost, readinessPath, readinessQuery{peer}, &result, map[string]string{"X-Krasis-Recovery": "1"})
 	return result, err
 }
 
@@ -50,5 +52,10 @@ func (h *handler) readiness(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, WorkspaceReadiness{})
 		return
 	}
-	writeJSON(w, http.StatusOK, op.Readiness(r.Context(), q.Peer))
+	result := op.Readiness(r.Context(), q.Peer)
+	if r.Header.Get("X-Krasis-Recovery") != "1" {
+		result.Recovery = ""
+		result.Missing = false
+	}
+	writeJSON(w, http.StatusOK, result)
 }

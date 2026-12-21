@@ -120,6 +120,7 @@
   "rd_check": "Comprueba que Krasis esté en ejecución.",
   "rd_review": "Revisa los ajustes de recepción de entrada.",
   "rd_ok": "No se requiere ninguna acción",
+  "rd_unlock": "Desbloquea este equipo y espera a que la entrada esté lista.",
   "rd_keep": "Mantén Krasis abierto en los equipos participantes.",
   "rd_stop": "Comprueba que las teclas y los botones estén sueltos antes de reconectar.",
   "migration_check": "Comprobar migración a v1",

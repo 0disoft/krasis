@@ -37,10 +37,16 @@ export function readinessView(value, now, requested) {
   if (value.link === 'FAULTED') { here = 'restart'; there = 'rd_wait'; }
   if (value.saved === 'unknown' || value.link === 'UNKNOWN') { here = 'rd_check'; there = 'rd_wait'; }
   if (value.vote === true || ['selection','prepared','layout'].includes(value.saved)) here = there = 'rd_keep';
+  switch (value.recovery) {
+    case 'permission': here = 'rd_allow'; there = 'rd_wait'; break;
+    case 'locked': here = 'rd_unlock'; there = 'rd_wait'; break;
+    case 'network': here = 'rd_keep'; there = value.missing === true ? 'rd_check' : 'rd_wait'; break;
+  }
   if (value.saved === 'release') { here = 'rd_stop'; there = 'rd_wait'; }
   return {
     saved: 'rd_'+value.saved, vote: value.vote === true, link: value.link,
     local: inputLabel(local), remote: inputLabel(remote),
+    missing: value.recovery === 'network' && value.missing === true,
     seen: valid ? seen : 0, fresh, here, there
   };
 }

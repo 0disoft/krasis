@@ -120,6 +120,7 @@
   "rd_check": "请检查 Krasis 是否正在运行。",
   "rd_review": "请检查输入接收设置。",
   "rd_ok": "无需操作",
+  "rd_unlock": "请解锁此电脑并等待输入就绪。",
   "rd_keep": "请保持参与设备上的 Krasis 运行。",
   "rd_stop": "重新连接前请确认已松开按键和按钮。",
   "migration_check": "检查 v1 迁移",

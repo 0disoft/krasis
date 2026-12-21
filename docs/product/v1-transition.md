@@ -418,7 +418,8 @@ runner uses this protocol. A connection alone cannot authorize input.
 To roll back, cancel the retry loops and confirm release on every member.
 Call `PairJournal.DisableLeaderRecovery` locally under each exclusive lock.
 This clears the optional vote and retains the highest term. While enrolled,
-ordinary pair operations and workspace changes are blocked. Resume reviewed
+ordinary pair operations and workspace changes are blocked. See 1.18 for
+the limited checkpoint restore path. Resume reviewed
 pair operation only after leaving recovery mode. Do not delete the journal.
 The tests use pinned in-memory connections, disposable stores and test input
 ports. They do not establish native suspend behavior or physical host safety.
@@ -703,6 +704,43 @@ Candidate TLS reduced local boundary p95 by 18.6–47.1%. It missed the
 codec preparation increased boundary p99 on all six comparisons.
 Neither path qualifies for adoption. Treat these host-dependent results
 as a reproducible procedure, not a latency guarantee.
+
+## 1.18 saved unanimous recovery rehearsal
+
+Use `Operations.ResumeWorkspace` in the isolated runner after the initial
+reviewed election. A saved local vote fixes the workspace digest, candidate
+and destination. The supervisor uses the local journal identity to pick the
+remote endpoint, including on witnesses whose shared view names the hub.
+The host supplies a cancellation-aware direct opener with fresh queues and
+a thread-safe input readiness probe. The opener must finish dialing within
+its context and return a connection that outlives the dial context.
+
+A manual stop cancels a pending dial. A closed input gate waits for desktop
+readiness. Permission loss prevents input and causes a fresh election when
+ready. Network loss retries with backoff, capped at two seconds. All members
+must participate again. An uncertain receiver release still blocks voting.
+Disabling recovery during a dial invalidates the request and preserves the
+term floor. Use the 1.9 rollback procedure.
+
+A waiting `ResumeWorkspaceFile` request opens a separate connection only
+after the local input lease is committed. Both endpoints must request the
+same retained file. Restore checks the peer, term, scope, original grant and
+spool proof. Do not submit new files or replacement approvals in this mode.
+Lease loss cancels unfinished work before input cleanup. Submit another
+restore request for a later lease. Never replay a completed publication.
+
+The authenticated readiness client opts into optional `recovery` and
+`missing` fields with `X-Krasis-Recovery: 1`. Missing refers only to the
+queried peer. Diagnostics uses its local alias and returns no roster or
+certificate pins. Older clients retain the original response shape.
+
+Run `go test -tags workspace_preview ./internal/residentagent -run 'TestWorkspace(Resume|Recovery)'`.
+Three isolated agents use disposable journals, pinned streams and test
+input ports. Production startup, native permission providers and a physical
+three-PC trial remain release gates. Measure readiness-to-input p95 against
+10 seconds after repeated partitions, suspend, delayed replies, previous
+owner return and protected input interruption. Require zero overlapping
+owners and zero stuck keys before rollout.
 
 ## Release gates
 

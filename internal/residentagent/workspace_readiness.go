@@ -42,6 +42,14 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 		return result
 	}
 	o.mu.Lock()
+	if c := o.recoveryLoop; c != nil {
+		result.Recovery = c.phase
+		result.Missing = peer != "" && peer == c.missing
+		result.Link = o.sessionState
+		if c.phase != "active" && c.phase != "witness" {
+			result.Link = "RECONNECTING"
+		}
+	}
 	done, active, input, fp := o.sessionDone, o.workspacePair, o.workspaceInput, o.sessionFingerprint
 	native := o.sessionOutcome != nil && o.sessionOutcome.nativeWorkspace
 	o.mu.Unlock()
@@ -62,7 +70,7 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 		result.Saved = savedDecision(s, active || native)
 		result.Vote = s.Leader != nil
 	}
-	if peer == "" {
+	if peer == "" || result.Recovery != "" {
 		return result
 	}
 	status, err := o.workspaceStatusForPeer(ctx, 6, peer)
