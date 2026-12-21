@@ -1,0 +1,77 @@
+//go:build workspace_preview && (linux || windows)
+
+// Command krasis-cutover is an isolated, interactive rehearsal client.
+// It has no implicit control directory and never starts the desktop agent.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/0disoft/krasis/internal/localapi"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+)
+
+func main() {
+	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stderr))
+}
+
+func run(ctx context.Context, args []string, in io.Reader, out io.Writer) int {
+	if len(args) != 2 || !filepath.IsAbs(args[0]) {
+		fmt.Fprintln(out, "Usage: krasis-cutover ABSOLUTE_CONTROL_DIR REVIEW.json")
+		return 2
+	}
+	file, err := os.Open(args[1])
+	if err != nil {
+		fmt.Fprintln(out, "Cannot open review file.")
+		return 2
+	}
+	defer file.Close()
+	var q localapi.CutoverRequest
+	limit := &io.LimitedReader{R: file, N: 8193}
+	decoder := json.NewDecoder(limit)
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&q) != nil || decoder.Decode(new(any)) != io.EOF || limit.N == 0 || !q.Valid() || q.Approval != "" {
+		fmt.Fprintln(out, "Invalid review. Supply the local staged settings without approval.")
+		return 2
+	}
+	client, err := localapi.OpenClient(args[0])
+	if err != nil {
+		fmt.Fprintln(out, "Preview agent unavailable.")
+		return 1
+	}
+	return confirm(ctx, client.Cutover, q, in, out)
+}
+
+func confirm(ctx context.Context, call func(context.Context, localapi.CutoverRequest) (localapi.CutoverResult, error), q localapi.CutoverRequest, in io.Reader, out io.Writer) int {
+	review, err := call(ctx, q)
+	if err != nil || review.Code != "review" || !v1.ValidHex(review.Approval, 64) {
+		fmt.Fprintln(out, "Review unavailable. Check the preview agent, staging revision and pairing.")
+		return 1
+	}
+	fmt.Fprintf(out, "Rehearsal only. Activation suspends legacy input until joint withdrawal. No OS input will start.\nOperation %s / revision %d / stage %d / port %d\nLocal display %s -> %s -> remote display %s\nSend %+v\nReceive %+v\nType %s on both PCs to confirm, or press Enter to cancel.\n", q.Operation, q.Revision, q.Stage, q.Port, q.Review.LocalDisplay, review.Edge, q.Review.RemoteDisplay, q.Review.Send, q.Review.Receive, q.Intent)
+	scanner := bufio.NewScanner(in)
+	if !scanner.Scan() || scanner.Text() != q.Intent || ctx.Err() != nil {
+		fmt.Fprintln(out, "Cancelled before preparation.")
+		return 2
+	}
+	q.Approval = review.Approval
+	result, err := call(ctx, q)
+	if err == nil {
+		switch result.Code {
+		case "activated", "withdrawn":
+			fmt.Fprintln(out, result.Code)
+			return 0
+		case "blocked":
+			fmt.Fprintln(out, "Blocked. Check the local journal and staged review.")
+			return 1
+		}
+	}
+	fmt.Fprintln(out, "Joint outcome unconfirmed. Inspect pair-status and repeat the same review on both PCs.")
+	return 1
+}

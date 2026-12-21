@@ -1,0 +1,37 @@
+//go:build workspace_preview && (linux || windows)
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/0disoft/krasis/internal/localapi"
+)
+
+func TestExplicitConfirmation(t *testing.T) {
+	for _, input := range []string{"", "\n", "withdraw\n", "activate\n"} {
+		var out bytes.Buffer
+		count := 0
+		q := localapi.CutoverRequest{Intent: "activate"}
+		q.Review.Send.Input = true
+		digest := strings.Repeat("b", 64)
+		call := func(ctx context.Context, req localapi.CutoverRequest) (localapi.CutoverResult, error) {
+			count++
+			if count == 1 {
+				return localapi.CutoverResult{Code: "review", Edge: "LEFT", Approval: digest}, nil
+			}
+			if req.Approval != digest || !req.Review.Send.Input {
+				t.Fatal("review changed")
+			}
+			return localapi.CutoverResult{Code: "activated"}, nil
+		}
+		code := confirm(t.Context(), call, q, strings.NewReader(input), &out)
+		approved := input == "activate\n"
+		if (count == 2) != approved || (code == 0) != approved || !strings.Contains(out.String(), "LEFT") || !strings.Contains(out.String(), "Input:true") || strings.Contains(out.String(), digest) {
+			t.Fatal(count, code, out.String())
+		}
+	}
+}

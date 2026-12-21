@@ -38,7 +38,7 @@ For each valid route the checker compares the target, opposite edge, rearm dista
 isolated integrations. The caller supplies a dedicated connection, local
 review, matching operation ID, staged revision, physical display IDs and
 explicit directional permissions. It takes ownership of the connection.
-Neither the CLI nor a peer can start this path. Use disposable profiles.
+Neither the production CLI nor a peer can start this path. Use disposable profiles.
 
 1. Re-read the staged plan and current import. Require a live pairing and
    a fresh pinned TLS connection negotiating `krasis/2`. Derive shared IDs
@@ -436,6 +436,38 @@ A saved decision is local to the machine. No remote journal is fetched.
 Experimental runners do not expose legacy session capabilities. Their
 link remains unconfirmed in this view. This step enables no new input
 route, peer activation, automatic recovery or installer behavior.
+
+## 1.11 joint activation and withdrawal rehearsal
+
+The [interactive preview tool](../cli/command-contract.md#joint-cutover-rehearsal)
+and a pair of agents built with `workspace_preview` exercise the initial
+two-device decision using disposable, already paired profiles. Production
+agents do not implement this operation. This step does not expose a
+desktop action, connect an OS input port or start automatic recovery.
+
+Both operators review their own staged settings. The agents use an
+independent TCP port on the saved connection address and require fresh
+pinned TLS with the workspace protocol. Before the first durable prepare,
+both sides must understand the same intent-specific frame and agree on
+operation, topology revision, displays, reciprocal routes and grants.
+The ordinary input path is excluded during the exchange. A prepared
+journal continues to exclude it after interruption. The peers exchange
+their persisted term floors before committing and acknowledge again
+after writing the result. A lost final reply is an uncertain outcome.
+
+Replay the identical operation on both endpoints. A prepared side can
+finish with a newly prepared peer. A committed side can repeat its
+acknowledgement. Withdrawal also supports a one-sided prepare by recording
+the matching operation on the missing side before retirement. A retired
+endpoint can acknowledge withdrawal again but cannot reactivate that
+operation. Never discard staging on either side until both report retirement.
+An explicit manual stop stays in effect throughout. Withdrawal restores
+legacy admission without starting a connection.
+
+The tests cover local API review, pinned loopback TCP, cancellation before
+approval, grant mismatch, abrupt process exit after a single journal write,
+lost commit and retirement replies, and rollback with a nontrivial term floor.
+They do not prove physical screen identity or cross-host installer behavior.
 
 ## Release gates
 

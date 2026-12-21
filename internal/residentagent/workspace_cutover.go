@@ -1,0 +1,197 @@
+//go:build workspace_preview && (linux || windows)
+
+package residentagent
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net"
+	"net/netip"
+	"time"
+
+	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/transport"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+)
+
+// Cutover runs only in explicit rehearsal builds. Previewing a local
+// decision opens no socket and writes no proposal or pair state.
+func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) localapi.CutoverResult {
+	result := localapi.CutoverResult{Code: "blocked"}
+	if !q.Valid() {
+		return result
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	err := o.withWorkspaceDecision(ctx, func(ctx context.Context, j *appsettings.PairJournal) error {
+		state := j.State()
+		withdraw := q.Intent == "withdraw"
+		if state.Selection != nil || state.Split.Digest != "" || state.ReviewedPlan != "" {
+			return v1.ErrDenied
+		}
+		if state.Stage != 0 && (!state.Retired || withdraw) {
+			if state.Stage != q.Stage || state.Operation != q.Operation || state.Plan != q.Review.Plan || state.Document.Revision != q.Revision {
+				return v1.ErrStale
+			}
+		} else if state.Retired && (state.Operation == q.Operation || state.Stage >= q.Stage) {
+			return v1.ErrStale
+		}
+		stage, e := appsettings.ReadStage(o.localAppData)
+		if e != nil || stage.Proposal == nil || stage.Request.Plan != q.Review.Plan || stage.Revision != q.Stage {
+			return v1.ErrStale
+		}
+		id := v1.SeedID("device", q.Review.Peer)
+		d := stage.Proposal.Workspace.Devices[id]
+		route, ok := stage.Proposal.Hints[id]
+		if !ok || d.Revoked || len(d.Endpoints) != 1 {
+			return v1.ErrDenied
+		}
+		if !withdraw {
+			p, _, e := o.importProposal()
+			if e != nil || p.Digest() != q.Review.Plan || q.Review.Receive.Input && !p.Review[id] {
+				return v1.ErrDenied
+			}
+		}
+		endpoint := d.Endpoints[0]
+		addr, e := netip.ParseAddrPort(endpoint.Address)
+		if e != nil || q.Port == addr.Port() || int(q.Port) == int(addr.Port())+1 {
+			return v1.ErrInvalid
+		}
+		addr = netip.AddrPortFrom(addr.Addr(), q.Port)
+		listener := endpoint.Kind == "bind"
+		if !listener && endpoint.Kind != "dial" {
+			return v1.ErrInvalid
+		}
+
+		approved := q.Approval
+		q.Approval = ""
+		data, e := json.Marshal(q)
+		if e != nil {
+			return e
+		}
+		sum := sha256.Sum256(data)
+		digest := hex.EncodeToString(sum[:])
+		if approved == "" {
+			result = localapi.CutoverResult{Code: "review", Edge: string(route.From.Edge), Approval: digest}
+			return nil
+		}
+		if approved != digest {
+			return v1.ErrDenied
+		}
+		result.Code = "peer_unconfirmed"
+		raw, e := cutoverSocket(ctx, addr.String(), listener)
+		if e != nil {
+			return e
+		}
+		defer raw.Close()
+		stop := context.AfterFunc(ctx, func() { raw.Close() })
+		defer stop()
+		run := PairRun{decisionOnly: true, Withdraw: withdraw, Sending: true, Review: q.Review, Operation: q.Operation, Stage: q.Stage}
+		l, e := o.preparePair(ctx, raw, run, j)
+		if e != nil {
+			return e
+		}
+		if l.doc.Revision != q.Revision {
+			return v1.ErrStale
+		}
+		return agreeCutover(l, q, listener, &result)
+	})
+	if err != nil && (result.Code == "activated" || result.Code == "withdrawn") {
+		return localapi.CutoverResult{Code: "replay"}
+	}
+	return result
+}
+
+func cutoverSocket(ctx context.Context, address string, listener bool) (net.Conn, error) {
+	if listener {
+		ln, err := new(net.ListenConfig).Listen(ctx, "tcp", address)
+		if err != nil {
+			return nil, err
+		}
+		defer ln.Close()
+		stop := context.AfterFunc(ctx, func() { ln.Close() })
+		defer stop()
+		return ln.Accept()
+	}
+	for {
+		conn, err := new(net.Dialer).DialContext(ctx, "tcp", address)
+		if err == nil {
+			return conn, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+}
+
+// Match the new phases before either side writes. Only this local process
+// chooses the intent. A peer cannot authorize a transition by itself.
+func agreeCutover(l *pairLink, q localapi.CutoverRequest, listener bool, result *localapi.CutoverResult) error {
+	j := l.journal
+	digest, err := l.doc.PairDigest()
+	if err != nil {
+		return err
+	}
+	withdraw := q.Intent == "withdraw"
+	source := l.doc.Local
+	if !listener {
+		source = l.doc.Other()
+	}
+	m := transport.PairDecision{Version: 1, Phase: "activate-v1", Operation: q.Operation, Digest: digest, Source: source, Floor: q.Revision}
+	if withdraw {
+		m.Phase = "retire-v1"
+	}
+	if _, err = l.ExchangePair(m, listener); err != nil {
+		return err
+	}
+	if err = l.check(); err != nil {
+		return err
+	}
+	result.Code = "replay"
+	s := j.State()
+	if withdraw && s.Retired {
+		if s.Digest != digest {
+			return v1.ErrStale
+		}
+	} else if err = j.Prepare(q.Operation, q.Review.Plan, q.Stage, l.doc); err != nil {
+		return err
+	}
+	m.Phase, m.Floor = "activation-prepared", j.State().Floor
+	if withdraw {
+		m.Phase = "retirement-prepared"
+	}
+	floor, err := l.ExchangePair(m, listener)
+	if err != nil {
+		return err
+	}
+	if err = l.check(); err != nil {
+		return err
+	}
+	if withdraw {
+		if !s.Retired {
+			if err = j.Retire(q.Operation, q.Stage); err != nil {
+				return err
+			}
+		}
+		m.Phase = "retirement-done"
+	} else {
+		if err = j.Commit(digest, floor); err != nil {
+			return err
+		}
+		m.Phase = "activation-done"
+	}
+	m.Floor = floor
+	if _, err = l.ExchangePair(m, listener); err != nil {
+		return err
+	}
+	result.Code = "activated"
+	if withdraw {
+		result.Code = "withdrawn"
+	}
+	return nil
+}

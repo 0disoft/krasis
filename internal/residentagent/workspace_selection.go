@@ -25,7 +25,19 @@ func (o *Operations) withSelection(ctx context.Context, review SelectionReview, 
 	change := review.Change
 	change.Before = change.Before.Clone()
 	digest, err := change.Digest()
-	if err != nil || digest != review.Approved || o.localAppData == "" || o.credentials == nil {
+	if err != nil || digest != review.Approved {
+		return v1.ErrDenied
+	}
+	return o.withWorkspaceDecision(ctx, func(ctx context.Context, j *appsettings.PairJournal) error {
+		if j.State().Retired {
+			return v1.ErrDenied
+		}
+		return fn(ctx, j, change)
+	})
+}
+
+func (o *Operations) withWorkspaceDecision(ctx context.Context, fn func(context.Context, *appsettings.PairJournal) error) (result error) {
+	if o.localAppData == "" || o.credentials == nil {
 		return v1.ErrDenied
 	}
 	o.mu.Lock()
@@ -46,13 +58,13 @@ func (o *Operations) withSelection(ctx context.Context, review SelectionReview, 
 	}
 	defer func() { result = errors.Join(result, j.Close()) }()
 	state := j.State()
-	if state.Leader != nil || state.Pending != nil || state.Outstanding || state.Retired {
+	if state.Leader != nil || state.Pending != nil || state.Outstanding {
 		return v1.ErrDenied
 	}
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	return fn(ctx, j, change)
+	return fn(ctx, j)
 }
 
 func (o *Operations) selectionLink(ctx context.Context, j *appsettings.PairJournal, c v1.Selection, raw net.Conn, p PairRun, local, other string) (*pairLink, error) {

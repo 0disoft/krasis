@@ -228,6 +228,8 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		handler.handoffStages(response, request)
 	case "/v1/handoff-timings":
 		handler.handoffTimings(response, request)
+	case cutoverPath:
+		handler.cutover(response, request)
 	case readinessPath:
 		handler.readiness(response, request)
 	case migrationPath:

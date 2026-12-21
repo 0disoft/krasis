@@ -709,6 +709,40 @@ These operations never activate the proposal. While the integration journal
 holds a non-retired decision, changing or clearing its staged proposal is
 blocked. A repeat of the last successful staging operation is still readable.
 
+## Joint cutover rehearsal
+
+Use disposable paired profiles only. Build the agent and standalone tool
+with `-tags workspace_preview`. Run the migration check and stage the
+proposal on each host first. Stop input on both hosts. The preview command
+does not start an agent or choose a default profile.
+
+Run `krasis-cutover ABSOLUTE_CONTROL_DIR REVIEW.json` on each PC. Keep
+the JSON private and within 8192 bytes. Its fields are:
+
+- `intent` is `activate` or `withdraw`. Use the same random 32-character
+  lowercase hex `operation` on both PCs and retain it for withdrawal.
+- `revision` is the shared initial topology revision 1. `stage` is the
+  local staged revision. The two local staging counters may differ.
+- `port` is the same free TCP port on both hosts (1024 through 65535).
+  Avoid the paired input port and its following auxiliary port.
+- `review` includes local `Plan` and paired `Peer` (64 lowercase hex
+  characters each), distinct `LocalDisplay` and `RemoteDisplay` (32
+  lowercase hex characters each), and `Send` and `Receive` objects.
+  Each object has boolean `Input`, `Text`, `Images` and `Files` fields.
+  Omitted grants are false. Exchange display roles and send/receive
+  directions on the second PC. Use the same display IDs for withdrawal.
+  The operator supplies these reviewed IDs. Physical detection is not
+  part of this rehearsal. Do not include an approval in the file.
+
+Review the operation, screen IDs, edge and permissions before typing the
+displayed intent on each PC within eight seconds of the other. Enter
+alone cancels. Exit 0 means local confirmation, 2 means invalid input
+or cancellation, and 1 means blocked or unconfirmed. If either response
+is missing, inspect `migration pair-status` and repeat with the same
+files on both PCs. For joint withdrawal change only the intent and
+confirm again. Keep the journals and the original pairing intact.
+The existing migration rollback command only clears a staged proposal.
+
 ## Split-edge lab commands
 
 - `krasis-lab split-screens` reads the local GNOME Mutter or Windows

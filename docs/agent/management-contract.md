@@ -204,6 +204,26 @@ backend returns 404. Existing status projections 1–6 remain unchanged.
   six seconds. Discard expired capability observations even if the last
   local session state was connected. These fields never authorize input.
 
+## Joint cutover preview
+
+Authenticated local `POST /v2/workspace/cutover` requires a
+`workspace_preview` agent. A regular agent returns 404. The endpoint accepts
+the [local review](../cli/command-contract.md#joint-cutover-rehearsal) and
+rejects unknown fields, query parameters and malformed values with 400.
+It never accepts a network address. The initial call without `approval`
+returns `code=review`, the local `edge` and an `approval` digest over the
+local request. That digest detects edits. It is not a credential. The
+authenticated caller owns the local consent step. Discarding this response
+cancels without preparing a decision.
+
+Repeat the same body with its local `approval` after explicit review.
+Allow up to eight seconds for both agents to agree. Results are
+`activated`, `withdrawn`, `blocked`, `peer_unconfirmed` or `replay`.
+Only the first two confirm the requested operation locally. On an
+uncertain response inspect both journals and retry the same request.
+No network request can supply the other machine's local approval.
+Do not log request bodies or confirmation digests.
+
 ## Multi-recipient file selection (g644)
 
 The authenticated local `POST /v1/device-files` operation accepts `QUEUE_MULTI` with a `recipients` array of two to four distinct fingerprints and the existing file `paths` array. Single-peer fields, folder roots and job IDs are excluded. The agent checks every recipient before committing the plan and rechecks the current recipient at dispatch.

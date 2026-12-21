@@ -26,6 +26,7 @@ type PairRun struct {
 	// Scope is the digest of the currently applied workspace view.
 	Scope            string
 	selection        bool
+	decisionOnly     bool // Joint cutover handshake, never a data session.
 	Handoff          *HandoffRun
 	Split            *SplitRun
 	FreshReplacement bool
@@ -63,7 +64,7 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 		return v1.ErrInvalid
 	}
 	defer raw.Close()
-	if ctx == nil || o.localAppData == "" || o.credentials == nil || r.Stage == 0 || !v1.ValidHex(r.Operation, 32) ||
+	if r.decisionOnly || ctx == nil || o.localAppData == "" || o.credentials == nil || r.Stage == 0 || !v1.ValidHex(r.Operation, 32) ||
 		r.Layout == nil && !r.Withdraw && r.Transfer == nil && (r.Sending && (r.Actions == nil && r.Handoff == nil || !r.Review.Send.Input) || !r.Sending && (r.Port == nil || !r.Review.Receive.Input)) {
 		return v1.ErrInvalid
 	}
@@ -340,6 +341,11 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 		if latest.Digest() != r.Review.Plan {
 			return v1.ErrStale
 		}
+		// A manual disconnect must keep input stopped. Explicit approval
+		// may still exchange the decision without opening an input stream.
+		if r.decisionOnly {
+			return nil
+		}
 		resume, err := appsettings.LoadResume(o.localAppData)
 		if err != nil {
 			return err
@@ -367,6 +373,10 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 		return nil, v1.ErrDenied
 	}
 	base := &pairLink{drain: r.drain, WorkspaceChannel: ch, doc: d, journal: j, check: check, raw: raw}
+	if r.decisionOnly {
+		base.check = validate
+		return base, nil
+	}
 	if r.selection {
 		return base, nil
 	}
