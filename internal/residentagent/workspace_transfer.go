@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"hash"
@@ -32,11 +33,20 @@ type PairTransfer struct {
 	}
 	Publish func(context.Context) error
 	Resume  *v1.Checkpoint
+	// File opts into protected, retained storage. The receiver reports
+	// progress only after both proof comparison and durable checkpoint.
+	File     *peerupdate.WorkspaceFile
+	Verified func(int64)
 }
 
 func (t *PairTransfer) allowed(p v1.Permissions, sending bool) bool {
-	if !v1.ValidHex(t.ID, 32) || !v1.ValidHex(t.SHA256, 64) || t.Size < 0 ||
-		sending && t.Source == nil || !sending && (t.Staging == nil || t.Publish == nil) {
+	if !v1.ValidHex(t.ID, 32) || !v1.ValidHex(t.SHA256, 64) || t.Size < 0 {
+		return false
+	}
+	if t.File != nil {
+		return t.Format == "file" && p.Files && t.Size <= peerupdate.MaxDeviceFileBytes && t.Resume == nil && t.Staging == nil && t.Publish == nil && (sending && !t.File.Restore) == (t.Source != nil)
+	}
+	if sending && t.Source == nil || !sending && (t.Staging == nil || t.Publish == nil) {
 		return false
 	}
 	switch t.Format {
@@ -50,7 +60,7 @@ func (t *PairTransfer) allowed(p v1.Permissions, sending bool) bool {
 	return false
 }
 
-func (l *pairLink) transfer(ctx context.Context, t PairTransfer, sending bool) error {
+func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, sending bool) error {
 	d := l.doc
 	source, target := d.Local, ""
 	for id := range d.Devices {
@@ -62,6 +72,15 @@ func (l *pairLink) transfer(ctx context.Context, t PairTransfer, sending bool) e
 		source, target = target, source
 	}
 	var offset int64
+	var job *peerupdate.WorkspaceJob
+	if t.File != nil {
+		var err error
+		job, offset, err = l.openWorkspaceFile(ctx, base, &t, sending)
+		if err != nil {
+			return err
+		}
+		defer job.Close()
+	}
 	if t.Resume != nil {
 		cp := *t.Resume
 		// Resume is expressed from the physical sender's perspective.
@@ -84,14 +103,23 @@ func (l *pairLink) transfer(ctx context.Context, t PairTransfer, sending bool) e
 	}
 	// Include the prefix proof and exact accepted object in admission. Neither
 	// side can substitute a different recipient, format or verified offset.
-	meta, err := json.Marshal([]any{t.ID, t.Format, t.SHA256, t.Size, offset, hex.EncodeToString(h.Sum(nil))})
+	fields := []any{t.ID, t.Format, t.SHA256, t.Size, offset, hex.EncodeToString(h.Sum(nil))}
+	if job != nil {
+		fields = append(fields, t.File.Name, job.Evidence())
+	}
+	meta, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}
 	digest := sha256.Sum256(meta)
 	state := l.journal.State()
 	m := transport.PairDecision{Version: 1, Phase: "object", Digest: hex.EncodeToString(digest[:]), Operation: state.Operation, Source: source, Floor: state.Floor}
-	if err = l.deadline(); err != nil {
+	if job == nil {
+		err = l.deadline()
+	} else {
+		err = l.raw.SetDeadline(fileProofDeadline(t))
+	}
+	if err != nil {
 		return err
 	}
 	if _, err = l.ExchangePair(m, sending); err != nil {
@@ -129,9 +157,47 @@ func (l *pairLink) transfer(ctx context.Context, t PairTransfer, sending bool) e
 				return io.ErrShortWrite
 			}
 		}
+		if job != nil && sending {
+			h.Write(block)
+		}
 		pos += int64(len(block))
+		if job != nil && (pos%(1<<20) == 0 || pos == t.Size) {
+			if !sending {
+				if err = t.Staging.Sync(); err != nil {
+					return err
+				}
+				if err = l.hashRange(io.NewSectionReader(local, offset, pos-offset), h, pos-offset); err != nil {
+					return err
+				}
+			}
+			proof := m
+			proof.Phase = "file-progress"
+			proof.Digest = hex.EncodeToString(h.Sum(nil))
+			if err = l.deadline(); err != nil {
+				return err
+			}
+			if _, err = l.ExchangePair(proof, sending); err != nil {
+				return err
+			}
+			if !sending {
+				if err = job.Advance(pos); err != nil {
+					return err
+				}
+				if t.Verified != nil {
+					t.Verified(pos)
+				}
+			}
+			offset = pos
+		}
 	}
-	if !sending {
+	if job != nil && !sending {
+		if err = l.check(); err != nil {
+			return err
+		}
+		if err = job.Publish(ctx, l.check); err != nil {
+			return err
+		}
+	} else if !sending {
 		if err = t.Staging.Truncate(t.Size); err != nil {
 			return err
 		}
@@ -166,11 +232,26 @@ func (l *pairLink) transfer(ctx context.Context, t PairTransfer, sending bool) e
 		}
 	}
 	m.Phase = "stored"
-	if err = l.raw.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+	deadline := time.Now().Add(30 * time.Second)
+	if job != nil {
+		deadline = fileProofDeadline(t)
+	}
+	if err = l.raw.SetDeadline(deadline); err != nil {
 		return err
 	}
 	_, err = l.ExchangePair(m, !sending)
+	if err == nil && job != nil && sending {
+		return job.Sent()
+	}
 	return err
+}
+
+func fileProofDeadline(t PairTransfer) time.Time {
+	deadline := time.Now().Add(30*time.Second + time.Duration(t.Size/(4<<20))*time.Second)
+	if t.File.Until.Before(deadline) {
+		return t.File.Until
+	}
+	return deadline
 }
 
 func (l *pairLink) hashRange(r io.ReaderAt, h hash.Hash, size int64) error {
@@ -185,4 +266,54 @@ func (l *pairLink) hashRange(r io.ReaderAt, h hash.Hash, size int64) error {
 		off += n
 	}
 	return nil
+}
+
+func (l *pairLink) openWorkspaceFile(ctx context.Context, base string, t *PairTransfer, sending bool) (_ *peerupdate.WorkspaceJob, _ int64, result error) {
+	d := l.doc
+	offer := peerupdate.FileOffer{ID: t.ID, Name: t.File.Name, Bytes: t.Size, SHA256: t.SHA256}
+	job, err := peerupdate.OpenWorkspaceFile(ctx, base, d, offer, *t.File, sending, t.Source)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() {
+		if result != nil {
+			job.Close()
+		}
+	}()
+	var offset int64
+	original := l.check
+	l.check = func() error {
+		if !time.Now().Before(t.File.Until) {
+			return v1.ErrDenied
+		}
+		return original()
+	}
+	if err = l.check(); err != nil {
+		return nil, 0, err
+	}
+	if err = l.raw.SetDeadline(fileProofDeadline(*t)); err != nil {
+		return nil, 0, err
+	}
+	if sending {
+		t.Source = job.File()
+		f, e := l.Reader.ReadFrame()
+		if e != nil {
+			return nil, 0, e
+		}
+		if f.Kind != transport.MessageControl || len(f.Payload) != 8 {
+			return nil, 0, v1.ErrDenied
+		}
+		offset = int64(binary.BigEndian.Uint64(f.Payload))
+		if !filetransfer.VerifiedOffset(offset, t.Size, 1<<20) || !t.File.Restore && offset != 0 {
+			return nil, 0, v1.ErrDenied
+		}
+	} else {
+		t.Staging = job.File()
+		offset = job.Offset()
+		if err = l.Writer.WriteFrame(transport.Frame{Kind: transport.MessageControl, Payload: binary.BigEndian.AppendUint64(nil, uint64(offset))}); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	return job, offset, nil
 }

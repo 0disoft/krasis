@@ -89,6 +89,10 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	}
 	if r.Transfer != nil {
 		transfer := *r.Transfer
+		if transfer.File != nil {
+			file := *transfer.File
+			transfer.File = &file
+		}
 		if transfer.Resume != nil {
 			cp := *transfer.Resume
 			transfer.Resume = &cp
@@ -153,7 +157,7 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	}
 	o.mu.Unlock()
 	if r.Transfer != nil {
-		return link.transfer(ctx, *r.Transfer, r.Sending)
+		return link.transfer(ctx, o.localAppData, *r.Transfer, r.Sending)
 	}
 	if r.Sending {
 		if r.Handoff != nil {
@@ -385,6 +389,9 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 	}
 	if r.Transfer != nil {
 		m.Phase = "review-object"
+		if r.Transfer.File != nil {
+			m.Phase = "review-file-v1"
+		}
 	}
 	if _, err = ch.ExchangePair(m, listener); err != nil {
 		return nil, err

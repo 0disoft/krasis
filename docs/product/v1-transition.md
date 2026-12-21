@@ -72,7 +72,7 @@ resume without proof of release.
 
 Outstanding gates include the native approval and display selection UI,
 OS input and clipboard adapters for this path, concurrent data and input,
-automatic checkpoint persistence, durable recovery after an uncertain
+desktop integration for retained files, durable recovery after an uncertain
 OS release, and real installer downgrade and crash drills. A committed
 record alone never proves a live desktop session.
 
@@ -296,6 +296,48 @@ The local results vary substantially. None reached the 10% p99 gate.
 Keep the experiment disabled pending repeatable evidence and zero stale
 input acceptance. These timings do not establish native desktop latency.
 
+## 1.7 verified file resume after receiver replacement
+
+The isolated pair runner supports a single retained file through
+`PairTransfer.File`. Both endpoints must select this mode. The new
+`review-file-v1` phase must match before either opens a retained job.
+Older peers keep the ordinary same-key transfer contract. Never convert
+a legacy checkpoint or silently restart an offer against a different key.
+
+1. Both local reviews specify the same offer ID, leaf name, byte count,
+   SHA-256 and absolute deadline. The receiver selects its Downloads
+   directory locally. The sender snapshots the source in private storage.
+   The locked runner stores separate `workspace-v1-send-<id>.json` and
+   `workspace-v1-receive-<id>.json` records under the protected launch
+   directory. They contain file metadata, identity pins and the original
+   workspace, grant revision and key generation. Keep these records private.
+2. At each 1 MiB boundary and the final short block, sync and read back
+   the receiving file. Compare cumulative hashes on the pinned channel
+   before atomically advancing the receiver checkpoint. On restart, use
+   `peerupdate.ReviewWorkspaceFile` to inspect the saved offer, then
+   set `Restore` on both endpoints. The sender rechecks its private copy.
+   The receiver discards any unconfirmed tail. Both hash the actual prefix
+   and agree on its extent, original evidence and content before sending
+   the remaining bytes.
+3. For a replacement, first complete the 1.2 identity review and a newer
+   directional file grant. Both local decisions must explicitly confirm
+   the offer ID, previous pin, new pin and new grant revision. The original
+   evidence remains fixed. A second receiver rotation, sender change,
+   different workspace, expired or extended deadline, or altered content
+   blocks resume. Without approval, retain only the original same-key
+   path where still valid, or review a new offer.
+4. Verify the entire staged file before atomic no-replace publication
+   under Krasis Received. If the stored response is lost, recheck the
+   published file and acknowledge it without publishing twice. Successful
+   acknowledgement removes the sender copy and record.
+
+Run `go test -race ./internal/residentagent -run '^TestWorkspaceFile'`.
+These tests use retained temporary profiles, real file I/O and pinned
+TLS over in-memory connections. They exercise interruption, one approved
+replacement, denied changes, corruption, collisions and lost receipts.
+The caller still owns cancellation, expired artifact cleanup and native
+review. No live desktop queue or production listener enables this mode.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |
@@ -307,7 +349,7 @@ input acceptance. These timings do not establish native desktop latency.
 | 1.4 | Direct source, authenticated release before next dial, three-agent round trip | Native crossing events, desktop review and three-host OS release evidence |
 | 1.5 | Two bounded TLS candidates, exclusive selection and loopback latency trials | Physical Wi-Fi p95 gate and OS-level nonselection checks |
 | 1.6 | Opt-in prepared codecs, identity checks and stale-frame rejection | Deferred pending repeatable 10% p99 reduction and native validation |
-| 1.7 | Checkpoint admission checks both endpoints, content, grants and expiry | Persist verified offsets, file scope and transfer integration |
+| 1.7 | Protected file checkpoints, one receiver replacement and publication replay | Desktop review, expiry cleanup and physical reinstall trials |
 | 1.8 | Revision agreement across both member sets | Durable distributed commit and recovery |
 | 1.9 | Unanimous release model and stale-term rejection | Persistent terms, authenticated votes, partition and suspend trials |
 

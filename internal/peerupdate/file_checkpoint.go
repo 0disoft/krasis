@@ -45,31 +45,45 @@ func (c fileCheckpoint) valid(incoming bool, now time.Time) bool {
 }
 
 func (f *deviceFiles) loadCheckpoint(name string) (fileCheckpoint, error) {
-	file, err := f.history.directory.Open(name)
-	if err != nil {
-		return fileCheckpoint{}, err
-	}
-	defer file.Close()
-	if err := peercredentials.ValidateSecurityFileHandle(file); err != nil {
-		return fileCheckpoint{}, err
-	}
 	var c fileCheckpoint
-	if !filetransfer.DecodeRecord(file, 64<<10, &c) || !c.valid(name == receiveCheckpointName, time.Now()) {
+	if err := readCheckpointRecord(f.history.directory, name, &c); err != nil {
+		return fileCheckpoint{}, err
+	}
+	if !c.valid(name == receiveCheckpointName, time.Now()) {
 		return fileCheckpoint{}, ErrDenied
 	}
 	return c, nil
 }
 
-func (f *deviceFiles) saveCheckpoint(name string, job *fileJob, offset int64) error {
-	c := fileCheckpoint{Peer: job.Peer, Offer: job.offer, Directory: job.Directory, Offset: offset, Until: job.deadline}
-	data, err := json.Marshal(c)
+func readCheckpointRecord(dir *securefs.Directory, name string, dst any) error {
+	file, err := dir.Open(name)
 	if err != nil {
 		return err
 	}
-	if !c.valid(name == receiveCheckpointName, time.Now()) {
+	defer file.Close()
+	if err := peercredentials.ValidateSecurityFileHandle(file); err != nil {
+		return err
+	}
+	if !filetransfer.DecodeRecord(file, 64<<10, dst) {
 		return ErrDenied
 	}
-	return replaceFileState(f.history.directory, name, data)
+	return nil
+}
+
+func (f *deviceFiles) saveCheckpoint(name string, job *fileJob, offset int64) error {
+	c := fileCheckpoint{Peer: job.Peer, Offer: job.offer, Directory: job.Directory, Offset: offset, Until: job.deadline}
+	return writeCheckpointRecord(f.history.directory, name, c, name == receiveCheckpointName, c)
+}
+
+func writeCheckpointRecord(dir *securefs.Directory, name string, c fileCheckpoint, incoming bool, record any) error {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	if !c.valid(incoming, time.Now()) {
+		return ErrDenied
+	}
+	return replaceFileState(dir, name, data)
 }
 
 func sendSpoolName(id string) string   { return ".device-send-" + id }
@@ -154,13 +168,7 @@ func (f *deviceFiles) restoreResumable() {
 
 func (f *deviceFiles) restoreSender(c fileCheckpoint) {
 	dir := f.history.directory
-	file, err := dir.Open(sendSpoolName(c.Offer.ID))
-	if err == nil {
-		err = peercredentials.ValidateSecurityFileHandle(file)
-		if err == nil {
-			err = checkFileHash(context.Background(), file, c.Offer)
-		}
-	}
+	file, err := openVerifiedSpool(context.Background(), dir, sendSpoolName(c.Offer.ID), c.Offer)
 	if err == nil && time.Now().Before(c.Until) {
 		f.out = f.newJob(c.Peer, fileWaiting, c.Offer, false, true, c.Until)
 		f.out.file = file
@@ -170,6 +178,21 @@ func (f *deviceFiles) restoreSender(c fileCheckpoint) {
 		_ = file.Close()
 	}
 	_ = dir.Remove(sendCheckpointName)
+}
+
+func openVerifiedSpool(ctx context.Context, dir *securefs.Directory, name string, offer FileOffer) (*os.File, error) {
+	file, err := dir.Open(name)
+	if err == nil {
+		err = peercredentials.ValidateSecurityFileHandle(file)
+		if err == nil {
+			err = checkFileHash(ctx, file, offer)
+		}
+	}
+	if err != nil && file != nil {
+		file.Close()
+		file = nil
+	}
+	return file, err
 }
 
 func (f *deviceFiles) restoreReceiver(c fileCheckpoint) {
@@ -221,14 +244,18 @@ func (f *deviceFiles) inspectPart(job *fileJob) error {
 		return err
 	}
 	defer part.Close()
+	return verifyPartial(part, job.offset, job.Bytes)
+}
+
+func verifyPartial(part *os.File, offset, size int64) error {
 	if err := peercredentials.ValidateSecurityFileHandle(part); err != nil {
 		return err
 	}
 	st, err := part.Stat()
-	if err != nil || st.Size() < job.offset || st.Size() > job.Bytes {
+	if err != nil || st.Size() < offset || st.Size() > size {
 		return ErrDenied
 	}
 	// Discard a chunk written just before the process stopped, before its
 	// checkpoint could be committed. The sender will supply it again.
-	return part.Truncate(job.offset)
+	return part.Truncate(offset)
 }

@@ -24,7 +24,7 @@ func (m PairDecision) valid() bool {
 	switch m.Phase {
 	case "replacement-layout-review", "replacement-layout-prepared", "replacement-layout-committed", "withdraw", "layout-review", "layout-prepared", "layout-committed":
 		return m.Source == ""
-	case "handoff-prepared", "handoff", "handoff-committed", "split-review", "split-prepare", "split-committed", "review", "review-object", "prepare", "committed", "object", "stored":
+	case "review-file-v1", "file-progress", "handoff-prepared", "handoff", "handoff-committed", "split-review", "split-prepare", "split-committed", "review", "review-object", "prepare", "committed", "object", "stored":
 		return v1.ValidHex(m.Source, 32)
 	}
 	return false
