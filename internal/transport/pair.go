@@ -24,7 +24,7 @@ func (m PairDecision) valid() bool {
 	switch m.Phase {
 	case "replacement-layout-review", "replacement-layout-prepared", "replacement-layout-committed", "withdraw", "layout-review", "layout-prepared", "layout-committed":
 		return m.Source == ""
-	case "review-file-v1", "file-progress", "handoff-prepared", "handoff", "handoff-committed", "split-review", "split-prepare", "split-committed", "review", "review-object", "prepare", "committed", "object", "stored":
+	case "space-prepare", "space-commit", "space-abort", "review-file-v1", "file-progress", "handoff-prepared", "handoff", "handoff-committed", "split-review", "split-prepare", "split-committed", "review", "review-object", "prepare", "committed", "object", "stored":
 		return v1.ValidHex(m.Source, 32)
 	}
 	return false
@@ -72,4 +72,31 @@ func (c WorkspaceChannel) ExchangePair(local PairDecision, first bool) (uint64, 
 		}
 	}
 	return max(local.Floor, remote.Floor), nil
+}
+
+// AcceptSelection acknowledges exactly the independently approved proposal,
+// and only after the local phase has reached stable storage.
+func (c WorkspaceChannel) AcceptSelection(expected PairDecision, persist func(string) error) error {
+	if c.Reader == nil || c.Writer == nil || c.Reader.version != 2 || c.Writer.version != 2 || c.Peer.Validate() != nil {
+		return ErrPeerAuthentication
+	}
+	f, err := c.Reader.ReadFrame()
+	if err != nil {
+		return err
+	}
+	if f.Kind != MessageControl || len(f.Payload) > 512 {
+		return ErrInvalidFrame
+	}
+	for _, phase := range []string{"space-prepare", "space-commit", "space-abort"} {
+		expected.Phase = phase
+		data, e := json.Marshal(expected)
+		if e != nil || !expected.valid() || !bytes.Equal(f.Payload, data) {
+			continue
+		}
+		if err = persist(phase); err != nil {
+			return err
+		}
+		return c.Writer.WriteFrame(f)
+	}
+	return ErrInvalidFrame
 }

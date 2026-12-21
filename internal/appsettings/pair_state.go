@@ -13,6 +13,7 @@ const pairStateName = "workspace-v1-pair.json"
 // A prepared or committed record alone is never authority to start input.
 // Open holds a process-wide file lease through the final OS release.
 type PairState struct {
+	Selection               *SelectionRecord `json:"selection,omitempty"`
 	Split                   SplitReceipt     `json:"split,omitzero"`
 	ReviewedPlan            string           `json:"reviewedPlan,omitempty"`
 	PendingPlan             string           `json:"pendingPlan,omitempty"`
@@ -97,6 +98,11 @@ func (j *PairJournal) Close() error {
 func (j *PairJournal) State() PairState {
 	s := j.state
 	s.Document = s.Document.Clone()
+	if s.Selection != nil {
+		r := *s.Selection
+		r.Change.Before = r.Change.Before.Clone()
+		s.Selection = &r
+	}
 	return s.copyLayouts()
 }
 
@@ -108,6 +114,9 @@ func (s PairState) validate() error {
 		return errInvalidDocument
 	}
 	if s.Split != (SplitReceipt{}) && (!s.Committed || s.Split.Revision == 0 || !v1.ValidHex(s.Split.Digest, 64) || s.Split.Peer != "" && !v1.ValidHex(s.Split.Peer, 32)) {
+		return errInvalidDocument
+	}
+	if !s.validSelection() {
 		return errInvalidDocument
 	}
 	return s.validateLayouts()
@@ -175,7 +184,22 @@ func (j *PairJournal) Prepare(operation, plan string, stage uint64, d v1.Documen
 // Commit records a matching authenticated prepare. No old term may be reused
 // even if the other endpoint never receives our response.
 func (j *PairJournal) Commit(digest string, floor uint64) error {
+	return j.CommitForPeer(digest, floor, "")
+}
+
+func (j *PairJournal) CommitForPeer(digest string, floor uint64, peer string) error {
 	s := j.state
+	if s.Selection != nil {
+		if peer == "" || s.Outstanding && s.Selection.Peer != peer {
+			return v1.ErrDenied
+		}
+		if _, err := s.Selection.Current(); err != nil {
+			return err
+		}
+		rec := *s.Selection
+		rec.Peer = peer
+		s.Selection = &rec
+	}
 	if s.Outstanding && s.Split.Peer != "" || s.Pending != nil || s.Digest != digest || floor < s.Floor || floor >= ^uint64(0)-1 || s.Retired || s.Outstanding && !s.Sending {
 		return v1.ErrStale
 	}

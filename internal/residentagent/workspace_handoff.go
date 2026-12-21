@@ -231,6 +231,7 @@ func (o *Operations) driveHandoff(ctx context.Context, r PairRun, l *pairLink) (
 		h.next = HandoffEvent{}
 		if h.selected != nil {
 			next := h.selected
+			next.drain = r.drain
 			h.selected = nil
 			stop := context.AfterFunc(ctx, func() { next.raw.Close() })
 			l, err = next.activate()

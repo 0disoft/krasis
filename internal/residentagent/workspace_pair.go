@@ -21,6 +21,10 @@ import (
 // One direction is selected per connection. Both endpoints must select the
 // same physical source. A closed Actions stream requests confirmed release.
 type PairRun struct {
+	drain <-chan struct{}
+	// Scope is the digest of the currently applied workspace view.
+	Scope            string
+	selection        bool
 	Handoff          *HandoffRun
 	Split            *SplitRun
 	FreshReplacement bool
@@ -37,6 +41,7 @@ type PairRun struct {
 }
 
 type pairLink struct {
+	drain    <-chan struct{}
 	prepared *transport.PreparedInput
 	activate func() (*pairLink, error)
 	hop      *HandoffRun
@@ -107,7 +112,7 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 		}
 	}
 	o.mu.Lock()
-	if o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || !r.Withdraw && (o.manualStop || o.switchHold) || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
+	if o.workspacePair || o.sessionDone != nil || o.inputSwitch != nil || o.sessionFaulted || o.updateApplying || !r.Withdraw && (o.manualStop || o.switchHold) || o.desktopChanging || o.maintenancePaused || o.root.Err() != nil {
 		o.mu.Unlock()
 		return v1.ErrDenied
 	}
@@ -115,6 +120,10 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 	done := make(chan struct{})
 	outcome := &sessionOutcome{}
 	o.workspacePair = true
+	if r.Sending && r.Transfer == nil && !r.Withdraw && r.Layout == nil {
+		o.workspaceDrain = make(chan struct{})
+		r.drain = o.workspaceDrain
+	}
 	o.sessionState = "CONNECTING"
 	o.sessionDone, o.sessionStop, o.sessionOutcome = done, cancel, outcome
 	o.mu.Unlock()
@@ -127,6 +136,7 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 		o.mu.Lock()
 		outcome.failed = result != nil
 		o.workspacePair = false
+		o.workspaceDrain = nil
 		o.sessionState = ""
 		o.sessionStop, o.sessionDone, o.sessionOutcome = nil, nil, nil
 		close(done)
@@ -268,6 +278,20 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 		p = *staged.Proposal
 	}
 	var d v1.Document
+	if !r.selection {
+		if state.Selection != nil {
+			active, e := state.Selection.Current()
+			if e != nil {
+				return nil, e
+			}
+			scope, e := active.HandoffDigest()
+			if e != nil || r.Scope != scope || r.Layout != nil || r.Withdraw || r.Handoff != nil || r.Split != nil || state.Operation != r.Operation || state.Stage != r.Stage || state.CurrentPlan() != r.Review.Plan {
+				return nil, v1.ErrDenied
+			}
+		} else if r.Scope != "" {
+			return nil, v1.ErrDenied
+		}
+	}
 	stagePlan := r.Review.Plan
 	fresh := r.FreshReplacement && state.Stage == 0
 	if fresh {
@@ -279,7 +303,7 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 		d, err = reviewedPair(state, r, myKey, theirKey, local.CertificateSHA256, peers)
 	} else {
 		d, err = p.PairDocument(r.Review, local.CertificateSHA256, myKey, theirKey)
-		if err == nil && !((r.Split != nil || r.Handoff != nil) && r.Sending && state.Stage != 0 && d.Active != state.Document.Active) {
+		if err == nil && !(state.Stage != 0 && d.Active != state.Document.Active && (r.selection || state.Selection != nil || (r.Split != nil || r.Handoff != nil) && r.Sending)) {
 			d, err = activePairDocument(state, d, r)
 		}
 	}
@@ -333,7 +357,29 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 	if ch.Peer != remote {
 		return nil, v1.ErrDenied
 	}
-	base := &pairLink{WorkspaceChannel: ch, doc: d, journal: j, check: check, raw: raw}
+	base := &pairLink{drain: r.drain, WorkspaceChannel: ch, doc: d, journal: j, check: check, raw: raw}
+	if r.selection {
+		return base, nil
+	}
+	if state.Selection != nil {
+		active, e := state.Selection.Current()
+		if e != nil {
+			return nil, e
+		}
+		d, e = active.Project(d)
+		if e != nil {
+			return nil, e
+		}
+		src, dst := d.Local, d.Other()
+		if !r.Sending {
+			src, dst = dst, src
+		}
+		p := d.Permissions(src, dst)
+		if r.Transfer == nil && !p.Input || r.Transfer != nil && !r.Transfer.allowed(p, r.Sending) {
+			return nil, v1.ErrDenied
+		}
+		base.doc = d
+	}
 	if candidate != nil {
 		base.activate = func() (*pairLink, error) {
 			if err := validate(); err != nil {
@@ -384,6 +430,9 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 		return nil, err
 	}
 	m := transport.PairDecision{Version: 1, Phase: "review", Operation: r.Operation, Digest: digest, Floor: 1, Source: d.Local}
+	if state.Selection != nil {
+		m.Operation = v1.SeedID("scope", r.Operation+r.Scope)
+	}
 	if !r.Sending {
 		m.Source = d.Other()
 	}
@@ -399,8 +448,10 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 	if err = validate(); err != nil {
 		return nil, err
 	}
-	if err = j.Prepare(r.Operation, r.Review.Plan, r.Stage, d); err != nil {
-		return nil, err
+	if state.Selection == nil {
+		if err = j.Prepare(r.Operation, r.Review.Plan, r.Stage, d); err != nil {
+			return nil, err
+		}
 	}
 	m.Phase, m.Floor = "prepare", j.State().Floor
 	floor, err := ch.ExchangePair(m, listener)
@@ -410,7 +461,11 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 	if err = validate(); err != nil {
 		return nil, err
 	}
-	if err = j.Commit(m.Digest, floor); err != nil {
+	localDigest := m.Digest
+	if state.Selection != nil {
+		localDigest = state.Digest
+	}
+	if err = j.CommitForPeer(localDigest, floor, d.Other()); err != nil {
 		return nil, err
 	}
 	m.Phase, m.Floor = "committed", floor
@@ -548,6 +603,9 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 				return err
 			}
 			continue
+		case <-l.drain:
+			// The normal release path below must still receive the authenticated
+			// peer's confirmation before the journal lock can be handed over.
 		case a, ok = <-actions:
 		case ev, open := <-events:
 			if open && ev.Candidates != nil {

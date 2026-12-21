@@ -42,6 +42,7 @@ type trustStore interface {
 }
 
 type Operations struct {
+	workspaceDrain         chan struct{}
 	workspacePair          bool
 	appliedInputs          atomic.Uint64
 	consentMu              sync.Mutex

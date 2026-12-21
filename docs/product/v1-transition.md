@@ -338,6 +338,53 @@ replacement, denied changes, corruption, collisions and lost receipts.
 The caller still owns cancellation, expired artifact cleanup and native
 review. No live desktop queue or production listener enables this mode.
 
+## 1.8 joint workspace selection rehearsal
+
+The isolated runner can move from A–B to A–C while keeping A as the
+coordinator. Start with a committed pair and a reviewed catalog containing
+the current and destination spaces. The initial active pair must match the
+saved layout and grants. Each participant approves the same shared view
+rooted at A, target and increasing attempt number. This does not require
+groups in the desktop UI.
+
+1. `Operations.SelectWorkspace` requests normal release from a local
+   sending session. A missing release blocks the switch. Other busy sessions
+   must finish or be explicitly stopped. The same pair journal lock excludes
+   input, file and clipboard sessions throughout each local decision.
+2. The coordinator persists `prepared` and contacts the union of both
+   rosters. Each `Operations.AcceptSelection` request uses fresh pinned
+   TLS. A vote binds the coordinator, participant, next revision and digest
+   of the reviewed change. The participant records its preparation before
+   replying. Missing or conflicting votes cannot authorize a commit.
+3. After unanimous preparation, check the next document with
+   `Document.Select` and `Coordinator.Apply`. Persist `commit` before
+   distributing it. Each participant persists `applied` before acknowledging.
+   A remains blocked until all acknowledgements arrive. An excluded member
+   retains the decision for recovery but cannot start a data session.
+4. A new data run supplies the current view's `HandoffDigest` as
+   `PairRun.Scope`. Both ends compare that scope and the projected pair.
+   Only direct coordinator links with confirmed routes and permissions
+   bounded by the local pair review may run. An outstanding release can
+   only be reconciled with the recorded peer.
+
+The optional `selection` record in the protected pair journal includes
+the original view, target, attempt, digest, phase and last data peer.
+Do not export it or delete it to bypass a pending decision. Reload the
+record after interruption and repeat the same review. Before commitment,
+the coordinator may instead persist `abort` and deliver cancellation to
+the full union. `cancelled` retains the original revision. After commitment,
+finish delivery first. To return, select the previous space with a new
+attempt and higher revision. There is no timeout-based rollback or election.
+
+Run `go test -race ./internal/residentagent -run '^TestWorkspaceSelection'`.
+Tests include a subprocess that exits after one of the two participants
+applies the decision, followed by journal recovery and replay. These are
+temporary profiles, local TLS pipes and recording input ports. Selection
+uses direct links only. Split routing, handoff overlays, pair layout edits
+and withdrawal are excluded while this experimental mode is in use.
+Native UI, automatic recovery scheduling, real host failure tests and
+coordinator replacement remain outside this rehearsal.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |
@@ -350,7 +397,7 @@ review. No live desktop queue or production listener enables this mode.
 | 1.5 | Two bounded TLS candidates, exclusive selection and loopback latency trials | Physical Wi-Fi p95 gate and OS-level nonselection checks |
 | 1.6 | Opt-in prepared codecs, identity checks and stale-frame rejection | Deferred pending repeatable 10% p99 reduction and native validation |
 | 1.7 | Protected file checkpoints, one receiver replacement and publication replay | Desktop review, expiry cleanup and physical reinstall trials |
-| 1.8 | Revision agreement across both member sets | Durable distributed commit and recovery |
+| 1.8 | Union voting, durable commit or cancellation, crash replay and scoped data | Native integration, physical network partitions and coordinator recovery |
 | 1.9 | Unanimous release model and stale-term rejection | Persistent terms, authenticated votes, partition and suspend trials |
 
 The coordinator consumes trusted local decisions. Its booleans and acknowledgement
