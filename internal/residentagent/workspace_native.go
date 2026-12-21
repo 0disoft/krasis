@@ -38,7 +38,7 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 		o.sessionAdmissionLocked(ctx, req) != "" || o.checkConnectionLocked(ctx, req, false) != "" {
 		return v1.ErrDenied
 	}
-	factory := func(p productConnection) (nativeWorkspaceSource, error) {
+	factory := func(p *productConnection) (nativeWorkspaceSource, error) {
 		if !admitted() {
 			return nil, v1.ErrDenied
 		}
@@ -48,6 +48,10 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 		}
 		d := s.Document
 		route := d.Spaces[d.Active].Routes[v1.SeedID("route", d.Active+d.Local)]
+		if d.Revision > 1 {
+			p.edge = route.From.Edge
+			p.overlap = control.EdgeOverlap{Local: route.From.Span, Remote: route.To.Span}
+		}
 		span := p.overlap
 		if !span.Enabled() {
 			span.Local = control.EdgeSpan{Start: 2, End: 98}
@@ -56,7 +60,7 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 		if route.From.Edge != p.edge || route.From.Span != span.Local || route.To.Span != span.Remote || route.Rearm != p.profile.Rearm() {
 			return nil, v1.ErrStale
 		}
-		return &nativePairSource{o: o, q: q, address: address, listener: listener, prepared: p}, nil
+		return &nativePairSource{o: o, q: q, address: address, listener: listener, prepared: *p}, nil
 	}
 	o.launchSessionLocked(req, nil, nil, factory)
 	result.Code = "input_starting"

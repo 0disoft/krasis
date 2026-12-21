@@ -14,11 +14,14 @@ import (
 // current backend snapshot, including its hot-plug stamp. Enter belongs to
 // the receiver and runs only after its lease has been committed.
 type SplitRun struct {
-	Plan     v1.Split
-	Approved string
-	X, Y     int32
-	Screens  func() []v1.Screen
-	Enter    func(context.Context, v1.Crossing) error
+	// Optional destination snapshots for pre-dial review. The receiver
+	// always confirms its own screen again before entry.
+	TargetScreens func(string) []v1.Screen
+	Plan          v1.Split
+	Approved      string
+	X, Y          int32
+	Screens       func() []v1.Screen
+	Enter         func(context.Context, v1.Crossing) error
 }
 
 func (s SplitRun) segment(d v1.Document, sending bool) (v1.Segment, error) {
@@ -54,6 +57,11 @@ func (s SplitRun) segment(d v1.Document, sending bool) (v1.Segment, error) {
 
 func (s SplitRun) confirm(seg v1.Segment, sending bool) error {
 	if sending {
+		if s.TargetScreens != nil {
+			if e := v1.ConfirmScreen(seg.Screen, s.TargetScreens(seg.Target), seg.Route.To.Edge); e != nil {
+				return e
+			}
+		}
 		return v1.ConfirmScreen(s.Plan.Screen, s.Screens(), seg.Route.From.Edge)
 	}
 	return v1.ConfirmScreen(seg.Screen, s.Screens(), seg.Route.To.Edge)
@@ -65,11 +73,19 @@ func (s SplitRun) SelectSplitPeer() (string, error) {
 	if err != nil || hash != s.Approved || s.Screens == nil {
 		return "", v1.ErrDenied
 	}
-	if err = v1.ConfirmScreen(s.Plan.Screen, s.Screens(), s.Plan.Segments[0].Route.From.Edge); err != nil {
+	crossing, err := s.Plan.Resolve(s.X, s.Y)
+	if err != nil {
 		return "", err
 	}
-	crossing, err := s.Plan.Resolve(s.X, s.Y)
-	return crossing.Target, err
+	for _, seg := range s.Plan.Segments {
+		if seg.Target == crossing.Target {
+			if err := s.confirm(seg, true); err != nil {
+				return "", err
+			}
+			return crossing.Target, nil
+		}
+	}
+	return "", v1.ErrDenied
 }
 
 func (s SplitRun) crossing(ch transport.WorkspaceChannel, sending bool, seg v1.Segment) (v1.Crossing, error) {

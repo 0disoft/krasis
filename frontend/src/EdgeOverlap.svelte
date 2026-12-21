@@ -1,8 +1,10 @@
 <script>
-  import { untrack } from 'svelte';
+  import BoundaryPreview from './BoundaryPreview.svelte';
+  import { statusContext } from './status-hub.js';
+  import { getContext, onMount, untrack } from 'svelte';
   import { peerOverlapSuggestion, validOverlap } from './edge-overlap.js';
 
-  let { edge, peer, saved, disabled, available, t, save, setEdge } = $props();
+  let { monitorBridge, edge, peer, saved, disabled, available, t, save, setEdge } = $props();
   const directionLabels = {LEFT:'left', RIGHT:'right', TOP:'above', BOTTOM:'below'};
   const initial = untrack(() => validOverlap(saved) ? saved : { local:{start:15, end:85}, remote:{start:20, end:90} });
   let localStart = $state(initial.local.start);
@@ -12,6 +14,44 @@
   const draft = $derived({local:{start:localStart, end:localEnd}, remote:{start:remoteStart, end:remoteEnd}});
   const suggestion = $derived(peerOverlapSuggestion(peer));
   const vertical = $derived(edge === 'TOP' || edge === 'BOTTOM');
+  const statuses = getContext(statusContext);
+  let screen = $state.raw();
+  let reviewed = $state();
+  let pending = $state(false);
+  let active = true;
+  const stale = $derived(screen?.review !== reviewed);
+  async function refresh() {
+    if (!active || pending) return;
+    pending = true;
+    try {
+      const next = await monitorBridge.screen(edge);
+      if (active) {
+        if (screen === undefined) reviewed = next?.review;
+        screen = next ?? null;
+      }
+    } catch { screen = { review:'' }; }
+    finally { pending = false; }
+  }
+  onMount(() => {
+    const stop = statuses.subscribe('boundary-screen', {
+      interval: () => 2000,
+      read: () => available && !document.hidden && refresh(),
+    });
+    return () => { active = false; stop(); };
+  });
+  async function commit() {
+    const before = draft;
+    await refresh();
+    if (active && !disabled && !pending && !stale && screen?.review !== '' && before === draft && validOverlap(before)) save(before);
+  }
+  function change(side,key,n) {
+    if (disabled || !Number.isFinite(n)) return;
+    const span = draft[side];
+    const value = key === 'start' ? Math.max(2,Math.min(span.end-5,n)) : Math.min(98,Math.max(span.start+5,n));
+    if (side === 'local') {
+      if (key === 'start') localStart=value; else localEnd=value;
+    } else if (key === 'start') remoteStart=value; else remoteEnd=value;
+  }
   function usePeer() {
     if (suggestion?.edge !== edge) return;
     ({ start:localStart, end:localEnd } = suggestion.overlap.local);
@@ -23,6 +63,15 @@
   <legend>{t('overlap_title')} <small>{t('overlap_preview')}</small></legend>
   <p>{t(vertical ? 'overlap_from_left' : 'overlap_from_top')}</p>
   {#if available}
+    {#if validOverlap(draft)}
+      <BoundaryPreview {edge} {draft} {screen} {change} {t} />
+    {/if}
+    {#if screen?.review === '' || (stale && !screen)}
+      <p role="alert">{t('monitor_error')}</p>
+    {:else if stale}
+      <p role="status">{t('preview_changed')}</p>
+      <button type="button" onclick={() => reviewed=screen.review}>{t('refresh')}</button>
+    {/if}
     <div class="ranges">
       <span>{t('local')}</span>
       <label>{t('overlap_start')} <input type="number" min="2" max="93" step="1" bind:value={localStart} /></label>
@@ -35,7 +84,7 @@
   {/if}
   <div class="overlap-actions">
     {#if available}
-      <button type="button" disabled={!validOverlap(draft)} onclick={() => save(draft)}>{t('overlap_save')}</button>
+      <button type="button" disabled={pending || stale || screen?.review === '' || !validOverlap(draft)} onclick={commit}>{t('overlap_save')}</button>
       {#if suggestion?.edge === edge}
         <button type="button" onclick={usePeer}>{t('overlap_match_peer')}</button>
       {:else if suggestion}

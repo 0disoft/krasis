@@ -834,7 +834,7 @@
       {/if}
       {#if layoutPeer === selected && shownEdge && (layout.overlapAvailable || savedOverlap)}
         {#key selected + ':' + shownEdge + ':' + JSON.stringify(savedOverlap)}
-          <EdgeOverlap edge={shownEdge} peer={snapshot.code === 'ok' ? selectedPeer : undefined} saved={savedOverlap} disabled={!canPlace}
+          <EdgeOverlap {monitorBridge} edge={shownEdge} peer={snapshot.code === 'ok' ? selectedPeer : undefined} saved={savedOverlap} disabled={!canPlace}
             available={layout.overlapAvailable === true} {t} save={setOverlap} setEdge={setPlacement} />
         {/key}
         {#if layout.code === 'overlap_unavailable' || layout.code === 'rejected' || layout.code === 'unavailable'}

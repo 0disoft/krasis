@@ -67,10 +67,18 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		fmt.Fprintln(out, "Review unavailable. Check the preview agent, staging revision and pairing.")
 		return 1
 	}
-	if q.Intent == "input" {
+	if q.Layout != nil {
+		fmt.Fprintf(out, "Pair layout change %s, revision %d -> %d. Input stays stopped.\n", q.Layout.ID, q.Revision, q.Revision+1)
+		if q.Layout.Restore != 0 {
+			fmt.Fprintf(out, "Restore geometry from revision %d.\n", q.Layout.Restore)
+		}
+	} else if q.Intent == "input" {
 		fmt.Fprintln(out, "This starts real keyboard and mouse sharing on the approved pair. Use isolated test desktops only. Disconnect or safe-stop to end.")
 	} else {
 		fmt.Fprintln(out, "Rehearsal only. Activation suspends legacy input until joint withdrawal. No OS input will start.")
+	}
+	if b := review.Overlap; b.Enabled() {
+		fmt.Fprintf(out, "Local %d–%d%% / remote %d–%d%%\n", b.Local.Start, b.Local.End, b.Remote.Start, b.Remote.End)
 	}
 	fmt.Fprintf(out, "Operation %s / revision %d / stage %d / port %d\nLocal display %s -> %s -> remote display %s\nSend %+v\nReceive %+v\nType %s on both PCs to confirm, or press Enter to cancel.\n", q.Operation, q.Revision, q.Stage, q.Port, q.Review.LocalDisplay, review.Edge, q.Review.RemoteDisplay, q.Review.Send, q.Review.Receive, q.Intent)
 	scanner := bufio.NewScanner(in)
@@ -82,7 +90,7 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 	result, err := call(ctx, q)
 	if err == nil {
 		switch {
-		case q.Intent == "activate" && result.Code == "activated",
+		case q.Intent == "layout" && result.Code == "layout_committed", q.Intent == "activate" && result.Code == "activated",
 			q.Intent == "withdraw" && result.Code == "withdrawn",
 			q.Intent == "input" && result.Code == "input_starting":
 			fmt.Fprintln(out, result.Code)

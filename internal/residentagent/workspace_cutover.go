@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/transport"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
@@ -34,7 +35,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 			return v1.ErrDenied
 		}
 		if state.Stage != 0 && (!state.Retired || withdraw) {
-			if state.Stage != q.Stage || state.Operation != q.Operation || state.Plan != q.Review.Plan || state.Document.Revision != q.Revision {
+			if state.Stage != q.Stage || state.Operation != q.Operation || state.Plan != q.Review.Plan || q.Layout == nil && state.Document.Revision != q.Revision {
 				return v1.ErrStale
 			}
 		} else if state.Retired && (state.Operation == q.Operation || state.Stage >= q.Stage) {
@@ -76,16 +77,30 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 				return v1.ErrDenied
 			}
 		}
+		var decision appsettings.LayoutDecision
+		if q.Layout != nil {
+			decision, route, e = reviewedLayout(state, q)
+			if e != nil {
+				return e
+			}
+		} else if q.Revision > 1 {
+			route = state.Document.Spaces[state.Document.Active].Routes[v1.SeedID("route", state.Document.Active+state.Document.Local)]
+		}
 		approved := q.Approval
 		q.Approval = ""
 		data, e := json.Marshal(q)
 		if e != nil {
 			return e
 		}
+		if q.Layout != nil {
+			data = append(data, decision.Digest()...)
+		} else if q.Revision > 1 {
+			data = append(data, state.Digest...)
+		}
 		sum := sha256.Sum256(data)
 		digest := hex.EncodeToString(sum[:])
 		if approved == "" {
-			result = localapi.CutoverResult{Code: "review", Edge: string(route.From.Edge), Approval: digest}
+			result = localapi.CutoverResult{Overlap: control.EdgeOverlap{Local: route.From.Span, Remote: route.To.Span}, Code: "review", Edge: string(route.From.Edge), Approval: digest}
 			return nil
 		}
 		if approved != digest {
@@ -111,9 +126,19 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		stop := context.AfterFunc(ctx, func() { raw.Close() })
 		defer stop()
 		run := PairRun{decisionOnly: true, Withdraw: withdraw, Sending: true, Review: q.Review, Operation: q.Operation, Stage: q.Stage}
+		if q.Layout != nil {
+			run.Layout = &decision.Change
+		}
 		l, e := o.preparePair(ctx, raw, run, j)
 		if e != nil {
 			return e
+		}
+		if q.Layout != nil {
+			if e = agreeLayout(l.WorkspaceChannel, listener, j, decision.Change, q.Review.Plan, l.check); e != nil {
+				return e
+			}
+			result.Code = "layout_committed"
+			return nil
 		}
 		if l.doc.Revision != q.Revision {
 			return v1.ErrStale
@@ -126,7 +151,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 			return localapi.CutoverResult{Code: "blocked"}
 		}
 	}
-	if err != nil && (result.Code == "activated" || result.Code == "withdrawn") {
+	if err != nil && (result.Code == "activated" || result.Code == "withdrawn" || result.Code == "layout_committed") {
 		return localapi.CutoverResult{Code: "replay"}
 	}
 	return result

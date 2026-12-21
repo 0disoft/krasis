@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { overlapNotice, parseEdgeProfile, peerOverlapSuggestion, validOverlap } from './edge-overlap.js';
+import { boundaryPoint, overlapNotice, parseEdgeProfile, peerOverlapSuggestion, validOverlap } from './edge-overlap.js';
 import { createLayoutBridge } from './layout-bridge.js';
 
 const partial = {local:{start:12,end:70}, remote:{start:35,end:95}};
@@ -48,4 +48,12 @@ test('bridge validates percentages and passes only the four edited values or the
   assert.equal(validOverlap({local:{start:3,end:7},remote:partial.remote}), false);
   assert.equal((await bridge.overlap(fingerprint,{local:{start:3,end:7},remote:partial.remote})).code, 'invalid_peer');
   assert.deepEqual(calls, [[fingerprint,12,70,35,95],[fingerprint,0,0,0,0]]);
+});
+
+test('boundary preview uses the visible axis and leaves unknown peer coordinates normalized', () => {
+  assert.deepEqual(boundaryPoint(partial.remote, 50), { percent:65 });
+  assert.deepEqual(boundaryPoint(partial.local, 0, 1920), { percent:12, position:230 });
+  assert.deepEqual(boundaryPoint(partial.local, 100, 1920), { percent:70, position:1343 });
+  assert.equal(boundaryPoint({start:2,end:7}, 0, 3), null);
+  assert.equal(boundaryPoint(partial.remote, -1, 720), null);
 });

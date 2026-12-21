@@ -218,13 +218,19 @@ cancels without preparing a decision.
 
 Repeat the same body with its local `approval` after explicit review.
 Allow up to eight seconds for both agents to agree. Results are
-`activated`, `withdrawn`, `blocked`, `peer_unconfirmed` or `replay`.
-Only the first two confirm the requested operation locally. On an
+`activated`, `withdrawn`, `layout_committed`, `blocked`, `peer_unconfirmed` or `replay`.
+Only the first three confirm the requested operation locally. On an
 uncertain response inspect both journals and retry the same request.
 No network request can supply the other machine's local approval.
 Do not log request bodies or confirmation digests.
 
-The additional `input` intent requires the exact committed initial pair
+The `layout` intent requires the [layout draft](../cli/command-contract.md#joint-layout-review).
+Review returns the local edge and both spans in `overlap`. Approval binds
+the local body and the joint decision digest. A successful edit or restore
+advances the revision once. The same decision can be replayed. Use the
+current revision and omit `layout` for input and withdrawal.
+
+The additional `input` intent requires the exact committed pair
 with reciprocal input grants and no unresolved decision. It has its own
 review digest. `input_starting` acknowledges asynchronous local admission.
 Each peer needs its own request. Observe connection status and peer input

@@ -34,7 +34,7 @@ type nativeWorkspaceSource interface {
 	agent.ConnectionSource
 	wrap(agent.SessionRunner) agent.SessionRunner
 }
-type nativeWorkspaceFactory func(productConnection) (nativeWorkspaceSource, error)
+type nativeWorkspaceFactory func(*productConnection) (nativeWorkspaceSource, error)
 
 type productConnection struct {
 	profile  truststore.ConnectionProfile
@@ -153,7 +153,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		var slot control.ScreenEdge
 		if route, ok := observer.(*sessionObserver); ok {
 			if route.native != nil {
-				native, err = route.native(prepared)
+				native, err = route.native(&prepared)
 				if err != nil || native == nil {
 					return errors.Join(err, ErrNotConfigured)
 				}

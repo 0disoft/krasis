@@ -41,6 +41,7 @@ export function fileBridge(Call, name, locale) {
 
 export function monitorBridge(Call, name) {
   return {
+    screen: edge => Call.ByName(name+'BoundaryScreen', edge),
     map: edge => Call.ByName(name+'MonitorMap', edge),
     load: edge => Call.ByName(name+'MonitorSlot', edge),
     save: (edge, slot, tiles) => Call.ByName(name+'SetReviewedMonitorSlot', edge, slot, tiles),

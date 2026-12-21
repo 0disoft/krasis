@@ -2,6 +2,7 @@ package workspacehost
 
 import (
 	"github.com/0disoft/krasis/internal/control"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
 	"testing"
 )
 
@@ -84,5 +85,32 @@ func TestMixedScaleHotplugAndCrossingCoordinates(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestBoundaryDisplayReview(t *testing.T) {
+	a := v1.Screen{Physical: v1.SeedID("id", "a"), Rect: control.MonitorRect{Left: -1920, Width: 1920, Height: 1080}, Stamp: 1, ScaleMilli: 1250}
+	b := v1.Screen{Physical: v1.SeedID("id", "b"), Rect: control.MonitorRect{Width: 1080, Height: 1920}, Stamp: 2, ScaleMilli: 1500, Rotation: 90}
+	pair := []v1.Screen{a, b}
+	d := boundaryDisplay(pair, "RIGHT", "")
+	if d == nil || d.Rotation != 90 || d.Scale != 1500 || d.Width != 1080 || d.Review == "" {
+		t.Fatal(d)
+	}
+	if boundaryDisplay(pair, "TOP", "") != nil || boundaryDisplay(pair, "TOP", "LEFT") == nil {
+		t.Fatal("tied edge")
+	}
+	pair[1].ScaleMilli = 1250
+	if boundaryDisplay(pair, "RIGHT", "").Review == d.Review {
+		t.Fatal("stale scale")
+	}
+	pair[1].Physical = a.Physical
+	if boundaryDisplay(pair, "RIGHT", "") != nil {
+		t.Fatal("ambiguous identity")
+	}
+	tiles := monitorTiles([2]control.MonitorRect{a.Rect, b.Rect}, "TOP")
+	seen := append([]MonitorTile(nil), tiles...)
+	tiles[1].Review = "changed"
+	if reviewedSlot(tiles, seen, "RIGHT") || !reviewedSlot(tiles, seen, "LEFT") {
+		t.Fatal("wrong slot invalidated")
 	}
 }

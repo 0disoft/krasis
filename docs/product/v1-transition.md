@@ -560,6 +560,30 @@ These are isolated tests with local API clients and paired agents. They do
 not prove physical pastes or desktop shell behavior. The opt-in concurrency
 gate from 1.13 remains unchanged.
 
+## 1.15 mixed-scale boundary preview
+
+The desktop overlap editor draws the two facing edges in placement order.
+Drag either endpoint or focus it and use arrows. The slider follows the
+same segment progress on both tiles. The local readout uses zero-based
+desktop coordinates after rotation and scaling. Windows uses physical
+units and Mutter uses its active layout mode. Peer positions remain
+percentages because the existing profile carries no remote resolution.
+A changed local review key requires another look before saving. Ambiguous
+native displays block the affected choice. No raw monitor ID enters the UI.
+
+The settings editor still writes the existing pair profile. To revise an
+activated workspace, use the [joint review](../cli/command-contract.md#joint-layout-review)
+on both preview agents while stopped. Approval never starts input.
+The next native session uses the committed edge and spans. Withdrawal
+leaves the original profile intact.
+
+For split rehearsals, a caller with current target snapshots can check
+the selected destination before dialing. The receiver always validates
+its own screen. ReconfirmTarget drafts only the changed destination with
+the same physical identity. Approve the new split digest separately.
+Multiple destinations cannot be restored through two-device history.
+Physical hotplug, mixed-DPI and pointer accuracy still need native trials.
+
 ## Release gates
 
 | Target | Implemented isolation boundary | Required before shipping |

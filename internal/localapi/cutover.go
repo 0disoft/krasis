@@ -4,14 +4,23 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/0disoft/krasis/internal/control"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
 const cutoverPath = "/v2/workspace/cutover"
 
+type LayoutDraft struct {
+	ID      string              `json:"id"`
+	Restore uint64              `json:"restore,omitempty"`
+	Edge    control.ScreenEdge  `json:"edge,omitempty"`
+	Overlap control.EdgeOverlap `json:"overlap,omitzero"`
+}
+
 // CutoverRequest is a local decision. Both hosts review the same topology
 // revision, but their staging revisions and import digests are independent.
 type CutoverRequest struct {
+	Layout    *LayoutDraft  `json:"layout,omitempty"`
 	Intent    string        `json:"intent"`
 	Operation string        `json:"operation"`
 	Revision  uint64        `json:"revision"`
@@ -22,15 +31,31 @@ type CutoverRequest struct {
 }
 
 type CutoverResult struct {
-	Code     string `json:"code"`
-	Edge     string `json:"edge,omitempty"`
-	Approval string `json:"approval,omitempty"`
+	Overlap  control.EdgeOverlap `json:"overlap,omitzero"`
+	Code     string              `json:"code"`
+	Edge     string              `json:"edge,omitempty"`
+	Approval string              `json:"approval,omitempty"`
 }
 
 func (q CutoverRequest) Valid() bool {
 	r := q.Review
-	return (q.Intent == "activate" || q.Intent == "withdraw" || q.Intent == "input") && v1.ValidHex(q.Operation, 32) &&
-		q.Revision == 1 && q.Stage > 0 && q.Port >= 1024 && v1.ValidHex(r.Plan, 64) && v1.ValidHex(r.Peer, 64) &&
+	if (q.Intent == "layout") != (q.Layout != nil) {
+		return false
+	}
+	if l := q.Layout; l != nil {
+		if !v1.ValidHex(l.ID, 32) || l.ID == q.Operation {
+			return false
+		}
+		if l.Restore != 0 {
+			if l.Restore >= q.Revision || l.Edge != "" || l.Overlap.Enabled() {
+				return false
+			}
+		} else if !l.Edge.Valid() || !l.Overlap.Enabled() || !l.Overlap.Valid() {
+			return false
+		}
+	}
+	return (q.Intent == "activate" || q.Intent == "withdraw" || q.Intent == "input" || q.Intent == "layout") && v1.ValidHex(q.Operation, 32) &&
+		q.Revision > 0 && (q.Intent != "activate" || q.Revision == 1) && q.Stage > 0 && q.Port >= 1024 && v1.ValidHex(r.Plan, 64) && v1.ValidHex(r.Peer, 64) &&
 		v1.ValidHex(r.LocalDisplay, 32) && v1.ValidHex(r.RemoteDisplay, 32) && r.LocalDisplay != r.RemoteDisplay &&
 		(q.Approval == "" || v1.ValidHex(q.Approval, 64))
 }

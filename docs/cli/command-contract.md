@@ -719,9 +719,9 @@ does not start an agent or choose a default profile.
 Run `krasis-cutover ABSOLUTE_CONTROL_DIR REVIEW.json` on each PC. Keep
 the JSON private and within 8192 bytes. Its fields are:
 
-- `intent` is `activate`, `withdraw` or `input` (see below). Use the same random 32-character
+- `intent` is `activate`, `layout`, `withdraw` or `input` (see below). Use the same random 32-character
   lowercase hex `operation` on both PCs and retain it for withdrawal.
-- `revision` is the shared initial topology revision 1. `stage` is the
+- `revision` is 1 at activation and the current shared revision thereafter. `stage` is the
   local staged revision. The two local staging counters may differ.
 - `port` is the same free TCP port on both hosts (1024 through 65535).
   Avoid the paired input port and its following auxiliary port.
@@ -739,9 +739,31 @@ displayed intent on each PC within eight seconds of the other. Enter
 alone cancels. Exit 0 means local confirmation, 2 means invalid input
 or cancellation, and 1 means blocked or unconfirmed. If either response
 is missing, inspect `migration pair-status` and repeat with the same
-files on both PCs. For joint withdrawal change only the intent and
+files on both PCs. For joint withdrawal use the current revision without a layout draft and
 confirm again. Keep the journals and the original pairing intact.
 The existing migration rollback command only clears a staged proposal.
+
+### Joint layout review
+
+Stop input on both hosts. Keep the original operation, grants and display
+IDs. Set `intent` to `layout` and add this example `layout` object with a
+fresh shared 32-character lowercase hex ID.
+
+```json
+{"id":"0123456789abcdef0123456789abcdef","edge":"TOP","overlap":{"local":{"start":10,"end":70},"remote":{"start":25,"end":85}}}
+```
+
+Use BOTTOM and exchange the local and remote spans on the other host.
+Percentages run from left to right on horizontal edges and top to bottom
+on vertical edges. Use integers from 2 through 98 with a minimum spread
+of five. Confirm the displayed values on each host by typing `layout`.
+Check for `layout_committed` on both. If uncertain, repeat the same files.
+
+To undo the first edit at revision 2, use a new shared ID and replace the
+draft with `{"id":"fedcba9876543210fedcba9876543210","restore":1}`.
+Approval commits revision 3 using the retained geometry. Remove the
+draft and set the current revision before starting input or withdrawing.
+This operation excludes split and replacement reviews.
 
 ### Native input preview
 

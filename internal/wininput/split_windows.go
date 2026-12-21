@@ -78,9 +78,10 @@ func (*Platform) SplitScreens(ctx context.Context) ([]v1.Screen, error) {
 	if getDPIForMonitor.Find() != nil || enumDisplayMonitors.Find() != nil {
 		return nil, ErrDisplayGeometryChanged
 	}
+	before := CurrentDisplayGeometry()
 	var out splitEnumeration
 	ok, _, _ := enumDisplayMonitors.Call(0, 0, splitCallback, uintptr(unsafe.Pointer(&out)))
-	if ok == 0 || out.count == 0 || out.count != int(systemMetric(smCMONITORS)) {
+	if ok == 0 || out.count == 0 || ctx.Err() != nil || before != CurrentDisplayGeometry() || !matchesDesktop(before, out.screens[:out.count]) {
 		return nil, ErrDisplayGeometryChanged
 	}
 	return out.screens[:out.count], nil

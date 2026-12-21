@@ -70,6 +70,19 @@ func TestPairSplitThreeAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	approved, _ := split.Digest()
+	candidate := SplitRun{Plan: split, Approved: approved, X: 1919, Y: 100, Screens: func() []v1.Screen { return []v1.Screen{split.Screen} }, TargetScreens: func(id string) []v1.Screen {
+		if id == split.Segments[0].Target {
+			return []v1.Screen{screens[0], screens[0]}
+		}
+		return []v1.Screen{screens[1]}
+	}}
+	if _, e := candidate.SelectSplitPeer(); e == nil {
+		t.Fatal("ambiguous target admitted")
+	}
+	candidate.Y = 900
+	if id, e := candidate.SelectSplitPeer(); e != nil || id != split.Segments[1].Target {
+		t.Fatal("unaffected target blocked", id, e)
+	}
 	for _, i := range []int{0, 1, 0, 1} {
 		top, bottom, _ := split.Segments[i].Route.From.Span.PixelBounds(1080)
 		for _, y := range []int32{top, bottom} {

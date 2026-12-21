@@ -38,3 +38,14 @@ export function overlapNotice(edge, saved, peer) {
       mirror.remote.start !== saved.remote.start || mirror.remote.end !== saved.remote.end) return 'overlap_mismatch';
   return '';
 }
+
+// Use post-rotation desktop units, as in EdgeSpan.PixelBounds.
+export function boundaryPoint(span, progress, extent) {
+  if (!validEdgeSpan(span) || !Number.isFinite(progress) || progress < 0 || progress > 100) return null;
+  const percent = span.start + (span.end - span.start) * progress / 100;
+  if (!Number.isInteger(extent) || extent < 3 || extent > 65536) return { percent };
+  const pixel = p => Math.round(Math.round(p * 65535 / 100) * (extent - 1) / 65535);
+  const lo = pixel(span.start), hi = pixel(span.end);
+  if (lo >= hi) return null;
+  return { percent, position: lo + Math.round((hi - lo) * progress / 100) };
+}

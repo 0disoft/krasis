@@ -77,7 +77,7 @@ func (d *previewDesktop) runner(n pairNode) SessionRunner {
 		if err != nil {
 			return err
 		}
-		source, err := route.native(p)
+		source, err := route.native(&p)
 		if err != nil {
 			return err
 		}
@@ -88,6 +88,8 @@ func (d *previewDesktop) runner(n pairNode) SessionRunner {
 		}
 		route.ObserveInputCapabilities(n.run.Review.Peer, true)
 		config := agent.DefaultConfig(control.BoundaryConfig{Edge: p.edge, ScreenWidth: 1000, ScreenHeight: 1000, RearmDistance: p.profile.Rearm()})
+		config.EdgeOverlap = p.overlap
+		config.Boundary.EdgeSpan = p.overlap.Local
 		config.Liveness = &agent.LivenessPolicy{HeartbeatInterval: 250 * time.Millisecond, PeerTimeout: 2 * time.Second}
 		return agent.RunSupervisor(ctx, agent.SupervisorConfig{Session: config, Backoff: agent.DefaultBackoffPolicy(), Now: time.Now, Wait: agent.Wait, Observer: observer}, agent.SupervisorDependencies{
 			Source: &disconnectSource{ConnectionSource: source, intent: ctx, log: n.operations.log}, Hook: d, Input: d, Effects: agent.RuntimeEffects{}, Authorizer: productAuthorizer{policy}, RunSession: source.wrap(agent.RunSession),
