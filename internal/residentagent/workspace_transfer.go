@@ -113,8 +113,9 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 	if sending {
 		local = t.Source
 	}
+	buf := make([]byte, transport.MaxPayloadSize)
 	h := sha256.New()
-	if err := l.hashRange(local, h, offset); err != nil {
+	if err := l.hashRange(local, h, offset, buf); err != nil {
 		return err
 	}
 	// Include the prefix proof and exact accepted object in admission. Neither
@@ -144,7 +145,6 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 	if _, err = l.ExchangePair(m, sending); err != nil {
 		return err
 	}
-	buf := make([]byte, transport.MaxPayloadSize)
 	for pos := offset; pos < t.Size; {
 		if err = l.check(); err != nil {
 			return err
@@ -185,7 +185,7 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 				if err = t.Staging.Sync(); err != nil {
 					return err
 				}
-				if err = l.hashRange(io.NewSectionReader(local, offset, pos-offset), h, pos-offset); err != nil {
+				if err = l.hashRange(io.NewSectionReader(local, offset, pos-offset), h, pos-offset, buf); err != nil {
 					return err
 				}
 			}
@@ -266,7 +266,7 @@ func (l *pairLink) transfer(ctx context.Context, base string, t PairTransfer, se
 			return err
 		}
 		h.Reset()
-		if err = l.hashRange(local, h, t.Size); err != nil {
+		if err = l.hashRange(local, h, t.Size, buf); err != nil {
 			return err
 		}
 		if hex.EncodeToString(h.Sum(nil)) != t.SHA256 {
@@ -315,14 +315,18 @@ func fileProofDeadline(t PairTransfer) time.Time {
 	return deadline
 }
 
-func (l *pairLink) hashRange(r io.ReaderAt, h hash.Hash, size int64) error {
+func (l *pairLink) hashRange(r io.ReaderAt, h hash.Hash, size int64, buf []byte) error {
 	for off := int64(0); off < size; {
 		if err := l.check(); err != nil {
 			return err
 		}
 		n := min(int64(1<<20), size-off)
-		if _, err := io.CopyN(h, io.NewSectionReader(r, off, n), n); err != nil {
-			return err
+		copied, err := io.CopyBuffer(h, io.NewSectionReader(r, off, n), buf)
+		if copied != n {
+			if err != nil {
+				return err
+			}
+			return io.EOF
 		}
 		off += n
 	}

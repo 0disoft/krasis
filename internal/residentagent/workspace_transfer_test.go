@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"image"
 	"image/png"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -111,5 +112,38 @@ func TestPairTransfer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func BenchmarkWorkspaceHashRange(b *testing.B) {
+	const size = 1 << 20
+	src := bytes.NewReader(make([]byte, size))
+	l := pairLink{check: func() error { return nil }}
+	h := sha256.New()
+	buf := make([]byte, 64<<10)
+	b.SetBytes(size)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := l.hashRange(src, h, size, buf); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestHashRangeShortCheckpoint(t *testing.T) {
+	data := bytes.Repeat([]byte{42}, (1<<20)+17)
+	l := pairLink{check: func() error { return nil }}
+	h := sha256.New()
+	buf := make([]byte, 64<<10)
+	if err := l.hashRange(bytes.NewReader(data), h, int64(len(data)+1), buf); err != io.EOF {
+		t.Fatalf("short final checkpoint: got %v, want EOF", err)
+	}
+	h.Reset()
+	if err := l.hashRange(bytes.NewReader(data), h, int64(len(data)-1), buf); err != nil {
+		t.Fatal(err)
+	}
+	want := sha256.Sum256(data[:len(data)-1])
+	if !bytes.Equal(h.Sum(nil), want[:]) {
+		t.Fatal("wrong digest at partial checkpoint")
 	}
 }
