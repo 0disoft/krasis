@@ -188,3 +188,37 @@ func TestConcurrentManualAndPeerDisconnectDoNotHideCleanupFailures(t *testing.T)
 		}
 	})
 }
+
+func TestProductAcquireChecksBeforeReservationAndPublication(t *testing.T) {
+	raw := &disconnectTestConnection{}
+	failure := errors.New("stale monitor")
+	s := &disconnectSource{ConnectionSource: correlationSource{connection: raw}, intent: t.Context(), beforeAcquire: func() error { return failure }}
+	if c, err := s.Next(t.Context()); c != nil || !errors.Is(err, failure) {
+		t.Fatal(c, err)
+	}
+	s.beforeAcquire = nil
+	checks := 0
+	s.beforeReady = func() error {
+		checks++
+		if checks == 2 {
+			return failure
+		}
+		return nil
+	}
+	c, err := s.Next(t.Context())
+	if err != nil || c == nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	replacement := &disconnectTestConnection{}
+	s.ConnectionSource = correlationSource{connection: replacement}
+	c, err = s.Next(t.Context())
+	if !errors.Is(err, failure) || c != replacement || checks != 2 {
+		t.Fatal(c, err, checks)
+	}
+	if err := c.Close(); err != nil || replacement.closed != 1 {
+		t.Fatal(err, replacement.closed)
+	}
+}

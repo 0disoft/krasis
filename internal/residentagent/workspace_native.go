@@ -163,9 +163,7 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		}
 		result, e := run(ctx, c, d)
 		report := result.Recovery
-		if errors.Is(e, agent.ErrRecoveryUnverified) || result.FinalState != control.StateLocal || report.DeadlineExceeded ||
-			report.ForwardingStopped != agent.RecoveryConfirmed || report.WorkersJoined != agent.RecoveryConfirmed ||
-			report.NativeOwnersReleased != agent.RecoveryConfirmed || report.PressedLedgerEmpty != agent.RecoveryConfirmed {
+		if errors.Is(e, agent.ErrRecoveryUnverified) || result.FinalState != control.StateLocal || !report.Verified() {
 			return result, errors.Join(e, agent.ErrRecoveryUnverified, s.Close())
 		}
 		if err := errors.Join(s.journal.Released(s.term), s.Close()); err != nil {

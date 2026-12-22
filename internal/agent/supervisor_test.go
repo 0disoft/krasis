@@ -455,3 +455,30 @@ func equalStates(left, right []SupervisorState) bool {
 	}
 	return true
 }
+
+func TestRunSupervisorRejectsPartialInputRecoveryBeforeReacquiring(t *testing.T) {
+	complete := RecoveryReport{ForwardingStopped: RecoveryConfirmed, WorkersJoined: RecoveryConfirmed, NativeOwnersReleased: RecoveryConfirmed, PressedLedgerEmpty: RecoveryConfirmed}
+	if !complete.Verified() {
+		t.Fatal("complete recovery rejected")
+	}
+	for _, remove := range []func(*RecoveryReport){
+		func(r *RecoveryReport) { r.ForwardingStopped = RecoveryUnknown },
+		func(r *RecoveryReport) { r.WorkersJoined = RecoveryUnknown },
+		func(r *RecoveryReport) { r.NativeOwnersReleased = RecoveryUnknown },
+		func(r *RecoveryReport) { r.PressedLedgerEmpty = RecoveryUnknown },
+		func(r *RecoveryReport) { r.DeadlineExceeded = true },
+	} {
+		report := complete
+		remove(&report)
+		source := &scriptedSource{outcomes: []sourceOutcome{{connection: &stubConnection{}}}}
+		err := RunSupervisor(t.Context(), SupervisorConfig{Session: Config{QueueCapacity: 1, Now: time.Now}, Backoff: DefaultBackoffPolicy(), Now: time.Now, Wait: func(context.Context, time.Duration) error { t.Fatal("unsafe reconnect"); return nil }}, SupervisorDependencies{
+			Source: source, Hook: &idleHook{}, Input: newTestInput(false), Effects: noopEffects{}, Authorizer: acceptingAuthorizer{},
+			RunSession: func(context.Context, Config, Dependencies) (Result, error) {
+				return Result{FinalState: control.StateLocal, Recovery: report}, errors.New("link lost")
+			},
+		})
+		if !errors.Is(err, ErrRecoveryUnverified) || source.nextCalls != 1 {
+			t.Fatal(report, err, source.nextCalls)
+		}
+	}
+}

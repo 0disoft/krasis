@@ -15,6 +15,8 @@ import (
 )
 
 type sessionOutcome struct {
+	readySince      time.Time
+	edge            string
 	retrySession    string
 	dataOnly        bool
 	nativeWorkspace bool

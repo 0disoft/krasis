@@ -18,14 +18,26 @@ var errMaintenancePause = errors.New("local input paused for maintenance")
 // trust expiry, crashes and lifecycle cancellation keep their existing policy.
 type disconnectSource struct {
 	agent.ConnectionSource
-	intent context.Context
-	log    *productlog.Logger
+	beforeAcquire func() error
+	beforeReady   func() error
+	intent        context.Context
+	log           *productlog.Logger
 }
 
 func (source *disconnectSource) Next(ctx context.Context) (agent.Connection, error) {
+	if source.beforeAcquire != nil {
+		if err := source.beforeAcquire(); err != nil {
+			return nil, err
+		}
+	}
 	connection, err := source.ConnectionSource.Next(ctx)
 	if err != nil || connection == nil {
 		return connection, err
+	}
+	if source.beforeReady != nil {
+		if err := source.beforeReady(); err != nil {
+			return connection, err // Supervisor owns partial acquisition cleanup.
+		}
 	}
 	if policy, ok := connection.(interface{ KeepAlivePolicy() string }); ok {
 		source.log.Event(policy.KeepAlivePolicy())

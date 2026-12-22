@@ -30,7 +30,7 @@ func (m *Manager) reserveClipboardLocal(peer, format string) (uint64, error) {
 	if peer == "" || m.clipboard.peer != peer {
 		return 0, ErrDenied
 	}
-	m.clipboard.activeUntil = time.Now().Add(5 * time.Second)
+	m.clipboard.activeUntil = time.Now().Add(clipboardActivityTTL)
 	m.noteClipboardLocalChangeLocked(peer)
 	if !m.clipboard.allowsFormatLocked(format) {
 		return 0, ErrDenied
@@ -96,7 +96,7 @@ func (m *Manager) queueClipboardLocal(ctx context.Context, peer string, local *C
 		value.workspace = scope
 	}
 	value.expires = time.Now().Add(lifetime)
-	m.clipboard.activeUntil = time.Now().Add(5 * time.Second)
+	m.clipboard.activeUntil = time.Now().Add(clipboardActivityTTL)
 	m.clipboard.out, m.clipboard.in = value, nil
 	m.clipboard.setTransferLocked(value.ID, ClipboardTransfer{State: "QUEUED", Format: value.Format, Direction: "SEND", Total: int64(len(value.Data) + len(value.Text))})
 	m.clipboardChanged()

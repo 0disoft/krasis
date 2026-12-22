@@ -1,3 +1,8 @@
+import { clipboardAccessLabel } from './clipboard-bridge.js';
+
+const edges = new Map([['LEFT','left'],['RIGHT','right'],['TOP','above'],['BOTTOM','below']]);
+const transfers = new Set(['WAITING_LINK','RESUMING','EXPIRED','SENDING','ACCEPTED','RECEIVING']);
+
 // Match peerupdate.peerDirectory.workspace. Expire displayed evidence even
 // when the next bridge call hangs or the UI was suspended.
 const ttl = 6000;
@@ -45,6 +50,10 @@ export function readinessView(value, now, requested) {
   if (value.saved === 'release') { here = 'rd_stop'; there = 'rd_wait'; }
   return {
     saved: 'rd_'+value.saved, vote: value.vote === true, link: value.link,
+    edge: value.link === 'CONNECTED' ? edges.get(value.edge) : undefined,
+    clipboardLocal: clipboardAccessLabel(value.clipboardLocal),
+    clipboardPeer: clipboardAccessLabel(fresh ? value.clipboardPeer : undefined),
+    fileLink: transfers.has(value.fileLink) ? 'device_file_'+value.fileLink : undefined,
     local: inputLabel(local), remote: inputLabel(remote),
     missing: value.recovery === 'network' && value.missing === true,
     seen: valid ? seen : 0, fresh, here, there

@@ -403,7 +403,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 			defer func() { err = errors.Join(err, source.Close()) }()
 		}
-		source = &disconnectSource{ConnectionSource: source, intent: parent, log: log}
+		wrappedSource := &disconnectSource{ConnectionSource: source, intent: parent, log: log}
 		executable, err := os.Executable()
 		if err != nil {
 			return err
@@ -656,8 +656,33 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if native != nil {
 			runSession = native.wrap(runSession)
 		}
-		if reporter, ok := observer.(interface{ ObserveInputCapabilities(string, bool) }); ok {
-			reporter.ObserveInputCapabilities(fingerprint, pointer == nil || receiver != nil)
+		// The native pair owns a durable reservation after Next succeeds.
+		// Check it before acquisition, never between reservation and wrap.
+		validateInput := func() error {
+			if err := checkGeometry(); err != nil {
+				return err
+			}
+			if err := policy.CheckAnchor(time.Now(), nil); err != nil {
+				return err
+			}
+			return ctx.Err()
+		}
+		if native != nil {
+			wrappedSource.beforeAcquire = validateInput
+		}
+		wrappedSource.beforeReady = func() error {
+			if native == nil {
+				if err := validateInput(); err != nil {
+					return err
+				}
+			}
+			if reporter, ok := observer.(interface{ ObserveInputCapabilities(string, bool) }); ok {
+				reporter.ObserveInputCapabilities(fingerprint, pointer == nil || receiver != nil)
+			}
+			if route != nil {
+				route.prepareFeatures(fingerprint, string(prepared.edge))
+			}
+			return nil
 		}
 		supervisor := agent.SupervisorConfig{Session: config, Backoff: backoff, Now: time.Now, Wait: network.Wait, Observer: observer}
 		if native == nil {
@@ -671,7 +696,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			}
 		}
 		return agent.RunSupervisor(ctx, supervisor, agent.SupervisorDependencies{
-			Source: source, Hook: sessionHook, Input: boundaryInput, Effects: agent.RuntimeEffects{}, Authorizer: authorizer, RunSession: runSession,
+			Source: wrappedSource, Hook: sessionHook, Input: boundaryInput, Effects: agent.RuntimeEffects{}, Authorizer: authorizer, RunSession: runSession,
 		})
 	}
 }

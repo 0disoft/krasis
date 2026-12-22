@@ -61,6 +61,7 @@
       <dt>{t('rd_saved')}</dt><dd>{t(view.saved)}{view.vote ? ' · '+t('rd_vote') : ''}</dd>
       {#if peer}
         <dt>{t('ws_input')}</dt><dd>{t(view.link)}</dd>
+        {#if view.edge}<dt>{t('placement_settings')}</dt><dd>{t(view.edge)}</dd>{/if}
         <dt>{t('rd_seen')}</dt><dd>{view.seen ? new Date(view.seen).toLocaleString() : t('ws_unknown')}{view.seen && !view.fresh ? ' · '+t('rd_expired') : ''}</dd>
         <dt>{t('local')}</dt><dd>{t(view.local)} · {t(view.here)}</dd>
         <dt>{t('peer')}</dt><dd>{view.missing ? peer.alias : t(view.remote)} · {t(view.there)}</dd>
@@ -73,7 +74,11 @@
     {/if}
     {#if peer}
       <dt>{t('clipboard')}</dt><dd>{t(clipboard.code !== 'ok' ? 'ws_unknown' : clipboard.peer === id ? 'clipboard_enabled' : 'clipboard_disabled')}</dd>
-      <dt>{t('device_files')}</dt><dd>{t('feature_' + (report?.files ?? 'unknown'))}</dd>
+      {#if view && clipboard.code === 'ok' && clipboard.peer === id}
+        <dt>{t('clipboard_access_label')}</dt>
+        <dd>{t('clipboard_access_local')} · {t(view.clipboardLocal)}<br />{t('clipboard_access_peer')} · {t(view.clipboardPeer)}</dd>
+      {/if}
+      <dt>{t('device_files')}</dt><dd>{view?.fileLink ? t(view.fileLink) : t('feature_' + (view && !view.fresh ? 'unknown' : report?.files ?? 'unknown'))}</dd>
       {#if queue?.peer === id}
         <dt>{t('device_file_queue')}</dt><dd>{(queue.items ?? []).filter(v => v.state === 'COMPLETED').length} / {queue.items?.length ?? 0}</dd>
       {/if}

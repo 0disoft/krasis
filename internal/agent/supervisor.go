@@ -290,6 +290,10 @@ func RunSupervisor(ctx context.Context, config SupervisorConfig, dependencies Su
 			Effects: dependencies.Effects, Authorizer: dependencies.Authorizer,
 			Management: dependencies.Management, TrustRevoker: dependencies.TrustRevoker,
 		})
+		// Failures before input workers start have no recovery report.
+		if result.Recovery != (RecoveryReport{}) && !result.Recovery.Verified() && !errors.Is(sessionErr, ErrRecoveryUnverified) {
+			sessionErr = errors.Join(sessionErr, ErrRecoveryUnverified)
+		}
 		terminalFailure := errors.Is(sessionErr, ErrRecoveryUnverified) || lostLocalTrust(sessionErr)
 		if terminalFailure {
 			failure := DescribeSessionFailure(sessionErr)

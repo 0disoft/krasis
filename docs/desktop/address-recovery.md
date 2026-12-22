@@ -184,3 +184,34 @@ They cannot establish packet loss or identify a particular Wi-Fi fault.
 
 Rolling back to g660 restores the previous file pacing without changing
 transfer checkpoints, lease deadlines or persistent settings.
+
+## Feature readiness after reconnection in g662
+
+The desktop runner rechecks display geometry and the paired trust anchor
+before publishing the new connection. Native workspace sessions check before
+acquiring their durable reservation. The existing display-change path retires
+an invalid geometry so a replacement runner can reload the saved edge, span,
+monitor slot and re-entry distance. The current inbound permission still
+determines whether the desktop can receive input. A send-only device can
+continue sending. No check here grants a lease.
+
+A session that reports partial cleanup cannot retry. Confirmed recovery
+requires stopped forwarding, joined workers, released native owners, an empty
+pressed ledger and no cleanup deadline overrun. Old input queues belong to
+the retired session. Failures before input workers start may have no report.
+
+On acquisition the selected clipboard owner is notified and the file queue
+is woken. Neither wake changes consent, retries an expired portal grant,
+extends a checkpoint deadline, or replays a previous input event. Existing
+file control workers reconcile verified offsets. The diagnostic details
+distinguish waiting for a link, resuming, active transfers and expiry.
+Clipboard access is shown separately for each desktop. Access does not
+guarantee that a particular item was pasted. A local bridge sync and a fresh
+peer observation must postdate acquisition to indicate current readiness.
+
+Clients can request optional fields on POST /v2/workspace/readiness with
+`X-Krasis-Feature-Readiness: 1`. The fields are `edge`, `clipboardLocal`,
+`clipboardPeer` and `fileLink`. Older clients receive the prior shape.
+The display uses only bounded status values, never a clipboard payload,
+transfer path or session ID. Existing experimental recovery phases keep
+their own readiness rules. Downgrading to g661 requires no schema migration.

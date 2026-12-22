@@ -54,6 +54,7 @@ func (info PeerInfo) MarshalJSON() ([]byte, error) {
 }
 
 type peerObservation struct {
+	sampled           time.Time
 	retrySince        time.Time
 	receiptAt         time.Time
 	info              PeerInfo
@@ -258,7 +259,7 @@ func (directory peerDirectory) record(peer string, info PeerInfo, checked time.T
 		(previous.InputState != InputWaitingPermission && previous.InputState != InputPermissionExpired):
 		old.inputWaitingSince = time.Time{}
 	}
-	old.info, old.at, old.idleAt = info, now, idleAt
+	old.info, old.at, old.idleAt, old.sampled = info, now, idleAt, sampled
 	directory[peer] = old
 	return previous
 }

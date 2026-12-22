@@ -178,7 +178,7 @@ func (m *Manager) clipboardIncomingSnapshot(peer, ack string, changed bool) (Cli
 	if peer == "" || m.clipboard.peer != peer {
 		return ClipboardValue{}, ErrDenied
 	}
-	m.clipboard.activeUntil = time.Now().Add(5 * time.Second)
+	m.clipboard.activeUntil = time.Now().Add(clipboardActivityTTL)
 	if changed {
 		m.noteClipboardLocalChangeLocked(peer)
 	}

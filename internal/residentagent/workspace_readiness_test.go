@@ -91,3 +91,32 @@ func TestReadinessSelectedPeer(t *testing.T) {
 	store.document.Peers[0].RevokedAt = &now
 	check("a", "UNKNOWN", "")
 }
+
+func TestReadinessRevalidatesLayoutAndInputAfterReconnect(t *testing.T) {
+	o, s := reconnectFixture(t)
+	o.sessionDone = make(chan struct{})
+	o.sessionOutcome = &sessionOutcome{}
+	o.sessionFingerprint = s.Fingerprint
+	defer func() { o.sessionDone = nil; o.sessionOutcome = nil }()
+	observer := &sessionObserver{operations: o, done: o.sessionDone}
+	o.sessionState = "RECONNECTING"
+	observer.ObserveInputCapabilities(s.Fingerprint, true)
+	observer.prepareFeatures(s.Fingerprint, "RIGHT")
+	if v := o.Readiness(t.Context(), s.Fingerprint); v.Edge != "" || v.LocalInput != "" {
+		t.Fatal(v)
+	}
+	o.sessionState = "CONNECTED"
+	if v := o.Readiness(t.Context(), s.Fingerprint); v.Edge != "RIGHT" || v.LocalInput != peerupdate.InputSendReceive {
+		t.Fatal(v)
+	}
+	o.sessionState = "RECONNECTING"
+	o.trust.(*stubTrustStore).document.Peers[0].AllowInboundControl = false
+	observer.ObserveInputCapabilities(s.Fingerprint, true)
+	observer.prepareFeatures(s.Fingerprint, "LEFT")
+	observer.retired = true
+	observer.prepareFeatures(s.Fingerprint, "TOP")
+	o.sessionState = "CONNECTED"
+	if v := o.Readiness(t.Context(), s.Fingerprint); v.Edge != "LEFT" || v.LocalInput != peerupdate.InputSendOnly {
+		t.Fatal(v)
+	}
+}

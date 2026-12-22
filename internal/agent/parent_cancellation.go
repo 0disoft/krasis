@@ -37,8 +37,7 @@ func recoveredParentCancellation(ctx context.Context, first error, result Result
 	verifiedStop := parent == ErrIdleMaintenance || lifecycleStop && transition != nil && transition.Event.Validate() == nil
 	if !verifiedStop || ctx.Err() == nil || !cleanupresult.OnlyCause(first, parent) ||
 		cause == nil || errors.Is(cause, ErrRecoveryUnverified) || !shutdownFailuresOnly(cause, context.Cause(ctx)) || result.FinalState != control.StateLocal ||
-		r.DeadlineExceeded || r.ForwardingStopped != RecoveryConfirmed || r.WorkersJoined != RecoveryConfirmed ||
-		r.NativeOwnersReleased != RecoveryConfirmed || r.PressedLedgerEmpty != RecoveryConfirmed {
+		!r.Verified() {
 		return cause
 	}
 	// Retain all original operation failures for diagnostics/errors.Is. They

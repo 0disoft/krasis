@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
@@ -52,6 +53,11 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 	}
 	done, active, input, fp := o.sessionDone, o.workspacePair, o.workspaceInput, o.sessionFingerprint
 	native := o.sessionOutcome != nil && o.sessionOutcome.nativeWorkspace
+	var since time.Time
+	var edge string
+	if o.sessionOutcome != nil && (fp == peer || fp == "" && input.peer == peer) {
+		since, edge = o.sessionOutcome.readySince, o.sessionOutcome.edge
+	}
 	o.mu.Unlock()
 	s, e := appsettings.ReadPairState(o.localAppData)
 	switch {
@@ -77,30 +83,46 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 	if err != nil || status.WorkspaceInput == nil {
 		return result
 	}
-	p, ok := status.WorkspaceInput.Peers[peer]
+	_, ok := status.WorkspaceInput.Peers[peer]
 	if !ok {
 		return result
 	}
-	result.LastSeenMillis = p.LastSeenMillis
-	result.Online = p.Online
-	if p.Online {
-		result.PeerInput = p.State
+	var features peerupdate.FeatureReadiness
+	if o.updates != nil {
+		features = o.updates.InspectFeatures(peer, since, time.Now())
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if fp == peer || fp == "" && input.peer == peer {
+		var current time.Time
+		if o.sessionOutcome != nil {
+			current = o.sessionOutcome.readySince
+		}
+		if current != since {
+			return result
+		}
+	}
 	if fp != o.sessionFingerprint || input != o.workspaceInput || done != o.sessionDone || active != o.workspacePair || status.State != o.stateLocked() {
 		return result
 	}
+	if !features.LastSeen.IsZero() {
+		result.LastSeenMillis = features.LastSeen.UnixMilli()
+	}
+	result.Online, result.PeerInput = features.Online, features.PeerInput
 	// Experimental sessions do not publish legacy permission observations.
 	if active {
 		return result
 	}
+	result.ClipboardLocal, result.ClipboardPeer, result.FileLink = string(features.Local), string(features.Remote), features.FileLink
 	selected := o.sessionFingerprint
 	if selected == "" {
 		selected = o.workspaceInput.peer
 	}
 	if selected == peer {
 		result.Link = status.State
+		if status.State == "CONNECTED" && input.prepared {
+			result.Edge = edge
+		}
 		if o.workspaceInput.peer == peer {
 			result.LocalInput = status.WorkspaceInput.State
 		}
@@ -113,4 +135,22 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 		result.Link = "LOCAL"
 	}
 	return result
+}
+
+// Scope display evidence to the newly acquired transport, even when the
+// supervisor reuses the same runner and the peer fingerprint is unchanged.
+func (observer *sessionObserver) prepareFeatures(peer, edge string) {
+	o := observer.operations
+	o.mu.Lock()
+	if !observer.currentLocked() || o.sessionOutcome == nil || !workspaceConnecting(o.stateLocked()) || o.workspaceInput.peer != peer {
+		o.mu.Unlock()
+		return
+	}
+	o.sessionOutcome.readySince = time.Now()
+	o.sessionOutcome.edge = edge
+	updates := o.updates
+	o.mu.Unlock()
+	if updates != nil {
+		updates.RefreshFeatures(peer)
+	}
 }

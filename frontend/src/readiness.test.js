@@ -54,3 +54,23 @@ test('unanimous recovery distinguishes the missing peer and local input gates', 
   assert.equal(read({...recovery, recovery:'locked', saved:'release'}).here, 'rd_stop');
   for (const catalog of Object.values(nativeCatalogs)) assert.ok(catalog.rd_unlock);
 });
+
+test('feature readiness uses the current layout and expires peer evidence independently', () => {
+  const sample = {edge:'BOTTOM',clipboardLocal:'WAITING_PERMISSION',clipboardPeer:'READY',fileLink:'RESUMING'};
+  const view = read(sample);
+  assert.equal(view.edge, 'below');
+  assert.equal(view.clipboardLocal, 'clipboard_access_WAITING_PERMISSION');
+  assert.equal(view.clipboardPeer, 'clipboard_access_READY');
+  assert.equal(view.fileLink, 'device_file_RESUMING');
+  const stale = read({...sample, link:'RECONNECTING'},16001);
+  assert.equal(stale.edge, undefined);
+  assert.equal(stale.clipboardPeer, 'clipboard_access_UNKNOWN');
+  assert.equal(stale.clipboardLocal, view.clipboardLocal);
+  const invalid = read({edge:'constructor',clipboardLocal:'private',fileLink:'private'});
+  assert.equal(invalid.fileLink, undefined);
+  assert.equal(invalid.edge, undefined);
+  assert.equal(invalid.clipboardLocal, 'clipboard_access_UNKNOWN');
+  for (const catalog of Object.values(nativeCatalogs)) {
+    for (const key of [view.edge,view.clipboardLocal,view.clipboardPeer,view.fileLink,'placement_settings','clipboard_access_label','left','right','above']) assert.ok(catalog[key]?.trim(),key);
+  }
+});

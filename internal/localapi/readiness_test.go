@@ -58,3 +58,27 @@ func TestReadinessRecoveryNegotiation(t *testing.T) {
 		}
 	}
 }
+
+type featureReadinessStub struct{ *stubOperations }
+
+func (featureReadinessStub) Readiness(context.Context, string) WorkspaceReadiness {
+	return WorkspaceReadiness{Edge: "LEFT", ClipboardLocal: "READY", ClipboardPeer: "RECOVERING", FileLink: "RESUMING"}
+}
+func TestReadinessFeatureNegotiation(t *testing.T) {
+	token := strings.Repeat("a", 64)
+	h := handler{token: token, operations: featureReadinessStub{&stubOperations{}}}
+	for _, enable := range []bool{true, false} {
+		req := httptest.NewRequest("POST", readinessPath, strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer "+token)
+		if enable {
+			req.Header.Set("X-Krasis-Feature-Readiness", "1")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		for _, key := range []string{"edge", "clipboardLocal", "clipboardPeer", "fileLink"} {
+			if w.Code != 200 || strings.Contains(w.Body.String(), key) != enable {
+				t.Fatal(w.Code, w.Body.String(), enable)
+			}
+		}
+	}
+}

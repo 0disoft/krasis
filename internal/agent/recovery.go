@@ -23,6 +23,12 @@ type RecoveryReport struct {
 	DeadlineExceeded     bool
 }
 
+// Verified requires every input owner to retire before transport reuse.
+func (r RecoveryReport) Verified() bool {
+	return !r.DeadlineExceeded && r.ForwardingStopped == RecoveryConfirmed && r.WorkersJoined == RecoveryConfirmed &&
+		r.NativeOwnersReleased == RecoveryConfirmed && r.PressedLedgerEmpty == RecoveryConfirmed
+}
+
 // Bound the reporting deadline, not the lifetime of unfinished input owners.
 // Returning while an owner can still inject would let outer guard cleanup race
 // a late key-down. Keep that owner and guard alive, but publish FAULTED promptly.

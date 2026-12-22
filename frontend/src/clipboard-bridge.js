@@ -3,6 +3,10 @@ const clipboardAccessStates = new Set([
  'READY', 'WAITING_PERMISSION', 'RECOVERING', 'PERMISSION_EXPIRED', 'PERMISSION_REQUIRED', 'UNAVAILABLE',
 ]);
 
+export function clipboardAccessLabel(state) {
+ return 'clipboard_access_'+(clipboardAccessStates.has(state) ? state : 'UNKNOWN');
+}
+
 export function clipboardAccessNeedsApproval(state) {
  return state==='PERMISSION_EXPIRED' || state==='PERMISSION_REQUIRED';
 }
