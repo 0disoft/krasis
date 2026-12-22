@@ -127,7 +127,7 @@
   "migration_summary": "设备 {devices} · 冲突 {conflicts} · 引用缺失 {missing} · 待审核权限 {review}。设置未更改。",
   "migration_outdated": "已保存的迁移计划已过期。",
   "address_discovery_unavailable": "无法发现设备。请检查两台电脑的网络连接。",
-  "address_discovery_exhausted": "未找到匹配的电脑。请检查 Krasis 是否在同一网络中运行。",
+  "address_discovery_exhausted": "请确认两台电脑在同一网络上运行 Krasis。若仍未找到，请检查路由器的客户端隔离设置或尝试个人热点。",
   "file_resume_window": "可恢复时间约 {time}",
   "file_time_left": "剩余约 {time}",
   "preview_third": "第三台对端设备（可选）",

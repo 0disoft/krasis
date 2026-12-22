@@ -215,3 +215,26 @@ Clients can request optional fields on POST /v2/workspace/readiness with
 The display uses only bounded status values, never a clipboard payload,
 transfer path or session ID. Existing experimental recovery phases keep
 their own readiness rules. Downgrading to g661 requires no schema migration.
+
+## g663 — workspace and LAN route history
+
+Windows and Linux connectors try a previously authenticated listener on
+the current LAN for up to one second before dialing a different saved
+address. This uses the existing 12-second acquisition budget, port check,
+listener role, pinned certificate and conditional address update. Failed
+hints are skipped during the remaining discovery pass.
+
+The local workspace-routes-v1.json cache holds up to 24 private IPv4
+endpoints and opaque keys derived from the active workspace, peer pin,
+adapter MAC, subnet and default gateway IP and MAC. No SSID is read.
+A named workspace must include the peer. Missing neighbor information,
+multiple default gateways or unreadable settings disable the preference.
+Changing a network identifier can cause a cache miss. Identical or cloned
+identifiers can cause a wrong first attempt and never establish trust.
+Only a matching authenticated connection can teach a route.
+
+Workspace selection, input and file targets, monitor layout and listener
+binding remain under existing controls. If discovery fails on shared Wi-Fi,
+check client isolation or compare on a personal hotspot. Downgrading to
+g662 ignores the cache. To clear history, stop the agent and remove only
+workspace-routes-v1.json from its settings directory.

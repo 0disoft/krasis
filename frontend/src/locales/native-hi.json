@@ -127,7 +127,7 @@
   "migration_summary": "डिवाइस {devices} · टकराव {conflicts} · गुम संदर्भ {missing} · अनुमतियों की समीक्षा {review}। सेटिंग नहीं बदली।",
   "migration_outdated": "सहेजी गई योजना पुरानी है।",
   "address_discovery_unavailable": "खोज उपलब्ध नहीं है। दोनों नेटवर्क कनेक्शन जाँचें।",
-  "address_discovery_exhausted": "पीसी नहीं मिला। जाँचें कि Krasis उसी नेटवर्क पर चल रहा है।",
+  "address_discovery_exhausted": "जाँचें कि दोनों पीसी पर एक ही नेटवर्क में Krasis चल रहा है। फिर भी पीसी न मिले तो राउटर में क्लाइंट आइसोलेशन जाँचें या निजी हॉटस्पॉट आज़माएँ।",
   "file_resume_window": "फिर शुरू करने का समय ≈ {time}",
   "file_time_left": "लगभग {time} शेष",
   "preview_third": "तीसरा डिवाइस (वैकल्पिक)",

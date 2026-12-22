@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"net/netip"
 
 	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/appsettings"
@@ -38,9 +39,34 @@ func productNetworkSource(ctx context.Context, alias string, prepared productCon
 			return trust.ListenerHint(alias, p, save)
 		}, network.PathChanges(), prepared.anchor)
 	}
+	var route func() (string, func(string))
 	var hint func(context.Context, string) []string
 	if session, ok := observer.(*sessionObserver); ok && session.operations != nil && session.operations.localAppData != "" {
 		base := session.operations.localAppData
+		route = func() (string, func(string)) {
+			site, prefix := netobserve.PrivateSite()
+			if site == "" {
+				return "", nil
+			}
+			preferred, save := appsettings.WorkspaceRoute(base, prepared.peer.CertificateSHA256, site)
+			if save == nil {
+				return "", nil
+			}
+			onLAN := func(address string) bool {
+				ap, err := netip.ParseAddrPort(address)
+				return err == nil && ap.Addr().IsPrivate() && prefix.Contains(ap.Addr())
+			}
+			if !onLAN(preferred) {
+				preferred = ""
+			}
+			return preferred, func(address string) {
+				if onLAN(address) {
+					if current, _ := netobserve.PrivateSite(); current == site {
+						save(address)
+					}
+				}
+			}
+		}
 		hint = func(ctx context.Context, address string) []string {
 			host, err := appsettings.RecoveryHost(base, prepared.peer.CertificateSHA256)
 			if err != nil || host == "" {
@@ -50,6 +76,7 @@ func productNetworkSource(ctx context.Context, alias string, prepared productCon
 		}
 	}
 	return &boundedProductDial{
+		route:        route,
 		hint:         hint,
 		observeDial:  dialMonitor.Observe,
 		pathRevision: network.PathRevision,

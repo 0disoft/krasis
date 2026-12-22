@@ -127,7 +127,7 @@
   "migration_summary": "Appareils {devices} · Conflits {conflicts} · Références manquantes {missing} · Autorisations à revoir {review}. Réglages inchangés.",
   "migration_outdated": "Le plan enregistré est obsolète.",
   "address_discovery_unavailable": "Détection indisponible. Vérifiez les deux connexions réseau.",
-  "address_discovery_exhausted": "Aucun PC correspondant. Vérifiez que Krasis fonctionne sur le même réseau.",
+  "address_discovery_exhausted": "Vérifiez que Krasis fonctionne sur les deux PC du même réseau. Si nécessaire, vérifiez l’isolation des clients du routeur ou essayez un point d’accès personnel.",
   "file_resume_window": "Reprise pendant ≈ {time}",
   "file_time_left": "≈ {time} restantes",
   "preview_third": "Troisième appareil (facultatif)",

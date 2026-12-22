@@ -20,6 +20,7 @@ const (
 )
 
 type boundedProductDial struct {
+	route         func() (string, func(string))
 	observeDial   func(netobserve.DialAttempt)
 	load          func() (truststore.ConnectionProfile, error)
 	save          func(truststore.ConnectionProfile, string) error
@@ -119,6 +120,88 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		}
 		return connection, err
 	}
+	initialPath := source.path()
+	var preferred string
+	var record func(string)
+	if source.route != nil && source.save != nil {
+		preferred, record = source.route()
+	}
+	finish := func(connection agent.Connection, address string, verified bool) (agent.Connection, error) {
+		if record != nil && source.path() == initialPath {
+			if !verified {
+				actual, err := connection.AuthenticatedPeer()
+				verified = err == nil && actual.CertificateSHA256 == source.fingerprint && actual.Role == transport.AuthenticatedPeerListener
+			}
+			if verified && source.path() == initialPath && check(bounded) == nil {
+				record(address)
+			}
+		}
+		if stopped := check(bounded); stopped != nil {
+			return nil, errors.Join(stopped, connection.Close())
+		}
+		source.remember(address)
+		return connection, nil
+	}
+	_, port, _ := net.SplitHostPort(profile.Address)
+	seen := map[string]bool{}
+	candidate := func(address string) (agent.Connection, error) {
+		settings := profile.ConnectionSettings
+		settings.Address = address
+		_, candidatePort, _ := net.SplitHostPort(address)
+		if address == "" || seen[address] || address == profile.Address || candidatePort != port || settings.Validate() != nil {
+			return nil, nil
+		}
+		seen[address] = true
+		connection, err := dial(address, time.Second)
+		if err != nil {
+			if stopped := check(bounded); stopped != nil {
+				return nil, errors.Join(stopped, err)
+			}
+			source.event("address_candidate_rejected")
+			return nil, nil
+		}
+		actual, err := connection.AuthenticatedPeer()
+		if stopped := check(bounded); stopped != nil {
+			return nil, errors.Join(stopped, connection.Close())
+		}
+		if err != nil || actual.CertificateSHA256 != source.fingerprint || actual.Role != transport.AuthenticatedPeerListener {
+			_ = connection.Close()
+			source.event("address_candidate_rejected")
+			return nil, nil
+		}
+		// Recheck the alias binding after TLS. Saving also compares identity/address
+		// under the trust-store lock, preserving concurrent layout edits.
+		current, err := source.load()
+		if stopped := check(bounded); stopped != nil {
+			return nil, errors.Join(stopped, connection.Close())
+		}
+		if err != nil || current.Fingerprint != profile.Fingerprint || current.Address != profile.Address {
+			_ = connection.Close()
+			return nil, errors.New("connection profile changed during discovery")
+		}
+		err = source.save(profile, address)
+		if stopped := check(bounded); stopped != nil {
+			return nil, errors.Join(stopped, connection.Close())
+		}
+		if err != nil {
+			_ = connection.Close()
+			source.event("address_save_failed")
+			return nil, err
+		}
+		source.event("address_discovery_confirmed")
+		if stopped := check(bounded); stopped != nil {
+			return nil, errors.Join(stopped, connection.Close())
+		}
+		return finish(connection, address, true)
+	}
+	if preferred != "" && source.path() == initialPath {
+		if conn, err := candidate(preferred); conn != nil || err != nil {
+			return conn, err
+		}
+	}
+	if err := check(bounded); err != nil {
+		return nil, err
+	}
 	// Start only routing lookups on a slow primary. The caller remains the
 	// sole owner of TLS, connection disposal and trust-store mutations.
 	var lookup *addressLookup
@@ -136,8 +219,7 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		return nil, errors.Join(stopped, original)
 	}
 	if original == nil {
-		source.remember(profile.Address)
-		return connection, nil
+		return finish(connection, profile.Address, false)
 	}
 	if source.discover == nil || source.save == nil {
 		return nil, original
@@ -167,8 +249,6 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 	}
 	// Prefer fresh routing hints over historical addresses on a busy LAN.
 	candidates := append(lookup.addresses, source.recent[:]...)
-	_, port, _ := net.SplitHostPort(profile.Address)
-	seen := map[string]bool{}
 	for _, address := range candidates {
 		if err := check(bounded); err != nil {
 			return nil, err
@@ -176,55 +256,9 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		if len(seen) >= 8 {
 			break
 		}
-		settings := profile.ConnectionSettings
-		settings.Address = address
-		_, candidatePort, _ := net.SplitHostPort(address)
-		if address == "" || seen[address] || address == profile.Address || candidatePort != port || settings.Validate() != nil {
-			continue
+		if conn, err := candidate(address); conn != nil || err != nil {
+			return conn, err
 		}
-		seen[address] = true
-		connection, err = dial(address, time.Second)
-		if err != nil {
-			if stopped := check(bounded); stopped != nil {
-				return nil, errors.Join(stopped, err)
-			}
-			source.event("address_candidate_rejected")
-			continue
-		}
-		actual, err := connection.AuthenticatedPeer()
-		if stopped := check(bounded); stopped != nil {
-			return nil, errors.Join(stopped, connection.Close())
-		}
-		if err != nil || actual.CertificateSHA256 != source.fingerprint || actual.Role != transport.AuthenticatedPeerListener {
-			_ = connection.Close()
-			source.event("address_candidate_rejected")
-			continue
-		}
-		// Recheck the alias binding after TLS. Saving also compares identity/address
-		// under the trust-store lock, preserving concurrent layout edits.
-		current, err := source.load()
-		if stopped := check(bounded); stopped != nil {
-			return nil, errors.Join(stopped, connection.Close())
-		}
-		if err != nil || current.Fingerprint != profile.Fingerprint || current.Address != profile.Address {
-			_ = connection.Close()
-			return nil, errors.New("connection profile changed during discovery")
-		}
-		err = source.save(profile, address)
-		if stopped := check(bounded); stopped != nil {
-			return nil, errors.Join(stopped, connection.Close())
-		}
-		if err != nil {
-			_ = connection.Close()
-			source.event("address_save_failed")
-			return nil, err
-		}
-		source.event("address_discovery_confirmed")
-		if stopped := check(bounded); stopped != nil {
-			return nil, errors.Join(stopped, connection.Close())
-		}
-		source.remember(address)
-		return connection, nil
 	}
 	if lookup.err == nil || len(seen) != 0 {
 		source.event("address_discovery_exhausted")
