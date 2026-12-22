@@ -136,7 +136,7 @@ func (observer *sessionObserver) observeMaintenanceLease(idle func() bool, pause
 	o := observer.operations
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.sessionDone == observer.done {
+	if observer.currentLocked() {
 		o.maintenanceLeaseIdle, o.maintenanceLeasePause = idle, pause
 	}
 }

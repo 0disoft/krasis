@@ -38,7 +38,7 @@ func (o *Operations) switchInput(ctx context.Context, request localapi.Operation
 		o.mu.Unlock()
 		return rejected(code), nil
 	}
-	if boundary != nil && (o.sessionDone != boundary.done || o.sessionState != "CONNECTED" ||
+	if boundary != nil && (o.sessionDone != boundary.done || (boundary.owner != nil && !boundary.owner.currentLocked()) || o.sessionState != "CONNECTED" ||
 		boundary.pause == nil || !o.boundarySwitchTargetCurrent(boundary)) {
 		o.mu.Unlock()
 		return rejected("input_switch_busy"), nil

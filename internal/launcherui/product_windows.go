@@ -432,6 +432,9 @@ func (a *productWindow) performTarget(action, alias string) {
 	}
 	hwnd := a.hwnd
 	fingerprint := a.automatic.Fingerprint
+	if action == "update_resume" {
+		fingerprint = a.view.Fingerprints[alias]
+	}
 	go func() {
 		budget := 20 * time.Second
 		if action == "auto_recover" {
@@ -454,7 +457,7 @@ func (a *productWindow) performTarget(action, alias string) {
 			view = a.executeAutomaticRecovery(ctx, action, alias, fingerprint)
 			return
 		}
-		if action == "prepare" || action == "connect" {
+		if action == "prepare" || action == "connect" || action == "update_resume" {
 			a.log.Event("prepare_started")
 			if err := a.startup.Ensure(ctx); err != nil {
 				a.log.Event("prepare_failed")
@@ -468,6 +471,10 @@ func (a *productWindow) performTarget(action, alias string) {
 			}
 		}
 		open := func() (productpanel.Client, error) { return localapi.OpenClient(a.control) }
+		if action == "update_resume" {
+			view = resumeWindowConnection(ctx, open, alias, fingerprint)
+			return
+		}
 		if action == "clipboard_enable" || action == "clipboard_disable" {
 			if client, err := localapi.OpenClient(a.control); err == nil {
 				command := "ENABLE"
@@ -617,7 +624,7 @@ func (a *productWindow) apply(view productpanel.View) {
 	if a.updateResume != "" && !a.busy && productpanel.CanResumeAfterUpdate(view.State, view.Update.Status) {
 		alias := a.updateResume
 		a.updateResume = ""
-		a.performTarget("connect", alias)
+		a.performTarget("update_resume", alias)
 		return
 	}
 	if !a.busy && !a.closing && a.pin.job == "" && a.updateResume == "" {

@@ -66,25 +66,22 @@ func (w *peerRetryWindow) observe(ctx context.Context, o *Operations, now time.T
 	if seen.Sub(w.first) < 5*time.Second || w.attempts >= 3 || now.Before(w.next) {
 		return
 	}
-	paused, err := appsettings.RecoveryPaused(o.localAppData)
-	if err != nil || paused {
-		return
-	}
 	// Use both sets of admission checks: automatic resume honors saved stops,
 	// remote admission rechecks inbound permission and the pinned identity.
 	ctx = context.WithValue(ctx, peerConnectPermissionKey{}, saved.Fingerprint)
 	req := localapi.OperationRequest{PeerAlias: saved.Alias, Fingerprint: saved.Fingerprint, AutomaticResume: true}
-	if o.connectionAdmissionLocked(ctx, req) != "" {
+	intent := connectionIntent{request: req, saved: saved}
+	if o.admitConnectionLocked(ctx, &intent) != "" {
 		return
 	}
 	w.next = now.Add(5 * time.Second << w.attempts)
 	w.attempts++
-	if o.checkConnectionLocked(ctx, req, false) != "" {
+	if o.preflightConnectionLocked(ctx, intent) != "" {
 		return
 	}
 	// A slow preflight may outlive the observation that triggered it.
 	if o.updates != nil && o.updates.ReconnectingPeers(time.Now())[saved.Fingerprint].IsZero() {
 		return
 	}
-	o.startConnectionLocked(req, nil, nil)
+	o.startConnectionLocked(intent.request, nil, nil)
 }

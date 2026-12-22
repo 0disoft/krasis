@@ -18,7 +18,7 @@ func (observer *sessionObserver) ObserveControlFlow(event peer.ControlFlowEvent)
 	o := observer.operations
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.sessionDone != observer.done || o.root.Err() != nil || o.sessionState != "CONNECTED" {
+	if !observer.currentLocked() || o.root.Err() != nil || o.sessionState != "CONNECTED" {
 		return
 	}
 	if code != "" {

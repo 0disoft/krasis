@@ -49,6 +49,7 @@ func (operations *Operations) recordSessionFaultLocked(outcome *sessionOutcome, 
 		}
 		outcome.faultCodes[code] = true
 	}
+	operations.recoveryHistory.failed(code)
 	operations.log.Event(code)
 	operations.counters[code]++
 }
@@ -138,10 +139,17 @@ type sessionObserver struct {
 	automaticResume bool
 	operations      *Operations
 	done            chan struct{}
+	retired         bool
 	retrying        bool
 	routing         atomic.Bool
 	edgeSwitch      bool
 	gesture         *wininput.BoundaryContinuation
+}
+
+// A protected desktop restart replaces the runner without closing done.
+// Check both lifetimes under operations.mu before publishing any callback.
+func (observer *sessionObserver) currentLocked() bool {
+	return !observer.retired && observer.operations.sessionDone == observer.done
 }
 
 const x11LocalSamplesCode = "x11_local_samples"
@@ -150,7 +158,7 @@ func (observer *sessionObserver) observeX11LocalSamples(read func() uint64) {
 	o := observer.operations
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.sessionDone == observer.done && o.root.Err() == nil {
+	if observer.currentLocked() && o.root.Err() == nil {
 		o.x11LocalSamples = read
 	}
 }
@@ -161,7 +169,7 @@ func (observer *sessionObserver) observeListener(code string) {
 		o := observer.operations
 		o.mu.Lock()
 		defer o.mu.Unlock()
-		if o.sessionDone == observer.done {
+		if observer.currentLocked() {
 			o.listenerStage = code
 		}
 	}
@@ -174,7 +182,7 @@ func (observer *sessionObserver) observeLink(code string) {
 		o := observer.operations
 		o.mu.Lock()
 		defer o.mu.Unlock()
-		if o.sessionDone == observer.done {
+		if observer.currentLocked() {
 			o.linkDown = code == "network_link_down"
 		}
 	}
@@ -184,7 +192,7 @@ func (observer *sessionObserver) ObserveInputBackend(protected bool) {
 	operations := observer.operations
 	operations.mu.Lock()
 	defer operations.mu.Unlock()
-	if operations.sessionDone != observer.done || operations.root.Err() != nil {
+	if !observer.currentLocked() || operations.root.Err() != nil {
 		return
 	}
 	operations.inputBackend = "PORTABLE"
@@ -197,13 +205,13 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 	operations := observer.operations
 	operations.mu.Lock()
 	defer operations.mu.Unlock()
-	if operations.sessionDone == observer.done && snapshot.Recovery != nil && snapshot.Recovery.DeadlineExceeded {
+	if observer.currentLocked() && snapshot.Recovery != nil && snapshot.Recovery.DeadlineExceeded {
 		operations.sessionFaulted = true
 		operations.recordSessionFaultLocked(operations.sessionOutcome, productlog.FaultCode("recovery", "deadline", "exceeded"))
 		operations.recordLocked("session_failed")
 		return
 	}
-	if operations.sessionDone != observer.done || operations.root.Err() != nil {
+	if !observer.currentLocked() || operations.root.Err() != nil {
 		return
 	}
 	if snapshot.State != "" {
@@ -236,6 +244,9 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 			state = "RECONNECTING"
 		}
 	case agent.SupervisorActive:
+		if operations.sessionState != "CONNECTED" {
+			operations.recoveryHistory.connectedAt = time.Now()
+		}
 		operations.listenerStage = ""
 		state = "CONNECTED"
 		if outcome := operations.sessionOutcome; outcome != nil {
@@ -253,6 +264,7 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 		}
 	case agent.SupervisorBackoff:
 		reason := productlog.ReconnectCode(snapshot.FailureKind, snapshot.FailureComponent, snapshot.FailurePhase, snapshot.FailureCode)
+		operations.recoveryHistory.failed(reason)
 		operations.log.Event(reason)
 		operations.counters[reason]++
 		if snapshot.PeerTimeoutObserved {
@@ -297,7 +309,7 @@ func (observer *sessionObserver) setNetworkRetry(wake func()) {
 	o := observer.operations
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.sessionDone == observer.done && o.sessionOutcome != nil {
+	if observer.currentLocked() && o.sessionOutcome != nil {
 		o.sessionOutcome.retryNetwork = wake
 	}
 }

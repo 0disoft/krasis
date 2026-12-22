@@ -45,3 +45,26 @@ subnet containing the previous address is eligible. The port stays fixed. Discov
 still works without a hint. The connector requires the paired TLS principal and
 listener role and rechecks the old endpoint before saving. The listener must still
 be able to bind. A workspace selection does not fix a failed bind.
+
+## Connection intent and recovery in g656
+
+The resident agent arbitrates automatic desktop requests and peer retry signals
+under the same session lock. Only one request can start a session. A manual
+disconnect cancels the saved intent. A maintenance pause keeps it for the
+update handoff. Automatic requests with persisted settings must match the
+saved alias and fingerprint, including after preflight. Changing or removing the
+saved target during preflight prevents automatic launch. A pinned initial
+handoff can precede the first saved connection without rearming a paused
+watcher. Use an explicit local
+connection to choose a new target. Existing resume files need no migration.
+
+A protected desktop transition can restart the transport inside one session.
+Callbacks from the previous attempt cannot publish state into the replacement.
+A revoked or missing trust record or emergency release excludes the session
+from saved fault recovery.
+
+Local agent diagnostics expose the most recent activation and failure in
+`last_connected_unix_ms` and `last_failure_unix_ms` when observed. The
+`last_failure_<reason>` counter marks only the latest classified failure.
+These values reset with the agent, contain no peer identity and do not grant
+permission to reconnect. The existing timestamped event log remains available.

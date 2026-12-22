@@ -36,7 +36,7 @@ func (observer *sessionObserver) ObserveInputPermission(peer string, waiting boo
 	o := observer.operations
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.sessionDone == observer.done && workspaceConnecting(o.stateLocked()) {
+	if observer.currentLocked() && workspaceConnecting(o.stateLocked()) {
 		o.workspaceInput = sessionWorkspaceInput{peer: peer, waiting: waiting}
 	}
 }
@@ -45,7 +45,7 @@ func (observer *sessionObserver) ObserveInputCapabilities(peer string, canReceiv
 	o := observer.operations
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.sessionDone == observer.done && workspaceConnecting(o.stateLocked()) {
+	if observer.currentLocked() && workspaceConnecting(o.stateLocked()) {
 		o.workspaceInput = sessionWorkspaceInput{peer: peer, prepared: true, canReceive: canReceive}
 	}
 }

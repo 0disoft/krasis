@@ -141,6 +141,7 @@ func (o *Operations) ThreeDevices(ctx context.Context, request localapi.ThreeDev
 }
 
 type boundarySwitch struct {
+	owner       *sessionObserver
 	done        chan struct{}
 	source      layoutPeer
 	target      layoutPeer
@@ -173,7 +174,7 @@ func (observer *sessionObserver) routeBoundary(current productConnection, target
 	go func() {
 		defer observer.routing.Store(false)
 		trigger := boundarySwitch{
-			done:   observer.done,
+			done: observer.done, owner: observer,
 			source: layoutPeer{fingerprint: current.peer.CertificateSHA256, edge: current.edge},
 			target: target, pause: pause, interrupted: interrupted,
 		}

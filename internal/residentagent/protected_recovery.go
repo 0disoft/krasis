@@ -67,7 +67,19 @@ func (operations *Operations) runWithProtectedRecovery(ctx context.Context, alia
 			operations.mu.Unlock()
 			return err
 		}
+		observer.retired = true
 		observer.retrying = true
+		observer = &sessionObserver{
+			operations: operations, done: observer.done, retrying: true,
+			automaticResume: observer.automaticResume, native: observer.native,
+			edgeSwitch: observer.edgeSwitch, gesture: observer.gesture,
+		}
+		operations.x11LocalSamples = nil
+		operations.maintenanceLeaseIdle, operations.maintenanceLeasePause = nil, nil
+		operations.listenerStage, operations.linkDown = "", false
+		if operations.sessionOutcome != nil {
+			operations.sessionOutcome.retryNetwork = nil
+		}
 		operations.sessionState = "RECONNECTING"
 		operations.workspaceInput = sessionWorkspaceInput{}
 		code := "protected_input_reconnecting"

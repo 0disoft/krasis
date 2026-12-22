@@ -38,7 +38,7 @@ func (a *productWindow) executeAutomaticRecovery(ctx context.Context, action, al
 			view.DiagnosticPath = path
 			return view
 		}
-		view = productpanel.Execute(ctx, open, "connect", alias)
+		view = resumeWindowConnection(ctx, open, alias, fingerprint)
 		// Queued offers lived in the old agent; queue again after replacement.
 		a.sendAutomaticDiagnostic(ctx, fingerprint, false)
 		view.DiagnosticPath = path
@@ -72,4 +72,15 @@ func (a *productWindow) sendAutomaticDiagnostic(parent context.Context, fingerpr
 			return
 		}
 	}
+}
+
+// Keep automatic actions on the pinned resume path even if the user
+// disconnects through another client while the agent is being replaced.
+func resumeWindowConnection(ctx context.Context, open func() (productpanel.Client, error), alias, fingerprint string) productpanel.View {
+	result := productpanel.NewDesktopBridge(ctx, open).Resume(alias, fingerprint)
+	view := productpanel.Execute(ctx, open, "refresh", "")
+	if result.Code != "ok" && result.Code != "cancelled" && view.Notice == "" {
+		view.Notice = "자동 복구 요청을 확인하지 못했습니다. 연결 상태를 확인하세요."
+	}
+	return view
 }

@@ -99,6 +99,7 @@ type Operations struct {
 	boundaryBlockedAt    time.Time
 	sessionFaulted       bool
 	recoverablePeer      appsettings.Resume
+	recoveryHistory      recoveryHistory
 	linkDown             bool
 	listenerStage        string
 	sessionOutcome       *sessionOutcome
@@ -292,20 +293,14 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 	}
 	operations.mu.Lock()
 	defer operations.mu.Unlock()
-	if operations.inputSwitch != nil {
-		return rejected("input_switch_busy"), nil
-	}
-	if code := operations.connectionAdmissionLocked(requestContext, request); code != "" {
+	intent := connectionIntent{request: request}
+	if code := operations.admitConnectionLocked(requestContext, &intent); code != "" {
 		return rejected(code), nil
 	}
-	if operations.sessionDone != nil {
-		operations.recordLocked("already_active")
-		return rejected("already_active"), nil
-	}
-	if code := operations.checkConnectionLocked(requestContext, request, false); code != "" {
+	if code := operations.preflightConnectionLocked(requestContext, intent); code != "" {
 		return rejected(code), nil
 	}
-	result := operations.startConnectionLocked(request, nil, nil)
+	result := operations.startConnectionLocked(intent.request, nil, nil)
 	// A prior safe-stop can outlive the Linux agent. Only a new explicit
 	// local connect with a saved target can rearm its packaged watcher.
 	_, remote := requestContext.Value(peerConnectPermissionKey{}).(string)
@@ -338,20 +333,6 @@ func (operations *Operations) sessionAdmissionLocked(requestContext context.Cont
 	}
 	if (remote || request.AutomaticResume) && operations.switchHold {
 		return "resume_cancelled"
-	}
-	if request.AutomaticResume && operations.manualStop {
-		return "resume_cancelled"
-	}
-	if request.AutomaticResume && operations.localAppData != "" {
-		resume, err := appsettings.LoadResume(operations.localAppData)
-		if err != nil {
-			operations.recordLocked("resume_read_failed")
-			return "resume_unavailable"
-		}
-		if resume.ManualStop {
-			operations.manualStop = true
-			return "resume_cancelled"
-		}
 	}
 	if operations.updateApplying {
 		return "update_in_progress"
@@ -581,6 +562,7 @@ func (operations *Operations) Diagnostics(context.Context) (localapi.Diagnostics
 	for key, value := range operations.counters {
 		counters[key] = value
 	}
+	operations.recoveryHistory.report(counters)
 	if operations.x11LocalSamples != nil {
 		counters[x11LocalSamplesCode] = operations.x11LocalSamples()
 	}
@@ -707,10 +689,7 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 		} else {
 			operations.lastStopReason = ""
 		}
-		if outcome.failed && outcome.connected && !cancelled && !operations.manualStop &&
-			operations.resumeState == "SAVED" && operations.root.Err() == nil &&
-			!errors.Is(err, wininput.ErrEmergencyRelease) && !errors.Is(err, agent.ErrSessionTrustRevoked) &&
-			!errors.Is(err, agent.ErrSessionTrustMissing) && !errors.Is(err, truststore.ErrPeerRevoked) {
+		if operations.recoverableFaultLocked(outcome, err, cancelled) {
 			operations.recoverablePeer = appsettings.Resume{Alias: operations.peerAlias, Fingerprint: operations.sessionFingerprint}
 		}
 		operations.finishInputSwitchLocked(outcome, permissionExpired)
