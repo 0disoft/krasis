@@ -73,7 +73,7 @@ func runLinuxWatch(ctx context.Context, localData string, _ bool, ensure func(co
 	}
 	watchContext, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return runWatchLoop(watchContext, localData, executable, defaultWatchDependencies(ensure))
+	return watchWithRecoveryHints(watchContext, localData, executable, defaultWatchDependencies(ensure))
 }
 
 // WatchPackagedAgent handles missing agents and eligible terminal faults.
@@ -93,6 +93,18 @@ func WatchPackagedAgent(ctx context.Context, localData, executable string, mayRe
 		ready, err := winlifecycle.LinuxSessionReady(ctx)
 		waitingForDesktop(!ready && err == nil)
 		return ready, err
+	}
+	return watchWithRecoveryHints(ctx, localData, executable, dependencies)
+}
+
+func watchWithRecoveryHints(ctx context.Context, localData, executable string, dependencies watchDependencies) error {
+	if ctx == nil {
+		return errors.New("Linux watch context is required")
+	}
+	hints, stop := winlifecycle.RecoveryHints(ctx)
+	defer stop()
+	dependencies.wait = func(ctx context.Context, delay time.Duration) error {
+		return waitForRecovery(ctx, delay, hints)
 	}
 	return runWatchLoop(ctx, localData, executable, dependencies)
 }
@@ -300,10 +312,16 @@ func validWatchDependencies(d watchDependencies) bool {
 }
 
 func waitContext(ctx context.Context, delay time.Duration) error {
+	return waitForRecovery(ctx, delay, nil)
+}
+
+func waitForRecovery(ctx context.Context, delay time.Duration, hints <-chan struct{}) error {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
+		return ctx.Err()
+	case <-hints:
 		return ctx.Err()
 	case <-timer.C:
 		return nil

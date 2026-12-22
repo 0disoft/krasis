@@ -107,3 +107,26 @@ this history. Only the confirmed address persists, using the existing profile
 format. Every alternate endpoint still requires the same peer and listener role,
 and the stored address is checked again before replacement. Rolling back to g657
 restores sequential lookup with no data migration.
+
+## Network and desktop wake-ups in g659
+
+Windows IP Helper interface, unicast address and route notifications and
+Linux route netlink link, address and route messages request a fresh sample.
+A 150 ms window groups bursts. A usable path can shorten the current retry
+wait and invalidate the discovery cooldown even if only the route changed
+(for example a VPN switch). The OS still chooses the outbound route. No
+notification authenticates an endpoint or tears down a healthy session.
+The listener rechecks its selected adapter separately and retains an unchanged
+bind. Moving to an unrelated adapter can still require manual selection.
+
+The Windows desktop listens for resume and session unlock through its lifecycle
+window. The Linux desktop watcher listens for logind resume, session unlock
+and a cleared LockedHint. These signals advance the next normal readiness
+check, including after the resident agent stopped for suspend. They cannot
+override a manual disconnect, authorize input, or clear a recovery block.
+
+If a subscription fails or a notification is missed, the existing periodic
+checks remain active (network 2 s, listener 1 s, desktop 1.5 s on Windows
+and normally 2 s on Linux). A Wi-Fi roam with no route notification relies
+on the existing platform sampling capabilities. Reverting to g658 removes
+these subscriptions without changing profiles or stored recovery intent.

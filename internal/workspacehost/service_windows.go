@@ -9,6 +9,7 @@ import (
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/productlog"
 	"github.com/0disoft/krasis/internal/productpanel"
+	"github.com/0disoft/krasis/internal/winlifecycle"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"sync"
 	"sync/atomic"
@@ -138,7 +139,13 @@ func (s *WorkspaceService) ServiceStartup(context.Context, application.ServiceOp
 		s.jobs.Add(1)
 		go s.runKeyboardReporter()
 		s.done = make(chan struct{})
-		go func() { defer close(s.done); s.managed.Run() }()
+		go func() {
+			defer close(s.done)
+			hints, stop := winlifecycle.RecoveryHints(s.ctx)
+			defer stop()
+			s.managed.RecoveryWake = hints
+			s.managed.Run()
+		}()
 		s.jobs.Add(1)
 		go func() {
 			defer s.jobs.Done()

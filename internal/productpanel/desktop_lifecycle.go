@@ -13,6 +13,7 @@ import (
 // operations are serialized; Disconnect cancels an in-flight recovery first.
 type DesktopLifecycle struct {
 	changes                  chan struct{}
+	RecoveryWake             <-chan struct{}
 	StartupReady             func()
 	StartupObservedReady     func(context.Context) bool
 	StartupResume            func(context.Context, BridgeSnapshot) BridgeSnapshot
@@ -277,8 +278,11 @@ func (b *DesktopLifecycle) Run() {
 		select {
 		case <-b.ctx.Done():
 			return
-		case now := <-timer.C:
-			b.tick(now)
+		case <-b.RecoveryWake:
+		case <-timer.C:
+		}
+		if b.ctx.Err() == nil {
+			b.tick(time.Now())
 		}
 	}
 }

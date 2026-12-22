@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
@@ -133,7 +134,7 @@ func TestProductListenerSupervisorRecovery(t *testing.T) {
 					return profile, nil
 				}, func(truststore.ConnectionProfile, string) error {
 					return errors.New("same address should not be saved")
-				}, nil, nil)
+				}, nil, nil, nil)
 				if err != nil {
 					return err
 				}
@@ -338,4 +339,28 @@ func TestConfirmNetworkRequiresUniqueChangedLocalAddress(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestListenerPathHintRechecksBeforePoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		hints := make(chan struct{}, 1)
+		results := make(chan string, 2)
+		results <- "same"
+		results <- "changed"
+		s := &productListen{ctx: ctx, cancel: cancel, done: make(chan struct{}), address: "same", listener: correlationSource{}, pathChanged: hints, resolve: func(string, int) (string, error) { return <-results, nil }}
+		go s.watch()
+		defer s.Close()
+		start := time.Now()
+		for _, want := range []bool{false, true} {
+			hints <- struct{}{}
+			synctest.Wait()
+			s.mu.Lock()
+			got := s.invalidated
+			s.mu.Unlock()
+			if got != want || time.Since(start) != 0 {
+				t.Fatal("unexpected listener invalidation", got, want)
+			}
+		}
+	})
 }

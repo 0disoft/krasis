@@ -36,7 +36,7 @@ func productNetworkSource(ctx context.Context, alias string, prepared productCon
 			}
 		}, func(p truststore.ConnectionProfile, save *[32]byte) ([32]byte, error) {
 			return trust.ListenerHint(alias, p, save)
-		}, prepared.anchor)
+		}, network.PathChanges(), prepared.anchor)
 	}
 	var hint func(context.Context, string) []string
 	if session, ok := observer.(*sessionObserver); ok && session.operations != nil && session.operations.localAppData != "" {

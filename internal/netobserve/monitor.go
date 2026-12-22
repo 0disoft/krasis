@@ -66,6 +66,7 @@ type Monitor struct {
 	done                  chan struct{}
 	once                  sync.Once
 	restored              chan time.Time
+	pathChanged           chan struct{}
 	emit                  func(string)
 	previous              Snapshot
 	started               bool
@@ -82,15 +83,26 @@ type Monitor struct {
 }
 
 func Start(ctx context.Context, emit func(string), report ...func(WiFiObservation)) *Monitor {
-	return start(ctx, func(ctx context.Context) Snapshot { return platformProbe.read(ctx, Sample) }, emit, report...)
+	return startWatching(ctx, watchPath, func(ctx context.Context) Snapshot { return platformProbe.read(ctx, Sample) }, emit, report...)
 }
 func start(ctx context.Context, sample func(context.Context) Snapshot, emit func(string), report ...func(WiFiObservation)) *Monitor {
+	return startWatching(ctx, nil, sample, emit, report...)
+}
+
+func startWatching(ctx context.Context, watch func(context.Context, func()), sample func(context.Context) Snapshot, emit func(string), report ...func(WiFiObservation)) *Monitor {
 	m := newMonitor(ctx, emit)
 	if len(report) > 0 {
 		m.wifiReport = report[0]
 	}
 	go func() {
 		defer close(m.done)
+		hints := make(chan struct{}, 1)
+		if watch != nil {
+			done := make(chan struct{})
+			go func() { defer close(done); watch(m.ctx, func() { signal(hints) }) }()
+			defer func() { m.cancel(); <-done }()
+		}
+		var hinted bool
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -101,11 +113,24 @@ func start(ctx context.Context, sample func(context.Context) Snapshot, emit func
 			if m.ctx.Err() != nil {
 				return
 			}
-			m.observe(snapshot, time.Now())
+			m.observePath(snapshot, time.Now(), hinted)
+			hinted = hinted && snapshot.Link == LinkUnknown
 			select {
 			case <-m.ctx.Done():
 				return
 			case <-ticker.C:
+			case <-hints:
+				// Coalesce an adapter's link, address and route notifications.
+				select {
+				case <-m.ctx.Done():
+					return
+				case <-time.After(150 * time.Millisecond):
+				}
+				select {
+				case <-hints:
+				default:
+				}
+				hinted = true
 			}
 		}
 	}()
@@ -113,7 +138,7 @@ func start(ctx context.Context, sample func(context.Context) Snapshot, emit func
 }
 func newMonitor(ctx context.Context, emit func(string)) *Monitor {
 	owned, cancel := context.WithCancel(ctx)
-	m := &Monitor{ctx: owned, cancel: cancel, done: make(chan struct{}), restored: make(chan time.Time, 1), emit: emit}
+	m := &Monitor{ctx: owned, cancel: cancel, done: make(chan struct{}), restored: make(chan time.Time, 1), pathChanged: make(chan struct{}, 1), emit: emit}
 	_, err := rand.Read(m.wifiKey[:])
 	m.wifiKeyKnown = err == nil
 	return m
@@ -128,6 +153,20 @@ func (m *Monitor) event(code string) {
 // Only the monitor goroutine owns the comparison state. Notifications can
 // shorten one serial supervisor wait; they never cancel a session or dial.
 func (m *Monitor) observe(s Snapshot, at time.Time) {
+	m.observePath(s, at, false)
+}
+
+func signal(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+// PathChanges is independent of the supervisor's retry queue.
+func (m *Monitor) PathChanges() <-chan struct{} { return m.pathChanged }
+
+func (m *Monitor) observePath(s Snapshot, at time.Time, hinted bool) {
 	if s.wifi.state > wifiConnecting {
 		s.wifi = wifiSnapshot{}
 	}
@@ -163,10 +202,14 @@ func (m *Monitor) observe(s Snapshot, at time.Time) {
 	}
 	wifiRestored := m.observeWiFi(s.wifi, at)
 	restored := s.Link == LinkUsable && m.lastLink == LinkDown
-	if changed || restored || wifiRestored {
+	// Route-only changes (e.g. VPN) need not alter interface addresses.
+	if hinted || changed || restored || wifiRestored {
+		signal(m.pathChanged)
+	}
+	if changed || restored || wifiRestored || hinted && s.Link == LinkUsable {
 		m.pathRevision.Add(1)
 	}
-	if wifiRestored || restored || s.Link == LinkUsable && changed {
+	if wifiRestored || restored || s.Link == LinkUsable && (changed || hinted) {
 		m.signalRetry(at)
 	}
 	if s.Link != LinkUnknown {

@@ -106,9 +106,10 @@ type productListen struct {
 	done                 chan struct{}
 	closed               bool
 	invalidated          bool
+	pathChanged          <-chan struct{}
 }
 
-func newProductListen(ctx context.Context, p truststore.ConnectionProfile, config *tls.Config, load func() (truststore.ConnectionProfile, error), save func(truststore.ConnectionProfile, string) error, observe func(string), hint listenerHint, anchors ...*x509.Certificate) (*productListen, error) {
+func newProductListen(ctx context.Context, p truststore.ConnectionProfile, config *tls.Config, load func() (truststore.ConnectionProfile, error), save func(truststore.ConnectionProfile, string) error, observe func(string), hint listenerHint, pathChanged <-chan struct{}, anchors ...*x509.Certificate) (*productListen, error) {
 	if err := p.ConnectionSettings.Validate(); err != nil {
 		return nil, err
 	}
@@ -116,7 +117,7 @@ func newProductListen(ctx context.Context, p truststore.ConnectionProfile, confi
 		return nil, errors.New("listener TLS config is required")
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	s := &productListen{hint: hint, address: p.Address, fingerprint: p.Fingerprint, index: interfaceForAddress(p.Address), load: load, save: save, resolve: resolveInterfaceAddress, observe: observe, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	s := &productListen{pathChanged: pathChanged, hint: hint, address: p.Address, fingerprint: p.Fingerprint, index: interfaceForAddress(p.Address), load: load, save: save, resolve: resolveInterfaceAddress, observe: observe, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	s.bind = func(address string) (agent.ConnectionSource, error) {
 		listener, err := agent.NewListenSource(address, config, anchors...)
 		if err != nil {
@@ -160,16 +161,17 @@ func (s *productListen) watch() {
 		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
-			s.mu.Lock()
-			address, index, listener := s.address, s.index, s.listener
-			s.mu.Unlock()
-			if listener == nil {
-				continue
-			}
-			updated, err := s.resolve(address, index)
-			if err != nil || updated != address {
-				s.invalidate(listener)
-			}
+		case <-s.pathChanged:
+		}
+		s.mu.Lock()
+		address, index, listener := s.address, s.index, s.listener
+		s.mu.Unlock()
+		if listener == nil {
+			continue
+		}
+		updated, err := s.resolve(address, index)
+		if err != nil || updated != address {
+			s.invalidate(listener)
 		}
 	}
 }

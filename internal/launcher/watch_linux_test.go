@@ -511,3 +511,17 @@ func TestFaultRecoveryRechecksSavedIdentityAndDesktopBeforeResume(t *testing.T) 
 		})
 	}
 }
+
+func TestWatchResumeHintInterruptsBackoff(t *testing.T) {
+	hints := make(chan struct{}, 1)
+	hints <- struct{}{}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := waitForRecovery(ctx, time.Minute, hints); err != nil || len(hints) != 0 {
+		t.Fatal("resume hint not consumed", err)
+	}
+	cancel()
+	if waitForRecovery(ctx, time.Minute, hints) == nil {
+		t.Fatal("missed shutdown")
+	}
+}
