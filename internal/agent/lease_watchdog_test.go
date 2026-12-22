@@ -77,3 +77,44 @@ func TestWatchdogUsesExecutionTimeAfterDelayedTick(t *testing.T) {
 		t.Fatalf("delayed worker retained expired lease: %v", err)
 	}
 }
+
+func TestWatchdogToleratesMissedPulsesButReleasesAtSilenceLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		policy := LivenessPolicy{HeartbeatInterval: 250 * time.Millisecond, PeerTimeout: 2 * time.Second}
+		input := &watchdogInput{testInput: newTestInput(false)}
+		runtime, err := application.NewSessionRuntime(noopEffects{}, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runtime.GrantInbound(t.Context(), control.Event{Kind: control.EventInboundLeaseGranted, SessionID: "s", LeaseID: "l"}, "e", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := runtime.HandleInputAction(t.Context(), control.InputEnvelope{SessionID: "s", Epoch: "e", Sequence: 1}, control.InputAction{Kind: control.InputButtonDown, Code: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := runtime.HandleInputAction(t.Context(), control.InputEnvelope{SessionID: "s", Epoch: "e", Sequence: 2}, control.InputAction{Kind: control.InputKeyDown, Code: 30}); err != nil {
+			t.Fatal(err)
+		}
+		if input.pressed != 2 {
+			t.Fatal("expected held key and button", input.pressed)
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- runLeaseWatchdog(t.Context(), runtime.LeaseWatch, policy, func(cause error) { _ = runtime.Fail(t.Context(), cause) }, runtime.ClaimLeaseExpiry)
+		}()
+		synctest.Wait()
+		time.Sleep(7 * policy.HeartbeatInterval)
+		if ok, err := runtime.ObserveHeartbeatAhead(t.Context(), "s", time.Now(), policy.PeerTimeout); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		renewed := time.Now()
+		time.Sleep(policy.PeerTimeout - time.Nanosecond)
+		if runtime.LeaseWatch().State != control.StateInboundActive {
+			t.Fatal("brief gap lost lease")
+		}
+		err = <-done
+		if !errors.Is(err, peer.ErrPeerLivenessExpired) || time.Since(renewed) != policy.PeerTimeout || input.pressed != 0 || runtime.Snapshot().Control.State != control.StateLocal {
+			t.Fatal(err, time.Since(renewed), input.pressed, runtime.Snapshot().Control.State)
+		}
+	})
+}

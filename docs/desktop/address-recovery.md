@@ -157,3 +157,30 @@ timeout owns cleanup. Explicit local stops and paused recovery block incoming
 starts. Use a local connection request to resume. Updating and permission
 prompts suppress assisted retries. Rolling back to g659 requires no data
 migration and restores the older time-based retry window.
+
+## Protecting input during resumable file transfers in g661
+
+The desktop agent keeps the 250 ms heartbeat interval and the 2 s active
+lease timeout. Only the existing authenticated input and heartbeat paths
+can renew a lease. A file response cannot extend the deadline. Connection
+loss, an expired lease and explicit disconnect still use normal cleanup.
+
+For file scheduling, a heartbeat gap of at least 500 ms on receipt or
+750 ms of silence while still sending triggers a slowdown. Four consecutive
+150–350 ms receipt intervals clear the observed slowdown. Old evidence ages
+out after 2 s and a new connection starts without prior samples. The file
+control response can signal pressure with `X-Krasis-File-Pacing: yield`.
+Older connectors require an exact `fast` response for acceleration, so they
+fall back to standard pacing. No timing or input details are sent.
+
+A connector entering slowdown due to heartbeat pressure defers the next
+chunk by one control round. It continues scheduling resumable transfers at
+one-second intervals while degraded. Existing in-flight work is not canceled.
+A file control round longer than 150 ms or two successive round-trip changes
+of at least 80 ms also reduce pacing. Recovery needs three consecutive
+responses within 80 ms and at most 40 ms variation, followed by the usual
+idle and acceleration checks. These measurements include peer processing.
+They cannot establish packet loss or identify a particular Wi-Fi fault.
+
+Rolling back to g660 restores the previous file pacing without changing
+transfer checkpoints, lease deadlines or persistent settings.

@@ -11,6 +11,7 @@ const (
 	fileBoostHeader         = "X-Krasis-Verified-Pacing"
 	filePacingHeader        = "X-Krasis-File-Pacing"
 	filePacingFast          = "fast"
+	filePacingYield         = "yield"
 	fileControlInterval     = 250 * time.Millisecond
 	fileFastControlInterval = 125 * time.Millisecond
 	fileHealthyRTT          = 40 * time.Millisecond
@@ -20,6 +21,7 @@ const (
 // Each connector owns its own samples. A slow or missing authenticated
 // response withdraws acceleration immediately; three fresh replies earn it.
 type filePacing struct {
+	quality      fileLinkQuality
 	congested    bool
 	progress     filetransfer.Progress
 	boosted      bool
@@ -27,6 +29,12 @@ type filePacing struct {
 	active, slow bool
 	samples      [2]filetransfer.ChunkProgress
 	recovery     filetransfer.Recovery
+}
+
+// A missing reply breaks any streak of healthy measurements.
+func (p *filePacing) missed() bool {
+	p.quality = fileLinkQuality{degraded: p.quality.degraded}
+	return p.observe(false, 0)
 }
 
 func (p *filePacing) observe(ready bool, elapsed time.Duration) bool {
@@ -40,8 +48,12 @@ func (p *filePacing) observe(ready bool, elapsed time.Duration) bool {
 	return p.healthy == fileHealthySamples
 }
 
+func (m *Manager) yieldFiles() bool {
+	return m.YieldFileTraffic != nil && m.YieldFileTraffic()
+}
+
 func (m *Manager) canAccelerateFiles(peer string) bool {
-	return m.generation >= filePacingGeneration && m.FileInputIdle != nil &&
+	return m.generation >= filePacingGeneration && m.FileInputIdle != nil && !m.yieldFiles() &&
 		m.InspectWorkspace(peer, time.Now()).Capabilities.DeviceFilePacing && m.FileInputIdle()
 }
 
@@ -59,7 +71,7 @@ func (p *filePacing) track(idle bool, rtt time.Duration, now time.Time, local, r
 	p.recovery.Observe(now, p.slow || p.congested)
 }
 func (p filePacing) interval(normal time.Duration) time.Duration {
-	if p.slow {
+	if p.slow || p.quality.degraded {
 		return time.Second
 	}
 	if p.active {
@@ -72,13 +84,14 @@ func (p filePacing) interval(normal time.Duration) time.Duration {
 }
 
 // Decide both lanes from a single capability snapshot and sample time.
-func (pacing *filePacing) decide(idle bool, elapsed time.Duration, now time.Time, large, boost bool, local, remote *fileReceipt) bool {
+func (pacing *filePacing) decide(idle, pressure bool, elapsed time.Duration, now time.Time, large, boost bool, local, remote *fileReceipt) bool {
 	if large {
 		pacing.track(idle, elapsed, now, local, remote)
 	} else {
 		pacing.slow = false
 	}
-	fast := pacing.observe(idle && !pacing.slow && pacing.recovery.Ready(now), elapsed)
+	pacing.quality.observe(elapsed, pressure)
+	fast := pacing.observe(idle && !pacing.quality.degraded && !pacing.slow && pacing.recovery.Ready(now), elapsed)
 	// Only one direction may earn the high-throughput interval. Never
 	// accelerate two flows from the progress of just one.
 	id, offset := "", int64(0)
@@ -91,4 +104,37 @@ func (pacing *filePacing) decide(idle bool, elapsed time.Duration, now time.Time
 	pacing.boosted = pacing.progress.Advance(id, offset, fast && !pacing.congested && large && boost)
 
 	return fast
+}
+
+// Control round trip includes peer processing, so it is a scheduling hint,
+// not a network diagnosis. Require repeated swings or one severe stall to
+// back off, then three stable replies to restore normal chunk scheduling.
+type fileLinkQuality struct {
+	last, variation   time.Duration
+	sampled, degraded bool
+	swings, healthy   int
+}
+
+func (q *fileLinkQuality) observe(elapsed time.Duration, pressure bool) {
+	if q.sampled {
+		q.variation = (elapsed - q.last).Abs()
+	}
+	q.last, q.sampled = elapsed, true
+	if q.variation >= 80*time.Millisecond {
+		q.swings = min(q.swings+1, 2)
+	} else {
+		q.swings = 0
+	}
+	switch {
+	case pressure || elapsed > 150*time.Millisecond || q.swings >= 2:
+		q.degraded = true
+		q.healthy = 0
+	case elapsed > 80*time.Millisecond || q.variation > 40*time.Millisecond:
+		q.healthy = 0
+	case q.degraded:
+		q.healthy++
+		if q.healthy >= 3 {
+			q.degraded = false
+		}
+	}
 }

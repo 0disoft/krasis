@@ -302,7 +302,9 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 			return
 		}
 		f.updateFromPeerWire(peer, frame, route.resumable, route.batch, authorized)
-		if route.resumable && r.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer) {
+		if route.resumable && (frame.Offer != nil || frame.Receipt != nil || r.Header.Get(filePacingHeader) == filePacingFast) && m.yieldFiles() {
+			w.Header().Set(filePacingHeader, filePacingYield)
+		} else if route.resumable && r.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer) {
 			w.Header().Set(filePacingHeader, filePacingFast)
 			if r.Header.Get(fileBoostHeader) == "1" && m.LargeFiles(peer) {
 				w.Header().Set(fileBoostHeader, "1")
@@ -391,11 +393,11 @@ func (m *Manager) runDeviceFileControl(ctx context.Context, client, chunkClient 
 				if m.pollDeviceFiles(ctx, client, chunkClient, "https://"+address, peer, frame, resumable, &pacing, authorized) {
 					delay = fileFastControlInterval
 				}
-				if support.large && delay < time.Second {
+				if (support.large || resumable && pacing.quality.degraded) && delay < time.Second {
 					delay = pacing.interval(delay)
 				}
 			} else {
-				pacing.observe(false, 0)
+				pacing.missed()
 			}
 			timer.Reset(delay)
 		}
@@ -416,11 +418,11 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 		path = fileBatchControlPath
 	}
 	if frame.extended() && (!frame.batchMode || !m.LargeFiles(peer)) {
-		return pacing.observe(false, 0)
+		return pacing.missed()
 	}
 	started := time.Now()
 	if resumable && f.fileLinkWaiting(peer, started) {
-		pacing.observe(false, 0)
+		pacing.missed()
 	}
 	canAccelerate := resumable && (frame.Offer != nil || frame.Receipt != nil && frame.Receipt.Offset != nil) && m.canAccelerateFiles(peer)
 	control, stop := context.WithTimeout(ctx, 4*time.Second)
@@ -428,7 +430,7 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 	req, err := http.NewRequestWithContext(control, http.MethodPost, origin+path, bytes.NewReader(data))
 	if err != nil {
 		stop()
-		return pacing.observe(false, 0)
+		return pacing.missed()
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if canAccelerate {
@@ -443,22 +445,30 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 		if resumable && ctx.Err() == nil {
 			f.fileLinkFailed(peer, "")
 		}
-		return pacing.observe(false, 0)
+		return pacing.missed()
 	}
 	remote, err := readFileFrameWire(response.Body, resumable, frame.batchMode)
 	response.Body.Close()
 	stop()
 	if response.StatusCode != http.StatusOK || err != nil || !authorized() || remote.extended() && (!frame.batchMode || !m.LargeFiles(peer)) {
-		return pacing.observe(false, 0)
+		return pacing.missed()
 	}
 	f.updateFromPeerWire(peer, remote, resumable, frame.batchMode, authorized)
 	if resumable {
 		idle := canAccelerate && response.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer)
-		fast := pacing.decide(idle, time.Since(started), time.Now(), m.LargeFiles(peer), response.Header.Get(fileBoostHeader) == "1", frame.Receipt, remote.Receipt)
+		pressure := m.yieldFiles() || response.Header.Get(filePacingHeader) == filePacingYield
+		now := time.Now()
+		wasDegraded := pacing.quality.degraded
+		fast := pacing.decide(idle, pressure, now.Sub(started), now, m.LargeFiles(peer), response.Header.Get(fileBoostHeader) == "1", frame.Receipt, remote.Receipt)
+		// Leave one control round free for input on the first sign of
+		// heartbeat pressure. Keep polling and allow slower progress thereafter.
+		if pressure && !wasDegraded {
+			return false
+		}
 		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, fast, pacing.boosted, authorized)
 		return fast && (frame.Receipt != nil && frame.Receipt.Offset != nil || remote.Receipt != nil && remote.Receipt.Offset != nil)
 	}
-	pacing.observe(false, 0)
+	pacing.missed()
 	if r := frame.Receipt; r != nil && r.State == fileAccepted {
 		m.pullDeviceFile(ctx, client, origin, peer, r.ID, authorized)
 	}

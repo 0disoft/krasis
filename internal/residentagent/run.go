@@ -214,6 +214,7 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			updates.PeerInputState = operations.peerInputObservation
 			updates.MaintenanceIdle = operations.advertiseMaintenanceIdle
 			updates.FileInputIdle = operations.fileInputIdle
+			updates.YieldFileTraffic = operations.yieldFileTraffic
 			operations.peerMaintenanceIdle = updates.PeerMaintenanceIdle
 			if peerupdate.PackageUpdateChannel == "APT" {
 				go operations.watchAPT(operations.Context(), "/run/krasis-update/idle")

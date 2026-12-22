@@ -16,6 +16,7 @@ import (
 // stay off input, reader and heartbeat paths. Counters are diagnostic hints, not
 // lease authority; snapshots across atomics are deliberately approximate.
 type runtimeDiagnostics struct {
+	pressure                                                heartbeatPressure
 	applied                                                 *atomic.Uint64
 	queueTimes, injectionTimes, inputDispatchTimes          latencyHistogram
 	heartbeatSend, heartbeatReceive                         heartbeatProgressLeg
@@ -76,6 +77,7 @@ func (d *runtimeDiagnostics) ObserveReadConnectionStarted() {
 	// connection. Heartbeat evidence must never borrow progress from that peer.
 	d.send.Store(0)
 	d.receive.Store(0)
+	d.pressure.latest.Store(nil)
 	d.heartbeatSend.reset()
 	d.heartbeatReceive.reset()
 	d.readStart.Store(0)
@@ -118,8 +120,12 @@ func (d *runtimeDiagnostics) ObserveDispatchCompleted(t time.Time) {
 	}
 	d.dispatches.Add(1)
 }
-func (d *runtimeDiagnostics) ObserveHeartbeatSent(_ string, t time.Time) { d.send.Store(d.stamp(t)) }
-func (d *runtimeDiagnostics) ObserveHeartbeatReceived(_ string, t time.Time) {
+func (d *runtimeDiagnostics) ObserveHeartbeatSent(id string, t time.Time) {
+	d.send.Store(d.stamp(t))
+	d.pressure.observe(id, t, false)
+}
+func (d *runtimeDiagnostics) ObserveHeartbeatReceived(id string, t time.Time) {
+	d.pressure.observe(id, t, true)
 	d.receive.Store(d.stamp(t))
 }
 func (d *runtimeDiagnostics) ObserveTimerLateness(delay time.Duration) {

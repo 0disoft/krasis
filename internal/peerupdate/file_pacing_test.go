@@ -152,7 +152,7 @@ func TestFilePacingCooldownAndInputOverride(t *testing.T) {
 	sample := func(idle bool, rtt time.Duration, dt time.Duration) bool {
 		now = now.Add(dt)
 		offset += fileChunkSize
-		return p.decide(idle, rtt, now, true, true, r, nil)
+		return p.decide(idle, false, rtt, now, true, true, r, nil)
 	}
 	for range 10 {
 		sample(true, time.Millisecond, 125*time.Millisecond)
@@ -176,5 +176,90 @@ func TestFilePacingCooldownAndInputOverride(t *testing.T) {
 	}
 	if !p.boosted {
 		t.Fatal("healthy advances must eventually restore the boost")
+	}
+}
+
+func TestFilePacingJitterRequiresSteadyRecovery(t *testing.T) {
+	var p filePacing
+	sample := func(ms int, pressure bool) bool {
+		return p.decide(true, pressure, time.Duration(ms)*time.Millisecond, time.Now(), false, false, nil, nil)
+	}
+	sample(10, false)
+	sample(100, false)
+	if p.quality.degraded {
+		t.Fatal("single moderate swing")
+	}
+	sample(10, false)
+	if !p.quality.degraded || p.interval(fileControlInterval) != time.Second {
+		t.Fatal("jitter did not reduce pacing")
+	}
+	sample(10, false)
+	sample(10, false)
+	p.missed()
+	for range 2 {
+		if sample(10, false) || !p.quality.degraded {
+			t.Fatal("missing sample counted toward recovery")
+		}
+	}
+	sample(10, false)
+	if p.quality.degraded {
+		t.Fatal("normal pacing not restored")
+	}
+	sample(10, false)
+	if !sample(10, false) {
+		t.Fatal("fast pacing never returned")
+	}
+	if sample(10, true) || !p.quality.degraded || p.boosted {
+		t.Fatal("heartbeat delay ignored")
+	}
+}
+
+func TestFilePacingHeartbeatOverridesFastRequest(t *testing.T) {
+	peer := strings.Repeat("a", 64)
+	m := Manager{generation: 661, FileInputIdle: func() bool { return true }, YieldFileTraffic: func() bool { return true },
+		peers: peerDirectory{peer: {at: time.Now(), info: PeerInfo{Generation: 661, Features: PeerCapabilities{DeviceFiles: true, DeviceFileResume: true, DeviceFilePacing: true}}}}}
+	req := httptest.NewRequest(http.MethodPost, fileResumeControlPath, strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(filePacingHeader, filePacingFast)
+	req.Header.Set(fileBoostHeader, "1")
+	w := httptest.NewRecorder()
+	m.deviceFileHTTP(w, req, peer, func() bool { return true })
+	if w.Code != http.StatusOK || w.Header().Get(filePacingHeader) != filePacingYield || w.Header().Get(fileBoostHeader) != "" || m.canAccelerateFiles(peer) {
+		t.Fatal(w.Code, w.Header())
+	}
+}
+
+func TestFilePacingRemoteHeartbeatDefersOneChunkThenProgresses(t *testing.T) {
+	sender := openFileAgentGeneration(t, t.TempDir(), 661)
+	receiver := openFileAgentGeneration(t, t.TempDir(), 661)
+	from, to := strings.Repeat("e", 64), strings.Repeat("f", 64)
+	allowed := func() bool { return true }
+	receiver.YieldFileTraffic = func() bool { return true }
+	sender.observePeer(to, PeerInfo{Protocol: 2, Generation: 661, Features: PeerCapabilities{DeviceFiles: true, DeviceFileResume: true}})
+	source := queueSources(t, "priority.txt")[0]
+	if code := sender.OfferFile(t.Context(), to, source, allowed); code != "ok" {
+		t.Fatal(code)
+	}
+	offer := sender.files.frameMode(to, true, "").Offer
+	receiver.files.updateFromPeerMode(from, fileFrame{Offer: offer}, true)
+	if code := receiver.DecideFile(from, offer.ID, "ACCEPT", t.TempDir(), allowed); code != "ok" {
+		t.Fatal(code)
+	}
+	chunks := make(chan struct{}, 4)
+	handler := receiver.handler(from, allowed)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == fileResumeDataPath {
+			chunks <- struct{}{}
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	var p filePacing
+	for _, want := range []int{0, 1} {
+		sender.pollDeviceFiles(t.Context(), server.Client(), server.Client(), server.URL, to, sender.files.frameMode(to, true, ""), true, &p, allowed)
+		sender.workers.Wait()
+		if len(chunks) != want || !p.quality.degraded || p.interval(fileControlInterval) != time.Second {
+			t.Fatal(want, len(chunks), p.quality)
+		}
 	}
 }
