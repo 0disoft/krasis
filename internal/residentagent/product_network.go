@@ -26,11 +26,15 @@ func productNetworkSource(ctx context.Context, alias string, prepared productCon
 		}
 		return profile, err
 	}
+	save := func(p truststore.ConnectionProfile, address string) error {
+		_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
+		if session, ok := observer.(*sessionObserver); ok && err == nil && address != p.Address {
+			session.addressSaved()
+		}
+		return err
+	}
 	if prepared.peer.Role == transport.AuthenticatedPeerConnector {
-		return newProductListen(ctx, prepared.profile, sessionTLS, load, func(p truststore.ConnectionProfile, address string) error {
-			_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
-			return err
-		}, func(code string) {
+		return newProductListen(ctx, prepared.profile, sessionTLS, load, save, func(code string) {
 			log.Event(code)
 			if session, ok := observer.(*sessionObserver); ok {
 				session.observeListener(code)
@@ -85,10 +89,7 @@ func productNetworkSource(ctx context.Context, alias string, prepared productCon
 		tlsConfig:    sessionTLS,
 		anchor:       prepared.anchor,
 		discover:     peerdiscovery.Discover,
-		save: func(p truststore.ConnectionProfile, address string) error {
-			_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
-			return err
-		},
+		save:         save,
 		observe: func(code string) {
 			log.Event(code)
 			if session, ok := observer.(*sessionObserver); ok {

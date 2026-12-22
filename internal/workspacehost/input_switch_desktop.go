@@ -30,6 +30,14 @@ func (s *WorkspaceService) InputSwitchProgress() *localapi.InputSwitchStatus {
 
 // ConfirmNetwork authorizes a local adapter hint, never a remote address.
 func (s *WorkspaceService) ConfirmNetwork(alias, fingerprint string) bool {
+	return s.networkAction(alias, fingerprint, "CONFIRM_NETWORK", "network_selected")
+}
+
+func (s *WorkspaceService) RetryNetwork(alias, fingerprint string) bool {
+	return s.networkAction(alias, fingerprint, "RETRY_NETWORK", "retry_requested")
+}
+
+func (s *WorkspaceService) networkAction(alias, fingerprint, action, code string) bool {
 	if !s.live() {
 		return false
 	}
@@ -39,6 +47,6 @@ func (s *WorkspaceService) ConfirmNetwork(alias, fingerprint string) bool {
 	if err != nil {
 		return false
 	}
-	result, err := client.Connection(ctx, localapi.ConnectionRequest{Action: "CONFIRM_NETWORK", PeerAlias: alias, Fingerprint: fingerprint})
-	return err == nil && result.Status == "COMPLETED" && result.Code == "network_selected"
+	result, err := client.Connection(ctx, localapi.ConnectionRequest{Action: action, PeerAlias: alias, Fingerprint: fingerprint})
+	return err == nil && result.Status == "COMPLETED" && result.Code == code
 }

@@ -82,3 +82,27 @@ func TestReadinessFeatureNegotiation(t *testing.T) {
 		}
 	}
 }
+
+type progressReadinessStub struct{ *stubOperations }
+
+func (progressReadinessStub) Readiness(context.Context, string) WorkspaceReadiness {
+	return WorkspaceReadiness{Progress: &RecoveryProgress{CanRetry: true}}
+}
+
+func TestReadinessProgressNegotiation(t *testing.T) {
+	token := strings.Repeat("a", 64)
+	h := handler{token: token, operations: progressReadinessStub{&stubOperations{}}}
+	for _, enabled := range []bool{false, true} {
+		req := httptest.NewRequest("POST", readinessPath, strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Krasis-Feature-Readiness", "1")
+		if enabled {
+			req.Header.Set("X-Krasis-Recovery-Progress", "1")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != 200 || strings.Contains(w.Body.String(), `"canRetry":true`) != enabled {
+			t.Fatal(w.Body.String())
+		}
+	}
+}

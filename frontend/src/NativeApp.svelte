@@ -26,7 +26,9 @@
   import { beginReturn, observeReturn } from './device-switch.js';
   import DeviceCanvas from './DeviceCanvas.svelte';
   import RecoveryBanner from './RecoveryBanner.svelte';
+  import RecoveryProgress from './RecoveryProgress.svelte';
   import NetworkRecovery from './NetworkRecovery.svelte';
+  let retryNetwork = $state.raw();
   let confirmNetwork = $state.raw();
   import WorkspaceActions from './WorkspaceActions.svelte';
   import ClipboardStatus from './ClipboardStatus.svelte';
@@ -654,6 +656,7 @@
         if (disposed) return;
         const name = 'github.com/0disoft/krasis/internal/workspacehost.WorkspaceService.';
         recoveryNames = services.recoveryNames(Call, name, linux);
+        retryNetwork = (alias, fingerprint) => Call.ByName(name+'RetryNetwork', alias, fingerprint);
         confirmNetwork = (alias, fingerprint) => Call.ByName(name+'ConfirmNetwork', alias, fingerprint);
         if (linux) inboundControl = (fp, allow) => Call.ByName(name + 'SetInboundControl', fp, allow);
         syncTrayLocale = createTrayLocaleSync(value => Call.ByName(name+'SetTrayLocale', value), failed => { if (!disposed) trayLocaleFailed = failed; });
@@ -782,6 +785,12 @@
     onSelection={() => { pendingInputDefault = false; }} addDevice={() => openDialog(pairingDlg)} {connectionBadge} available={!!bridge}
     {run} pairingBusy={!!pairing.job} {placementNotice} {canRetryPermission} {canDisconnect} />
   {#snippet networkNotice()}
+  {#if selectedPeer && selectedPeer.alias === snapshot.peerAlias && ['RECONNECTING','CONNECTED'].includes(snapshot.state)}
+    {#key selectedPeer.fingerprint}
+      <RecoveryProgress {t} state={snapshot.state} peer={selectedPeer} read={readiness} retry={retryNetwork}
+        busy={busy || switchBusy} linkDown={snapshot.linkDown} diagnose={() => openDialog(diagnosticsDlg)} />
+    {/key}
+  {/if}
   {#if snapshot.listenerStage === "address_listener_bind_failed" && selectedPeer && selectedPeer.alias === snapshot.peerAlias && confirmNetwork}
     {#key selectedPeer.fingerprint}<NetworkRecovery peer={selectedPeer} {t} confirm={confirmNetwork} {busy} />{/key}
   {/if}

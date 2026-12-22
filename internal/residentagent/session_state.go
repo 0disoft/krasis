@@ -21,6 +21,9 @@ type sessionOutcome struct {
 	dataOnly        bool
 	nativeWorkspace bool
 	retryNetwork    func()
+	recovery        *peerRecovery
+	recoveredAt     int64
+	nextRetry       time.Time
 	failed          bool
 	inputSwitch     *inputSwitchProgress
 	switchTimer     *time.Timer
@@ -235,6 +238,9 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 	var state string
 	switch snapshot.State {
 	case agent.SupervisorAcquiring:
+		if operations.sessionOutcome != nil {
+			operations.sessionOutcome.nextRetry = time.Time{}
+		}
 		if outcome := operations.sessionOutcome; outcome != nil && outcome.inputSwitch != nil && !outcome.connected && outcome.switchTimer == nil {
 			peer := operations.sessionFingerprint
 			approvalUntil := time.Now().Add(inputSwitchPermissionLimit)
@@ -250,6 +256,7 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 		if operations.sessionState != "CONNECTED" {
 			operations.recoveryHistory.connectedAt = time.Now()
 		}
+		operations.finishRecoveryLocked(time.Now())
 		operations.listenerStage = ""
 		state = "CONNECTED"
 		if outcome := operations.sessionOutcome; outcome != nil {
@@ -269,6 +276,7 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 	case agent.SupervisorBackoff:
 		reason := productlog.ReconnectCode(snapshot.FailureKind, snapshot.FailureComponent, snapshot.FailurePhase, snapshot.FailureCode)
 		operations.recoveryHistory.failed(reason)
+		operations.backoffLocked(reason, snapshot.RetryAfter, time.Now())
 		operations.log.Event(reason)
 		operations.counters[reason]++
 		if snapshot.PeerTimeoutObserved {

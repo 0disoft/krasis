@@ -101,6 +101,7 @@ type Operations struct {
 	sessionFaulted       bool
 	recoverablePeer      appsettings.Resume
 	recoveryHistory      recoveryHistory
+	recoveries           []peerRecovery
 	linkDown             bool
 	listenerStage        string
 	sessionOutcome       *sessionOutcome
@@ -676,6 +677,10 @@ func (operations *Operations) finishSession(done chan struct{}, outcome *session
 			}
 		}
 		operations.sessionStop = nil
+		if outcome.recovery != nil {
+			outcome.recovery.event.Stopped = true
+			operations.finishRecoveryLocked(time.Now())
+		}
 		operations.sessionDone = nil
 		operations.x11LocalSamples = nil
 		operations.maintenanceLeaseIdle, operations.maintenanceLeasePause = nil, nil

@@ -1,5 +1,6 @@
 <script>
   import { workspaceName,deviceName } from './workspace-profiles.js';
+  import { recoveryEvents } from './recovery-progress.js';
   import { readinessView } from './readiness.js';
   let { visible, readiness, peer, clipboard, profiles, shortcuts, windowVersion, queue, networkNotice, recoveryNames, t } = $props();
   let open = $state(false), report = $state.raw();
@@ -58,6 +59,14 @@
       {:else}{t('ws_unknown')}{/if}
     </dd>
     {#if view}
+      {#each recoveryEvents(sample.value.progress,now) as event}
+        <dt>{t('rc_history')}</dt>
+        <dd>{new Date(event.started).toLocaleString()} · {t('rc_attempts').replace('{n}', event.attempts)}<br />
+          {t(event.advice)}<br />
+          {event.stopped ? t('rc_stopped') : event.finished ? t(event.initial ? 'rc_connected' : 'rc_restored').replace('{n}',event.seconds) : t('RECONNECTING')}
+          {#if event.updated} · {t('rc_saved')}{/if}
+        </dd>
+      {/each}
       <dt>{t('rd_saved')}</dt><dd>{t(view.saved)}{view.vote ? ' · '+t('rd_vote') : ''}</dd>
       {#if peer}
         <dt>{t('ws_input')}</dt><dd>{t(view.link)}</dd>

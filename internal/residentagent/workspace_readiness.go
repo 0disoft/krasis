@@ -108,6 +108,7 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 	if !features.LastSeen.IsZero() {
 		result.LastSeenMillis = features.LastSeen.UnixMilli()
 	}
+	result.Progress = o.progressLocked(peer)
 	result.Online, result.PeerInput = features.Online, features.PeerInput
 	// Experimental sessions do not publish legacy permission observations.
 	if active {

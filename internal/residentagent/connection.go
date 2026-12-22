@@ -3,6 +3,7 @@ package residentagent
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
@@ -30,6 +31,18 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 	defer operations.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return result, err
+	}
+	if request.Action == "RETRY_NETWORK" {
+		result.Code = "retry_unavailable"
+		if operations.canRetryLocked(request.Fingerprint) && request.PeerAlias == operations.peerAlias {
+			p, err := store.Connection(request.PeerAlias)
+			if err == nil && p.Fingerprint == request.Fingerprint && ctx.Err() == nil && operations.canRetryLocked(request.Fingerprint) {
+				operations.sessionOutcome.nextRetry = time.Time{}
+				operations.sessionOutcome.retryNetwork()
+				result.Code, result.Status, result.Profile = "retry_requested", "COMPLETED", &p
+			}
+		}
+		return result, nil
 	}
 	if request.Action == "CONFIRM_NETWORK" {
 		return operations.confirmNetwork(request, result), nil

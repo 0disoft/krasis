@@ -238,3 +238,29 @@ binding remain under existing controls. If discovery fails on shared Wi-Fi,
 check client isolation or compare on a personal hotspot. Downgrading to
 g662 ignores the cache. To clear history, stop the agent and remove only
 workspace-routes-v1.json from its settings directory.
+
+## g664 — recovery progress and manual retry
+
+The Windows and Ubuntu workspace shows an inline recovery summary after
+two seconds. Each interrupted connection gets one entry across repeated
+backoffs. The count tracks scheduled retries. The countdown estimates the
+next attempt and can end early on a link change or peer announcement.
+After 15 seconds the panel adds troubleshooting advice and a diagnostics
+shortcut. The toolbar retains Cancel connection.
+
+Retry now wakes an existing backoff once. It cannot launch a runner,
+switch peers or reverse a manual stop. The desktop calls RetryNetwork
+using the selected alias and fingerprint. POST /v1/connection accepts
+the RETRY_NETWORK action and requires both to match the current session
+and stored profile. A completed request means a wake was requested,
+not that a connection was established.
+
+POST /v2/workspace/readiness returns optional progress only for clients
+sending X-Krasis-Recovery-Progress: 1. The agent keeps the last five
+finished or stopped episodes in memory across all peers. Diagnostics
+shows only the selected peer's entries, including the last classified
+failure for each. Restarting the agent clears history. Completion stays
+visible for up to eight seconds, with separate input, clipboard and file
+observations. A new address is reported only after a successful write.
+Older agents omit progress and older desktops keep their existing controls.
+Downgrading to g663 needs no stored data migration.
