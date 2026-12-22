@@ -64,3 +64,13 @@ func (l *addressLookup) finish(discard bool) {
 		<-l.done
 	}
 }
+
+// On the first saved dial after a path change, leave time to authenticate
+// a discovered address. Never shorten TLS or penalize a second slow SYN.
+func (source *boundedProductDial) primaryTCPTimeout() time.Duration {
+	if path := source.path(); path != source.lastTCPPath && source.discover != nil && source.save != nil {
+		source.lastTCPPath = path
+		return 3 * time.Second
+	}
+	return savedAddressTCPTimeout
+}

@@ -79,6 +79,10 @@ jobs:
         # Individual operation deadlines remain unchanged.
         run: go test -p 2 -timeout 6m ./...
 
+      - name: Check reconnect budgets, recovery and session ownership
+        shell: bash
+        run: bash scripts/test-recovery.sh
+
       - name: Rehearse workspace migration, mixed agents, interruption and withdrawal
         run: >-
           go test -tags workspace_preview -p 1 -count=1 -timeout 4m
@@ -195,6 +199,10 @@ jobs:
 
       - name: Test Linux packages
         run: go test -p 2 -count=1 -timeout 3m ./...
+
+      - name: Check reconnect budgets, recovery and session ownership
+        shell: bash
+        run: bash scripts/test-recovery.sh
 
       - name: Rehearse workspace migration, mixed agents, interruption and withdrawal
         run: >-

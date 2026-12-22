@@ -30,6 +30,7 @@ type boundedProductDial struct {
 	lastDiscovery time.Time
 	pathRevision  func() uint64
 	lastPath      uint64
+	lastTCPPath   uint64
 	recent        [2]string
 	fingerprint   string
 	tlsConfig     *tls.Config
@@ -270,6 +271,14 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 }
 
 func (source *boundedProductDial) dialAddress(ctx context.Context, address string, timeout time.Duration) (agent.Connection, error) {
+	d, err := source.addressDialer(address, timeout)
+	if err != nil {
+		return nil, err
+	}
+	return d.Next(ctx)
+}
+
+func (source *boundedProductDial) addressDialer(address string, timeout time.Duration) (*agent.DialSource, error) {
 	var anchors []*x509.Certificate
 	if source.anchor != nil {
 		anchors = []*x509.Certificate{source.anchor}
@@ -279,8 +288,10 @@ func (source *boundedProductDial) dialAddress(ctx context.Context, address strin
 		return nil, err
 	}
 	d.ObserveDial = source.observeDial
-	d.TCPTimeout = savedAddressTCPTimeout
-	return d.Next(ctx)
+	if timeout == savedAddressTimeout {
+		d.TCPTimeout = source.primaryTCPTimeout()
+	}
+	return d, nil
 }
 
 func (*boundedProductDial) Close() error { return nil }

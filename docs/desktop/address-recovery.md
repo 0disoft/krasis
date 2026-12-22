@@ -3,7 +3,7 @@
 Since g122, when a connection attempt fails, the connector can search the private IPv4 LAN for a new address for the paired listener. A fast saved-address success needs no discovery. A slow success can overlap with discovery but never with another TLS connection.
 
 - UDP port `45874` replies to a random 16-byte nonce with the input TCP port only. It does not advertise fingerprints, aliases, device names, certificates, or PINs. Treat each reply as an untrusted routing hint.
-- Discovery runs for 1.5 seconds, considers at most eight candidates, and observes a 15-second cooldown after failure on an unchanged path. The acquisition attempt is limited to 12 seconds. The saved address gets up to five seconds for TCP or seven seconds including TLS. Each new candidate gets up to one second for TCP and TLS combined.
+- Discovery runs for 1.5 seconds, considers at most eight candidates, and observes a 15-second cooldown after failure on an unchanged path. The acquisition attempt is limited to 12 seconds. The saved address gets up to five seconds for TCP (three on the first discovery-enabled dial after a path change) or seven seconds including TLS. Each new candidate gets up to one second for TCP and TLS combined.
 - Candidates use the saved TCP port and private or loopback addresses only. They must pass the existing mTLS certificate pin, TLS role, expiry, and current trust checks. Input is never sent to another identity.
 - An authenticated replacement is saved only if the peer fingerprint and previous profile still match. The update preserves edge, re-entry distance, trust, and input permissions and does not overwrite concurrent edits.
 - The listener follows private IPv4 changes on its original network adapter. If the address disappears, the pending accept wakes and the listener is recreated during reacquisition. It is not recreated for an unchanged address. A missing adapter or several candidate addresses requires a manual choice.
@@ -264,3 +264,34 @@ visible for up to eight seconds, with separate input, clipboard and file
 observations. A new address is reported only after a successful write.
 Older agents omit progress and older desktops keep their existing controls.
 Downgrading to g663 needs no stored data migration.
+
+## g665 — repeatable recovery checks
+
+Run `bash scripts/test-recovery.sh` from the checkout. The Windows and
+Ubuntu CI jobs run this same suite. The script fails if a named test is
+skipped, renamed or missing. The agent generation changes to g665 without
+changing the protocol, database or on-disk settings.
+
+| Scenario | Evidence and acceptance criterion |
+| --- | --- |
+| Link restoration, resume, peer return | Inject each ready observation and interrupt a 30-second backoff. Complete mutual TLS over IPv4 loopback 200 times per case. All must succeed. Nearest-rank P95 limits are 3, 5 and 5 seconds respectively. |
+| Changed IP | Change the observed path, drop the old address's SYNs, overlap 1.5 seconds of discovery and simulate 50–200 ms of candidate I/O. Verify identity, one save and connection ownership. Require P95 within 5 seconds over 200 virtual runs. A separate test covers 100 same-adapter migrations. |
+| Peer process restart | Kill the TLS listener subprocess, restart it on the same port and require the original supervisor to return to ACTIVE within 5 seconds of listener readiness. |
+| Concurrent requests and repeated disconnects | Race local resume and inbound connect for 50 rounds. Require exactly one session start per round, completion of each runner and no state change from retired callbacks. |
+| Long offline period | Advance one virtual hour with the link down. Without a native event the next usable sample must wake retry within 2 seconds. |
+| Manual stop and update | Stop during backoff, reopen the saved intent with a fresh runner and verify manual stop blocks resume while maintenance permits it. The separate UI recovery fixture covers update promotion and cancellation. |
+| Input and late traffic | Exercise held input cleanup, both directions of process loss, stale input rejection, feature readiness and recovery progress. |
+
+In one local Linux run, the changed-path virtual P95 fell from 5.19 s to
+3.19 s. The first saved TCP attempt on a new path now uses 3 seconds.
+The next attempt on that path retains 5 seconds, so a slow reachable host
+can still connect. The TLS, overall and alternate address deadlines are
+unchanged. A peer-only IP change without a local path event retains the
+original saved TCP budget. Reverting this policy needs no data migration.
+
+The three loopback P95 values were 1.37 ms, 1.37 ms and 1.31 ms in that
+run. Listener restart took 252 ms from readiness to supervisor activation.
+These timings exclude outage duration, OS detection, radio association,
+desktop permission prompts and feature startup. They measure controlled
+recovery paths and cannot predict real Wi-Fi latency or field success rates.
+The maintenance test does not install a release.
