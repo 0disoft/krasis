@@ -31,7 +31,7 @@ func exercisePeerApproval(t *testing.T, stillWaitingAtLimit bool) {
 			t.Fatal(err)
 		}
 		node.operations.updates = manager
-		manager.PeerInputState = node.operations.peerInputState
+		manager.PeerInputState = node.operations.peerInputObservation
 		defer manager.Close()
 	}
 	ports := newDeviceFilePorts(base)

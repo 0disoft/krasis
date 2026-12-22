@@ -4,9 +4,11 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/truststore"
 )
 
@@ -60,5 +62,40 @@ func TestRemoteConnectCannotStartAfterPreflightCancellationOrPermissionChange(t 
 			t.Fatal("late or unauthorized start", code)
 		}
 		cancel()
+	}
+}
+
+func TestRemoteConnectJoinsOnlyOriginalRetry(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			fp := strings.Repeat("a", 64)
+			trust := &stubTrustStore{document: truststore.Document{Peers: []truststore.PeerRecord{{Alias: "A", Fingerprint: fp, AllowInboundControl: true}}}}
+			o := &Operations{root: t.Context(), trust: trust, sessionDone: make(chan struct{}), sessionState: "RECONNECTING", peerAlias: "A", sessionFingerprint: fp}
+			result := make(chan string, 1)
+			go func() { result <- o.connectForPeer(t.Context(), fp) }()
+			synctest.Wait()
+			o.mu.Lock()
+			want := "connected"
+			if replace {
+				close(o.sessionDone)
+				o.sessionDone = make(chan struct{})
+				want = "connection_unconfirmed"
+			}
+			o.sessionState = "CONNECTED"
+			o.mu.Unlock()
+			if got := <-result; got != want {
+				t.Fatal(got, want)
+			}
+		})
+	}
+}
+
+func TestRemoteConnectHonorsSavedStopAfterRestart(t *testing.T) {
+	o, s := reconnectFixture(t)
+	if err := appsettings.SaveResume(o.localAppData, appsettings.Resume{ManualStop: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := o.connectForPeer(t.Context(), s.Fingerprint); got != "rejected" || o.sessionDone != nil {
+		t.Fatal("saved stop lost", got)
 	}
 }

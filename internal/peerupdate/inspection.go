@@ -112,20 +112,23 @@ const (
 	InputSendReceive       = "SEND_RECEIVE"
 )
 
+// RetrySignal uses local observation times, never clocks supplied by peers.
+type RetrySignal struct{ Seen, Since time.Time }
+
 // ReconnectingPeers returns only the latest fresh management observations.
 // Keep this hint separate from the public workspace input capabilities.
-func (m *Manager) ReconnectingPeers(now time.Time) map[string]time.Time {
+func (m *Manager) ReconnectingPeers(now time.Time) map[string]RetrySignal {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var peers map[string]time.Time
+	var peers map[string]RetrySignal
 	for peer, obs := range m.peers {
 		if obs.info.InputState != InputReconnecting || !m.peers.workspace(peer, now).Online {
 			continue
 		}
 		if peers == nil {
-			peers = make(map[string]time.Time)
+			peers = make(map[string]RetrySignal)
 		}
-		peers[peer] = obs.at
+		peers[peer] = RetrySignal{Seen: obs.at, Since: obs.retrySince}
 	}
 	return peers
 }

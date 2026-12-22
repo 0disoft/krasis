@@ -32,6 +32,7 @@ type PeerInfo struct {
 	Generation           int                  `json:"generation"`
 	Revision             string               `json:"revision"`
 	UpdateChannel        string               `json:"updateChannel,omitempty"`
+	RetrySession         string               `json:"retrySession,omitempty"`
 	InputState           string               `json:"inputState,omitempty"`
 	MaintenanceIdle      bool                 `json:"maintenanceIdle,omitempty"`
 	MaintenanceChallenge string               `json:"maintenanceChallenge,omitempty"`
@@ -39,7 +40,21 @@ type PeerInfo struct {
 	Platform             string               `json:"platform,omitempty"`
 	Allowed              bool                 `json:"allowed"`
 }
+
+// Leave room for the newline added by json.Encoder. The optional hint
+// must never cause an otherwise valid legacy status to exceed 2 KiB.
+func (info PeerInfo) MarshalJSON() ([]byte, error) {
+	type wire PeerInfo
+	data, err := json.Marshal(wire(info))
+	if err == nil && info.RetrySession != "" && len(data) >= 2048 {
+		info.RetrySession = ""
+		return json.Marshal(wire(info))
+	}
+	return data, err
+}
+
 type peerObservation struct {
+	retrySince        time.Time
 	receiptAt         time.Time
 	info              PeerInfo
 	at                time.Time
@@ -86,7 +101,7 @@ func (m *Manager) info(peer string) PeerInfo {
 		info.Features.ReleaseUpdates = "APP"
 	}
 	if m.PeerInputState != nil {
-		info.InputState = m.PeerInputState(peer)
+		info.InputState, info.RetrySession = m.PeerInputState(peer)
 	}
 	if m.MaintenanceIdle != nil {
 		info.MaintenanceIdle = m.MaintenanceIdle(peer)
@@ -123,6 +138,9 @@ func readPeerInfo(reader io.Reader) (PeerInfo, error) {
 	}
 	if json.Unmarshal(data, &info) != nil || info.Protocol != 2 || info.Generation < 21 || info.Generation > 1000000 || (info.Revision != "" && !validID(info.Revision, 40)) {
 		return PeerInfo{}, ErrDenied
+	}
+	if info.InputState != InputReconnecting || !validID(info.RetrySession, 32) {
+		info.RetrySession = ""
 	}
 	if info.MaintenanceChallenge != "" && !validID(info.MaintenanceChallenge, 32) ||
 		info.MaintenanceEcho != "" && !validID(info.MaintenanceEcho, 32) {
@@ -214,9 +232,19 @@ func (directory peerDirectory) record(peer string, info PeerInfo, checked time.T
 		}
 		old.challenge, old.challengeAt = "", time.Time{}
 	}
+	agentChanged := previous.Generation != info.Generation || previous.Revision != info.Revision
+	// Track transitions even when multiple exchanges fall between watcher ticks.
+	if info.InputState != InputReconnecting {
+		old.retrySince = time.Time{}
+	} else if old.retrySince.IsZero() || agentChanged || now.Sub(old.at) > 6*time.Second ||
+		info.RetrySession != "" && info.RetrySession != previous.RetrySession {
+		old.retrySince = now
+	} else if info.RetrySession == "" {
+		// A large status may omit the optional ID. It is not a new episode.
+		info.RetrySession = previous.RetrySession
+	}
 	// Keep the first waiting observation across repeated status responses and
 	// its corresponding expiry. A refresh alone cannot make an old prompt new.
-	agentChanged := previous.Generation != info.Generation || previous.Revision != info.Revision
 	sampled := now
 	if !checked.IsZero() {
 		sampled = checked

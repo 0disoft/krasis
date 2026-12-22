@@ -2,6 +2,8 @@ package residentagent
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
@@ -55,34 +57,45 @@ func (o *Operations) peerPermissionExpiredLocked(peer string) bool {
 		o.lastStopReason == localapi.StopReasonInputPermissionExpired
 }
 
-func (o *Operations) peerInputState(peer string) string {
+func (o *Operations) peerInputObservation(peer string) (string, string) {
 	o.mu.Lock()
 	input, connection, done := o.workspaceInput, o.stateLocked(), o.sessionDone
 	expired := o.peerPermissionExpiredLocked(peer)
 	reconnecting := o.reconnectingToLocked(peer)
 	o.mu.Unlock()
 	if !expired && !reconnecting && (input.peer != peer || (!workspaceConnecting(connection) && connection != "CONNECTED")) {
-		return ""
+		return "", ""
 	}
 	record, trusted := o.updatePeer(peer)
 	if !trusted {
-		return ""
+		return "", ""
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if expired {
 		if o.peerPermissionExpiredLocked(peer) {
-			return peerupdate.InputPermissionExpired
+			return peerupdate.InputPermissionExpired, ""
 		}
-		return ""
+		return "", ""
 	}
 	if o.sessionDone != done || o.workspaceInput != input {
-		return ""
+		return "", ""
 	}
 	if reconnecting && record.Alias == o.peerAlias && o.reconnectingToLocked(peer) {
-		return peerupdate.InputReconnecting
+		// One opaque identifier per uninterrupted retry episode, scoped to
+		// the selected authenticated peer. Ordinary backoff never rotates it.
+		var id string
+		if outcome := o.sessionOutcome; outcome != nil {
+			if outcome.retrySession == "" {
+				var token [16]byte
+				rand.Read(token[:])
+				outcome.retrySession = hex.EncodeToString(token[:])
+			}
+			id = outcome.retrySession
+		}
+		return peerupdate.InputReconnecting, id
 	}
-	return input.state(o.stateLocked(), record.AllowInboundControl)
+	return input.state(o.stateLocked(), record.AllowInboundControl), ""
 }
 
 func (o *Operations) WorkspaceStatus(ctx context.Context) (localapi.Status, error) {

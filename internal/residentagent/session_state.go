@@ -15,6 +15,7 @@ import (
 )
 
 type sessionOutcome struct {
+	retrySession    string
 	dataOnly        bool
 	nativeWorkspace bool
 	retryNetwork    func()
@@ -261,6 +262,7 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 				operations.rememberConnectionLocked(operations.peerAlias, operations.sessionFingerprint)
 			}
 			outcome.connected = true
+			outcome.retrySession = ""
 		}
 	case agent.SupervisorBackoff:
 		reason := productlog.ReconnectCode(snapshot.FailureKind, snapshot.FailureComponent, snapshot.FailurePhase, snapshot.FailureCode)

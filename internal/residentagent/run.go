@@ -211,7 +211,7 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			updates.OpenUI = operations.openUIForPeer
 			updates.ConnectPeer = operations.connectForPeer
 			updates.WorkspaceRuntime = operations.workspaceRuntime
-			updates.PeerInputState = operations.peerInputState
+			updates.PeerInputState = operations.peerInputObservation
 			updates.MaintenanceIdle = operations.advertiseMaintenanceIdle
 			updates.FileInputIdle = operations.fileInputIdle
 			operations.peerMaintenanceIdle = updates.PeerMaintenanceIdle

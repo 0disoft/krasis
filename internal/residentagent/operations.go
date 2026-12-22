@@ -293,6 +293,10 @@ func (operations *Operations) Connect(requestContext context.Context, request lo
 	}
 	operations.mu.Lock()
 	defer operations.mu.Unlock()
+	return operations.connectLocked(requestContext, request)
+}
+
+func (operations *Operations) connectLocked(requestContext context.Context, request localapi.OperationRequest) (localapi.OperationResult, error) {
 	intent := connectionIntent{request: request}
 	if code := operations.admitConnectionLocked(requestContext, &intent); code != "" {
 		return rejected(code), nil
@@ -395,6 +399,14 @@ func (operations *Operations) checkConnectionLocked(requestContext context.Conte
 		return "operation_cancelled"
 	}
 	if fp, remote := requestContext.Value(peerConnectPermissionKey{}).(string); remote {
+		// An inbound request can outlive the desktop that saved a stop.
+		if !request.AutomaticResume && operations.localAppData != "" {
+			saved, err := appsettings.LoadResume(operations.localAppData)
+			paused, pauseErr := appsettings.RecoveryPaused(operations.localAppData)
+			if err != nil || pauseErr != nil || saved.ManualStop || paused {
+				return "resume_cancelled"
+			}
+		}
 		p, ok := operations.updatePeer(fp)
 		if !ok || !p.AllowInboundControl || fp != request.Fingerprint || p.Alias != request.PeerAlias {
 			return "selected_peer_changed"

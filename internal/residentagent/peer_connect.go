@@ -16,27 +16,9 @@ func (o *Operations) connectForPeer(ctx context.Context, fingerprint string) str
 	if !ok || !p.AllowInboundControl || !o.peerConnectAllowed(ctx, fingerprint) {
 		return "rejected"
 	}
-	status, err := o.Status(ctx)
-	if err != nil {
-		return "rejected"
-	}
-	if status.State == "DISCONNECTING" || (status.State == "CONNECTED" || status.State == "CONNECTING") && status.PeerAlias != p.Alias {
-		return "busy"
-	}
-	if (status.State == "CONNECTED" || status.State == "CONNECTING") && !o.peerConnectSessionMatches(p.Alias, fingerprint) {
-		return "busy"
-	}
-	if status.PeerAlias != p.Alias || (status.State != "CONNECTED" && status.State != "CONNECTING") {
-		result, err := o.Connect(context.WithValue(ctx, peerConnectPermissionKey{}, fingerprint), localapi.OperationRequest{PeerAlias: p.Alias, Fingerprint: fingerprint})
-		if err != nil {
-			return "connection_unconfirmed"
-		}
-		if result.Status != "COMPLETED" {
-			if result.Code == "already_active" {
-				return "busy"
-			}
-			return "rejected"
-		}
+	done, code := o.joinPeerSession(ctx, p.Alias, fingerprint)
+	if code != "" {
+		return code
 	}
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -47,31 +29,56 @@ func (o *Operations) connectForPeer(ctx context.Context, fingerprint string) str
 		if !o.peerConnectAllowed(ctx, fingerprint) {
 			return "rejected"
 		}
-		status, err = o.Status(ctx)
-		if err != nil {
+		o.mu.Lock()
+		state := o.stateLocked()
+		current := o.sessionDone == done && o.peerAlias == p.Alias && o.sessionFingerprint == fingerprint
+		o.mu.Unlock()
+		if !current || ctx.Err() != nil {
 			return "connection_unconfirmed"
 		}
-		if status.PeerAlias == p.Alias && status.State == "CONNECTED" {
-			if !o.peerConnectSessionMatches(p.Alias, fingerprint) {
-				return "connection_unconfirmed"
-			}
+		switch state {
+		case "CONNECTED":
 			return "connected"
-		}
-		if status.PeerAlias != p.Alias || status.State != "CONNECTING" {
+		case "CONNECTING", "RECONNECTING":
+		default:
 			return "connection_unconfirmed"
 		}
 		select {
 		case <-ctx.Done():
+			return "connection_unconfirmed"
+		case <-done:
 			return "connection_unconfirmed"
 		case <-tick.C:
 		}
 	}
 }
 
-func (o *Operations) peerConnectSessionMatches(alias, fingerprint string) bool {
+// Pin the runner under the same lock as admission. A concurrent local start
+// can be joined, but a later session for the same alias cannot confirm this one.
+func (o *Operations) joinPeerSession(ctx context.Context, alias, fingerprint string) (<-chan struct{}, string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.sessionDone != nil && o.peerAlias == alias && o.sessionFingerprint == fingerprint
+	if o.sessionDone != nil {
+		switch o.stateLocked() {
+		case "CONNECTED", "CONNECTING", "RECONNECTING":
+			if o.peerAlias == alias && o.sessionFingerprint == fingerprint {
+				return o.sessionDone, ""
+			}
+		}
+		return nil, "busy"
+	}
+	if o.manualStop || o.maintenancePaused || o.desktopChanging || o.guardExitPendingLocked() {
+		return nil, "rejected"
+	}
+	req := localapi.OperationRequest{PeerAlias: alias, Fingerprint: fingerprint}
+	result, err := o.connectLocked(context.WithValue(ctx, peerConnectPermissionKey{}, fingerprint), req)
+	if err != nil {
+		return nil, "connection_unconfirmed"
+	}
+	if result.Status != "COMPLETED" {
+		return nil, "rejected"
+	}
+	return o.sessionDone, ""
 }
 
 func (o *Operations) peerConnectAllowed(ctx context.Context, fingerprint string) bool {

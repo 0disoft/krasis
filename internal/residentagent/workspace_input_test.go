@@ -94,3 +94,8 @@ func TestPermissionExpiryUsesOnlyTheResolvedAndStillTrustedPeer(t *testing.T) {
 		})
 	}
 }
+
+func (o *Operations) peerInputState(peer string) string {
+	state, _ := o.peerInputObservation(peer)
+	return state
+}

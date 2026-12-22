@@ -130,3 +130,30 @@ checks remain active (network 2 s, listener 1 s, desktop 1.5 s on Windows
 and normally 2 s on Linux). A Wi-Fi roam with no route notification relies
 on the existing platform sampling capabilities. Reverting to g658 removes
 these subscriptions without changing profiles or stored recovery intent.
+
+## Joining a reconnecting peer in g660
+
+Only the selected peer receives the optional `retrySession` hint over the
+authenticated management channel. The opaque ID stays constant through backoff
+and changes after a successful connection followed by another loss, or after a
+new agent starts retrying. It is never saved or used as authorization. It can
+be omitted to keep the existing 2 KiB status limit. Older agents can still
+signal a retry through `inputState` alone.
+
+A local idle agent checks every three seconds. It needs separate observations
+spanning at least five seconds and no older than six seconds. One continuous
+episode allows at most three assisted attempts, independently of the active
+transport's own retry loop. A new ID, build, offline gap or intervening
+non-retrying state starts a new observation window, including changes between
+polls. Repeated samples cannot spend or renew the budget. The watcher verifies
+that the same episode is still fresh after preflight. With older peers, a
+same-build restart without an observable gap may remain indistinguishable.
+
+A simultaneous request for the same identity joins the current connecting or
+reconnecting session. Completion belongs to that runner only. A replacement
+cannot confirm an earlier request. A status mismatch alone cannot close a
+healthy transport: its own authenticated disconnect, read failure or heartbeat
+timeout owns cleanup. Explicit local stops and paused recovery block incoming
+starts. Use a local connection request to resume. Updating and permission
+prompts suppress assisted retries. Rolling back to g659 requires no data
+migration and restores the older time-based retry window.

@@ -177,7 +177,7 @@ func TestReconnectingPeersRequireFreshExplicitSignal(t *testing.T) {
 	m.observePeer("other", PeerInfo{InputState: InputWaitingPermission})
 	m.observePeer("peer", PeerInfo{InputState: InputReconnecting})
 	now := time.Now()
-	if got := m.ReconnectingPeers(now); len(got) != 1 || got["peer"].IsZero() {
+	if got := m.ReconnectingPeers(now); len(got) != 1 || got["peer"].Seen.IsZero() {
 		t.Fatal(got)
 	}
 	if len(m.ReconnectingPeers(now.Add(7*time.Second))) != 0 {
@@ -195,8 +195,8 @@ func TestReconnectingPeersRequireFreshExplicitSignal(t *testing.T) {
 func TestReconnectHintOnBothSidesOfStatusExchange(t *testing.T) {
 	sender, receiver := testManager(t), testManager(t)
 	peer := strings.Repeat("a", 64)
-	sender.PeerInputState = func(string) string { return InputReconnecting }
-	receiver.PeerInputState = func(string) string { return InputReconnecting }
+	sender.PeerInputState = func(string) (string, string) { return InputReconnecting, "" }
+	receiver.PeerInputState = func(string) (string, string) { return InputReconnecting, "" }
 	data, err := json.Marshal(sender.maintenanceStatusInfo(peer, false))
 	if err != nil {
 		t.Fatal(err)
@@ -214,8 +214,58 @@ func TestReconnectHintOnBothSidesOfStatusExchange(t *testing.T) {
 	}
 	sender.observePeer(peer, info)
 	for _, m := range []*Manager{sender, receiver} {
-		if m.ReconnectingPeers(time.Now())[peer].IsZero() {
+		if m.ReconnectingPeers(time.Now())[peer].Seen.IsZero() {
 			t.Fatal("missing retry signal")
+		}
+	}
+}
+
+func TestRetryEpisodeSurvivesRefreshButNotRestartOrInterruption(t *testing.T) {
+	m := &Manager{peers: peerDirectory{}}
+	now := time.Now()
+	info := PeerInfo{Protocol: 2, Generation: 660, InputState: InputReconnecting, RetrySession: strings.Repeat("a", 32)}
+	record := func(v PeerInfo) time.Time {
+		now = now.Add(time.Second)
+		m.peers.record("peer", v, time.Time{}, false, now)
+		return m.ReconnectingPeers(now)["peer"].Since
+	}
+	first := record(info)
+	if first.IsZero() || record(info) != first {
+		t.Fatal("ordinary refresh rearmed retry")
+	}
+	omitted := info
+	omitted.RetrySession = ""
+	if record(omitted) != first || record(info) != first {
+		t.Fatal("omitted optional field reset budget")
+	}
+	info.RetrySession = strings.Repeat("b", 32)
+	next := record(info)
+	if !next.After(first) {
+		t.Fatal("same-version restart not detected")
+	}
+	if !record(PeerInfo{InputState: InputWaitingPermission}).IsZero() {
+		t.Fatal("permission prompt advertised retry")
+	}
+	if !record(info).After(next) {
+		t.Fatal("missed rapid readiness transition")
+	}
+	info.Generation++
+	if record(info) != now {
+		t.Fatal("changed build did not refresh evidence")
+	}
+}
+
+func TestRetrySessionWireBudget(t *testing.T) {
+	info := PeerInfo{Protocol: 2, Generation: 660, InputState: InputReconnecting, RetrySession: strings.Repeat("a", 32)}
+	for _, size := range []int{0, 1910} {
+		info.Platform = strings.Repeat("p", size)
+		var payload bytes.Buffer
+		if err := json.NewEncoder(&payload).Encode(info); err != nil {
+			t.Fatal(err)
+		}
+		got, err := readPeerInfo(&payload)
+		if err != nil || got.InputState != InputReconnecting || (size == 0 && got.RetrySession != info.RetrySession) || (size != 0 && got.RetrySession != "") {
+			t.Fatal(size, err, got.RetrySession)
 		}
 	}
 }

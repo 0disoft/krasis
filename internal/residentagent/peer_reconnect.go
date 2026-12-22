@@ -6,6 +6,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
 // Only the selected peer may see the retry signal. Portal prompts take priority.
@@ -19,9 +20,9 @@ func (o *Operations) reconnectingToLocked(peer string) bool {
 }
 
 type peerRetryWindow struct {
-	peer              string
-	first, last, next time.Time
-	attempts          int
+	peer                     string
+	first, last, next, since time.Time
+	attempts                 int
 }
 
 func (o *Operations) watchPeerReconnect(ctx context.Context) {
@@ -41,7 +42,7 @@ func (o *Operations) watchPeerReconnect(ctx context.Context) {
 
 // Require separate observations while LOCAL. Let ordinary startup and short
 // network interruptions settle before joining a waiting peer.
-func (w *peerRetryWindow) observe(ctx context.Context, o *Operations, now time.Time, peers map[string]time.Time) {
+func (w *peerRetryWindow) observe(ctx context.Context, o *Operations, now time.Time, peers map[string]peerupdate.RetrySignal) {
 	if len(peers) == 0 || o.localAppData == "" || ctx.Err() != nil {
 		*w = peerRetryWindow{}
 		return
@@ -53,13 +54,23 @@ func (w *peerRetryWindow) observe(ctx context.Context, o *Operations, now time.T
 		return
 	}
 	saved, err := appsettings.LoadResume(o.localAppData)
-	seen, ok := peers[saved.Fingerprint]
-	if err != nil || saved.ManualStop || saved.Alias == "" || saved.Fingerprint == "" || !ok {
+	signal, ok := peers[saved.Fingerprint]
+	seen := signal.Seen
+	if err != nil || saved.ManualStop || saved.Alias == "" || saved.Fingerprint == "" || !ok || seen.IsZero() || seen.After(now) || now.Sub(seen) > 6*time.Second {
 		*w = peerRetryWindow{}
 		return
 	}
-	if w.peer != saved.Fingerprint || seen.Before(w.last) || seen.Sub(w.last) > 6*time.Second {
-		*w = peerRetryWindow{peer: saved.Fingerprint, first: seen, last: seen}
+	// A disabled peer must not spend its budget while waiting for approval.
+	record, trusted := o.updatePeer(saved.Fingerprint)
+	if !trusted || !record.AllowInboundControl || record.Alias != saved.Alias {
+		*w = peerRetryWindow{}
+		return
+	}
+	if w.peer != saved.Fingerprint || signal.Since != w.since || seen.Before(w.last) || seen.Sub(w.last) > 6*time.Second {
+		*w = peerRetryWindow{peer: saved.Fingerprint, first: seen, last: seen, since: signal.Since}
+		return
+	}
+	if seen.Equal(w.last) {
 		return
 	}
 	w.last = seen
@@ -80,8 +91,11 @@ func (w *peerRetryWindow) observe(ctx context.Context, o *Operations, now time.T
 		return
 	}
 	// A slow preflight may outlive the observation that triggered it.
-	if o.updates != nil && o.updates.ReconnectingPeers(time.Now())[saved.Fingerprint].IsZero() {
-		return
+	if o.updates != nil {
+		current := o.updates.ReconnectingPeers(time.Now())[saved.Fingerprint]
+		if current.Seen.Before(seen) || current.Since != signal.Since {
+			return
+		}
 	}
 	o.startConnectionLocked(intent.request, nil, nil)
 }

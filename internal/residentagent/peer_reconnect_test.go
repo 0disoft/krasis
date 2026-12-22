@@ -62,7 +62,7 @@ func TestJoinOnlyPersistentPeerRetry(t *testing.T) {
 	var w peerRetryWindow
 	now := time.Now()
 	observe := func(at, seen int) {
-		w.observe(t.Context(), o, now.Add(time.Duration(at)*time.Second), map[string]time.Time{s.Fingerprint: now.Add(time.Duration(seen) * time.Second)})
+		w.observe(t.Context(), o, now.Add(time.Duration(at)*time.Second), map[string]peerupdate.RetrySignal{s.Fingerprint: {Seen: now.Add(time.Duration(seen) * time.Second)}})
 	}
 	observe(0, 0)
 	observe(5, 0)
@@ -99,7 +99,7 @@ func TestPeerRetryHonorsLocalDecisions(t *testing.T) {
 			o, s := reconnectFixture(t)
 			now := time.Now()
 			var w peerRetryWindow
-			w.observe(t.Context(), o, now, map[string]time.Time{s.Fingerprint: now})
+			w.observe(t.Context(), o, now, map[string]peerupdate.RetrySignal{s.Fingerprint: {Seen: now}})
 			p := &o.trust.(*stubTrustStore).document.Peers[0]
 			switch mode {
 			case "disconnect":
@@ -133,7 +133,7 @@ func TestPeerRetryHonorsLocalDecisions(t *testing.T) {
 			}
 			for _, d := range []time.Duration{6, 12, 18, 24} {
 				at := now.Add(d * time.Second)
-				w.observe(t.Context(), o, at, map[string]time.Time{s.Fingerprint: at})
+				w.observe(t.Context(), o, at, map[string]peerupdate.RetrySignal{s.Fingerprint: {Seen: at}})
 			}
 			if o.sessionDone != nil {
 				t.Fatal("unexpected resume")
@@ -151,9 +151,64 @@ func TestPeerRetryRechecksStateAfterPreflight(t *testing.T) {
 	o.preflight = func(string) error { calls++; return nil }
 	for i := 0; i < 20; i++ {
 		at := now.Add(time.Duration(i) * 3 * time.Second)
-		w.observe(t.Context(), o, at, map[string]time.Time{s.Fingerprint: at})
+		w.observe(t.Context(), o, at, map[string]peerupdate.RetrySignal{s.Fingerprint: {Seen: at}})
 	}
 	if o.sessionDone != nil || calls != 3 {
 		t.Fatal("stale resume or unbounded checks", calls)
+	}
+}
+
+func TestPeerRetryFreshEpisodeRearmsExhaustedWindow(t *testing.T) {
+	o, s := reconnectFixture(t)
+	var w peerRetryWindow
+	start := time.Now()
+	calls := 0
+	o.preflight = func(string) error { calls++; return context.DeadlineExceeded }
+	observe := func(second, episode int) {
+		now := start.Add(time.Duration(second) * time.Second)
+		w.observe(t.Context(), o, now, map[string]peerupdate.RetrySignal{s.Fingerprint: {Seen: now, Since: start.Add(time.Duration(episode) * time.Second)}})
+	}
+	for i := 0; i <= 36; i += 3 {
+		observe(i, 0)
+	}
+	if calls != 3 {
+		t.Fatal("same session exceeded budget", calls)
+	}
+	observe(39, 39)
+	observe(42, 39)
+	if calls != 3 {
+		t.Fatal("new session skipped settling period")
+	}
+	observe(45, 39)
+	if calls != 4 || w.attempts != 1 {
+		t.Fatal("restart did not refresh budget", calls, w.attempts)
+	}
+}
+
+func TestPeerRetryIDRotatesOnlyAfterActive(t *testing.T) {
+	o, s := reconnectFixture(t)
+	done := make(chan struct{})
+	o.sessionDone, o.sessionOutcome = done, &sessionOutcome{}
+	defer func() { o.sessionDone = nil; o.sessionOutcome = nil }()
+	o.peerAlias, o.sessionFingerprint = s.Alias, s.Fingerprint
+	observer := sessionObserver{operations: o, done: done}
+	backoff := func() string {
+		observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorBackoff})
+		_, id := o.peerInputObservation(s.Fingerprint)
+		return id
+	}
+	first := backoff()
+	if len(first) != 32 || backoff() != first {
+		t.Fatal("unstable episode")
+	}
+	if _, id := o.peerInputObservation("other"); id != "" {
+		t.Fatal("shared retry ID with unrelated peer")
+	}
+	observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorActive})
+	if _, id := o.peerInputObservation(s.Fingerprint); id != "" {
+		t.Fatal("active session advertised retry")
+	}
+	if id := backoff(); id == "" || id == first {
+		t.Fatal("new failure reused old episode")
 	}
 }
