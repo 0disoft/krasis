@@ -197,6 +197,9 @@ func (s *productListen) listenerForAttempt(ctx context.Context) (agent.Connectio
 		return nil, context.Canceled
 	}
 	p, err := s.load()
+	if errors.Is(err, agent.ErrSessionTrustMissing) || errors.Is(err, agent.ErrSessionTrustRevoked) {
+		return nil, err
+	}
 	if err != nil || p.Fingerprint != s.fingerprint {
 		return nil, errors.New("listener profile unavailable or peer changed")
 	}

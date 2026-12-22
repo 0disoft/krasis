@@ -95,6 +95,7 @@ type Manager struct {
 	ReceiveCollection    func(string, string, []byte) (string, error)
 	ExportDiagnostic     func(string, string) error
 	peers                peerDirectory
+	onlineWatchers       map[chan struct{}]string
 	workers              sync.WaitGroup
 	closed               bool
 	closeDone            chan struct{}

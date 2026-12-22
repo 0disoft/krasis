@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -53,7 +54,7 @@ func Codes() []string {
 		"network_saver_unknown", "network_saver_off", "network_saver_on",
 		"network_link_unknown", "network_link_down", "network_link_usable",
 		"network_adapter_power_unknown", "network_roaming_unknown", "network_policy_unknown",
-		"network_local_path_changed", "network_observation_unavailable", "network_retry_woken",
+		"network_local_path_changed", "network_observation_unavailable", "network_retry_woken", "peer_online_retry_woken",
 		"network_wifi_unknown", "network_wifi_absent", "network_wifi_disconnected", "network_wifi_connected", "network_wifi_connecting",
 		"network_roaming_available", "network_roaming_access_unavailable", "network_wifi_ap_changed", "network_wifi_network_changed",
 	}
@@ -69,6 +70,7 @@ type Monitor struct {
 	previous              Snapshot
 	started               bool
 	lastLink              Link
+	linkDown              atomic.Bool
 	topology              [32]byte
 	topologyKnown         bool
 	lastWiFi              wifiState
@@ -137,6 +139,7 @@ func (m *Monitor) observe(s Snapshot, at time.Time) {
 	if s.Link > LinkUsable {
 		s.Link = LinkUnknown
 	}
+	m.linkDown.Store(s.Link == LinkDown)
 	if !m.started {
 		m.event("network_adapter_power_unknown")
 		m.event("network_policy_unknown")
@@ -170,9 +173,16 @@ func (m *Monitor) observe(s Snapshot, at time.Time) {
 	m.previous, m.started = s, true
 }
 
+// LinkDown is only a scheduling hint. Unknown samples restore normal pacing.
+func (m *Monitor) LinkDown() bool { return m.linkDown.Load() }
+
 // Wait preserves the supervisor's single acquisition owner and LOCAL recovery
 // boundary. Old observations do not speed up an unrelated future retry.
 func (m *Monitor) Wait(ctx context.Context, delay time.Duration) error {
+	return m.WaitForPeer(ctx, delay, nil)
+}
+
+func (m *Monitor) WaitForPeer(ctx context.Context, delay time.Duration, online <-chan struct{}) error {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	for {
@@ -192,6 +202,19 @@ func (m *Monitor) Wait(ctx context.Context, delay time.Duration) error {
 				return err
 			}
 			return m.ctx.Err()
+		case _, ok := <-online:
+			if !ok {
+				online = nil
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := m.ctx.Err(); err != nil {
+				return err
+			}
+			m.event("peer_online_retry_woken")
+			return nil
 		case at := <-m.restored:
 			if age := time.Since(at); age >= 0 && age <= interval {
 				if err := ctx.Err(); err != nil {

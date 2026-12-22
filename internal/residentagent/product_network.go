@@ -3,6 +3,7 @@ package residentagent
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 
 	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/appsettings"
@@ -14,8 +15,18 @@ import (
 )
 
 func productNetworkSource(ctx context.Context, alias string, prepared productConnection, sessionTLS *tls.Config, trust *truststore.Store, log *productlog.Logger, observer agent.SupervisorObserver, dialMonitor *netobserve.DialMonitor) (agent.ConnectionSource, error) {
+	load := func() (truststore.ConnectionProfile, error) {
+		profile, err := trust.Connection(alias)
+		switch {
+		case errors.Is(err, truststore.ErrPeerRevoked):
+			return profile, errors.Join(agent.ErrSessionTrustRevoked, err)
+		case errors.Is(err, truststore.ErrPeerNotFound), errors.Is(err, truststore.ErrStoreNotFound), err == nil && profile.Fingerprint != prepared.peer.CertificateSHA256:
+			return profile, errors.Join(agent.ErrSessionTrustMissing, err)
+		}
+		return profile, err
+	}
 	if prepared.peer.Role == transport.AuthenticatedPeerConnector {
-		return newProductListen(ctx, prepared.profile, sessionTLS, func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) }, func(p truststore.ConnectionProfile, address string) error {
+		return newProductListen(ctx, prepared.profile, sessionTLS, load, func(p truststore.ConnectionProfile, address string) error {
 			_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
 			return err
 		}, func(code string) {
@@ -41,7 +52,7 @@ func productNetworkSource(ctx context.Context, alias string, prepared productCon
 	return &boundedProductDial{
 		hint:        hint,
 		observeDial: dialMonitor.Observe,
-		load:        func() (truststore.ConnectionProfile, error) { return trust.Connection(alias) },
+		load:        load,
 		fingerprint: prepared.peer.CertificateSHA256,
 		tlsConfig:   sessionTLS,
 		anchor:      prepared.anchor,

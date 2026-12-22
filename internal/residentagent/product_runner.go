@@ -656,7 +656,18 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if reporter, ok := observer.(interface{ ObserveInputCapabilities(string, bool) }); ok {
 			reporter.ObserveInputCapabilities(fingerprint, pointer == nil || receiver != nil)
 		}
-		return agent.RunSupervisor(ctx, agent.SupervisorConfig{Session: config, Backoff: backoff, Now: time.Now, Wait: network.Wait, Observer: observer}, agent.SupervisorDependencies{
+		supervisor := agent.SupervisorConfig{Session: config, Backoff: backoff, Now: time.Now, Wait: network.Wait, Observer: observer}
+		if native == nil {
+			supervisor.LinkDown = network.LinkDown
+			if route != nil && route.operations.updates != nil {
+				online, unsubscribe := route.operations.updates.WatchOnline(fingerprint)
+				defer unsubscribe()
+				supervisor.Wait = func(ctx context.Context, delay time.Duration) error {
+					return network.WaitForPeer(ctx, delay, online)
+				}
+			}
+		}
+		return agent.RunSupervisor(ctx, supervisor, agent.SupervisorDependencies{
 			Source: source, Hook: sessionHook, Input: boundaryInput, Effects: agent.RuntimeEffects{}, Authorizer: authorizer, RunSession: runSession,
 		})
 	}

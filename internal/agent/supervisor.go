@@ -166,7 +166,8 @@ type SupervisorConfig struct {
 	Observer SupervisorObserver
 	// Optional retry jitter source. BackoffPolicy remains a comparable value;
 	// cryptographic identity generation never uses this source.
-	Random func() float64
+	Random   func() float64
+	LinkDown func() bool
 }
 
 type SupervisorDependencies struct {
@@ -241,12 +242,17 @@ func RunSupervisor(ctx context.Context, config SupervisorConfig, dependencies Su
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			if lostLocalTrust(acquireErr) {
+				failure := DescribeSessionFailure(acquireErr)
+				terminalSnapshot = SupervisorSnapshot{FailureKind: "session", FailureComponent: failure.Component, FailurePhase: failure.Phase, FailureCode: failure.Code}
+				return acquireErr
+			}
 			acquireAttempt++
-			delay, err := config.Backoff.delay(acquireAttempt, config.Random)
+			failure := describeAcquisitionFailure(acquireErr)
+			delay, err := config.retryDelay(acquireAttempt, failure)
 			if err != nil {
 				return err
 			}
-			failure := describeAcquisitionFailure(acquireErr)
 			if err := transition(SupervisorAcquireFailed, SupervisorSnapshot{Attempt: acquireAttempt, RetryAfter: delay, FailureKind: "acquire", FailureComponent: failure.Component, FailurePhase: failure.Phase, FailureCode: failure.Code}); err != nil {
 				return err
 			}
@@ -284,7 +290,8 @@ func RunSupervisor(ctx context.Context, config SupervisorConfig, dependencies Su
 			Effects: dependencies.Effects, Authorizer: dependencies.Authorizer,
 			Management: dependencies.Management, TrustRevoker: dependencies.TrustRevoker,
 		})
-		if errors.Is(sessionErr, ErrRecoveryUnverified) {
+		terminalFailure := errors.Is(sessionErr, ErrRecoveryUnverified) || lostLocalTrust(sessionErr)
+		if terminalFailure {
 			failure := DescribeSessionFailure(sessionErr)
 			terminalSnapshot = SupervisorSnapshot{FailureKind: "session", FailureComponent: failure.Component, FailurePhase: failure.Phase, FailureCode: failure.Code}
 		}
@@ -299,7 +306,7 @@ func RunSupervisor(ctx context.Context, config SupervisorConfig, dependencies Su
 		if sessionErr == nil {
 			return supervisorExit("unexpected-stop", errors.New("agent session ended without a failure or shutdown"))
 		}
-		if errors.Is(sessionErr, ErrRecoveryUnverified) {
+		if terminalFailure {
 			return sessionErr
 		}
 		if errors.Is(sessionErr, wininput.ErrEmergencyRelease) {
@@ -318,11 +325,11 @@ func RunSupervisor(ctx context.Context, config SupervisorConfig, dependencies Su
 			attempt = 0
 		}
 		attempt++
-		delay, err := config.Backoff.delay(attempt, config.Random)
+		failure := DescribeSessionFailure(sessionErr)
+		delay, err := config.retryDelay(attempt, failure)
 		if err != nil {
 			return err
 		}
-		failure := DescribeSessionFailure(sessionErr)
 		if err := transition(SupervisorSessionFailed, SupervisorSnapshot{
 			StableReset: stableReset,
 			Attempt:     attempt, RetryAfter: delay, FailureKind: "session",
@@ -341,6 +348,9 @@ func RunSupervisor(ctx context.Context, config SupervisorConfig, dependencies Su
 
 func waitForRetry(ctx context.Context, config SupervisorConfig, attempt uint32, delay time.Duration, transition func(SupervisorEvent, SupervisorSnapshot) error) error {
 	if err := config.Wait(ctx, delay); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return transition(SupervisorRetryElapsed, SupervisorSnapshot{Attempt: attempt})

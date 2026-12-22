@@ -68,3 +68,24 @@ Local agent diagnostics expose the most recent activation and failure in
 `last_failure_<reason>` counter marks only the latest classified failure.
 These values reset with the agent, contain no peer identity and do not grant
 permission to reconnect. The existing timestamped event log remains available.
+
+## Retry timing in g657
+
+Ordinary transport failures use the existing 250 ms, 500 ms, 1 s exponential
+schedule with up to 20% jitter and a 30 s cap. A session lasting 30 s resets
+the short-session failure count. Failed attempts to acquire a connection
+have their own counter.
+
+When the local link is known to be down, a socket reports access denial, or
+the endpoint rejects a certificate or protocol, the next probe uses the
+long interval (24–30 s with production jitter). Unknown link observations
+restore ordinary pacing for the next decision. A different machine at an old
+address cannot revoke local trust. A missing or revoked local pairing stops
+the retry loop. Check the saved device and pairing before reconnecting.
+
+A network restoration can interrupt the wait. An authenticated management
+exchange can also wake a pending wait when the selected peer first appears
+or returns after its six-second online window. Routine refreshes and other
+devices cannot wake it. These signals do not start another session, interrupt
+an active dial, or override manual disconnect. The event
+`peer_online_retry_woken` identifies a peer-triggered retry in local logs.

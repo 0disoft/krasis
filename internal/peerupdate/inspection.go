@@ -240,3 +240,24 @@ func (directory peerDirectory) inspect(peer string, now time.Time) PeerInspectio
 }
 
 type peerDirectory map[string]peerObservation
+
+// WatchOnline signals a fresh authenticated appearance of this peer only.
+// Unbuffered delivery lets an idle or replaced supervisor discard old hints.
+// The caller owns cancellation and must unsubscribe when the session ends.
+func (m *Manager) WatchOnline(peer string) (<-chan struct{}, func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || !validID(peer, 64) {
+		return nil, func() {}
+	}
+	if m.onlineWatchers == nil {
+		m.onlineWatchers = make(map[chan struct{}]string)
+	}
+	wake := make(chan struct{})
+	m.onlineWatchers[wake] = peer
+	return wake, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		delete(m.onlineWatchers, wake)
+	}
+}

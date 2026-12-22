@@ -165,6 +165,16 @@ func (m *Manager) observePeerExchange(peer string, info PeerInfo, checked time.T
 	now := time.Now()
 	wasOnline := m.peers.workspace(peer, now).Online
 	previous := m.peers.record(peer, info, checked, request, now)
+	if !wasOnline && !m.closed {
+		for wake, target := range m.onlineWatchers {
+			if target == peer {
+				select {
+				case wake <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}
 	if info.Features.DeviceFiles && (!wasOnline || !previous.Features.DeviceFiles) {
 		m.files.wakeQueue()
 	}
