@@ -397,7 +397,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		if native != nil {
 			source = native
 		} else {
-			source, err = productNetworkSource(ctx, alias, prepared, sessionTLS, trust, log, observer, dialMonitor)
+			source, err = productNetworkSource(ctx, alias, prepared, sessionTLS, trust, log, observer, dialMonitor, network)
 			if err != nil {
 				return err
 			}

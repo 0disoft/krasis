@@ -71,6 +71,7 @@ type Monitor struct {
 	started               bool
 	lastLink              Link
 	linkDown              atomic.Bool
+	pathRevision          atomic.Uint64
 	topology              [32]byte
 	topologyKnown         bool
 	lastWiFi              wifiState
@@ -161,7 +162,11 @@ func (m *Monitor) observe(s Snapshot, at time.Time) {
 		m.event("network_local_path_changed")
 	}
 	wifiRestored := m.observeWiFi(s.wifi, at)
-	if wifiRestored || s.Link == LinkUsable && (m.lastLink == LinkDown || changed) {
+	restored := s.Link == LinkUsable && m.lastLink == LinkDown
+	if changed || restored || wifiRestored {
+		m.pathRevision.Add(1)
+	}
+	if wifiRestored || restored || s.Link == LinkUsable && changed {
 		m.signalRetry(at)
 	}
 	if s.Link != LinkUnknown {
@@ -172,6 +177,9 @@ func (m *Monitor) observe(s Snapshot, at time.Time) {
 	}
 	m.previous, m.started = s, true
 }
+
+// PathRevision invalidates discovery cooldowns without consuming a retry signal.
+func (m *Monitor) PathRevision() uint64 { return m.pathRevision.Load() }
 
 // LinkDown is only a scheduling hint. Unknown samples restore normal pacing.
 func (m *Monitor) LinkDown() bool { return m.linkDown.Load() }

@@ -27,6 +27,9 @@ type boundedProductDial struct {
 	observe       func(string)
 	hint          func(context.Context, string) []string
 	lastDiscovery time.Time
+	pathRevision  func() uint64
+	lastPath      uint64
+	recent        [2]string
 	fingerprint   string
 	tlsConfig     *tls.Config
 	anchor        *x509.Certificate
@@ -116,34 +119,54 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		}
 		return connection, err
 	}
+	// Start only routing lookups on a slow primary. The caller remains the
+	// sole owner of TLS, connection disposal and trust-store mutations.
+	var lookup *addressLookup
+	if source.discover != nil && source.save != nil {
+		lookup = source.prefetch(bounded, profile.Address, opt.now)
+	}
 	connection, original := dial(profile.Address, savedAddressTimeout)
+	if lookup != nil {
+		lookup.finish(original == nil || bounded.Err() != nil || lookup.path != source.path())
+	}
 	if stopped := check(bounded); stopped != nil {
 		if connection != nil {
 			stopped = errors.Join(stopped, connection.Close())
 		}
 		return nil, errors.Join(stopped, original)
 	}
-	if original == nil || source.discover == nil || source.save == nil {
-		return connection, original
+	if original == nil {
+		source.remember(profile.Address)
+		return connection, nil
 	}
-	if opt.now().Sub(source.lastDiscovery) < 15*time.Second {
+	if source.discover == nil || source.save == nil {
 		return nil, original
 	}
-	source.lastDiscovery = opt.now()
+	path := source.path()
+	prefetched := lookup != nil && lookup.started && lookup.path == path
+	if !prefetched {
+		if !source.canDiscover(opt.now(), path) {
+			return nil, original
+		}
+		lookup = &addressLookup{at: opt.now()}
+	}
+	source.lastDiscovery, source.lastPath = lookup.at, path
 	source.event("address_discovery_started")
 	if err := check(bounded); err != nil {
 		return nil, err
 	}
-	// A user-supplied name is only a candidate. Never bypass the
-	// authenticated role, fingerprint and compare-and-save checks below.
-	candidates, err := source.recoveryCandidates(bounded, profile.Address)
+	if !prefetched {
+		lookup.addresses, lookup.err = source.recoveryCandidates(bounded, profile.Address)
+	}
 	if stopped := check(bounded); stopped != nil {
 		return nil, stopped
 	}
-	if err != nil {
+	if lookup.err != nil {
 		source.event("address_discovery_unavailable")
-		return nil, original
+		lookup.addresses = nil
 	}
+	// Prefer fresh routing hints over historical addresses on a busy LAN.
+	candidates := append(lookup.addresses, source.recent[:]...)
 	_, port, _ := net.SplitHostPort(profile.Address)
 	seen := map[string]bool{}
 	for _, address := range candidates {
@@ -156,7 +179,7 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		settings := profile.ConnectionSettings
 		settings.Address = address
 		_, candidatePort, _ := net.SplitHostPort(address)
-		if seen[address] || address == profile.Address || candidatePort != port || settings.Validate() != nil {
+		if address == "" || seen[address] || address == profile.Address || candidatePort != port || settings.Validate() != nil {
 			continue
 		}
 		seen[address] = true
@@ -200,9 +223,12 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		if stopped := check(bounded); stopped != nil {
 			return nil, errors.Join(stopped, connection.Close())
 		}
+		source.remember(address)
 		return connection, nil
 	}
-	source.event("address_discovery_exhausted")
+	if lookup.err == nil || len(seen) != 0 {
+		source.event("address_discovery_exhausted")
+	}
 	if stopped := check(bounded); stopped != nil {
 		return nil, stopped
 	}

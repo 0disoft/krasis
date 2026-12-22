@@ -1,9 +1,9 @@
 # Recovering from a LAN address change
 
-Since g122, when a connection attempt fails, the connector can search the private IPv4 LAN for a new address for the paired listener. It does not add discovery or extra connections to a working saved address.
+Since g122, when a connection attempt fails, the connector can search the private IPv4 LAN for a new address for the paired listener. A fast saved-address success needs no discovery. A slow success can overlap with discovery but never with another TLS connection.
 
 - UDP port `45874` replies to a random 16-byte nonce with the input TCP port only. It does not advertise fingerprints, aliases, device names, certificates, or PINs. Treat each reply as an untrusted routing hint.
-- Discovery runs for 1.5 seconds, considers at most eight candidates, and runs no more than once per 15 seconds after failure. The acquisition attempt is limited to 12 seconds. The saved address gets up to five seconds for TCP or seven seconds including TLS. Each new candidate gets up to one second for TCP and TLS combined.
+- Discovery runs for 1.5 seconds, considers at most eight candidates, and observes a 15-second cooldown after failure on an unchanged path. The acquisition attempt is limited to 12 seconds. The saved address gets up to five seconds for TCP or seven seconds including TLS. Each new candidate gets up to one second for TCP and TLS combined.
 - Candidates use the saved TCP port and private or loopback addresses only. They must pass the existing mTLS certificate pin, TLS role, expiry, and current trust checks. Input is never sent to another identity.
 - An authenticated replacement is saved only if the peer fingerprint and previous profile still match. The update preserves edge, re-entry distance, trust, and input permissions and does not overwrite concurrent edits.
 - The listener follows private IPv4 changes on its original network adapter. If the address disappears, the pending accept wakes and the listener is recreated during reacquisition. It is not recreated for an unchanged address. A missing adapter or several candidate addresses requires a manual choice.
@@ -39,7 +39,7 @@ the hint per paired fingerprint under its protected local preferences. The name
 is passed to the OS resolver only during recovery and can be visible to the LAN.
 OS support for local name resolution varies. No service is installed.
 
-After a saved endpoint fails, the connector also allows 750 ms within the existing
+During recovery, the connector also allows 750 ms within the existing
 attempt deadline for resolution. One unambiguous, private IPv4 address on a local
 subnet containing the previous address is eligible. The port stays fixed. Discovery
 still works without a hint. The connector requires the paired TLS principal and
@@ -89,3 +89,21 @@ or returns after its six-second online window. Routine refreshes and other
 devices cannot wake it. These signals do not start another session, interrupt
 an active dial, or override manual disconnect. The event
 `peer_online_retry_woken` identifies a peer-triggered retry in local logs.
+
+## Overlapping address discovery in g658
+
+The connector tries the saved endpoint first. If it fails immediately or is
+still pending at 500 ms, eligible LAN discovery and the optional local name
+lookup can run together. A saved-address success cancels and joins outstanding
+lookups. A failed dial can reuse their results without another discovery wait.
+The existing TCP, TLS, candidate count and overall deadlines still apply.
+
+A detected path change, Wi-Fi roam or link restoration lets the next recovery
+search proceed without waiting out the old path's cooldown. If the path changes
+during prefetch, the connector discards those results before candidate selection.
+Fresh name and LAN results precede the last two successful endpoints kept in
+memory for this peer by the current dial source. Closing the session discards
+this history. Only the confirmed address persists, using the existing profile
+format. Every alternate endpoint still requires the same peer and listener role,
+and the stored address is checked again before replacement. Rolling back to g657
+restores sequential lookup with no data migration.

@@ -44,3 +44,28 @@ func TestRetryLinkDownRequiresCurrentEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestPathRevisionTracksChangesWithoutConsumingWake(t *testing.T) {
+	m := newMonitor(t.Context(), nil)
+	defer m.cancel()
+	s := Snapshot{Link: LinkUsable, topologyKnown: true}
+	m.observe(s, time.Now())
+	m.RetryNow()
+	m.observe(s, time.Now())
+	if m.PathRevision() != 0 {
+		t.Fatal("unchanged path invalidated cooldown")
+	}
+	s.topology[0]++
+	m.observe(s, time.Now())
+	m.observe(s, time.Now())
+	if m.PathRevision() != 1 || len(m.restored) != 1 {
+		t.Fatal("path change must preserve wake")
+	}
+	s.Link = LinkDown
+	m.observe(s, time.Now())
+	s.Link = LinkUsable
+	m.observe(s, time.Now())
+	if m.PathRevision() != 2 {
+		t.Fatal("restoration did not invalidate cooldown")
+	}
+}

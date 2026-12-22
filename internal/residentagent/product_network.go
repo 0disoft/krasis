@@ -14,7 +14,7 @@ import (
 	"github.com/0disoft/krasis/internal/truststore"
 )
 
-func productNetworkSource(ctx context.Context, alias string, prepared productConnection, sessionTLS *tls.Config, trust *truststore.Store, log *productlog.Logger, observer agent.SupervisorObserver, dialMonitor *netobserve.DialMonitor) (agent.ConnectionSource, error) {
+func productNetworkSource(ctx context.Context, alias string, prepared productConnection, sessionTLS *tls.Config, trust *truststore.Store, log *productlog.Logger, observer agent.SupervisorObserver, dialMonitor *netobserve.DialMonitor, network *netobserve.Monitor) (agent.ConnectionSource, error) {
 	load := func() (truststore.ConnectionProfile, error) {
 		profile, err := trust.Connection(alias)
 		switch {
@@ -50,13 +50,14 @@ func productNetworkSource(ctx context.Context, alias string, prepared productCon
 		}
 	}
 	return &boundedProductDial{
-		hint:        hint,
-		observeDial: dialMonitor.Observe,
-		load:        load,
-		fingerprint: prepared.peer.CertificateSHA256,
-		tlsConfig:   sessionTLS,
-		anchor:      prepared.anchor,
-		discover:    peerdiscovery.Discover,
+		hint:         hint,
+		observeDial:  dialMonitor.Observe,
+		pathRevision: network.PathRevision,
+		load:         load,
+		fingerprint:  prepared.peer.CertificateSHA256,
+		tlsConfig:    sessionTLS,
+		anchor:       prepared.anchor,
+		discover:     peerdiscovery.Discover,
 		save: func(p truststore.ConnectionProfile, address string) error {
 			_, err := trust.SetConnectionAddress(alias, p.Fingerprint, p.Address, address)
 			return err
