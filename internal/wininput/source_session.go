@@ -147,6 +147,8 @@ type SourceSession struct {
 	cleanupState     atomic.Uint32
 	queue            chan *queuedAction
 	queueDepth       atomic.Int64
+	motionWaiting    atomic.Bool
+	motionWake       chan struct{}
 	queueMu          sync.Mutex    // Ordered producers only; the sender never acquires it.
 	pendingMove      *queuedAction // queueMu; may retain the last claimed move until the next offer.
 	faults           chan error
@@ -188,6 +190,7 @@ func NewSourceSessionWithObservers(capacity int, sink SourceSink, observer Sourc
 		queueObserver: queueObserver,
 		cleanup:       SourceCleanupTimeout,
 		queue:         make(chan *queuedAction, capacity),
+		motionWake:    make(chan struct{}, 1),
 		faults:        make(chan error, 1),
 		yields:        make(chan uint64, 1),
 		now:           time.Now,
@@ -336,6 +339,12 @@ func (session *SourceSession) Offer(action control.InputAction) bool {
 			}
 			depth = session.queueDepth.Add(1)
 			session.queue <- item
+			if session.motionWaiting.Load() {
+				select {
+				case session.motionWake <- struct{}{}:
+				default:
+				}
+			}
 			if action.Kind == control.InputPointerMove {
 				session.pendingMove = item
 			} else {
@@ -444,11 +453,40 @@ func (session *SourceSession) RunWithReady(ctx context.Context, ready func()) er
 }
 
 func (session *SourceSession) runSender(ctx context.Context) error {
+	pressure, _ := session.sink.(interface{ MotionPressure() bool })
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case queued := <-session.queue:
+			// Keep only the latest unclaimed move open for merging. An edge,
+			// wheel, nonmergeable move or cancellation wakes the sender immediately.
+			// No coordinator or producer lock is held during the bounded wait.
+			if queued.action.Kind == control.InputPointerMove && pressure != nil && pressure.MotionPressure() && session.current(queued.generation) {
+				session.motionWaiting.Store(true)
+				if len(session.queue) == 0 {
+					const window = 4 * time.Millisecond
+					if timer == nil {
+						timer = time.NewTimer(window)
+					} else {
+						timer.Reset(window)
+					}
+					select {
+					case <-ctx.Done():
+						session.motionWaiting.Store(false)
+						return ctx.Err()
+					case <-session.motionWake:
+					case <-timer.C:
+					}
+				}
+				session.motionWaiting.Store(false)
+			}
 			action, claimed := queued.takeAction()
 			if !claimed {
 				return ErrSourceSession

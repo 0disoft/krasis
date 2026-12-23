@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/application"
+	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/transport"
 )
 
@@ -66,6 +67,9 @@ func PulseLivenessObserved(ctx context.Context, coordinator *SessionWriteCoordin
 		payload, err := transport.EncodeHeartbeatPayload(watch.SessionID)
 		if err != nil {
 			return failRuntime(ctx, runtime, err)
+		}
+		if coordinator.pressure != nil && coordinator.pressure.busy.Load() && watch.State == control.StateInboundActive {
+			transport.MarkInputPressure(payload)
 		}
 		observe(HeartbeatWork)
 		if err := writer.WriteFrameContext(ctx, transport.Frame{Kind: transport.MessageHeartbeat, Payload: payload}); err != nil {

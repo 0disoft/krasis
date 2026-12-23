@@ -61,6 +61,11 @@ func (connection *disconnectConnection) SupportsInputPreparation() bool {
 	return ok && capability.SupportsInputPreparation()
 }
 
+func (connection *disconnectConnection) SupportsInputPressure() bool {
+	capability, ok := connection.Connection.(interface{ SupportsInputPressure() bool })
+	return ok && capability.SupportsInputPressure()
+}
+
 func (connection *disconnectConnection) SupportsCursorHeight() bool {
 	capability, ok := connection.Connection.(interface{ SupportsCursorHeight() bool })
 	return ok && capability.SupportsCursorHeight()

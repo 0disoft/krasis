@@ -377,9 +377,8 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		for _, start := range auxiliary {
 			start(ctx, alias, prepared)
 		}
-		sessionTLS := prepared.tls
+		sessionTLS := prepared.tls.Clone()
 		if prepared.overlap.Enabled() || prepared.edge.Vertical() {
-			sessionTLS = sessionTLS.Clone()
 			listener := prepared.peer.Role == transport.AuthenticatedPeerConnector
 			if prepared.overlap.Enabled() {
 				if err := transport.EnableEdgeOverlap(sessionTLS, prepared.edge, prepared.overlap, listener); err != nil {
@@ -389,8 +388,8 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 				transport.EnableVerticalLayout(sessionTLS, prepared.edge, listener)
 			}
 		}
+		transport.EnableInputPressure(sessionTLS)
 		if dualMonitor {
-			sessionTLS = sessionTLS.Clone()
 			transport.LimitDualMonitorPreview(sessionTLS, prepared.peer.Role == transport.AuthenticatedPeerConnector)
 		}
 		var source agent.ConnectionSource

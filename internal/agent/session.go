@@ -676,6 +676,11 @@ func (sink *observedSourceSink) SendAction(ctx context.Context, action control.I
 	return nil
 }
 
+func (sink *observedSourceSink) MotionPressure() bool {
+	p, ok := sink.delegate.(interface{ MotionPressure() bool })
+	return ok && p.MotionPressure()
+}
+
 func (sink *observedSourceSink) Interrupt(cause error) error {
 	return sink.delegate.Interrupt(cause)
 }

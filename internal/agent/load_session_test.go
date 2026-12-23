@@ -24,9 +24,13 @@ import (
 	"github.com/0disoft/krasis/internal/wininput"
 )
 
+var configureLoadTLS func(*tls.Config)
+
 // Opt-in loopback run. The receiver is the test parent. Only the sender
 // subprocess produces input. Neither endpoint installs a native hook.
 type loadEndpoint struct {
+	QueuePeak                  int
+	Pressure                   bool
 	Deadline                   bool
 	LateUS                     int64
 	Cycles                     map[string]int
@@ -40,11 +44,15 @@ type loadEndpoint struct {
 }
 
 type loadMeter struct {
+	peak           int
 	sent, received atomic.Int64
 	// The single pulse worker writes these until RunSession joins it.
 	ticks, gate, write []int64
 	start, work        time.Time
 }
+
+func (m *loadMeter) ObserveInputQueueDepth(depth int)  { m.peak = max(m.peak, depth) }
+func (*loadMeter) ObserveInputQueueWait(time.Duration) {}
 
 func (m *loadMeter) ObserveHeartbeatSent(string, time.Time)     { m.sent.Add(1) }
 func (m *loadMeter) ObserveHeartbeatReceived(string, time.Time) { m.received.Add(1) }
@@ -128,6 +136,7 @@ func (s *loadSource) RunWithBoundary(ctx context.Context, session *wininput.Sour
 }
 
 type loadReceiver struct {
+	stall time.Duration
 	*testInput
 	report               *loadEndpoint
 	target, stopAt, keys int
@@ -136,9 +145,17 @@ type loadReceiver struct {
 	complete             chan struct{}
 }
 
-func (r *loadReceiver) Move(_ context.Context, x, y int32) error {
+func (r *loadReceiver) Move(ctx context.Context, x, y int32) error {
 	if len(r.report.Times) == 0 {
 		r.start()
+	}
+	if r.stall > 0 && len(r.report.Times) >= 25 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(r.stall):
+		}
+		r.stall = 0
 	}
 	if x <= 0 || y != 0 || len(r.report.Times)+int(x) > r.target {
 		r.bad = true
@@ -192,6 +209,9 @@ func runLoadEndpoint(t *testing.T, ctx context.Context, c *tls.Conn, role string
 	} else {
 		input = &loadReceiver{testInput: newTestInput(false), target: seconds*500 + 1, report: report, start: work.start, complete: make(chan struct{})}
 		input.stopAt = input.target
+		if os.Getenv("KRASIS_LOAD_CASE") == "receiver-stall" {
+			input.stall = 1350 * time.Millisecond
+		}
 		if os.Getenv("KRASIS_LOAD_CASE") == "interrupt" {
 			input.stopAt = 100
 		}
@@ -216,6 +236,10 @@ func runLoadEndpoint(t *testing.T, ctx context.Context, c *tls.Conn, role string
 	slices.Sort(meter.gate)
 	slices.Sort(meter.write)
 	report.Ticks = len(meter.ticks)
+	report.QueuePeak = meter.peak
+	if cap, ok := any(conn).(interface{ SupportsInputPressure() bool }); ok {
+		report.Pressure = cap.SupportsInputPressure()
+	}
 	report.TickMaxUS = loadPercentile(meter.ticks, 100)
 	report.TickP99 = loadPercentile(meter.ticks, 99)
 	report.GateP99 = loadPercentile(meter.gate, 99)
@@ -247,6 +271,9 @@ func TestLoadSenderChild(t *testing.T) {
 	client, err := transport.NewClientTLSConfig(loadAgentIdentity(t, filepath.Join(dir, "connector")), loadAgentRoots(t, filepath.Join(dir, "connector", "ca.pem")), "127.0.0.1")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if configureLoadTLS != nil {
+		configureLoadTLS(client)
 	}
 	raw, err := net.DialTimeout("tcp4", addr.String(), 3*time.Second)
 	if err != nil {
@@ -297,6 +324,9 @@ func measureLoad(t *testing.T) int {
 	server, err := transport.NewServerTLSConfig(loadAgentIdentity(t, filepath.Join(dir, "listener")), loadAgentRoots(t, filepath.Join(dir, "listener", "ca.pem")))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if configureLoadTLS != nil {
+		configureLoadTLS(server)
 	}
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -370,6 +400,11 @@ func measureLoad(t *testing.T) int {
 		"sender_schedule_max_us": sender.LateUS,
 	}
 	for role, endpoint := range map[string]loadEndpoint{"sender": sender, "receiver": receiver} {
+		if endpoint.Pressure != (configureLoadTLS != nil) {
+			t.Fatal("unexpected pressure negotiation", role)
+		}
+		row[role+"_pressure_capable"] = endpoint.Pressure
+		row[role+"_queue_peak"] = endpoint.QueuePeak
 		row[role+"_cycles"] = endpoint.Cycles
 		row[role+"_heartbeats"] = endpoint.Pulses
 		row[role+"_received"] = endpoint.Received

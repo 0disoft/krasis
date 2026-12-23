@@ -95,3 +95,28 @@ The ten-second receiver-mixed follow-up delivered all 5,001 moves and 200
 key pairs in each of four runs. P95 was 28.030 and 28.382 ms on g667 and
 28.955 and 29.794 ms on g665. Maximum g667 timer lateness reached 38.728 ms.
 Use `--compare --case receiver-mixed --seconds 10 --repeat 2` to repeat it.
+
+## Receiver stall check
+
+Use the opt-in `receiver-stall` case to pause the first pointer callback
+after 25 unit moves for 1.35 seconds. This is a simulated input adapter
+delay. The TCP connection, authenticated heartbeat reader and sender keep
+running. The standard 11-case matrix excludes this deliberate pause.
+
+```sh
+python3 scripts/test-load.py --case receiver-stall --seconds 2 --repeat 3
+python3 scripts/test-load.py --compare g668 --case receiver-stall --seconds 2 --repeat 2
+```
+
+The second command also tests pinned g668 (90e02b30). It exits nonzero
+if either generation disconnects. Compare delivery counts and queue peaks
+before interpreting latency. A disconnected receiver records only the moves
+delivered before the interruption. Each endpoint reports its negotiated
+pressure capability and maximum number of occupied queue slots.
+
+In two Linux loopback comparisons, g668 filled all 64 slots and stopped with
+`backlog_timeout` after 25 moves in both trials. g669 peaked at 47 slots
+and delivered all 1,001 moves and 40 key pairs in each trial. The g669
+input P95 was about 1.25 seconds because the mock receiver was blocked.
+This reproduces one failure path. It cannot attribute disconnects on
+physical machines to that path without matching diagnostic evidence.

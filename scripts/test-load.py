@@ -13,6 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BASES = {
+    "g668": "90e02b30451bcc8223dee8b3db2cfb05bfdb8793",
     "g665": "bce5250c28a4072326ab07268803261d9a947029",
     "g667": "1092cd0b9fb073e1203abcf24585e6847f41e0f7",
 }
@@ -72,7 +73,7 @@ def main():
                         help="also build the pinned baseline (default g665)")
     parser.add_argument("--seconds", type=int, choices=range(1, 61), default=3, metavar="1..60")
     parser.add_argument("--repeat", type=int, choices=range(1, 21), default=2, metavar="1..20")
-    parser.add_argument("--case", action="append", choices=CASES, dest="cases")
+    parser.add_argument("--case", action="append", choices=CASES + ["receiver-stall"], dest="cases")
     args = parser.parse_args()
     results = []
     with tempfile.TemporaryDirectory(prefix="krasis-load-") as directory:

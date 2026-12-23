@@ -372,6 +372,11 @@ func (connection *supervisedConnection) SupportsInputPreparation() bool {
 	return ok && capability.SupportsInputPreparation()
 }
 
+func (connection *supervisedConnection) SupportsInputPressure() bool {
+	capability, ok := connection.Connection.(interface{ SupportsInputPressure() bool })
+	return ok && capability.SupportsInputPressure()
+}
+
 func (connection *supervisedConnection) SupportsCursorHeight() bool {
 	capability, ok := connection.Connection.(interface{ SupportsCursorHeight() bool })
 	return ok && capability.SupportsCursorHeight()

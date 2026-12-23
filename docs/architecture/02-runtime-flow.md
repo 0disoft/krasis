@@ -166,11 +166,27 @@ coordinates as an atomic snapshot, and Linux uses the existing X11 location samp
 RPC is added for each movement, and coordinates and lease permissions are not included in the preparation
 hint.
 
-Only when both product endpoints negotiate the `krasis/1.height` ALPN, the 4-byte height field is sent to
+When product endpoints negotiate the `krasis/1.height` ALPN or its flow variant, the 4-byte height field is sent to
 control v5 of lease request/revoke. Previous peers use the existing v3 lease format by negotiating with
 `krasis/1.prepare` or `krasis/1`. Preparation hint v4 remains the same. Truncated payloads, out-of-range
 heights, and other command heights are rejected. Existing requests without coordinates maintain the
 existing central placement and return operation.
+
+Starting with g669, desktop v1 input sessions offer `krasis/1.flow/` followed by the full
+preferred ALPN name, then the original protocol list. The prefix preserves the underlying layout,
+overlap, cursor height and input preparation rules. Both peers must select the flow variant before
+heartbeat payload byte 3 may use bit 0 as a queue pressure hint. All other reserved bits remain
+invalid. Legacy and workspace v2 streams retain their existing formats.
+
+The receiver raises the hint at 16 occupied slots and clears it at 8. Only a heartbeat admitted
+on the current active lease can change sender pacing. Under pressure the sender allows up to
+4 ms for adjacent pointer moves to merge before claiming a pending move. Any separately
+queued action wakes it. The hint expires after 500 ms and cannot grant input authority.
+Each of the 64 receive slots can hold a batch of up to 64 contiguous pointer moves. At pressure
+the slot may also hold two following discrete inputs from that same session and epoch. Each
+discrete input is dispatched and validated separately in sequence. No motion crosses an edge.
+If no slot becomes available within 100 ms of saturation, the input owner still cancels and
+joins cleanup. See the [load replay](../engineering/g667-load-replay.md#receiver-stall-check).
 
 In natural reversion, the receiver puts the current Y that has reached the boundary into revoke. After
 checking the exact outbound session/lease/epoch, the starting side only changes the vertical position

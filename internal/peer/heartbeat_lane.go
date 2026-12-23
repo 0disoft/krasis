@@ -8,9 +8,10 @@ import (
 	"github.com/0disoft/krasis/internal/transport"
 )
 
-func heartbeatReadLane(ctx context.Context, runtime *application.SessionRuntime, now ObservationClock, timeout time.Duration, observer LivenessObserver) func(transport.Frame) (bool, error) {
+func heartbeatReadLane(ctx context.Context, runtime *application.SessionRuntime, now ObservationClock, timeout time.Duration, observer LivenessObserver, pressure *inputPressure) func(transport.Frame) (bool, error) {
 	return func(frame transport.Frame) (bool, error) {
 		started := time.Now()
+		busy := pressure != nil && transport.TakeInputPressure(frame.Payload)
 		sessionID, err := transport.DecodeHeartbeatPayload(frame.Payload)
 		if err != nil {
 			return false, nil
@@ -21,6 +22,9 @@ func heartbeatReadLane(ctx context.Context, runtime *application.SessionRuntime,
 		accepted, err := runtime.ObserveHeartbeatAhead(ctx, sessionID, observedAt, timeout)
 		if err != nil {
 			return false, nil // The ordered owner rechecks deadlines and performs recovery.
+		}
+		if accepted && pressure != nil {
+			pressure.observe(sessionID, busy)
 		}
 		if accepted && observer != nil {
 			completed := time.Now()

@@ -76,6 +76,7 @@ func verticalListenerEdge(protocol string) control.ScreenEdge {
 }
 
 func validPeerProtocol(protocol string) bool {
+	protocol = strings.TrimPrefix(protocol, pressurePrefix)
 	edge, _ := peerLayout(protocol)
 	return protocol == ALPNProtocol || protocol == ALPNInputPreparation || protocol == ALPNCursorHeight || edge.Valid()
 }

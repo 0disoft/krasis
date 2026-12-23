@@ -27,11 +27,24 @@ type queuedInputFrame struct {
 	count     int
 }
 
+// At pressure a movement slot can also retain the next two discrete
+// frames. They still dispatch separately in wire order. A packed edge ends
+// motion coalescing even when the net movement is zero.
+const pressureDepth = 16
+
+type inputTail struct {
+	frames [2]transport.Frame
+	at     [2]time.Time
+	count  int
+}
+
 // Short memory-only ownership: the wire reader appends; dispatch pops. At most
-// 64 entries, each retaining at most two payloads and 64 contiguous sequences.
+// 64 entries, each retaining at most four payloads and 64 motion sequences.
 // No native call, peer write or runtime transition executes under this mutex.
 type inputFrameQueue struct {
 	observer     inputQueueObserver
+	pressure     *inputPressure
+	tails        [application.MaxPointerMoveBatch]inputTail
 	mu           sync.Mutex
 	entries      [application.MaxPointerMoveBatch]queuedInputFrame
 	head, size   int
@@ -49,25 +62,59 @@ func (q *inputFrameQueue) prepare(p queuedSessionFrame, item *queuedInputFrame) 
 	item.queuedSessionFrame = p
 	if p.err == nil && p.frame.Kind == transport.MessageInput {
 		envelope, move, err := transport.DecodeInputPayloadReusingIdentifiers(p.frame.Payload, q.decodeHint)
-		if err == nil && move.Kind == control.InputPointerMove {
+		if err == nil {
+			item.first = envelope
+			if move.Kind != control.InputPointerMove {
+				return
+			}
 			q.decodeHint = envelope
-			item.first, item.move, item.lastFrame, item.lastMove, item.count = envelope, move, p.frame, move, 1
+			item.move, item.lastFrame, item.lastMove, item.count = move, p.frame, move, 1
 		}
 	}
+}
+
+// The same-session sequence check covers both the compacted moves and
+// every retained edge. Once a tail exists, no later move may join the run.
+func (q *inputFrameQueue) appendLast(item *queuedInputFrame) bool {
+	if q.size == 0 || item.first.SessionID == "" {
+		return false
+	}
+	i := (q.head + q.size - 1) % len(q.entries)
+	last, tail := &q.entries[i], &q.tails[i]
+	offset := uint64(last.count + tail.count)
+	if last.count == 0 || last.first.SessionID != item.first.SessionID || last.first.Epoch != item.first.Epoch ||
+		last.first.Sequence > ^uint64(0)-offset || item.first.Sequence != last.first.Sequence+offset {
+		return false
+	}
+	if item.count == 0 {
+		if q.size < pressureDepth || tail.count == len(tail.frames) {
+			return false
+		}
+		tail.frames[tail.count] = item.frame
+		if q.observer != nil {
+			tail.at[tail.count] = time.Now()
+		}
+		tail.count++
+		return true
+	}
+	if tail.count != 0 || last.count >= application.MaxPointerMoveBatch {
+		return false
+	}
+	dx, dy := int64(last.move.DeltaX)+int64(item.move.DeltaX), int64(last.move.DeltaY)+int64(item.move.DeltaY)
+	if dx < -control.MaxInputDelta || dx > control.MaxInputDelta || dy < -control.MaxInputDelta || dy > control.MaxInputDelta {
+		return false
+	}
+	last.count++
+	last.move.DeltaX, last.move.DeltaY = int32(dx), int32(dy)
+	last.lastFrame, last.lastMove = item.frame, item.move
+	return true
 }
 
 func (q *inputFrameQueue) push(item *queuedInputFrame) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.size > 0 && item.count == 1 {
-		last := &q.entries[(q.head+q.size-1)%len(q.entries)]
-		dx, dy := int64(last.move.DeltaX)+int64(item.move.DeltaX), int64(last.move.DeltaY)+int64(item.move.DeltaY)
-		if last.count > 0 && last.count < application.MaxPointerMoveBatch && last.first.SessionID == item.first.SessionID && last.first.Epoch == item.first.Epoch && last.first.Sequence <= ^uint64(0)-uint64(last.count) && item.first.Sequence == last.first.Sequence+uint64(last.count) && dx >= -control.MaxInputDelta && dx <= control.MaxInputDelta && dy >= -control.MaxInputDelta && dy <= control.MaxInputDelta {
-			last.count++
-			last.move.DeltaX, last.move.DeltaY = int32(dx), int32(dy)
-			last.lastFrame, last.lastMove = item.frame, item.move
-			return true
-		}
+	if q.appendLast(item) {
+		return true
 	}
 	if q.size == len(q.entries) {
 		return false
@@ -78,6 +125,9 @@ func (q *inputFrameQueue) push(item *queuedInputFrame) bool {
 	}
 	q.entries[(q.head+q.size)%len(q.entries)] = *item
 	q.size++
+	if q.pressure != nil && q.size >= pressureDepth {
+		q.pressure.busy.Store(true)
+	}
 	select {
 	case q.ready <- struct{}{}:
 	default:
@@ -95,8 +145,18 @@ func (q *inputFrameQueue) pop() (queuedInputFrame, bool) {
 	if q.observer != nil {
 		q.observer.ObserveInputQueueWait(time.Since(item.queuedAt))
 	}
+	if tail := &q.tails[q.head]; tail.count > 0 {
+		q.entries[q.head] = queuedInputFrame{queuedAt: tail.at[0], queuedSessionFrame: queuedSessionFrame{frame: tail.frames[0]}}
+		tail.frames[0], tail.frames[1] = tail.frames[1], transport.Frame{}
+		tail.at[0], tail.at[1] = tail.at[1], time.Time{}
+		tail.count--
+		return item, true
+	}
 	q.entries[q.head] = queuedInputFrame{}
 	q.head, q.size = (q.head+1)%len(q.entries), q.size-1
+	if q.pressure != nil && q.size <= pressureDepth/2 {
+		q.pressure.busy.Store(false)
+	}
 	select {
 	case q.space <- struct{}{}:
 	default:

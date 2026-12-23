@@ -39,13 +39,14 @@ type inputReadAhead struct {
 }
 
 func startInputReadAhead(ctx context.Context, connection SessionConnection) *inputReadAhead {
-	return startInputReadAheadWithHeartbeat(ctx, connection, nil, nil, nil)
+	return startInputReadAheadWithHeartbeat(ctx, connection, nil, nil, nil, nil)
 }
 
-func startInputReadAheadWithHeartbeat(ctx context.Context, connection SessionConnection, heartbeat func(transport.Frame) (bool, error), stop context.CancelCauseFunc, observer LivenessObserver) *inputReadAhead {
+func startInputReadAheadWithHeartbeat(ctx context.Context, connection SessionConnection, heartbeat func(transport.Frame) (bool, error), stop context.CancelCauseFunc, observer LivenessObserver, pressure *inputPressure) *inputReadAhead {
 	r := &inputReadAhead{ctx: ctx, frames: make(chan queuedSessionFrame, application.MaxPointerMoveBatch), done: make(chan struct{})}
 	if heartbeat != nil {
 		r.queue = newInputFrameQueue()
+		r.queue.pressure = pressure
 		r.queue.observer, _ = observer.(inputQueueObserver)
 	}
 	go func() {
