@@ -1024,3 +1024,27 @@ priority, CPU affinity, other workloads, deadlines and focus proof are unchanged
 This mitigates ready-thread competition, not blocked native calls. Reduction of
 the g525 808.306ms capture tail needs an attended CPU-pressure comparison.
 Policy follows [Windows input-thread scheduling guidance](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities).
+
+## Adaptive desktop motion after a stalled Windows submission
+
+In a g676 paired run, 36 of 403 profiled receiver dispatches took at least
+100 ms. The longest spent 228.27 ms of 229.98 ms inside the synchronous
+SendInput call. This locates the blocking dependency but does not distinguish
+hook processing, OS work and caller rescheduling.
+
+The installed native command owner makes a limited exception to the g521
+relative submission policy. After a successful unpressed move takes at least
+50 ms, subsequent move-with-readback commands can use GetCursorPos plus one
+SetCursorPos for ten seconds on the verified Default desktop. These initial
+thresholds limit exposure to changed pointer acceleration. A pixel delta can
+feel different from Windows relative motion, especially at non-default speeds.
+The old path remains for held inputs, physical mouse buttons, confined cursors,
+other desktops and unsuccessful preflight reads. The worker never retries a
+write. It keeps the same authority checks, pressed ledger, ordered ACK and
+actual position readback. No synthetic SendInput measurement is recorded.
+
+Compare receiver dispatch histograms and worker apply duration across all
+moves, including moves without a submission sample. Check screen return,
+pointer speed, drag, confinement and ordinary desktop applications on a real
+Windows host. Reverting the installed worker's port selection to NewInjectionPort
+restores relative injection without changing the protocol or saved state.

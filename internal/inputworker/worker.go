@@ -325,6 +325,16 @@ func apply(ctx context.Context, input application.InputPort, pressed *control.Pr
 		if command.x < -maxDelta || command.x > maxDelta || command.y < -maxDelta || command.y > maxDelta {
 			return ErrProtocol
 		}
+		// Only the installed desktop child offers this path. Its own
+		// ordered press ledger fences drags and modified moves. Keep the
+		// usual post-move cursor observation and failure handling.
+		if command.op == opMoveRead && pressed.Count() == 0 {
+			if mover, ok := input.(interface {
+				MoveUnpressed(context.Context, int32, int32) error
+			}); ok {
+				return mover.MoveUnpressed(ctx, command.x, command.y)
+			}
+		}
 		if command.op == opMove || command.op == opMoveRead {
 			return input.Move(ctx, command.x, command.y)
 		}

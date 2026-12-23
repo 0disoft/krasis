@@ -146,7 +146,6 @@ func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte
 	// proof-owner cleanup; no authority or deadline is changed by promotion.
 	restoreScheduling := leaseWorkerProcessSchedulingScope()
 	defer restoreScheduling()
-	input := wininput.NewInjectionPort()
 	serviceCheck := func() error { return proof.check(false) }
 	if releaseOnly {
 		serviceCheck = func() error { return checkNativeRecoveryService(recoveryService, proof) }
@@ -169,7 +168,7 @@ func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte
 		if releaseOnly {
 			// Guard-side commands have no native release capability. Only the
 			// release-only framed handler executes within fresh authority/scope.
-			_, err := crashguard.ServeWithInput(os.Stdin, os.Stdout, deniedGuardRelease{}, PortableReleaseHandler(input, execute))
+			_, err := crashguard.ServeWithInput(os.Stdin, os.Stdout, deniedGuardRelease{}, PortableReleaseHandler(wininput.NewInjectionPort(), execute))
 			return err
 		}
 		// The parent worker owns the authoritative journal. This child's guard
@@ -177,6 +176,7 @@ func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte
 		// Stay on the authenticated desktop owner. Raise its relative priority
 		// once for the command loop, including pipe wakeups and SendInput
 		// completion, without scheduling a new goroutine for each move.
+		input := wininput.NewInstalledMotionPort(scope)
 		wininput.RunSourceInputTask(func() {
 			_, err = crashguard.ServeWithInput(os.Stdin, os.Stdout, input, portableInputHandler(input, execute, false, timing))
 		})
