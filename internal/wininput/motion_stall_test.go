@@ -65,3 +65,46 @@ func TestMotionCoordinate(t *testing.T) {
 		}
 	}
 }
+
+func TestEntryMotionAvoidsFirstSubmissionAndEndsAfterPause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var s motionStall
+		var relative, direct int
+		move := func(eligible bool) {
+			t.Helper()
+			err := s.move(func() error { relative++; return nil }, func() (bool, error) {
+				if !eligible {
+					return false, nil
+				}
+				direct++
+				return true, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.entered()
+		time.Sleep(450 * time.Millisecond)
+		for range 5 {
+			move(true)
+			time.Sleep(100 * time.Millisecond)
+		}
+		if direct != 5 || relative != 0 {
+			t.Fatal("entry burst changed speed", direct, relative)
+		}
+		time.Sleep(50 * time.Millisecond)
+		move(true)
+		s.entered()
+		move(false)
+		time.Sleep(500 * time.Millisecond)
+		move(true)
+		if relative != 3 || direct != 5 {
+			t.Fatal("fallback or expiry lost", relative, direct)
+		}
+		s.entered()
+		move(true)
+		if direct != 6 {
+			t.Fatal("repeat crossing not armed")
+		}
+	})
+}

@@ -25,6 +25,12 @@ func NewInstalledMotionPort(scope *inputdesktop.Scope) application.InputPort {
 	}
 }
 
+func (p *installedMotionPort) CursorEntryVerified() {
+	if p.scope.DiagnosticDesktop() == inputdesktop.DesktopDefault {
+		p.stall.entered()
+	}
+}
+
 func (p *installedMotionPort) MoveUnpressed(ctx context.Context, dx, dy int32) error {
 	if ctx == nil || ctx.Err() != nil || dx == 0 && dy == 0 || p.scope.DiagnosticDesktop() != inputdesktop.DesktopDefault {
 		return p.Move(ctx, dx, dy)

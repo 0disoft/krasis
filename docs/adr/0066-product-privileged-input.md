@@ -1048,3 +1048,14 @@ moves, including moves without a submission sample. Check screen return,
 pointer speed, drag, confinement and ordinary desktop applications on a real
 Windows host. Reverting the installed worker's port selection to NewInjectionPort
 restores relative injection without changing the protocol or saved state.
+
+### First movement after entry
+
+In a g677 sample, three of twelve first dispatches took 128–153 ms, while
+only two of 832 subsequent dispatches exceeded 100 ms. The first synchronous
+submission can hold up queued motion despite a verified edge placement.
+The installed Default desktop worker now enables the same guarded pixel path
+for 500 ms after an exact entry readback. Once used, this window lasts until
+150 ms after the last successful direct move to avoid changing acceleration
+mid-gesture. The independent ten-second stall policy remains intact. No delta
+is discarded or replayed. These timings describe dispatch, not visible frames.

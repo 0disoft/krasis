@@ -76,5 +76,12 @@ func enterCursorResponse(ctx context.Context, input application.InputPort, press
 		return err
 	}
 	ack.beforeX, ack.beforeY = x, y
+	// Only the native owner sees the entry placement and the following
+	// movement on the same desktop. Never arm on confinement or mismatch.
+	if ack.x == command.x && ack.y == command.y && ack.targetX == command.x && ack.targetY == command.y {
+		if owner, ok := input.(interface{ CursorEntryVerified() }); ok {
+			owner.CursorEntryVerified()
+		}
+	}
 	return nil
 }
