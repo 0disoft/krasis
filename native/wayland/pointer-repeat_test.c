@@ -53,8 +53,27 @@ static void held_arrow_through_modifiers(void) {
     g_test_trap_assert_stdout(expected);
 }
 
+static void health_only_while_enabled(void) {
+    if (g_test_subprocess()) {
+        puts("begin");
+        guint timer = g_timeout_add(500, report_progress, NULL);
+        dispatch_repeat(timer);
+        enabled = TRUE;
+        dispatch_repeat(timer);
+        enabled = FALSE;
+        dispatch_repeat(timer);
+        g_source_remove(timer);
+        puts("end");
+        return;
+    }
+    g_test_trap_subprocess(NULL, 5 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_passed();
+    g_test_trap_assert_stdout("*begin\nalive 0 0\nend\n");
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/wayland/repeat/held-arrow-through-modifiers", held_arrow_through_modifiers);
+    g_test_add_func("/wayland/health/enabled-only", health_only_while_enabled);
     return g_test_run();
 }

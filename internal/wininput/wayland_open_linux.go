@@ -89,6 +89,7 @@ func openWaylandPointerConfigured(ctx context.Context, image *os.File, edge cont
 	cmd.Args[0] = image.Name()
 	cmd.ExtraFiles = []*os.File{image}
 	cmd.Stderr = os.Stderr
+	cmd.Env = append(cmd.Environ(), "KRASIS_WAYLAND_HEALTH=1")
 	if permission != nil {
 		cmd.Env = append(cmd.Environ(), "KRASIS_WAYLAND_REPORT_PERMISSION=1")
 	}

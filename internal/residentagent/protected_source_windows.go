@@ -10,6 +10,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/agentlifecycle"
+	"github.com/0disoft/krasis/internal/cleanupresult"
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/inputworker"
 	"github.com/0disoft/krasis/internal/peer"
@@ -72,6 +73,7 @@ func (h *protectedSource) RunWithBoundary(ctx context.Context, session *wininput
 	unregister := registerSourceRefreshObserved(ctx, h.refreshDesktopObserved)
 	defer unregister()
 	var initialReady sync.Once
+	var budget agent.SourceRestartBudget
 	standby := false
 	for {
 		if err := ctx.Err(); err != nil {
@@ -151,6 +153,10 @@ func (h *protectedSource) RunWithBoundary(ctx context.Context, session *wininput
 		// Native Run must join every hook/window owner before returning. Only
 		// our idle-owner cancellation may continue; cleanup failures stay fatal.
 		cleanRetirement := usingSecure && inputworker.CleanSourceRetirement(err)
+		if !usingSecure && cleanupresult.Confirmed(err) && errors.Is(err, wininput.ErrCaptureUnresponsive) {
+			// Keep readiness under this owner's desktop epoch gate, including standby.
+			cleanRetirement = true
+		}
 		if cleanRetirement {
 			if err := settleRetiredSource(ctx, session); err != nil {
 				return err
@@ -170,6 +176,9 @@ func (h *protectedSource) RunWithBoundary(ctx context.Context, session *wininput
 			// A local press raced owner shutdown. Rebuild the full session using
 			// the native guard; do not erase or carry an unmatched physical press.
 			return wininput.ErrProtectedInput
+		}
+		if retired && !refresh && !budget.Admit(time.Now()) {
+			return cleanupresult.Confirm(errors.New("installed capture restart limit exceeded"))
 		}
 		h.observe("installed_source_refresh_joined")
 		// Reinspect immediately after the old owners have joined. A secure

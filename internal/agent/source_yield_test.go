@@ -6,19 +6,26 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0disoft/krasis/internal/cleanupresult"
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/peer"
 	"github.com/0disoft/krasis/internal/wininput"
 )
 
 func TestSourceFocusReturnReusesAuthenticatedConnection(t *testing.T) {
+	exerciseRepeatCrossing(t, false)
+}
+func TestCaptureRestartReusesAuthenticatedConnection(t *testing.T) {
+	exerciseRepeatCrossing(t, true)
+}
+func exerciseRepeatCrossing(t *testing.T, stall bool) {
 	left, right := openConnectionPair(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	done := make(chan error, 2)
 	received := make(chan struct{})
 	returned := make(chan struct{})
-	hook := &focusReturnHook{received: received, returned: returned}
+	hook := &focusReturnHook{stall: stall, received: received, returned: returned}
 	rightInput := newTestInput(false)
 	config := DefaultConfig(control.BoundaryConfig{Edge: control.ScreenEdgeRight, ScreenWidth: 100, RearmDistance: 10})
 	go func() {
@@ -52,7 +59,11 @@ func TestSourceFocusReturnReusesAuthenticatedConnection(t *testing.T) {
 	}
 }
 
-type focusReturnHook struct{ received, returned chan struct{} }
+type focusReturnHook struct {
+	received, returned chan struct{}
+	stall              bool
+	crossings          int
+}
 
 func (hook *focusReturnHook) RunWithBoundary(ctx context.Context, session *wininput.SourceSession, boundary wininput.BoundaryObserver, ready func()) error {
 	ready()
@@ -68,7 +79,8 @@ func (hook *focusReturnHook) RunWithBoundary(ctx context.Context, session *winin
 		}
 		return nil
 	}
-	for range 2 {
+	for hook.crossings < 2 {
+		hook.crossings++
 		for _, x := range []int32{50, 99} {
 			if err := boundary.Observe(control.InputAction{Kind: control.InputPointerMove, DeltaX: 1}, x); err != nil {
 				return err
@@ -84,6 +96,9 @@ func (hook *focusReturnHook) RunWithBoundary(ctx context.Context, session *winin
 		case <-hook.received:
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+		if hook.stall && hook.crossings == 1 {
+			return cleanupresult.Confirm(wininput.ErrCaptureUnresponsive)
 		}
 		if !session.RequestLocalReturn() {
 			return errors.New("local return not accepted")

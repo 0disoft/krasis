@@ -180,14 +180,20 @@ func (p *WaylandPointer) RunWithBoundary(ctx context.Context, s *SourceSession, 
 		if !p.phase.CompareAndSwap(captureArmed, capturePausing) && !p.phase.CompareAndSwap(captureArming, capturePausing) {
 			return
 		}
-		if pauseErr := p.pauseCapture(); pauseErr != nil {
+		held, pauseErr := p.pauseWithReceipt()
+		if pauseErr != nil {
 			p.retire()
 			err = errors.Join(err, pauseErr)
 		} else if p.DisplayChanged() {
 			p.retire()
-		} else if p.phase.CompareAndSwap(capturePausing, capturePaused) && err == errWaylandGrantTimeout {
-			// Only the helper's pause acknowledgement permits transport retry.
-			err = cleanupresult.Confirm(err)
+		} else if p.phase.CompareAndSwap(capturePausing, capturePaused) {
+			// A pause proves release of the grab, but a held key requires
+			// a full reconnect rather than in-place capture replacement.
+			if held && err == ErrCaptureUnresponsive {
+				err = cleanupresult.Confirm(errors.New("Wayland capture stalled with input held"))
+			} else if err == errWaylandGrantTimeout || err == ErrCaptureUnresponsive {
+				err = cleanupresult.Confirm(err)
+			}
 		}
 	}()
 	armed := time.NewTimer(2 * time.Second)
@@ -222,9 +228,27 @@ enabled:
 	if ready != nil {
 		ready()
 	}
+	// Legacy helpers never send alive. Only monitor an opted-in main loop.
+	var health *time.Timer
+	var deadline <-chan time.Time
+	defer func() {
+		if health != nil {
+			health.Stop()
+		}
+	}()
 	var grantDeadline <-chan time.Time
 	for {
 		select {
+		case <-deadline:
+			p.mu.Lock()
+			pending := p.id != 0 && !p.granted
+			p.mu.Unlock()
+			if !pending {
+				return ErrCaptureUnresponsive
+			}
+			// A pending handoff has its own grant timeout. Keep monitoring
+			// if the grant succeeds before that deadline.
+			health.Reset(2 * time.Second)
 		case <-grantDeadline:
 			grantDeadline = nil
 			p.mu.Lock()
@@ -241,6 +265,15 @@ enabled:
 		case <-p.done:
 			return p.captureEnded(ctx)
 		case m := <-p.events:
+			if m == (pointerMessage{kind: "alive"}) {
+				if health == nil {
+					health = time.NewTimer(2 * time.Second)
+					deadline = health.C
+				} else {
+					health.Reset(2 * time.Second)
+				}
+				continue
+			}
 			if err := p.observe(s, b, m); err != nil {
 				return err
 			}
@@ -269,7 +302,12 @@ func (p *WaylandPointer) captureEnded(ctx context.Context) error {
 }
 
 func (p *WaylandPointer) pauseCapture() error {
+	_, err := p.pauseWithReceipt()
+	return err
+}
+func (p *WaylandPointer) pauseWithReceipt() (bool, error) {
 	p.mu.Lock()
+	held := p.buttons != 0
 	_, err := fmt.Fprintln(p.input, "pause")
 	p.id, p.granted, p.buttons = 0, false, 0
 	p.firstPush = time.Time{}
@@ -277,23 +315,26 @@ func (p *WaylandPointer) pauseCapture() error {
 	p.mu.Unlock()
 	// A zone notification may still be buffered when a preview pipe closes.
 	if err != nil && !DualMonitorPreview {
-		return err
+		return held, err
 	}
 	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
 	for {
 		select {
 		case m := <-p.events:
+			if m == (pointerMessage{kind: "held"}) {
+				held = true
+			}
 			if err == nil && m == (pointerMessage{kind: "paused"}) {
-				return nil
+				return held, nil
 			}
 		case <-p.done:
 			if p.DisplayChanged() {
-				return nil
+				return held, nil
 			}
-			return errors.Join(errors.New("Wayland capture closed before pause"), err, p.err)
+			return held, errors.Join(errors.New("Wayland capture closed before pause"), err, p.err)
 		case <-timer.C:
-			return errors.Join(errors.New("Wayland capture pause timed out"), err)
+			return held, errors.Join(errors.New("Wayland capture pause timed out"), err)
 		}
 	}
 }

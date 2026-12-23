@@ -25,6 +25,8 @@ func (session *SourceSession) UseExternalPhysicalCapture() bool {
 	return true
 }
 
+var ErrCaptureUnresponsive = errors.New("input capture stopped responding")
+
 // Only a verified idle native-owner replacement uses this cancellation cause.
 // Ordinary shutdown and failures still retire the source sender.
 var ErrSourceCaptureRefresh = errors.New("idle source capture replacement")
@@ -52,6 +54,23 @@ func (session *SourceSession) PauseCapture() bool {
 	defer session.stateMu.RUnlock()
 	session.physicalMu.Lock()
 	defer session.physicalMu.Unlock()
+	return session.pauseCaptureLocked()
+}
+
+// Never wait on a lock potentially held by the stalled capture owner.
+func (session *SourceSession) tryPauseStalledCapture() bool {
+	if !session.stateMu.TryRLock() {
+		return false
+	}
+	defer session.stateMu.RUnlock()
+	if !session.physicalMu.TryLock() {
+		return false
+	}
+	defer session.physicalMu.Unlock()
+	return session.pauseCaptureLocked()
+}
+
+func (session *SourceSession) pauseCaptureLocked() bool {
 	if session.terminal.Load() || session.active.Load() || session.yieldPending != 0 || len(session.physicalHeld) != 0 {
 		return false
 	}

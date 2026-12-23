@@ -211,3 +211,21 @@ func TestHookProgressRetirementKeepsFailureWhenOwnerCancellationRaces(t *testing
 		}
 	}
 }
+
+func TestStalledCaptureRequiresIdleUnlockedSource(t *testing.T) {
+	s := startSourceSession(t, 8, &recordingSourceSink{})
+	if s.tryPauseStalledCapture() {
+		t.Fatal("active capture paused")
+	}
+	s.Deactivate()
+	s.physicalMu.Lock()
+	paused := s.tryPauseStalledCapture()
+	s.physicalMu.Unlock()
+	if paused || !s.tryPauseStalledCapture() || s.Activate() == nil {
+		t.Fatal("capture fence failed")
+	}
+	s.ResumeCapture()
+	if err := s.Activate(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -306,3 +306,59 @@ func TestWaylandPendingGrantTimeoutRequiresPauseReceipt(t *testing.T) {
 		})
 	}
 }
+
+func TestWaylandLoopHealthRequiresIdlePauseReceipt(t *testing.T) {
+	for _, mode := range []string{"clean", "held", "lost", "legacy"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				commands := &pointerCommands{}
+				p := &WaylandPointer{input: commands, done: make(chan struct{}), events: make(chan pointerMessage, 4), stop: cancel}
+				snapshot := func() string {
+					p.mu.Lock()
+					defer p.mu.Unlock()
+					return commands.String()
+				}
+				p.events <- pointerMessage{kind: "enabled"}
+				result := make(chan error, 1)
+				go func() { result <- p.RunWithBoundary(ctx, nil, nil, nil) }()
+				for range 6 {
+					if mode != "legacy" {
+						p.events <- pointerMessage{kind: "alive"}
+					}
+					time.Sleep(500 * time.Millisecond)
+				}
+				synctest.Wait()
+				if snapshot() != "enable\n" {
+					t.Fatal(snapshot())
+				}
+				if mode == "legacy" {
+					cancel()
+				} else {
+					time.Sleep(2 * time.Second)
+				}
+				synctest.Wait()
+				if snapshot() != "enable\npause\n" {
+					t.Fatal(snapshot())
+				}
+				if mode == "held" {
+					p.events <- pointerMessage{kind: "held"}
+				}
+				if mode != "lost" {
+					p.events <- pointerMessage{kind: "paused"}
+				}
+				err := <-result
+				if mode == "legacy" {
+					if err != context.Canceled {
+						t.Fatal(err)
+					}
+					return
+				}
+				if errors.Is(err, ErrCaptureUnresponsive) != (mode != "held") || cleanupresult.Confirmed(err) != (mode != "lost") {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
+}

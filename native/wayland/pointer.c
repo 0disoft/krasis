@@ -41,6 +41,7 @@ static struct edge_config edges[2];
 static guint edge_count = 1, active_barrier;
 static gboolean allow_dual, awaiting_monitor_selection;
 static monitor_region monitor_zones[2];
+static gboolean report_health;
 static gboolean enabled, granted, report_permission, configure_for_enable, pause_after_barrier;
 static gboolean alternate_dirty;
 static guint pointer_sequence, keyboard_sequence, keyboard_modifiers, dirty_sequence;
@@ -327,6 +328,8 @@ static gboolean command(GIOChannel *channel, GIOCondition flags, gpointer unused
         // Disable removes compositor-owned barriers and releases any active grab.
         configure_for_enable = FALSE;
         if (enabled) {
+            if (report_health && activation && (held_buttons || held_keys))
+                puts("held 0 0");
             enabled = FALSE;
             stop_timer();
             stop_key_repeat();
@@ -374,6 +377,8 @@ static void barriers_ready(GObject *source, GAsyncResult *res, gpointer unused) 
         enabled = TRUE;
         xdp_input_capture_session_enable(session);
         puts("enabled 0 0");
+        if (report_health)
+            puts("alive 0 0");
     } else if (unused == NULL) {
         printf("ready %u %u\n", width, height);
     }
@@ -537,6 +542,12 @@ static gboolean parse_edge(struct edge_config *edge, char **args, gboolean span,
     return TRUE;
 }
 
+static gboolean report_progress(gpointer unused) {
+    if (enabled)
+        puts("alive 0 0");
+    return G_SOURCE_CONTINUE;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[argc - 1], "--dual-monitor") == 0) {
         allow_dual = TRUE;
@@ -551,6 +562,9 @@ int main(int argc, char **argv) {
         edge_count = 2;
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
+    report_health = g_strcmp0(g_getenv("KRASIS_WAYLAND_HEALTH"), "1") == 0;
+    if (report_health)
+        g_timeout_add(500, report_progress, NULL);
     GSettingsSchemaSource *source = g_settings_schema_source_get_default();
     if (source) {
         GSettingsSchema *schema = g_settings_schema_source_lookup(source, "org.gnome.desktop.peripherals.keyboard", TRUE);

@@ -11,6 +11,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/0disoft/krasis/internal/cleanupresult"
 	"github.com/0disoft/krasis/internal/control"
 )
 
@@ -154,7 +155,8 @@ func (hook *SourceHook) runWithBoundary(ctx context.Context, session *SourceSess
 	hook.returnCursor.report = observations.presentationReporter()
 	progress := &sourceHookProgress{origin: time.Now(), next: timing}
 	pointerState.progress = progress
-	runCtx, cancel := context.WithCancel(ctx)
+	runCtx, stop := context.WithCancelCause(ctx)
+	cancel := func() { stop(context.Canceled) }
 	defer cancel()
 	rawActivation := &sourceRawActivation{ctx: runCtx}
 	session.physicalMu.Lock()
@@ -212,10 +214,18 @@ func (hook *SourceHook) runWithBoundary(ctx context.Context, session *SourceSess
 			request.complete(request.current, request.current.requestForegroundOnMonitorThread(ctx, request.deadline))
 		case <-watch.C:
 			if err := progress.failure(time.Now()); err != nil {
-				session.retireHookFailure(err)
+				paused := hook.loginAuthorize == nil && session.tryPauseStalledCapture()
+				if paused {
+					stop(ErrSourceCaptureRefresh)
+				} else {
+					session.retireHookFailure(err)
+				}
 				resultErr, joined := collectSourceInputThreads(ctx, cancel, results, nil, 3, SourceCleanupTimeout)
 				releaseAllowed = joined
 				if joined && cancellationOnly(resultErr) {
+					if paused {
+						return cleanupresult.Confirm(errors.Join(ErrCaptureUnresponsive, err))
+					}
 					return &retiredHookProgress{cause: errors.Join(err, resultErr)}
 				}
 				return errors.Join(err, resultErr)

@@ -250,6 +250,22 @@ Ubuntu APT idle notifications and planned session pauses must pass the load
 check alongside their existing readiness checks. Reverting g672 restores the
 previous pacing and update schedule without data migration.
 
+Starting with g673, a confirmed capture stall can restart input on the same
+authenticated transport. The Windows local hook fences idle capture before
+cancelling all three native owners. All three must join without cleanup errors.
+Installed capture retains its desktop epoch checks and authenticated retirement
+path. Unplanned retirements are limited to two replacements per 30 seconds.
+A third retirement returns to the session supervisor for full recovery.
+
+The Wayland launcher opts into main-loop progress messages every 500 ms while
+enabled. Monitoring starts with the first message so older helpers still work.
+Two seconds of silence initiates pause. A pending grant keeps its own deadline.
+A pause acknowledgement with no held input permits reuse of the approved portal.
+An acknowledged pause with held input requires a new connection. Missing cleanup
+evidence prevents automatic replacement. An active outbound generation must
+complete its ordinary local return before replacement. Input resumes with a
+fresh grant on the next crossing. No captured actions are replayed.
+
 In natural reversion, the receiver puts the current Y that has reached the boundary into revoke. After
 checking the exact outbound session/lease/epoch, the starting side only changes the vertical position
 within the existing capture deactivation command. Windows location changes are performed by the same

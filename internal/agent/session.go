@@ -266,7 +266,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 			return source.RunWithReady(runContext, func() { close(sourceReady) })
 		}},
 		{role: componentSourceHook, name: "source-hook", wait: sourceReady, run: func() error {
-			return dependencies.Hook.RunWithBoundary(runContext, source, hookBoundary, func() {
+			return runRecoveringSource(runContext, dependencies.Hook, source, hookBoundary, runtime.LeaseWatch, func() {
 				if continuation != nil {
 					continuation.ready.Store(true)
 				}
