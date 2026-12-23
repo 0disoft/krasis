@@ -3,6 +3,7 @@
 package wininput
 
 import (
+	"runtime"
 	"testing"
 	"time"
 
@@ -55,5 +56,25 @@ func TestSourceIPCReaderPriorityLifetimeAndCompletion(t *testing.T) {
 				t.Fatal("reader did not restore priority before pool reuse", int32(priority))
 			}
 		})
+	}
+}
+
+func TestInputTaskPreservesBoundDesktopThread(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	owner, before := windows.GetCurrentThreadId(), currentSourceThreadPriority()
+	calls := 0
+	RunSourceInputTask(func() {
+		calls++
+		runtime.Gosched()
+		if windows.GetCurrentThreadId() != owner {
+			t.Fatal("input left desktop owner")
+		}
+		if before == sourceInputPriorityNormal && currentSourceThreadPriority() != sourceInputPriorityAboveNormal {
+			t.Fatal("input owner was not promoted")
+		}
+	})
+	if calls != 1 || windows.GetCurrentThreadId() != owner || currentSourceThreadPriority() != before {
+		t.Fatal("input task changed desktop owner or leaked scheduling policy")
 	}
 }

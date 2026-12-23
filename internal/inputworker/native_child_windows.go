@@ -174,7 +174,12 @@ func runInstalledNativeInput(ctx context.Context, data [nativeBootstrapSize]byte
 		}
 		// The parent worker owns the authoritative journal. This child's guard
 		// journal stays empty; retirement must precede the parent's key-up.
-		_, err = crashguard.ServeWithInput(os.Stdin, os.Stdout, input, portableInputHandler(input, execute, false, timing))
+		// Stay on the authenticated desktop owner. Raise its relative priority
+		// once for the command loop, including pipe wakeups and SendInput
+		// completion, without scheduling a new goroutine for each move.
+		wininput.RunSourceInputTask(func() {
+			_, err = crashguard.ServeWithInput(os.Stdin, os.Stdout, input, portableInputHandler(input, execute, false, timing))
+		})
 		return err
 	})
 }
