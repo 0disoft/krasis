@@ -326,7 +326,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 				_ = connection.InterruptLocal(cause)
 			}, runtime.ClaimLeaseExpiry)
 		}})
-		components = append(components, component{name: "peer-liveness", run: func() error {
+		components = append(components, component{role: componentPeerLiveness, name: "peer-liveness", run: func() error {
 			return runLiveness(runContext, coordinator, runtime, policy, config.Now, config.LivenessObserver, returns)
 		}})
 	}
@@ -345,7 +345,15 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 					return
 				}
 			}
-			runErr := current.run()
+			// On Windows the wire reader already has a scheduling hint. Keep
+			// ordered dispatch and heartbeat writes at the same priority, once
+			// per worker, without changing deadlines or admission order.
+			var runErr error
+			if current.role == componentPeerSession || current.role == componentPeerLiveness {
+				wininput.RunSourceInputTask(func() { runErr = current.run() })
+			} else {
+				runErr = current.run()
+			}
 			if runErr == nil && runContext.Err() == nil {
 				runErr = fmt.Errorf("%s stopped unexpectedly", current.name)
 			}
@@ -696,6 +704,7 @@ const (
 	componentSourceSession componentRole = iota + 1
 	componentSourceHook
 	componentPeerSession
+	componentPeerLiveness
 	componentLeaseWatchdog
 )
 

@@ -429,7 +429,13 @@ func (session *SourceSession) RunWithReady(ctx context.Context, ready func()) er
 	sendCtx, cancelSend := context.WithCancel(ctx)
 	defer cancelSend()
 	senderDone := make(chan error, 1)
-	go func() { senderDone <- session.runSender(sendCtx) }()
+	go func() {
+		// Match native capture priority for the lifetime of the FIFO consumer.
+		// Finish the thread scope before reporting sender retirement.
+		var err error
+		RunSourceInputTask(func() { err = session.runSender(sendCtx) })
+		senderDone <- err
+	}()
 	for {
 		select {
 		case <-ctx.Done():
