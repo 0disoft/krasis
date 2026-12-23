@@ -81,6 +81,7 @@ func (d *runtimeDiagnostics) ObserveReadConnectionStarted() {
 	d.receive.Store(0)
 	d.pressure.latest.Store(nil)
 	d.pressure.localUntil.Store(nil)
+	d.pressure.delay.Store(nil)
 	d.heartbeatSend.reset()
 	d.heartbeatReceive.reset()
 	d.readStart.Store(0)
@@ -175,6 +176,9 @@ func (d *runtimeDiagnostics) ObserveDestinationInjectionCompleted(t time.Time) {
 		elapsed := max(0, d.stamp(t)-start)
 		if l := d.load.Load(); l != nil {
 			observeMaximum(&l.injection, elapsed)
+		}
+		if elapsed >= inputDelayThreshold.Microseconds() {
+			d.pressure.slowInput(t)
 		}
 		d.injectionTimes.record(elapsed)
 		observeMaximum(&d.injectionMax, elapsed)

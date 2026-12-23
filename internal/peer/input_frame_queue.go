@@ -143,7 +143,15 @@ func (q *inputFrameQueue) pop() (queuedInputFrame, bool) {
 	}
 	item := q.entries[q.head]
 	if q.observer != nil {
-		q.observer.ObserveInputQueueWait(time.Since(item.queuedAt))
+		wait := time.Since(item.queuedAt)
+		q.observer.ObserveInputQueueWait(wait)
+		// Heartbeats and control frames share this FIFO. Only input
+		// residence is evidence for the user-facing delay indicator.
+		if item.err == nil && item.frame.Kind == transport.MessageInput {
+			if observer, ok := q.observer.(interface{ ObserveQueuedInputDelay(time.Duration) }); ok {
+				observer.ObserveQueuedInputDelay(wait)
+			}
+		}
 	}
 	if tail := &q.tails[q.head]; tail.count > 0 {
 		q.entries[q.head] = queuedInputFrame{queuedAt: tail.at[0], queuedSessionFrame: queuedSessionFrame{frame: tail.frames[0]}}

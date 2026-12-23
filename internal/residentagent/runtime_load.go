@@ -29,8 +29,17 @@ func (d *runtimeDiagnostics) ObserveInputQueueDepth(depth int) {
 		observeMaximum(&l.depth, int64(depth))
 	}
 }
+
+const inputDelayThreshold = 30 * time.Millisecond
+
+func (d *runtimeDiagnostics) ObserveQueuedInputDelay(wait time.Duration) {
+	if wait >= inputDelayThreshold {
+		d.pressure.slowInput(time.Now())
+	}
+}
+
 func (d *runtimeDiagnostics) ObserveInputQueueWait(wait time.Duration) {
-	if wait >= 30*time.Millisecond {
+	if wait >= inputDelayThreshold {
 		d.pressure.busy(time.Now())
 	}
 	if l := d.load.Load(); l != nil {

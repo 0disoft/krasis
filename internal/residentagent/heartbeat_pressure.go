@@ -16,6 +16,11 @@ type heartbeatPressure struct {
 	recovering atomic.Bool
 	latest     atomic.Pointer[heartbeatSample]
 	localUntil atomic.Pointer[time.Time]
+	delay      atomic.Pointer[inputDelay]
+}
+
+type inputDelay struct {
+	first, last time.Time
 }
 
 type heartbeatSample struct {
@@ -115,12 +120,35 @@ func (p *heartbeatPressure) recentRetry(now time.Time) time.Duration {
 	return ceiling
 }
 
+// Keep UI evidence separate from immediate background throttling. A burst
+// of queued moves behind one slow call should count as a single observation.
+// Sample at most ten times per second even under continuous load.
+func (p *heartbeatPressure) slowInput(at time.Time) {
+	for {
+		prev := p.delay.Load()
+		first := at
+		if prev != nil {
+			gap := at.Sub(prev.last)
+			if gap < 100*time.Millisecond {
+				return
+			}
+			if gap <= 750*time.Millisecond {
+				first = prev.first
+			}
+		}
+		if p.delay.CompareAndSwap(prev, &inputDelay{first, at}) {
+			return
+		}
+	}
+}
+
 func (p *heartbeatPressure) phase(now time.Time) string {
 	if p != nil {
 		if p.recovering.Load() {
 			return "INPUT_RECOVERY"
 		}
-		if p.yielding(now) {
+		if s := p.delay.Load(); s != nil && s.last.Sub(s.first) >= 300*time.Millisecond &&
+			!now.Before(s.last) && now.Sub(s.last) < time.Second {
 			return "DELAYED"
 		}
 	}

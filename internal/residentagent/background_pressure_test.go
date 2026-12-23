@@ -65,3 +65,46 @@ func TestSummaryCoalescingIsBounded(t *testing.T) {
 		t.Fatal("periodic summary was dropped or did not resume")
 	}
 }
+
+func TestInputWarningRequiresSustainedInputEvidence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newRuntimeDiagnostics()
+		d.ObserveReadConnectionStarted()
+		check := func(want string) {
+			t.Helper()
+			if got := d.pressure.phase(time.Now()); got != want {
+				t.Fatalf("phase = %q, want %q", got, want)
+			}
+		}
+		for range 5 {
+			d.ObserveInputQueueDepth(16)
+			d.ObserveInputQueueWait(time.Second)
+			d.ObserveTimerLateness(time.Second)
+			d.ObserveQueuedInputDelay(29 * time.Millisecond)
+			time.Sleep(100 * time.Millisecond)
+		}
+		check("")
+		if !d.pressure.yielding(time.Now()) {
+			t.Fatal("lost background protection")
+		}
+		for range 8 {
+			d.ObserveQueuedInputDelay(30 * time.Millisecond)
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(300 * time.Millisecond)
+		check("")
+		d.ObserveDestinationInjectionStarted(time.Now())
+		time.Sleep(30 * time.Millisecond)
+		d.ObserveDestinationInjectionCompleted(time.Now())
+		check("DELAYED")
+		time.Sleep(time.Second)
+		check("")
+		d.ObserveQueuedInputDelay(time.Second)
+		check("")
+		time.Sleep(300 * time.Millisecond)
+		d.ObserveQueuedInputDelay(time.Second)
+		check("DELAYED")
+		d.ObserveReadConnectionStarted()
+		check("")
+	})
+}

@@ -118,6 +118,9 @@ func TestWorkspaceCapturePhaseAndPressureExpiry(t *testing.T) {
 	}
 	now := time.Now()
 	p.busy(now)
+	check(7, "")
+	p.slowInput(now.Add(-300 * time.Millisecond))
+	p.slowInput(now)
 	check(6, "")
 	check(7, "DELAYED")
 	p.recovering.Store(true)
