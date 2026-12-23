@@ -214,3 +214,18 @@ The final run included 20 separate process restarts at 99.61% average CPU.
 Readiness to authenticated supervisor activation had P95 255.56 ms and
 maximum 258.51 ms. These are local loopback measurements. Windows execution,
 real radio conditions and native input latency require separate evidence.
+
+### Windows scheduler observations
+
+In initial Windows CI, continuous synthetic hashing reached 100% CPU but
+sender input P95 reached 35.163 and 32.661 ms. After extending the existing
+Windows thread priority scope to the FIFO sender, ordered dispatch and
+heartbeat worker, another run measured 30.766 ms and timer P99 117.655 ms.
+All three failed the release checks despite complete delivery.
+
+The Windows CPU load generator now offers a scheduling point after each
+1 MiB of hashing with SleepEx(0, false). There is no timed sleep. The worker
+count, minimum measured CPU utilization, concurrent jobs, input stream and
+latency limits are unchanged. Set KRASIS_LOAD_CONTINUOUS=1 to reproduce
+the continuous hashing variant locally. A pass with scheduling points does
+not establish latency bounds under uninterrupted Windows CPU contention.

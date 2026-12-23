@@ -9,6 +9,8 @@ import (
 	"testing"
 )
 
+var yieldLoadCPU = func() {}
+
 // Only the external stability runner owns this process. Closing its pipe
 // (including parent exit) stops the load independently of session cleanup.
 func TestLoadHostCPU(t *testing.T) {
@@ -20,6 +22,10 @@ func TestLoadHostCPU(t *testing.T) {
 		t.Fatal("host saturation requires at most 64 logical CPUs")
 	}
 	runtime.GOMAXPROCS(n)
+	yield := yieldLoadCPU
+	if os.Getenv("KRASIS_LOAD_CONTINUOUS") == "1" {
+		yield = func() {}
+	}
 	stop := make(chan struct{})
 	var group, ready sync.WaitGroup
 	ready.Add(n)
@@ -32,6 +38,7 @@ func TestLoadHostCPU(t *testing.T) {
 					return
 				default:
 					_ = cpuLoad(0)
+					yield()
 				}
 			}
 		})
