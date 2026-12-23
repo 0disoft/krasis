@@ -8,6 +8,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/0disoft/krasis/internal/control"
 )
@@ -93,4 +95,41 @@ func TestWaylandReceiveScanCodesArePhysicalKeys(t *testing.T) {
 			t.Fatalf("scan %x = %d, want %d", scan, actual, evdev)
 		}
 	}
+}
+
+type discardWaylandCommand struct{ io.Writer }
+
+func (discardWaylandCommand) Close() error { return nil }
+
+func BenchmarkWaylandCommand(b *testing.B) {
+	r := WaylandReceiver{input: discardWaylandCommand{io.Discard}, messages: make(chan pointerMessage, 1), stop: func() { b.Fatal("stopped") }}
+	b.ReportAllocs()
+	for b.Loop() {
+		r.messages <- pointerMessage{kind: "ok"}
+		if err := r.send(b.Context(), "move", 1920, 1080); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestWaylandReusedCommandDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stopped := false
+		r := WaylandReceiver{input: discardWaylandCommand{io.Discard}, messages: make(chan pointerMessage, 1), stop: func() { stopped = true }}
+		for _, line := range []string{"ok 0 0", "ok  0 0"} {
+			m, err := parseReceiverMessage([]byte(line))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.messages <- m
+			if err := r.send(t.Context(), "move", 1, -1); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Second)
+		}
+		start := time.Now()
+		if err := r.send(t.Context(), "move", 2, -2); err != ErrInputInjection || !stopped || time.Since(start) != 500*time.Millisecond {
+			t.Fatal(err, stopped, time.Since(start))
+		}
+	})
 }

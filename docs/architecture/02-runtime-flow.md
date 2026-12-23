@@ -188,6 +188,18 @@ discrete input is dispatched and validated separately in sequence. No motion cro
 If no slot becomes available within 100 ms of saturation, the input owner still cancels and
 joins cleanup. See the [load replay](../engineering/g667-load-replay.md#receiver-stall-check).
 
+Starting with g670, the serialized writer reuses the plain heartbeat encoding for the
+current session. It still checks lease authority and expiry on each pulse. Pressure-marked
+frames use a private copy because the reader consumes that flag. The Wayland receiver
+reuses one command buffer and one 500 ms acknowledgement timer under its command gate.
+It still waits for each acknowledgement before accepting the next command.
+
+Optional source observations and credit receipts together may occupy at most two of
+the three restricted native proof slots. This leaves capacity for a mandatory proof
+while retaining the fourth slot for presence. Waiting uses the original deadline, and
+native work retains its reservations through retirement. Windows priority policy stays
+at one step above normal for eligible input owners. No GUI or agent promotion is added.
+
 In natural reversion, the receiver puts the current Y that has reached the boundary into revoke. After
 checking the exact outbound session/lease/epoch, the starting side only changes the vertical position
 within the existing capture deactivation command. Windows location changes are performed by the same

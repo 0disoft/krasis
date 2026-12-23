@@ -4,9 +4,9 @@ package wininput
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -25,11 +25,14 @@ import (
 // The cursor model is private to one authenticated inbound lease.
 type WaylandReceiver struct {
 	*InputAdapter
-	root            context.Context
-	stop            context.CancelFunc
-	done            chan struct{}
-	messages        chan pointerMessage
-	input           io.WriteCloser
+	root     context.Context
+	stop     context.CancelFunc
+	done     chan struct{}
+	messages chan pointerMessage
+	input    io.WriteCloser
+	// One command and one ACK at a time under gate.
+	commandBuffer   [40]byte
+	ackTimer        *time.Timer
 	geometry        DisplayGeometry
 	gate            syncgate.Mutex
 	pending, active bool
@@ -98,7 +101,7 @@ func OpenWaylandReceiver(ctx context.Context, geometry DisplayGeometry, rearm in
 		scanner := bufio.NewScanner(out)
 	read:
 		for scanner.Scan() {
-			m, err := parsePointerMessage(scanner.Text())
+			m, err := parseReceiverMessage(scanner.Bytes())
 			if err != nil {
 				stop()
 				break
@@ -116,6 +119,13 @@ func OpenWaylandReceiver(ctx context.Context, geometry DisplayGeometry, rearm in
 		return nil, err
 	}
 	return r, nil
+}
+
+func parseReceiverMessage(line []byte) (pointerMessage, error) {
+	if bytes.Equal(line, []byte("ok 0 0")) {
+		return pointerMessage{kind: "ok"}, nil
+	}
+	return parsePointerMessage(string(line))
 }
 
 func (r *WaylandReceiver) awaitReady(ctx context.Context, permission func(bool)) error {
@@ -262,12 +272,25 @@ func (r *WaylandReceiver) send(ctx context.Context, kind string, x, y int32) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(r.input, "%s %d %d\n", kind, x, y); err != nil {
+	line := append(r.commandBuffer[:0], kind...)
+	line = strconv.AppendInt(append(line, ' '), int64(x), 10)
+	line = strconv.AppendInt(append(line, ' '), int64(y), 10)
+	line = append(line, '\n')
+	n, err := r.input.Write(line)
+	if err == nil && n != len(line) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
 		r.stop()
 		return err
 	}
-	timer := time.NewTimer(500 * time.Millisecond)
-	defer timer.Stop()
+	const budget = 500 * time.Millisecond
+	if r.ackTimer == nil {
+		r.ackTimer = time.NewTimer(budget)
+	} else {
+		r.ackTimer.Reset(budget)
+	}
+	defer r.ackTimer.Stop()
 	select {
 	case message := <-r.messages:
 		if message.kind == "ok" && message.x == 0 && message.y == 0 {
@@ -275,7 +298,7 @@ func (r *WaylandReceiver) send(ctx context.Context, kind string, x, y int32) err
 		}
 	case <-r.done:
 	case <-ctx.Done():
-	case <-timer.C:
+	case <-r.ackTimer.C:
 	}
 	// No new command may consume an acknowledgement from an uncertain write.
 	r.stop()

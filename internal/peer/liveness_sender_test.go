@@ -279,3 +279,43 @@ func (port *cancelAwareInputPort) Release(ctx context.Context, token control.Pre
 }
 func (*cancelAwareInputPort) Move(context.Context, int32, int32) error  { return nil }
 func (*cancelAwareInputPort) Wheel(context.Context, int32, int32) error { return nil }
+
+func BenchmarkActiveHeartbeat(b *testing.B) {
+	runtime, err := application.NewSessionRuntime(effectExecutor{}, &inputPort{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	_, err = runtime.GrantInbound(b.Context(), control.Event{Kind: control.EventInboundLeaseGranted, SessionID: "session-1", LeaseID: "lease-1"}, "epoch-1", time.Unix(100, 0))
+	if err != nil {
+		b.Fatal(err)
+	}
+	c, err := NewSessionWriteCoordinator(progressFrameWriter{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	clock := fixedClock(time.Unix(101, 0))
+	b.ReportAllocs()
+	for b.Loop() {
+		if p, err := PulseLiveness(b.Context(), c, runtime, clock, 3*time.Second); err != nil || !p.Sent {
+			b.Fatal(p, err)
+		}
+	}
+}
+
+func TestHeartbeatEncodingTracksOnlyCurrentSession(t *testing.T) {
+	var e heartbeatEncoding
+	for _, id := range []string{"a", "longer", "a"} {
+		for _, busy := range []bool{false, true, true, false} {
+			p, err := e.payload(id, busy)
+			if err != nil || transport.TakeInputPressure(p) != busy {
+				t.Fatal(id, busy, err)
+			}
+			if got, err := transport.DecodeHeartbeatPayload(p); err != nil || got != id {
+				t.Fatal(id, got, err)
+			}
+		}
+	}
+	if _, err := e.payload("", false); err == nil {
+		t.Fatal("invalid session reused previous encoding")
+	}
+}

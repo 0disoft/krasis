@@ -22,11 +22,12 @@ func cursorHeightForWriter(writer FrameWriter, height control.EdgeHeight) contro
 // SessionWriteCoordinator serializes runtime decisions with their semantic
 // frame writes for one authenticated peer connection.
 type SessionWriteCoordinator struct {
-	writer   FrameWriter
-	pressure *inputPressure
-	mu       sync.Mutex
-	busy     bool
-	waiting  list.List
+	writer    FrameWriter
+	heartbeat heartbeatEncoding
+	pressure  *inputPressure
+	mu        sync.Mutex
+	busy      bool
+	waiting   list.List
 }
 
 func NewSessionWriteCoordinator(writer FrameWriter) (*SessionWriteCoordinator, error) {

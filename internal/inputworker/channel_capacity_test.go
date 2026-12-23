@@ -16,20 +16,23 @@ import (
 // owners before restoring the process-wide semaphore.
 func isolateAuthorityCapacity(t *testing.T) func() {
 	t.Helper()
+	previousOptional := optionalProofQueries
 	previous := authorityQueries
 	previousProofs := authorityProofQueries
-	if len(previous) != 0 || len(previousProofs) != 0 {
+	if len(previousOptional) != 0 || len(previous) != 0 || len(previousProofs) != 0 {
 		t.Fatal("preceding native query still owns global capacity")
 	}
+	optionalProofQueries = make(chan struct{}, cap(previousOptional))
 	authorityQueries = make(chan struct{}, cap(previous))
 	authorityProofQueries = make(chan struct{}, cap(previousProofs))
 	return func() {
 		// A published query result precedes its deferred slot release. Join
 		// that final goroutine work before restoring the shared test fixture.
 		synctest.Wait()
-		if len(authorityQueries) != 0 || len(authorityProofQueries) != 0 {
+		if len(optionalProofQueries) != 0 || len(authorityQueries) != 0 || len(authorityProofQueries) != 0 {
 			t.Error("test left an unretired capacity owner")
 		}
+		optionalProofQueries = previousOptional
 		authorityQueries = previous
 		authorityProofQueries = previousProofs
 	}
@@ -216,6 +219,36 @@ func TestSourceAuthorityCapacityWaitersRecheckSharedLane(t *testing.T) {
 		}
 		for range cap(authorityQueries) - 2 {
 			<-authorityQueries
+		}
+	})
+}
+
+func TestOptionalProofsLeaveInputAndPresenceCapacity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		defer isolateAuthorityCapacity(t)()
+		reserve := func(kind authorityQueryKind) error {
+			ch := &Channel{}
+			ch.queryMu.Lock()
+			defer ch.queryMu.Unlock()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+			defer cancel()
+			return ch.reserveQueryCapacityLocked(ctx, kind)
+		}
+		for _, kind := range []authorityQueryKind{sourceAdvisoryAuthorityQuery, sourceReceiptAuthorityQuery, sourceAdvisoryPresenceAuthorityQuery, sourceInputAuthorityQuery, sourcePresenceAuthorityQuery} {
+			err := reserve(kind)
+			if err == nil {
+				defer releaseQueryCapacity(kind)
+			}
+			if kind == sourceAdvisoryPresenceAuthorityQuery {
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatal("third optional proof did not wait", err)
+				}
+			} else if err != nil {
+				t.Fatal(kind, err)
+			}
+		}
+		if len(authorityQueries) != 4 || len(authorityProofQueries) != 3 || len(optionalProofQueries) != 2 {
+			t.Fatal("incorrect admission")
 		}
 	})
 }

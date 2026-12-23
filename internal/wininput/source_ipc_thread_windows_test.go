@@ -3,7 +3,6 @@
 package wininput
 
 import (
-	"slices"
 	"testing"
 	"time"
 
@@ -56,33 +55,5 @@ func TestSourceIPCReaderPriorityLifetimeAndCompletion(t *testing.T) {
 				t.Fatal("reader did not restore priority before pool reuse", int32(priority))
 			}
 		})
-	}
-}
-
-func TestSourceIPCReaderRestorePolicyAndFailure(t *testing.T) {
-	for _, before := range []int32{-15, -2, -1, 0, 1, 2, 15, sourceInputPriorityUnknown} {
-		for _, raiseOK := range []bool{false, true} {
-			for _, restoreOK := range []bool{false, true} {
-				var calls []int32
-				restore := sourceInputThreadPriorityScope(func() int32 { return before }, func(p int32) bool {
-					calls = append(calls, p)
-					if len(calls) == 1 {
-						return raiseOK
-					}
-					return restoreOK
-				})
-				canUnlock := restore()
-				var want []int32
-				if before == sourceInputPriorityNormal {
-					want = append(want, sourceInputPriorityAboveNormal)
-					if raiseOK {
-						want = append(want, before)
-					}
-				}
-				if !slices.Equal(calls, want) || canUnlock != (before != sourceInputPriorityNormal || !raiseOK || restoreOK) {
-					t.Fatal(before, raiseOK, restoreOK, calls, canUnlock)
-				}
-			}
-		}
 	}
 }

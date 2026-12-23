@@ -5,11 +5,32 @@ import (
 	"errors"
 )
 
+// Optional observations and credit receipts must leave one proof slot
+// for mandatory work, in addition to the existing presence reserve.
+var optionalProofQueries = make(chan struct{}, 2)
+
+func optionalProof(kind authorityQueryKind) bool {
+	return kind == sourceAdvisoryAuthorityQuery || kind == sourceAdvisoryPresenceAuthorityQuery || kind == sourceReceiptAuthorityQuery
+}
+
 // Called and returned with queryMu held. A full process-wide native query
 // budget is backpressure, not an authority denial. Wait on the caller's existing
 // budget without retaining queryMu: completing queries need it to publish and
 // release their slots. No native work or replacement goroutine starts here.
 func (channel *Channel) reserveQueryCapacityLocked(ctx context.Context, kind authorityQueryKind) error {
+	if optionalProof(kind) {
+		if err := channel.reserveQueryPoolLocked(ctx, kind, optionalProofQueries); err != nil {
+			return err
+		}
+	}
+	err := channel.reserveSharedCapacityLocked(ctx, kind)
+	if err != nil && optionalProof(kind) {
+		<-optionalProofQueries
+	}
+	return err
+}
+
+func (channel *Channel) reserveSharedCapacityLocked(ctx context.Context, kind authorityQueryKind) error {
 	if queryUsesProofCapacity(kind) {
 		if err := channel.reserveQueryPoolLocked(ctx, kind, authorityProofQueries); err != nil {
 			return err
@@ -51,12 +72,15 @@ func queryUsesProofCapacity(kind authorityQueryKind) bool {
 	return kind != presenceAuthorityQuery && kind != sourcePresenceAuthorityQuery && kind != heartbeatAuthorityQuery
 }
 
-// Release both reservations only after the native owner and any resource
+// Release all reservations only after the native owner and any resource
 // retirement have returned, including when the original caller timed out.
 func releaseQueryCapacity(kind authorityQueryKind) {
 	<-authorityQueries
 	if queryUsesProofCapacity(kind) {
 		<-authorityProofQueries
+	}
+	if optionalProof(kind) {
+		<-optionalProofQueries
 	}
 }
 

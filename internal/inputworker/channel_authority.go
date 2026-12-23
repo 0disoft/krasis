@@ -124,7 +124,7 @@ func (channel *Channel) queryAuthority(ctx context.Context, observed bool, kind 
 	// An unsent advisory batch, like an unsent keepalive, grants no input.
 	// Keep its timed-out native query owned without fencing unrelated commands.
 	// Its caller must discard the batch; later work still needs a fresh check.
-	optional := kind == heartbeatAuthorityQuery || kind == sourceAdvisoryAuthorityQuery || kind == sourceAdvisoryPresenceAuthorityQuery || kind == sourceReceiptAuthorityQuery
+	optional := kind == heartbeatAuthorityQuery || optionalProof(kind)
 	for {
 		if err := ctx.Err(); err != nil {
 			return queryPhaseFailure(kind, "admission", err)

@@ -3,8 +3,6 @@
 package inputworker
 
 import (
-	"sync"
-
 	"golang.org/x/sys/windows"
 )
 
@@ -28,20 +26,6 @@ func leaseWorkerProcessSchedulingScope() func() {
 	})
 }
 
-// Best-effort scheduling only: failures cannot grant authority or request
-// service recovery. Preserve explicit priorities and later external changes.
-// A failed restoration lasts only until this isolated one-lease child exits.
 func sourceProcessPriorityScope(get func() uint32, set func(uint32) bool) func() {
-	before := get()
-	if before != windows.NORMAL_PRIORITY_CLASS || !set(windows.ABOVE_NORMAL_PRIORITY_CLASS) {
-		return func() {}
-	}
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			if get() == windows.ABOVE_NORMAL_PRIORITY_CLASS {
-				set(before)
-			}
-		})
-	}
+	return scopedProcessPriority(windows.NORMAL_PRIORITY_CLASS, windows.ABOVE_NORMAL_PRIORITY_CLASS, get, set)
 }

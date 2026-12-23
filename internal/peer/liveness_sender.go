@@ -12,6 +12,30 @@ import (
 
 var ErrPeerLivenessExpired = errors.New("peer liveness expired")
 
+// Accessed only by the admitted writer. Never mutate a published payload,
+// including when pressure clears or the next lease replaces the session.
+type heartbeatEncoding struct {
+	session string
+	plain   []byte
+}
+
+func (e *heartbeatEncoding) payload(session string, busy bool) ([]byte, error) {
+	if e.session != session || e.plain == nil {
+		plain, err := transport.EncodeHeartbeatPayload(session)
+		if err != nil {
+			return nil, err
+		}
+		*e = heartbeatEncoding{session: session, plain: plain}
+	}
+	if !busy {
+		return e.plain, nil
+	}
+	// The read lane consumes the flag in place on loopback writers.
+	flagged := append([]byte(nil), e.plain...)
+	transport.MarkInputPressure(flagged)
+	return flagged, nil
+}
+
 // PulseLiveness acquires the semantic write operation before reading the
 // observation clock, then checks the deadline and writes one heartbeat only
 // while the exact session remains active.
@@ -64,12 +88,10 @@ func PulseLivenessObserved(ctx context.Context, coordinator *SessionWriteCoordin
 				return ErrPeerLivenessExpired
 			}
 		}
-		payload, err := transport.EncodeHeartbeatPayload(watch.SessionID)
+		busy := coordinator.pressure != nil && coordinator.pressure.busy.Load() && watch.State == control.StateInboundActive
+		payload, err := coordinator.heartbeat.payload(watch.SessionID, busy)
 		if err != nil {
 			return failRuntime(ctx, runtime, err)
-		}
-		if coordinator.pressure != nil && coordinator.pressure.busy.Load() && watch.State == control.StateInboundActive {
-			transport.MarkInputPressure(payload)
 		}
 		observe(HeartbeatWork)
 		if err := writer.WriteFrameContext(ctx, transport.Frame{Kind: transport.MessageHeartbeat, Payload: payload}); err != nil {
