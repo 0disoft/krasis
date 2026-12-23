@@ -151,3 +151,66 @@ clipboard HTTP publication are tested separately. Check both cycle counts,
 zero disconnects, complete input, input P95 at most 30,000 microseconds
 and both tick P99 values at most 100,000 microseconds. These short loopback
 runs do not measure native clipboard access or actual desktop update installs.
+
+## g675 stability checks
+
+Run on an otherwise available Ubuntu or Windows host with 1–64 logical CPUs.
+The saturation test deliberately occupies every CPU at reduced process priority.
+On Windows use Git Bash and replace `python3` with `python` if necessary.
+
+```sh
+bash scripts/test-recovery.sh
+python3 scripts/test-load.py --stability
+```
+
+CI runs both commands on the Linux and Windows jobs. The recovery script
+requires all named cases to pass, including three repetitions of each of
+eight fault scenarios. Virtual time delays watchdog delivery across 20 short
+pauses while holding a key and then advances beyond expiry. Other checks
+exercise a blocked heartbeat writer, a silent peer, a socket reset and a
+verified capture restart. The receiver must release the previous key exactly
+once before the next grant's key-down. The negative control must detect
+an interrupted stream. These tests simulate scheduling gaps and native owners.
+They do not suspend the OS or install keyboard hooks.
+
+The fixed stability matrix builds the current agent test executable once.
+A separate CPU worker exits on pipe closure or the two-minute test deadline.
+System CPU utilization is measured across each trial from Linux /proc/stat
+or Windows GetSystemTimes deltas. Linux excludes I/O wait from busy time.
+An average below 95% fails the trial. This measures the host, including
+unrelated work. It does not attribute 95% CPU usage to Krasis.
+
+- Three five-second trials per endpoint combine host saturation with memory
+  churn, temporary file I/O and TLS copies on that endpoint. All three jobs
+  must complete work. Each trial requires 2,501 moves and 100 ordered key
+  pairs, zero drops, input P95 at most 30 ms and timer lateness P99 at most
+  100 ms per endpoint. Key codes cycle across eight values. The test checks
+  both key edges at the exact cumulative movement and rejects intervening moves.
+  At this duration per-trial heartbeat P99 normally equals the worst tick.
+- Three separate three-second trials inject a 1.35-second receiver callback
+  stall. Require complete ordered delivery and timely heartbeat scheduling.
+  The artificial pause is included in the reported latency. The normal
+  30 ms input threshold applies only to the combined load trials.
+- Twenty loopback listener process restarts under CPU saturation measure
+  listener readiness through authenticated supervisor activation. Report
+  nearest-rank P95 and maximum in microseconds. The existing two-second
+  per-restart limit remains in force. This excludes startup before binding
+  and subsequent desktop input setup.
+
+Treat missing evidence or a failed threshold as a failed run. Retain the
+JSON rows and rerun on a comparable host for diagnosis. Reverting the g675
+test and workflow changes restores the previous checks without migrating data.
+
+### Local g675 measurements
+
+Linux, 12 logical CPUs, Go 1.27.5. Two passes of the combined input matrix
+produced 12 five-second trials with average host CPU between 99.39% and
+99.81%. All 30,012 moves and 1,200 key pairs were delivered with zero
+disconnects. The largest per-trial input P95 was 2.927 ms. The largest
+endpoint timer P99 was 67.513 ms. Six deliberate receiver stalls also
+completed with zero disconnects. Their input P95 was approximately 1.2 s.
+
+The final run included 20 separate process restarts at 99.61% average CPU.
+Readiness to authenticated supervisor activation had P95 255.56 ms and
+maximum 258.51 ms. These are local loopback measurements. Windows execution,
+real radio conditions and native input latency require separate evidence.

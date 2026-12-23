@@ -118,3 +118,46 @@ func TestWatchdogToleratesMissedPulsesButReleasesAtSilenceLimit(t *testing.T) {
 		}
 	})
 }
+
+// Model a suspended scheduler: no peer frames or watchdog delivery until
+// resume. A delayed tick must use execution time, even after many short gaps.
+func TestRepeatedSchedulerResumeWithHeldKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input := &watchdogInput{testInput: newTestInput(false)}
+		rt, err := application.NewSessionRuntime(noopEffects{}, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rt.GrantInbound(t.Context(), control.Event{Kind: control.EventInboundLeaseGranted, SessionID: "s", LeaseID: "l"}, "e", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := rt.HandleInputAction(t.Context(), control.InputEnvelope{SessionID: "s", Epoch: "e", Sequence: 1}, control.InputAction{Kind: control.InputKeyDown, Code: 30}); err != nil {
+			t.Fatal(err)
+		}
+		ticks := make(chan time.Time, 1)
+		done := make(chan error, 1)
+		policy := LivenessPolicy{HeartbeatInterval: 250 * time.Millisecond, PeerTimeout: 2 * time.Second}
+		go func() {
+			done <- runLeaseWatchdogTicks(t.Context(), rt.LeaseWatch, policy, func(err error) { _ = rt.Fail(t.Context(), err) }, ticks, time.Now, rt.ClaimLeaseExpiry)
+		}()
+		for i := range 20 {
+			scheduled := time.Now().Add(policy.HeartbeatInterval)
+			time.Sleep(time.Duration(500+75*i) * time.Millisecond)
+			ticks <- scheduled
+			synctest.Wait()
+			if input.pressed != 1 || len(done) != 0 {
+				t.Fatal("premature retirement", i)
+			}
+			if ok, err := rt.ObserveHeartbeatAhead(t.Context(), "s", time.Now(), policy.PeerTimeout); !ok || err != nil {
+				t.Fatal(i, err)
+			}
+		}
+		scheduled := time.Now().Add(policy.HeartbeatInterval)
+		time.Sleep(3 * time.Second)
+		ticks <- scheduled
+		synctest.Wait()
+		if len(done) != 1 || !errors.Is(<-done, peer.ErrPeerLivenessExpired) || input.pressed != 0 || rt.LeaseWatch().State != control.StateLocal {
+			t.Fatal("expired lease retained input", input.pressed)
+		}
+	})
+}

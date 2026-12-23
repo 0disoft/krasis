@@ -119,7 +119,7 @@ func (s *loadSource) RunWithBoundary(ctx context.Context, session *wininput.Sour
 		}
 		if i%5 == 0 {
 			for _, kind := range []control.InputActionKind{control.InputKeyDown, control.InputKeyUp} {
-				if !session.Offer(control.InputAction{Kind: kind, Code: 30}) {
+				if !session.Offer(control.InputAction{Kind: kind, Code: uint32(30 + (i/5-1)%8)}) {
 					return errors.New("load key rejected")
 				}
 			}
@@ -157,7 +157,7 @@ func (r *loadReceiver) Move(ctx context.Context, x, y int32) error {
 		}
 		r.stall = 0
 	}
-	if x <= 0 || y != 0 || len(r.report.Times)+int(x) > r.target {
+	if r.down || x <= 0 || y != 0 || len(r.report.Times)+int(x) > r.target {
 		r.bad = true
 		return errors.New("unexpected pointer displacement")
 	}
@@ -172,14 +172,14 @@ func (r *loadReceiver) Move(ctx context.Context, x, y int32) error {
 	return nil
 }
 func (r *loadReceiver) Press(_ context.Context, k control.PressedToken) error {
-	if r.down || k.Code != 30 || len(r.report.Times) != (r.keys+1)*25 {
+	if r.down || k.Code != uint32(30+r.keys%8) || len(r.report.Times) != (r.keys+1)*25 {
 		r.bad = true
 	}
 	r.down = true
 	return nil
 }
 func (r *loadReceiver) Release(_ context.Context, k control.PressedToken) error {
-	if !r.down || k.Code != 30 {
+	if !r.down || k.Code != uint32(30+r.keys%8) || len(r.report.Times) != (r.keys+1)*25 {
 		r.bad = true
 	}
 	r.down = false

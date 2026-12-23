@@ -83,6 +83,10 @@ jobs:
         shell: bash
         run: bash scripts/test-recovery.sh
 
+      - name: Check CPU saturation, input latency and reconnect stability
+        timeout-minutes: 4
+        run: python scripts/test-load.py --stability
+
       - name: Rehearse workspace migration, mixed agents, interruption and withdrawal
         run: >-
           go test -tags workspace_preview -p 1 -count=1 -timeout 4m
@@ -203,6 +207,10 @@ jobs:
       - name: Check reconnect budgets, recovery and session ownership
         shell: bash
         run: bash scripts/test-recovery.sh
+
+      - name: Check CPU saturation, input latency and reconnect stability
+        timeout-minutes: 4
+        run: python3 scripts/test-load.py --stability
 
       - name: Rehearse workspace migration, mixed agents, interruption and withdrawal
         run: >-

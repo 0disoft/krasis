@@ -26,7 +26,7 @@ func exerciseRepeatCrossing(t *testing.T, stall bool) {
 	received := make(chan struct{})
 	returned := make(chan struct{})
 	hook := &focusReturnHook{stall: stall, received: received, returned: returned}
-	rightInput := newTestInput(false)
+	rightInput := &crossingInput{testInput: newTestInput(false)}
 	config := DefaultConfig(control.BoundaryConfig{Edge: control.ScreenEdgeRight, ScreenWidth: 100, RearmDistance: 10})
 	go func() {
 		_, err := RunSession(ctx, config, Dependencies{Connection: left, Hook: hook, Input: newTestInput(false), Effects: noopEffects{}, Authorizer: acceptingAuthorizer{}})
@@ -57,6 +57,39 @@ func exerciseRepeatCrossing(t *testing.T, stall bool) {
 			t.Fatal(err)
 		}
 	}
+	if stall && rightInput.edges != "DUdu" {
+		t.Fatalf("unexpected key sequence across restart %q", rightInput.edges)
+	}
+}
+
+// The remote key-down is still held when capture retires. Its synthetic
+// release must precede the next grant's different key, exactly once.
+type crossingInput struct {
+	*testInput
+	edges string
+}
+
+func (r *crossingInput) Press(_ context.Context, k control.PressedToken) error {
+	switch k.Code {
+	case 30:
+		r.edges += "D"
+	case 31:
+		r.edges += "d"
+	default:
+		return errors.New("unexpected key press")
+	}
+	return nil
+}
+func (r *crossingInput) Release(_ context.Context, k control.PressedToken) error {
+	switch k.Code {
+	case 30:
+		r.edges += "U"
+	case 31:
+		r.edges += "u"
+	default:
+		return errors.New("unexpected key release")
+	}
+	return nil
 }
 
 type focusReturnHook struct {
@@ -88,6 +121,15 @@ func (hook *focusReturnHook) RunWithBoundary(ctx context.Context, session *winin
 		}
 		if err := wait(session.Active); err != nil {
 			return err
+		}
+		if hook.stall {
+			code := uint32(29 + hook.crossings)
+			if !session.Offer(control.InputAction{Kind: control.InputKeyDown, Code: code}) {
+				return errors.New("key rejected")
+			}
+			if hook.crossings == 2 && !session.Offer(control.InputAction{Kind: control.InputKeyUp, Code: code}) {
+				return errors.New("release rejected")
+			}
 		}
 		if !session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: 1}) {
 			return errors.New("remote input not accepted")

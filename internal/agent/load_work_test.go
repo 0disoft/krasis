@@ -62,16 +62,16 @@ func newLoadWork(t *testing.T, role string) *loadWork {
 			add(fmt.Sprintf("cpu%d", i), 0, cpuLoad)
 		}
 	}
-	if profile == "memory" || profile == "mixed" {
+	if profile == "memory" || profile == "mixed" || profile == "combined" {
 		add("memory", 25*time.Millisecond, memoryLoad())
 	}
-	if profile == "files" || profile == "mixed" {
+	if profile == "files" || profile == "mixed" || profile == "combined" {
 		add("files", 50*time.Millisecond, filesLoad(t.TempDir()))
 	}
 	if profile == "background" {
 		add("clipboard", 100*time.Millisecond, largeClipboardLoad(t))
 	}
-	if profile == "transfer" || profile == "mixed" || profile == "background" {
+	if profile == "combined" || profile == "transfer" || profile == "mixed" || profile == "background" {
 		add("transfer", 100*time.Millisecond, transferLoad(t))
 	}
 	if len(w.jobs) == 0 {

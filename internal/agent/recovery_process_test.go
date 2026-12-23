@@ -113,7 +113,7 @@ func exerciseListenerRestart(t *testing.T, restartAt int) {
 			if ready.IsZero() || elapsed > 2*time.Second {
 				t.Fatal("restart exceeded budget", elapsed)
 			}
-			t.Logf("loopback listener restart to supervisor ACTIVE=%s", elapsed)
+			t.Logf("loopback listener restart to supervisor ACTIVE=%s elapsed_us=%d", elapsed, elapsed.Microseconds())
 			cancel()
 			return local, ctx.Err()
 		}})
