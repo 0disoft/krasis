@@ -1,0 +1,97 @@
+# g667 one-sided load replay
+
+Run from the repository with Python 3.9+, Git and Go. The optional comparison
+requires the local g665 commit `bce5250c28a4072326ab07268803261d9a947029`.
+A shallow clone may only have the current revision.
+
+```sh
+python3 scripts/test-load.py --case idle --case receiver-mixed --seconds 3 --repeat 2
+python3 scripts/test-load.py --compare --seconds 2 --repeat 2 > load.jsonl
+go test ./internal/agent -run '^TestLoadDetectsInterruption$' -count=3
+```
+
+The comparison extracts the pinned Go sources to a temporary directory,
+copies the two load tests into that tree and builds two test binaries. It
+alternates version order each repetition. No branch switch or installation
+is needed. Send JSONL output to a location outside the repository for storage.
+The default matrix contains 11 cases. Select individual cases with repeated
+`--case` flags. A run lasts 1–60 seconds plus setup and worker shutdown.
+Repeat 1–20 times. The test limits each endpoint to two Go execution slots.
+Keep power mode and background activity comparable across runs.
+
+| Case | Work initiated on the selected endpoint |
+| --- | --- |
+| idle | Input only |
+| sender-build / receiver-build | Two CPU workers and repeated offline compilation and testing of two temporary Go packages with changing source |
+| sender-memory / receiver-memory | Touch 8 MiB per cycle, retain up to 64 MiB and force GC every four cycles |
+| sender-files / receiver-files | Create, enumerate, search and remove 64 temporary source files per cycle |
+| sender-transfer / receiver-transfer | Copy a 2 MiB file clipboard ZIP over a second local HTTPS connection, validate with Krasis and write a temporary copy |
+| sender-mixed / receiver-mixed | Run the four profiles concurrently |
+
+## Scope and interpretation
+
+Two processes run real agent sessions over loopback with temporary mutual TLS
+credentials, the production source queue, boundary handoff, input batching,
+250 ms heartbeat and 2 s timeout. They share a host and its resources. No OS
+hooks, real clipboard, paired devices or production file-transfer consent and
+pacing are involved. The test uses a lightweight heartbeat meter on both builds.
+It does not load the resident desktop diagnostic sampler. Memory churn exercises
+the process heap without trying to exhaust physical RAM.
+
+Offer five unit moves every 10 ms and a key pair every 50 ms. Fixed deadlines
+allow catch-up after scheduling delays. A final unit move confirms delivery
+after the last release. Each row reports the following.
+
+- `p50_us`, `p95_us`, `p99_us` are nearest-rank source offer to simulated
+  receiver move callback latencies. Each merged unit receives the batch's
+  timestamp. This uses the same host wall clock across processes. Discard
+  runs spanning a clock adjustment. Negative intervals fail the run.
+- `sender_schedule_max_us` measures generator lateness separately.
+  Each endpoint reports maximum pulse timer lateness, heartbeat counts and
+  completed workload cycles. Compare cycle counts when interpreting variability.
+- `disconnects` counts at most one interruption per trial. Incomplete delivery
+  before session termination counts as one. The expected close after full
+  delivery counts as zero. An interrupted trial covers only delivered moves.
+  A setup error, deadline, invalid key order, missing workload or unverified
+  cleanup invalidates the trial. The negative control closes the receiver socket
+  after 100 moves and requires detection.
+- Standard error summarizes interruptions and the median of per-run P95s.
+  Standard output contains one JSON object per valid trial. Any interruption
+  produces a nonzero exit after the matrix. Invalid trials stop the runner.
+
+Use repeated matched runs to investigate regressions. A clean loopback run
+cannot establish behavior under Wi-Fi loss, native input stalls or system-wide
+memory exhaustion. No production timeout or scheduling policy changes here.
+
+## Initial Linux comparison
+
+Go 1.27.5, two seconds per trial, two trials per version and case.
+All 44 trials delivered 1,001 unit moves and 40 key pairs each. No unplanned
+termination occurred. The separate socket interruption check detected three
+out of three forced interruptions. Values below are the median run P95 in ms.
+
+| Case | g665 | g667 |
+| --- | ---: | ---: |
+| idle | 0.769 | 0.918 |
+| sender-build | 4.352 | 2.838 |
+| receiver-build | 26.776 | 27.295 |
+| sender-memory | 0.189 | 0.203 |
+| receiver-memory | 0.210 | 0.391 |
+| sender-files | 0.176 | 0.156 |
+| receiver-files | 0.171 | 0.202 |
+| sender-transfer | 0.174 | 0.176 |
+| receiver-transfer | 0.175 | 0.171 |
+| sender-mixed | 1.473 | 0.557 |
+| receiver-mixed | 29.751 | 29.355 |
+
+The g667 receiver-mixed runs had P95s of 28.007 and 30.702 ms. The maximum
+heartbeat timer lateness across the two-second g667 trials was 21.058 ms. The sender's
+generator can also wake late before input is offered. Sender-build reached
+42.300 ms of generator lateness. The two effects need separate tracking.
+These short runs give a baseline for investigating input latency. They do
+not identify the cause of field disconnects or establish a version speedup.
+
+The ten-second receiver-mixed follow-up delivered all 5,001 moves and 200
+key pairs in each of four runs. P95 was 28.030 and 28.382 ms on g667 and
+28.955 and 29.794 ms on g665. Maximum g667 timer lateness reached 38.728 ms.
+Use `--compare --case receiver-mixed --seconds 10 --repeat 2` to repeat it.
