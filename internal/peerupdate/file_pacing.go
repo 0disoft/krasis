@@ -23,6 +23,7 @@ const (
 type filePacing struct {
 	quality      fileLinkQuality
 	congested    bool
+	deferred     bool
 	progress     filetransfer.Progress
 	boosted      bool
 	healthy      int
@@ -81,6 +82,13 @@ func (p filePacing) interval(normal time.Duration) time.Duration {
 		return normal / 2
 	}
 	return normal
+}
+
+// Under sustained pressure keep control polling live and advance a
+// checkpoint every other successful round. Resume base speed before boost.
+func (p *filePacing) deferChunk(pressure bool) bool {
+	p.deferred = pressure && !p.deferred
+	return p.deferred
 }
 
 // Decide both lanes from a single capability snapshot and sample time.

@@ -134,3 +134,20 @@ incorrect responses, legacy expiry, and two joined agents with a stalled write.
 The TCP case resets a loopback socket after a simulated key-down. It requires
 exactly one release before native owner retirement. None of these tests inject
 desktop input or reproduce an entire machine being suspended.
+
+## g672 concurrent file and clipboard load
+
+```sh
+python3 scripts/test-load.py --case sender-background --case receiver-background --seconds 5 --repeat 3
+go test ./internal/peerupdate -run 'Test(ClipboardSlices|LargeClipboardPost|FilePacing|SustainedPressure)'
+go test ./internal/residentagent -run 'Test(BackgroundPressure|AcceleratedPulse|SummaryCoalescing)'
+```
+
+Each optional case runs the 2 MiB TLS file copy and an independent 16 MiB
+clipboard ZIP stream on the named endpoint. The clipboard worker alternates
+busy and clear pressure signals and checks all bytes and archive validity.
+The file copy uses the existing TLS fixture. The checkpoint scheduler and
+clipboard HTTP publication are tested separately. Check both cycle counts,
+zero disconnects, complete input, input P95 at most 30,000 microseconds
+and both tick P99 values at most 100,000 microseconds. These short loopback
+runs do not measure native clipboard access or actual desktop update installs.

@@ -353,7 +353,7 @@ func (m *Manager) receiveClipboardPayload(peer, id, format string, r io.Reader, 
 	if !live() {
 		return ErrDenied
 	}
-	progress := &progressReader{Reader: clipboardReceiveReader{Reader: r, live: live}, update: func(n int64) { m.clipboardProgress(peer, id, "RECEIVE", format, n, 0) }}
+	progress := &progressReader{Reader: clipboardReceiveReader{Reader: m.PacedClipboardReader(opt.signal, r, limit), live: live}, update: func(n int64) { m.clipboardProgress(peer, id, "RECEIVE", format, n, 0) }}
 	var data []byte
 	var err error
 	if advertised {

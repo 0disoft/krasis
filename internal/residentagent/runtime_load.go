@@ -22,11 +22,17 @@ type sessionLoad struct {
 }
 
 func (d *runtimeDiagnostics) ObserveInputQueueDepth(depth int) {
+	if depth >= 16 {
+		d.pressure.busy(time.Now())
+	}
 	if l := d.load.Load(); l != nil {
 		observeMaximum(&l.depth, int64(depth))
 	}
 }
 func (d *runtimeDiagnostics) ObserveInputQueueWait(wait time.Duration) {
+	if wait >= 30*time.Millisecond {
+		d.pressure.busy(time.Now())
+	}
 	if l := d.load.Load(); l != nil {
 		observeMaximum(&l.residence, wait.Microseconds())
 	}
@@ -122,6 +128,9 @@ func (d *runtimeDiagnostics) sampleHost(ctx context.Context, latest *atomic.Poin
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		h := read()
+		if h.CPUKnown && h.CPUPercent >= 95 {
+			d.pressure.busy(time.Now())
+		}
 		h.AtMicros = d.stamp(time.Now())
 		latest.Store(&h)
 		select {

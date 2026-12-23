@@ -87,7 +87,7 @@ func (o *Operations) maintenanceSessionLocked(peer string) bool {
 	if p, ok := o.pairing.(interface{ Active() bool }); ok && p.Active() {
 		return false
 	}
-	return (o.updates == nil || o.updates.FilesReadyForMaintenance()) &&
+	return !o.yieldFileTraffic() && (o.updates == nil || o.updates.FilesReadyForMaintenance()) &&
 		peer != "" && o.sessionFingerprint == peer && o.sessionDone != nil &&
 		o.sessionStop != nil && o.sessionState == "CONNECTED" && o.resumeState == "SAVED" && o.root.Err() == nil &&
 		!o.manualStop && !o.desktopChanging && !o.updateApplying && !o.sessionFaulted &&
@@ -114,7 +114,7 @@ func (o *Operations) idleMaintenancePause(ctx context.Context, peer string) (loc
 	paused := false
 	o.maintenanceLeasePause(func() {
 		// Recheck after acquiring the input lease gate, just before cancelling.
-		if ctx.Err() != nil || !o.desktopIdle.fresh(time.Now()) || !o.peerMaintenanceIdle(peer, time.Now()) ||
+		if ctx.Err() != nil || o.yieldFileTraffic() || !o.desktopIdle.fresh(time.Now()) || !o.peerMaintenanceIdle(peer, time.Now()) ||
 			(o.updates != nil && !o.updates.FilesReadyForMaintenance()) {
 			return
 		}
@@ -170,6 +170,9 @@ func (o *Operations) maintenanceHold(peer string) string {
 // This preflight never pauses input. The workspace separately verifies
 // readiness again before handing over to a newly installed executable.
 func (o *Operations) aptIdle() bool {
+	if o.yieldFileTraffic() {
+		return false
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.sessionDone == nil {

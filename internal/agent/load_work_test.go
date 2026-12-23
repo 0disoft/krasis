@@ -68,7 +68,10 @@ func newLoadWork(t *testing.T, role string) *loadWork {
 	if profile == "files" || profile == "mixed" {
 		add("files", 50*time.Millisecond, filesLoad(t.TempDir()))
 	}
-	if profile == "transfer" || profile == "mixed" {
+	if profile == "background" {
+		add("clipboard", 100*time.Millisecond, largeClipboardLoad(t))
+	}
+	if profile == "transfer" || profile == "mixed" || profile == "background" {
 		add("transfer", 100*time.Millisecond, transferLoad(t))
 	}
 	if len(w.jobs) == 0 {
@@ -237,5 +240,41 @@ func transferLoad(t *testing.T) func(int) error {
 			return fmt.Errorf("invalid clipboard copy")
 		}
 		return os.WriteFile(path, data, 0600)
+	}
+}
+
+// Run independently of the TLS file copy. Old comparison trees consume the
+// same fixture without the new per-slice pressure checks.
+func largeClipboardLoad(t *testing.T) func(int) error {
+	var archive bytes.Buffer
+	z := zip.NewWriter(&archive)
+	f, err := z.CreateHeader(&zip.FileHeader{Name: "large.bin", Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.Write(make([]byte, 16<<20)); err != nil {
+		t.Fatal(err)
+	}
+	if err = z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m := &peerupdate.Manager{}
+	data := make([]byte, archive.Len())
+	return func(i int) error {
+		var src io.Reader = bytes.NewReader(archive.Bytes())
+		if paced, ok := any(m).(interface {
+			PacedClipboardReader(context.Context, io.Reader, int) io.Reader
+		}); ok {
+			// Alternate busy and recovered transfers.
+			m.YieldFileTraffic = func() bool { return i%2 == 0 }
+			src = paced.PacedClipboardReader(t.Context(), src, len(data))
+		}
+		if _, err := io.ReadFull(src, data); err != nil {
+			return err
+		}
+		if !bytes.Equal(data, archive.Bytes()) || !peerupdate.ValidClipboardPayload("files", data) {
+			return fmt.Errorf("invalid large clipboard copy")
+		}
+		return nil
 	}
 }

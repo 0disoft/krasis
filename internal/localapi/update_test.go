@@ -41,6 +41,7 @@ func TestUpdateRequestRejectsUnknownActionsAndCrossActionFields(t *testing.T) {
 	peer := strings.Repeat("a", 64)
 	for _, r := range []UpdateRequest{
 		{Schema: UpdateSchema, Action: "STATUS", Peer: peer},
+		{Schema: UpdateSchema, Action: "BACKGROUND_STATUS", Peer: peer},
 		{Schema: UpdateSchema, Action: "ALLOW", Peer: peer, Directory: "C:/other"},
 		{Schema: UpdateSchema, Action: "SEND", Peer: peer, Directory: "bad\x00path"},
 		{Schema: UpdateSchema, Action: "APPLY", Peer: peer, ID: "../escape"},

@@ -458,11 +458,9 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 		idle := canAccelerate && response.Header.Get(filePacingHeader) == filePacingFast && m.canAccelerateFiles(peer)
 		pressure := m.yieldFiles() || response.Header.Get(filePacingHeader) == filePacingYield
 		now := time.Now()
-		wasDegraded := pacing.quality.degraded
 		fast := pacing.decide(idle, pressure, now.Sub(started), now, m.LargeFiles(peer), response.Header.Get(fileBoostHeader) == "1", frame.Receipt, remote.Receipt)
-		// Leave one control round free for input on the first sign of
-		// heartbeat pressure. Keep polling and allow slower progress thereafter.
-		if pressure && !wasDegraded {
+		// Keep acknowledgements flowing even on rounds without data.
+		if pacing.deferChunk(pressure) {
 			return false
 		}
 		m.scheduleResumeChunks(ctx, chunkClient, origin, peer, frame.Receipt, remote.Receipt, fast, pacing.boosted, authorized)

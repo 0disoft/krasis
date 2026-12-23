@@ -80,6 +80,7 @@ func (d *runtimeDiagnostics) ObserveReadConnectionStarted() {
 	d.send.Store(0)
 	d.receive.Store(0)
 	d.pressure.latest.Store(nil)
+	d.pressure.localUntil.Store(nil)
 	d.heartbeatSend.reset()
 	d.heartbeatReceive.reset()
 	d.readStart.Store(0)
@@ -137,6 +138,9 @@ func (d *runtimeDiagnostics) ObserveHeartbeatReceived(id string, t time.Time) {
 	d.receive.Store(d.stamp(t))
 }
 func (d *runtimeDiagnostics) ObserveTimerLateness(delay time.Duration) {
+	if delay >= 100*time.Millisecond {
+		d.pressure.busy(time.Now())
+	}
 	if l := d.load.Load(); l != nil {
 		observeMaximum(&l.tick, delay.Microseconds())
 	}
@@ -339,6 +343,10 @@ type runtimeDiagnosticSink interface {
 	Event(string)
 }
 
+func (d *runtimeDiagnostics) deferSummary(previous, now time.Time) bool {
+	return now.Sub(previous) < 3*time.Minute && d.pressure.yielding(now)
+}
+
 func (d *runtimeDiagnostics) run(ctx context.Context, log runtimeDiagnosticSink) {
 	var latest atomic.Pointer[productlog.HostLoad]
 	hostDone := make(chan struct{})
@@ -418,6 +426,11 @@ func (d *runtimeDiagnostics) run(ctx context.Context, log runtimeDiagnosticSink)
 			}
 		case scheduled := <-ticker.C:
 			d.observeSamplerLateness(time.Since(scheduled))
+			// Coalesce periodic summaries only. Failure trails and the final
+			// summary bypass this delay, and sample windows keep accumulating.
+			if d.deferSummary(previous.at, time.Now()) {
+				continue
+			}
 			current := read()
 			log.Runtime(d.sample(current, previous))
 			previous = current

@@ -73,7 +73,7 @@ def main():
                         help="also build the pinned baseline (default g665)")
     parser.add_argument("--seconds", type=int, choices=range(1, 61), default=3, metavar="1..60")
     parser.add_argument("--repeat", type=int, choices=range(1, 21), default=2, metavar="1..20")
-    parser.add_argument("--case", action="append", choices=CASES + ["receiver-stall"], dest="cases")
+    parser.add_argument("--case", action="append", choices=CASES + ["receiver-stall", "sender-background", "receiver-background"], dest="cases")
     args = parser.parse_args()
     results = []
     with tempfile.TemporaryDirectory(prefix="krasis-load-") as directory:

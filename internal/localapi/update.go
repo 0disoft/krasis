@@ -76,7 +76,7 @@ func (r UpdateRequest) Valid() bool {
 		return false
 	}
 	switch r.Action {
-	case "STATUS":
+	case "STATUS", "BACKGROUND_STATUS":
 		return r.Peer == "" && r.Directory == "" && r.ID == ""
 	case "ALLOW", "DENY", "INSPECT", "INSPECT_CHANNEL", "INSPECT_PROGRESS", "INSPECT_FEATURES", "OFFER_NAME", "READ_NAME":
 		return validFingerprint(r.Peer) && r.Directory == "" && r.ID == ""

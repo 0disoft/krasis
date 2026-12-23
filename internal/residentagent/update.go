@@ -36,6 +36,13 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 		result.Code = "ok"
 		return result, nil
 	}
+	if r.Action == "BACKGROUND_STATUS" {
+		result.Code = "ok"
+		if o.yieldFileTraffic() {
+			result.Code = "busy"
+		}
+		return result, nil
+	}
 	if r.Action == "STATUS" {
 		result.Code = "ok"
 		result.Status = projectUpdateStatus(o.updates.Status())

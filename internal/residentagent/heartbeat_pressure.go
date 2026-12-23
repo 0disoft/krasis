@@ -11,9 +11,10 @@ const (
 )
 
 // Sampling never owns the lease. Only authenticated heartbeat observations
-// enter here, and only the file scheduler reads the result.
+// affect the gap estimate. Local pressure expires even without another pulse.
 type heartbeatPressure struct {
-	latest atomic.Pointer[heartbeatSample]
+	latest     atomic.Pointer[heartbeatSample]
+	localUntil atomic.Pointer[time.Time]
 }
 
 type heartbeatSample struct {
@@ -45,7 +46,7 @@ func (p *heartbeatPressure) observe(session string, at time.Time, received bool)
 				case gap >= 2*productHeartbeatInterval:
 					next.slow = true
 					next.steady = 0
-				case gap < 150*time.Millisecond || gap > 350*time.Millisecond:
+				case gap < 100*time.Millisecond || gap > 350*time.Millisecond:
 					next.steady = 0
 				case next.slow:
 					next.steady++
@@ -67,7 +68,25 @@ func (p *heartbeatPressure) observe(session string, at time.Time, received bool)
 	}
 }
 
+// Skip repeated writes on the input path. A persistent overload refreshes
+// this monotonic deadline at most once a second.
+func (p *heartbeatPressure) busy(at time.Time) {
+	for {
+		prev := p.localUntil.Load()
+		if prev != nil && prev.Sub(at) > time.Second {
+			return
+		}
+		until := at.Add(2 * time.Second)
+		if p.localUntil.CompareAndSwap(prev, &until) {
+			return
+		}
+	}
+}
+
 func (p *heartbeatPressure) yielding(now time.Time) bool {
+	if until := p.localUntil.Load(); until != nil && now.Before(*until) {
+		return true
+	}
 	v := p.latest.Load()
 	if v == nil {
 		return false

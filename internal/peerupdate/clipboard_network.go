@@ -54,7 +54,7 @@ func (m *Manager) clipboardHTTP(w http.ResponseWriter, r *http.Request, peer str
 		if value.Format == "" {
 			_, err = io.WriteString(w, value.Text)
 		} else {
-			reader := &progressReader{Reader: value.body, update: func(n int64) { m.clipboardProgress(peer, id, "SEND", value.Format, n, int64(value.size)) }}
+			reader := &progressReader{Reader: m.PacedClipboardReader(transfer, value.body, value.size), update: func(n int64) { m.clipboardProgress(peer, id, "SEND", value.Format, n, int64(value.size)) }}
 			_, err = io.Copy(w, reader)
 		}
 		_ = err // A GET write is not receipt or application confirmation; await PUT.
@@ -163,7 +163,7 @@ func (m *Manager) sendClipboard(ctx context.Context, c *http.Client, url, peer s
 	if !current() || !authorized() {
 		return
 	}
-	body := &progressReader{Reader: value.body, update: func(n int64) {
+	body := &progressReader{Reader: m.PacedClipboardReader(ctx, value.body, value.size), update: func(n int64) {
 		m.clipboardProgress(peer, value.ID, "SEND", value.Format, n, int64(value.size))
 	}}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, body)

@@ -133,6 +133,19 @@ func (s *WorkspaceService) deferExplicitInstall(generation int) {
 	s.release.value = ReleaseSnapshot{State: "READY", Generation: generation}
 }
 
+// Only the periodic check is deferrable. An explicit request stays on
+// the independent wake channel. Older agents keep their normal schedule.
+func (s *WorkspaceService) releaseBackgroundBusy() bool {
+	client, err := localapi.OpenClient(s.control)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 500*time.Millisecond)
+	defer cancel()
+	result, err := client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "BACKGROUND_STATUS"})
+	return err == nil && result.Code == "busy"
+}
+
 func (s *WorkspaceService) releaseFilesBusy() bool {
 	client, err := localapi.OpenClient(s.control)
 	if err != nil {
@@ -325,6 +338,10 @@ func (s *WorkspaceService) runReleaseUpdater() {
 		case <-check.C:
 			settings, err := appsettings.Load(os.Getenv("LOCALAPPDATA"))
 			if err == nil && settings.AutoUpdate {
+				if s.releaseBackgroundBusy() {
+					check.Reset(30 * time.Second)
+					continue
+				}
 				if s.checkRelease() {
 					failures = 0
 				} else {

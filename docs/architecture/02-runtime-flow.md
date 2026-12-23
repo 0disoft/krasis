@@ -227,6 +227,29 @@ unanswered check or hard expiry closes the session. Outbound silence alone
 cannot initiate an inbound return. Reverting either endpoint disables checks
 on the next negotiation.
 
+Starting with g672, the resident agent shares a background work signal with
+the management workers. CPU at 95% or higher, input queue depth of 16 or
+more, input waits of at least 30 ms, or heartbeat timer lateness of at least
+100 ms trigger a two-second local hold refreshed during continuing load.
+The heartbeat gap signal also clears after four steady receipts, including
+the accelerated 125 ms cadence. Neither signal changes lease authority.
+
+While busy, resumable file control keeps polling and submits data on alternate
+successful rounds. Existing stable-reply checks still gate acceleration.
+Large clipboard streams pass through 128 KiB slices with a cancellable 2 ms
+pause between slices under pressure. Transfer deadlines, size checks and
+atomic publication remain in force. Routine runtime summaries can combine
+up to three one-minute windows. Failure trails and shutdown flushes bypass
+this delay.
+
+The local authenticated `/v1/update` request accepts `BACKGROUND_STATUS`
+with no peer, directory, ID or desktop data. The existing result code is
+`busy` or `ok`. On Windows a busy periodic release check retries in 30 s.
+Unsupported agents retain normal scheduling. Manual requests stay independent.
+Ubuntu APT idle notifications and planned session pauses must pass the load
+check alongside their existing readiness checks. Reverting g672 restores the
+previous pacing and update schedule without data migration.
+
 In natural reversion, the receiver puts the current Y that has reached the boundary into revoke. After
 checking the exact outbound session/lease/epoch, the starting side only changes the vertical position
 within the existing capture deactivation command. Windows location changes are performed by the same
