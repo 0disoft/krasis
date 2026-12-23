@@ -4,13 +4,21 @@ import (
 	"context"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/0disoft/krasis/internal/application"
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/transport"
 )
 
+// Called under the queue lock. Implementations must only update counters.
+type inputQueueObserver interface {
+	ObserveInputQueueDepth(int)
+	ObserveInputQueueWait(time.Duration)
+}
+
 type queuedInputFrame struct {
+	queuedAt time.Time
 	queuedSessionFrame
 	first     control.InputEnvelope
 	move      control.InputAction
@@ -23,6 +31,7 @@ type queuedInputFrame struct {
 // 64 entries, each retaining at most two payloads and 64 contiguous sequences.
 // No native call, peer write or runtime transition executes under this mutex.
 type inputFrameQueue struct {
+	observer     inputQueueObserver
 	mu           sync.Mutex
 	entries      [application.MaxPointerMoveBatch]queuedInputFrame
 	head, size   int
@@ -63,6 +72,10 @@ func (q *inputFrameQueue) push(item *queuedInputFrame) bool {
 	if q.size == len(q.entries) {
 		return false
 	}
+	if q.observer != nil {
+		item.queuedAt = time.Now()
+		q.observer.ObserveInputQueueDepth(q.size + 1)
+	}
 	q.entries[(q.head+q.size)%len(q.entries)] = *item
 	q.size++
 	select {
@@ -79,6 +92,9 @@ func (q *inputFrameQueue) pop() (queuedInputFrame, bool) {
 		return queuedInputFrame{}, false
 	}
 	item := q.entries[q.head]
+	if q.observer != nil {
+		q.observer.ObserveInputQueueWait(time.Since(item.queuedAt))
+	}
 	q.entries[q.head] = queuedInputFrame{}
 	q.head, q.size = (q.head+1)%len(q.entries), q.size-1
 	select {

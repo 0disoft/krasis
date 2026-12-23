@@ -46,6 +46,9 @@ type GCWindow struct {
 // Fault and Observation are mutually exclusive; observations grant no authority
 // and must never be presented as connection/service failures.
 type GCTrail struct {
+	TriggerConnection string             `json:"-"`
+	LoadSignal        string             `json:"loadSignal,omitempty"`
+	Load              LoadWindows        `json:"load,omitempty"`
 	Schema            uint8              `json:"schema"`
 	TriggerMicros     int64              `json:"triggerMicros"`
 	TriggerObservedAt string             `json:"triggerObservedAt"`
@@ -58,7 +61,15 @@ type GCTrail struct {
 }
 
 func (s GCTrail) valid() bool {
-	if s.Heartbeat != nil && (!s.Heartbeat.valid() || s.Heartbeat.AtMicros != s.TriggerMicros) {
+	if s.TriggerConnection != "" && !validHex(s.TriggerConnection, 64) {
+		return false
+	}
+	switch s.LoadSignal {
+	case "", "unknown", "canceled", "input_backlog", "native_input", "network_error", "local_tick_late", "cpu_busy_tick_late":
+	default:
+		return false
+	}
+	if !s.Load.valid(s.TriggerMicros) || s.Heartbeat != nil && (!s.Heartbeat.valid() || s.Heartbeat.AtMicros != s.TriggerMicros) {
 		return false
 	}
 	failure := s.Observation == "" && strings.HasPrefix(s.Fault, "fault_") && allowed[s.Fault]
@@ -107,6 +118,7 @@ func init() {
 
 func (l *Logger) GCTrail(s GCTrail) {
 	if s.valid() {
+		s.Load = append(LoadWindows(nil), s.Load...)
 		s.Samples = append([]GCWindow(nil), s.Samples...)
 		if s.Heartbeat != nil {
 			heartbeat := *s.Heartbeat

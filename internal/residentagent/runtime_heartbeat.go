@@ -78,9 +78,11 @@ func (p *heartbeatProgressLeg) reset() {
 
 func (d *runtimeDiagnostics) ObserveHeartbeatSend(stage peer.HeartbeatStage, at time.Time) {
 	d.heartbeatSend.observe(stage, d.stamp(at))
+	d.observePulse(&d.heartbeatSend, stage, true)
 }
 func (d *runtimeDiagnostics) ObserveHeartbeatReceive(stage peer.HeartbeatStage, at time.Time) {
 	d.heartbeatReceive.observe(stage, d.stamp(at))
+	d.observePulse(&d.heartbeatReceive, stage, false)
 }
 
 func (d *runtimeDiagnostics) heartbeatSnapshot() productlog.HeartbeatProgress {

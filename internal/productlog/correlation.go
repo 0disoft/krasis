@@ -18,7 +18,16 @@ func (logger *Logger) Connection(id string) {
 	if !validHex(id, 64) {
 		id = ""
 	}
-	logger.mu.Lock()
-	defer logger.mu.Unlock()
-	logger.connection = id
+	logger.connection.Store(&id)
+}
+
+// ConnectionSnapshot freezes the validated TLS diagnostic digest before
+// asynchronous failure logging can race a reconnect.
+func (logger *Logger) ConnectionSnapshot() string {
+	if logger != nil {
+		if id := logger.connection.Load(); id != nil {
+			return *id
+		}
+	}
+	return ""
 }

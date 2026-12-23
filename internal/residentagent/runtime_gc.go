@@ -14,6 +14,10 @@ const gcSampleInterval = 100 * time.Millisecond
 const gcTrailBudget = 8
 
 type gcFailureTrigger struct {
+	connection  string
+	network     string
+	canceled    bool
+	load        *sessionLoad
 	at          time.Time
 	notified    int64
 	fault       string
@@ -24,11 +28,16 @@ type gcFailureTrigger struct {
 // Observer callbacks enqueue bounded scalar evidence. No runtime/OS query,
 // JSON encoding, disk operation or waiting is performed on the failed path.
 func (d *runtimeDiagnostics) ObserveFailure(at time.Time, fault string) {
+	d.observeTermination(at, fault, "", false, "")
+}
+
+func (d *runtimeDiagnostics) observeTermination(at time.Time, fault, network string, canceled bool, connection string) {
+	load := d.load.Swap(nil)
 	heartbeat := d.heartbeatSnapshot()
 	notified := d.stamp(time.Now())
 	heartbeat.AtMicros = notified
 	select {
-	case d.gcFailures <- gcFailureTrigger{at: at, notified: notified, fault: fault, heartbeat: heartbeat}:
+	case d.gcFailures <- gcFailureTrigger{connection: connection, network: network, canceled: canceled, load: load, at: at, notified: notified, fault: fault, heartbeat: heartbeat}:
 	default:
 		d.gcSkipped.Add(1)
 	}

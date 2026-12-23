@@ -98,7 +98,7 @@ func runSession(
 	var ahead *inputReadAhead
 	if peerTimeout > 0 {
 		readCtx, stopRead := context.WithCancelCause(ctx)
-		ahead = startInputReadAheadWithHeartbeat(readCtx, ownedConnection, heartbeatReadLane(readCtx, runtime, now, peerTimeout, observer), stopRead)
+		ahead = startInputReadAheadWithHeartbeat(readCtx, ownedConnection, heartbeatReadLane(readCtx, runtime, now, peerTimeout, observer), stopRead, observer)
 		defer func() {
 			stopRead(context.Canceled)
 			_ = ownedConnection.Close()

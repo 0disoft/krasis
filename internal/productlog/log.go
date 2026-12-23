@@ -119,23 +119,24 @@ type record struct {
 	Dial          *DialSummary       `json:"dial,omitempty"`
 }
 type Logger struct {
-	timings         handoff.TimingWindow
-	mu              sync.Mutex
-	closed          bool
-	queue           chan record
-	done            chan struct{}
-	failed          atomic.Bool
-	dropped         atomic.Uint64
-	dir             *securefs.Directory
-	lease           io.Closer
-	role, build     string
-	buildDirty      bool
-	run, connection string
-	sequence        uint64
-	started         time.Time
-	lastLifecycle   string
-	lifecycleAt     time.Time
-	captureMode     string
+	timings       handoff.TimingWindow
+	mu            sync.Mutex
+	closed        bool
+	queue         chan record
+	done          chan struct{}
+	failed        atomic.Bool
+	dropped       atomic.Uint64
+	dir           *securefs.Directory
+	lease         io.Closer
+	role, build   string
+	buildDirty    bool
+	run           string
+	connection    atomic.Pointer[string]
+	sequence      uint64
+	started       time.Time
+	lastLifecycle string
+	lifecycleAt   time.Time
+	captureMode   string
 }
 
 func Open(localAppData, role string) (*Logger, error) {
@@ -227,7 +228,10 @@ func (l *Logger) enqueueRecord(r record) {
 	r.BuildDirty = l.buildDirty
 	r.Run = l.run
 	if code != "handoff_profile" {
-		r.Connection = l.connection
+		r.Connection = l.ConnectionSnapshot()
+		if r.GCTrail != nil && r.GCTrail.LoadSignal != "" {
+			r.Connection = r.GCTrail.TriggerConnection
+		}
 	}
 	r.Sequence = l.sequence
 	if !l.started.IsZero() {

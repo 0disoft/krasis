@@ -568,7 +568,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		}
 		config.TerminationObserver = func(v agent.SessionTermination) {
 			if v.Trigger {
-				progress.ObserveFailure(v.ObservedAt, productlog.FaultCode(v.Failure.Component, v.Failure.Phase, v.Failure.Code))
+				progress.observeTermination(v.ObservedAt, productlog.FaultCode(v.Failure.Component, v.Failure.Phase, v.Failure.Code), v.NetworkError, v.Canceled, log.ConnectionSnapshot())
 			}
 			log.SessionEnd(productlog.SessionEndSummary{ObservedAt: v.ObservedAt.Format(time.RFC3339Nano), Trigger: v.Trigger, Component: v.Component, Fault: productlog.FaultCode(v.Failure.Component, v.Failure.Phase, v.Failure.Code), Canceled: v.Canceled, Timeout: v.Timeout, Closed: v.Closed, NativeError: v.NativeError, NativeKnown: v.NativeKnown, NetworkError: v.NetworkError, NetworkPolicy: "unknown"})
 		}

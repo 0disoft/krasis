@@ -46,10 +46,10 @@ func (target *boundedSupportEvents) UnmarshalJSON(data []byte) error {
 		}
 		err := d.Decode(&wire)
 		if err == nil && wire.GCTrail != nil {
-			if len(wire.GCTrail.Samples) > maxSupportGCSamplesPerLog-samples {
+			if len(wire.GCTrail.Samples)+len(wire.GCTrail.Load) > maxSupportGCSamplesPerLog-samples {
 				return exportEvent{}, errors.New("support GC sample budget exceeded")
 			}
-			samples += len(wire.GCTrail.Samples)
+			samples += len(wire.GCTrail.Samples) + len(wire.GCTrail.Load)
 			value := GCTrail(*wire.GCTrail)
 			wire.exportEvent.GCTrail = &value
 		}

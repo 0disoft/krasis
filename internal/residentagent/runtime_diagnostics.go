@@ -16,6 +16,7 @@ import (
 // stay off input, reader and heartbeat paths. Counters are diagnostic hints, not
 // lease authority; snapshots across atomics are deliberately approximate.
 type runtimeDiagnostics struct {
+	load                                                    atomic.Pointer[sessionLoad]
 	pressure                                                heartbeatPressure
 	applied                                                 *atomic.Uint64
 	queueTimes, injectionTimes, inputDispatchTimes          latencyHistogram
@@ -75,6 +76,7 @@ func (d *runtimeDiagnostics) stamp(t time.Time) int64 { return max(1, t.Sub(d.st
 func (d *runtimeDiagnostics) ObserveReadConnectionStarted() {
 	// Previous session workers are joined before the supervisor starts a new
 	// connection. Heartbeat evidence must never borrow progress from that peer.
+	d.load.Store(&sessionLoad{begin: d.stamp(time.Now())})
 	d.send.Store(0)
 	d.receive.Store(0)
 	d.pressure.latest.Store(nil)
@@ -114,6 +116,9 @@ func (d *runtimeDiagnostics) ObserveDispatchCompleted(t time.Time) {
 	if start > 0 {
 		observeMaximum(&d.dispatchMax, max(0, d.stamp(t)-start))
 		if transport.MessageKind(d.kind.Load()) == transport.MessageInput {
+			if l := d.load.Load(); l != nil {
+				observeMaximum(&l.dispatch, d.stamp(t)-start)
+			}
 			d.inputDispatchTimes.record(max(0, d.stamp(t)-start))
 		}
 		d.observeSlowDispatch(start, d.stamp(t))
@@ -125,10 +130,16 @@ func (d *runtimeDiagnostics) ObserveHeartbeatSent(id string, t time.Time) {
 	d.pressure.observe(id, t, false)
 }
 func (d *runtimeDiagnostics) ObserveHeartbeatReceived(id string, t time.Time) {
+	if l := d.load.Load(); l != nil {
+		l.received.Add(1)
+	}
 	d.pressure.observe(id, t, true)
 	d.receive.Store(d.stamp(t))
 }
 func (d *runtimeDiagnostics) ObserveTimerLateness(delay time.Duration) {
+	if l := d.load.Load(); l != nil {
+		observeMaximum(&l.tick, delay.Microseconds())
+	}
 	observeMaximum(&d.timerMax, max(0, delay.Microseconds()))
 	d.traceTimerLateness(delay)
 }
@@ -158,6 +169,9 @@ func (d *runtimeDiagnostics) ObserveDestinationInjectionCompleted(t time.Time) {
 	start := d.injectionStart.Swap(0)
 	if start > 0 {
 		elapsed := max(0, d.stamp(t)-start)
+		if l := d.load.Load(); l != nil {
+			observeMaximum(&l.injection, elapsed)
+		}
 		d.injectionTimes.record(elapsed)
 		observeMaximum(&d.injectionMax, elapsed)
 		d.injections.Add(1)
@@ -326,6 +340,16 @@ type runtimeDiagnosticSink interface {
 }
 
 func (d *runtimeDiagnostics) run(ctx context.Context, log runtimeDiagnosticSink) {
+	var latest atomic.Pointer[productlog.HostLoad]
+	hostDone := make(chan struct{})
+	go func() { defer close(hostDone); d.sampleHost(ctx, &latest) }()
+	defer func() { <-hostDone }()
+	host := func() productlog.HostLoad {
+		if h := latest.Load(); h != nil {
+			return *h
+		}
+		return productlog.HostLoad{}
+	}
 	read := newRuntimeSampler()
 	previous := read()
 	readGC := newGCSampler()
@@ -349,7 +373,11 @@ func (d *runtimeDiagnostics) run(ctx context.Context, log runtimeDiagnosticSink)
 			return
 		}
 		sampleGC(0)
-		log.GCTrail(ring.snapshot(t, d.gcSkipped.Load()))
+		trail := ring.snapshot(t, d.gcSkipped.Load())
+		trail.Load = t.load.snapshot(t.notified, host())
+		trail.TriggerConnection = t.connection
+		trail.LoadSignal = loadSignal(t, trail.Load)
+		log.GCTrail(trail)
 		trails++
 	}
 	gcTicker := time.NewTicker(gcSampleInterval)
@@ -380,6 +408,7 @@ func (d *runtimeDiagnostics) run(ctx context.Context, log runtimeDiagnosticSink)
 			late := time.Since(scheduled)
 			d.observeSamplerLateness(late)
 			w := sampleGC(late)
+			d.load.Load().sample(w, host())
 			if reason := gcObservationReason(w); reason != "" && observations.admit(previousGC.at) {
 				heartbeat := d.heartbeatSnapshot()
 				notified := d.stamp(previousGC.at)
