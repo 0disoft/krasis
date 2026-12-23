@@ -57,7 +57,7 @@ func NewDesktopLifecycle(ctx context.Context, open func() (Client, error), ensur
 func (b *DesktopLifecycle) Changes() <-chan struct{} { return b.changes }
 
 func projectionChanged(old, next BridgeSnapshot) bool {
-	if old.State != next.State || old.Code != next.Code || old.PeerAlias != next.PeerAlias || old.ListenerStage != next.ListenerStage || old.LinkDown != next.LinkDown || old.InputState != next.InputState || old.BoundaryBlocked != next.BoundaryBlocked || len(old.Peers) != len(next.Peers) {
+	if old.State != next.State || old.Code != next.Code || old.PeerAlias != next.PeerAlias || old.ListenerStage != next.ListenerStage || old.LinkDown != next.LinkDown || old.InputState != next.InputState || old.CapturePhase != next.CapturePhase || old.BoundaryBlocked != next.BoundaryBlocked || len(old.Peers) != len(next.Peers) {
 		return true
 	}
 	for i, p := range old.Peers {

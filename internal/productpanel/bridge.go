@@ -24,6 +24,7 @@ type BridgeSnapshot struct {
 	InputAttemptCode string                     `json:"inputAttemptCode,omitempty"`
 	ReconnectCode    string                     `json:"reconnectCode,omitempty"`
 	ResumeState      string                     `json:"resumeState,omitempty"`
+	CapturePhase     string                     `json:"capturePhase,omitempty"`
 	BoundaryBlocked  string                     `json:"boundaryBlocked,omitempty"`
 	UpdateOutcome    string                     `json:"updateOutcome,omitempty"`
 	UpdateStage      string                     `json:"updateStage,omitempty"`
@@ -150,7 +151,7 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 	}
 	result := BridgeSnapshot{Schema: BridgeSchema, State: view.State, PeerAlias: view.PeerAlias, StopReason: view.StopReason,
 		ResumeState:  guard.resumeState,
-		InputBackend: guard.inputBackend, BoundaryBlocked: guard.boundaryBlocked,
+		InputBackend: guard.inputBackend, BoundaryBlocked: guard.boundaryBlocked, CapturePhase: guard.capturePhase,
 		Peers: []BridgePeer{}, Code: "ok", Notice: view.Notice}
 	if action != "refresh" && (!guard.attempted || guard.rejected) {
 		result.Code = "rejected"
@@ -238,7 +239,7 @@ type bridgeClient struct {
 	resumeState                                         string
 	switchCode                                          string
 	inputBackend                                        string
-	boundaryBlocked                                     string
+	boundaryBlocked, capturePhase                       string
 	workspaceInput                                      *localapi.WorkspaceInput
 	inputSwitch                                         *localapi.InputSwitchStatus
 	fingerprint                                         string
@@ -276,6 +277,10 @@ func (c *bridgeClient) Status(ctx context.Context) (localapi.Status, error) {
 	c.resumeState = "UNKNOWN"
 	if err == nil && (v.ResumeState == "SAVED" || v.ResumeState == "FAILED") {
 		c.resumeState = v.ResumeState
+	}
+	c.capturePhase = ""
+	if err == nil && v.State == "CONNECTED" && (v.CapturePhase == "DELAYED" || v.CapturePhase == "INPUT_RECOVERY") {
+		c.capturePhase = v.CapturePhase
 	}
 	c.boundaryBlocked = ""
 	if err == nil {

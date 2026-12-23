@@ -36,8 +36,13 @@ type addressLookup struct {
 }
 
 func (source *boundedProductDial) prefetch(ctx context.Context, address string, now func() time.Time) *addressLookup {
-	const delay = 500 * time.Millisecond
+	delay := 500 * time.Millisecond
 	path := source.path()
+	// On a changed network a stale primary may silently drop SYNs.
+	// Start collecting alternatives early, without racing two TLS owners.
+	if path != source.lastTCPPath {
+		delay = 25 * time.Millisecond
+	}
 	if !source.canDiscover(now().Add(delay), path) {
 		return nil
 	}
@@ -70,7 +75,7 @@ func (l *addressLookup) finish(discard bool) {
 func (source *boundedProductDial) primaryTCPTimeout() time.Duration {
 	if path := source.path(); path != source.lastTCPPath && source.discover != nil && source.save != nil {
 		source.lastTCPPath = path
-		return 3 * time.Second
+		return 1500 * time.Millisecond
 	}
 	return savedAddressTCPTimeout
 }

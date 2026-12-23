@@ -9,6 +9,8 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    rc_delayed: "입력 지연 중",
+    rc_input_recovery: "입력 복구 중",
     rc_history: "최근 연결 복구",
     rc_attempts: "재시도 {n}회",
     rc_next: "다음 시도까지 약 {n}초",
@@ -842,6 +844,8 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    rc_delayed: "Input delayed",
+    rc_input_recovery: "Restoring input",
     rc_history: "Recent recovery",
     rc_attempts: "Retries: {n}",
     rc_next: "Next attempt in about {n}s",

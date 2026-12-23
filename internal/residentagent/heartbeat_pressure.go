@@ -13,6 +13,7 @@ const (
 // Sampling never owns the lease. Only authenticated heartbeat observations
 // affect the gap estimate. Local pressure expires even without another pulse.
 type heartbeatPressure struct {
+	recovering atomic.Bool
 	latest     atomic.Pointer[heartbeatSample]
 	localUntil atomic.Pointer[time.Time]
 }
@@ -102,4 +103,26 @@ func (p *heartbeatPressure) yielding(now time.Time) bool {
 func (o *Operations) yieldFileTraffic() bool {
 	p := o.heartbeatPressure.Load()
 	return p != nil && p.yielding(time.Now())
+}
+
+// An expiring local pressure signal may shorten one existing timer. It never
+// creates another dialer or waits for load to subside before attempting a dial.
+func (p *heartbeatPressure) recentRetry(now time.Time) time.Duration {
+	const ceiling = 750 * time.Millisecond
+	if until := p.localUntil.Load(); until != nil && now.Before(*until) {
+		return min(ceiling, max(50*time.Millisecond, until.Sub(now)))
+	}
+	return ceiling
+}
+
+func (p *heartbeatPressure) phase(now time.Time) string {
+	if p != nil {
+		if p.recovering.Load() {
+			return "INPUT_RECOVERY"
+		}
+		if p.yielding(now) {
+			return "DELAYED"
+		}
+	}
+	return ""
 }

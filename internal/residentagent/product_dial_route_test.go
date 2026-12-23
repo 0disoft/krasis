@@ -83,3 +83,29 @@ func TestProductDialWorkspaceRouteDeadline(t *testing.T) {
 		t.Fatal("expired connection survived route recording")
 	}
 }
+
+func TestRecentPrimaryPrecedesStaleRouteOnlyOnSamePath(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		f := newProductDialFixture()
+		var path uint64
+		f.source.pathRevision = func() uint64 { return path }
+		var addresses []string
+		f.options.dial = func(_ context.Context, a string, _ time.Duration) (agent.Connection, error) {
+			addresses = append(addresses, a)
+			return f.connection, nil
+		}
+		if _, err := f.source.next(t.Context(), f.options); err != nil {
+			t.Fatal(err)
+		}
+		if changed {
+			path++
+		}
+		f.source.route = func() (string, func(string)) { return "127.0.0.2:4242", func(string) {} }
+		if _, err := f.source.next(t.Context(), f.options); err != nil {
+			t.Fatal(err)
+		}
+		if len(addresses) != 2 || (addresses[0] != addresses[1]) != changed {
+			t.Fatal(changed, addresses)
+		}
+	}
+}

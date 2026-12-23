@@ -168,6 +168,9 @@ type SupervisorConfig struct {
 	// cryptographic identity generation never uses this source.
 	Random   func() float64
 	LinkDown func() bool
+	// RecentRetry is consulted only for transient acquisition failures after a session.
+	RecentRetry func(time.Time) time.Duration
+	recentUntil time.Time
 }
 
 type SupervisorDependencies struct {
@@ -249,7 +252,7 @@ func RunSupervisor(ctx context.Context, config SupervisorConfig, dependencies Su
 			}
 			acquireAttempt++
 			failure := describeAcquisitionFailure(acquireErr)
-			delay, err := config.retryDelay(acquireAttempt, failure)
+			delay, err := config.acquisitionDelay(acquireAttempt, failure)
 			if err != nil {
 				return err
 			}
@@ -324,7 +327,11 @@ func RunSupervisor(ctx context.Context, config SupervisorConfig, dependencies Su
 			terminalSnapshot.FailureKind = "peer_disconnect"
 			return sessionErr
 		}
-		stableReset := config.Now().Sub(started) >= config.Backoff.StableAfter
+		ended := config.Now()
+		stableReset := ended.Sub(started) >= config.Backoff.StableAfter
+		if config.RecentRetry != nil && (stableReset || attempt == 0) {
+			config.recentUntil = ended.Add(30 * time.Second)
+		}
 		if stableReset {
 			attempt = 0
 		}

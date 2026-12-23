@@ -1,4 +1,6 @@
 {
+  "rc_delayed": "输入延迟",
+  "rc_input_recovery": "正在恢复输入",
   "rc_history": "最近的连接恢复",
   "rc_attempts": "重试 {n} 次",
   "rc_next": "约 {n} 秒后重试",

@@ -266,6 +266,20 @@ evidence prevents automatic replacement. An active outbound generation must
 complete its ordinary local return before replacement. Input resumes with a
 fresh grant on the next crossing. No captured actions are replayed.
 
+Starting with g674, the network supervisor caps transient acquisition waits
+at 750 ms for 30 seconds after the first lost connection or a stable session.
+An expiring load indication can shorten the existing wait to as little as
+50 ms. Online signals interrupt that same wait. Link-down, access and identity
+failures keep their slow policy. Repeated short sessions retain their own
+backoff. The supervisor still requires verified cleanup and local control.
+
+The first retry on the same path prefers the last successful saved primary
+over an older workspace hint. After a path change, discovery can start after
+25 ms and the first primary TCP attempt has 1.5 seconds. Later attempts use
+the ordinary timeout. Lookup may overlap TCP, while authentication and address
+commits remain serial. Rolling back restores previous pacing and status V6
+without changing saved placement, trust or workspace data.
+
 In natural reversion, the receiver puts the current Y that has reached the boundary into revoke. After
 checking the exact outbound session/lease/epoch, the starting side only changes the vertical position
 within the existing capture deactivation command. Windows location changes are performed by the same

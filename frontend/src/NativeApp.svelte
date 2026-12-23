@@ -787,7 +787,7 @@
   {#snippet networkNotice()}
   {#if selectedPeer && selectedPeer.alias === snapshot.peerAlias && ['RECONNECTING','CONNECTED'].includes(snapshot.state)}
     {#key selectedPeer.fingerprint}
-      <RecoveryProgress {t} state={snapshot.state} peer={selectedPeer} read={readiness} retry={retryNetwork}
+      <RecoveryProgress {t} capturePhase={snapshot.capturePhase} state={snapshot.state} peer={selectedPeer} read={readiness} retry={retryNetwork}
         busy={busy || switchBusy} linkDown={snapshot.linkDown} diagnose={() => openDialog(diagnosticsDlg)} />
     {/key}
   {/if}

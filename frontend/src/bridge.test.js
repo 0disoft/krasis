@@ -255,3 +255,13 @@ test('listener hints are limited to known stages of a current reconnect', async 
     assert.equal((await bridge.refresh()).listenerStage, expected);
   }
 });
+
+test('capture phase only accompanies a live connection', async () => {
+  for (const [state, capturePhase, expected] of [
+    ['CONNECTED','DELAYED','DELAYED'], ['CONNECTED','INPUT_RECOVERY','INPUT_RECOVERY'],
+    ['RECONNECTING','INPUT_RECOVERY',''], ['LOCAL','DELAYED',''], ['CONNECTED','unknown','']
+  ]) {
+    const bridge = createBridge({ Refresh: () => ({...snapshot(state),capturePhase}), Connect() {}, Disconnect() {} });
+    assert.equal((await bridge.refresh()).capturePhase, expected);
+  }
+});

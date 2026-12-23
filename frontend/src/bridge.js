@@ -55,6 +55,7 @@ export function createBridge(binding) {
 		inputRefreshCode: value.inputRefreshCode === undefined ? '' : refreshCodes.has(value.inputRefreshCode) ? value.inputRefreshCode : 'unknown',
 		inputAttemptCode: value.inputAttemptCode === undefined ? '' : refreshCodes.has(value.inputAttemptCode) ? value.inputAttemptCode : 'unknown',
 		reconnectCode: value.reconnectCode === undefined ? '' : reconnectCodes.has(value.reconnectCode) ? value.reconnectCode : 'unknown',
+        capturePhase: value.state === 'CONNECTED' && ['DELAYED','INPUT_RECOVERY'].includes(value.capturePhase) ? value.capturePhase : '',
         boundaryBlocked: value.state === 'CONNECTED' && ['LOCAL_MENU','MOUSE_CAPTURE','PRESSED_INPUT','MOVE_SIZE'].includes(value.boundaryBlocked) ? value.boundaryBlocked : '',
 		inputBackend: ['PROTECTED','PORTABLE'].includes(value.inputBackend) ? value.inputBackend : 'UNKNOWN',
         inputSetup: inputSetupStates.has(value.inputSetup) ? value.inputSetup : 'UNKNOWN',

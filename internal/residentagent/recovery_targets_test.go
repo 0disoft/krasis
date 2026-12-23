@@ -59,8 +59,8 @@ func TestRecoveryTargetAddressChange(t *testing.T) {
 		slices.Sort(samples)
 		p95 := samples[(95*len(samples)+99)/100-1]
 		t.Logf("virtual stale IP: n=%d p95=%s cause=TCP timeout", len(samples), p95)
-		if p95 > 5*time.Second {
-			t.Fatalf("IP recovery exceeds 5s: %s", p95)
+		if p95 > 2*time.Second {
+			t.Fatalf("IP recovery exceeds 2s: %s", p95)
 		}
 	})
 }

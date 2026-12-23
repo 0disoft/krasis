@@ -75,6 +75,14 @@ The desktop reads the previous workspace-profiles.json when no v2 document exist
 
 ### LAN recovery
 
+Starting with g674, a connected workspace can show input delay or input recovery
+while the transport remains connected. Reconnecting takes precedence when the
+transport is lost. The existing workspace and screen placement remain selected.
+After verified release, control stays local until the next authorized crossing.
+The recovery target is P95 within two seconds from peer availability in the
+tested LAN scenarios. Unverified cleanup, permissions and trust failures still
+block automatic control.
+
 If the saved private IPv4 management endpoint becomes unreachable, g612 can discover a paired listener on the same subnet. A LAN reply includes only the requested port and a reply nonce. Before using the new address, the existing management client checks the paired key and role with mutual TLS, a valid status response, and current trust. The recovered route is held in memory. File jobs retain their original peer, ID and verified checkpoint. With an older listener, the saved endpoint continues to work as before. Discovery requires UDP 45875 and device-to-device traffic on the same subnet. If a private address changes while the agent is running, the listener may follow its original interface when that interface has a unique private IPv4 address. After the agent starts with a stale bind and cannot identify the original interface, restore the listener address locally.
 
 ## Restartable file transfers

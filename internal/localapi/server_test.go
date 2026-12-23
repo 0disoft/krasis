@@ -139,6 +139,12 @@ func (o *workspaceStatusOperations) WorkspaceStatusV5(ctx context.Context) (Stat
 	return value, err
 }
 
+func (o *workspaceStatusOperations) WorkspaceStatusV7(ctx context.Context) (Status, error) {
+	v, err := o.WorkspaceStatusV6(ctx)
+	v.CapturePhase = "DELAYED"
+	return v, err
+}
+
 func (o *workspaceStatusOperations) WorkspaceStatusV6(ctx context.Context) (Status, error) {
 	value, err := o.WorkspaceStatusV5(ctx)
 	value.InputSwitch = &InputSwitchStatus{Target: strings.Repeat("a", 64), Phase: SwitchConnecting}

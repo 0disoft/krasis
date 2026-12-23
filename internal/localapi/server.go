@@ -41,6 +41,7 @@ const (
 
 type Status struct {
 	ResumeState     string `json:"resumeState,omitempty"`
+	CapturePhase    string `json:"capturePhase,omitempty"` // workspace v7
 	BoundaryBlocked string `json:"boundaryBlocked,omitempty"`
 	// InputBackend reports the selected runner path, not input authority or lease readiness.
 	InputBackend       string             `json:"inputBackend,omitempty"`

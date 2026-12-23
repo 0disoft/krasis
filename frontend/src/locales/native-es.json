@@ -1,4 +1,6 @@
 {
+  "rc_delayed": "Entrada con retraso",
+  "rc_input_recovery": "Restableciendo la entrada",
   "rc_history": "Recuperación reciente",
   "rc_attempts": "Reintentos: {n}",
   "rc_next": "Próximo intento en unos {n} s",

@@ -13,6 +13,14 @@ func lostLocalTrust(err error) bool {
 // authoritative local trust verdict can retire the pairing's retry loop.
 // Slow probes still allow discovery and can be interrupted by a fresh signal.
 func (c SupervisorConfig) retryDelay(attempt uint32, failure FailureDescriptor) (time.Duration, error) {
+	return c.pacedDelay(attempt, failure, false)
+}
+
+func (c SupervisorConfig) acquisitionDelay(attempt uint32, failure FailureDescriptor) (time.Duration, error) {
+	return c.pacedDelay(attempt, failure, true)
+}
+
+func (c SupervisorConfig) pacedDelay(attempt uint32, failure FailureDescriptor, acquiring bool) (time.Duration, error) {
 	policy := c.Backoff
 	slow := c.LinkDown != nil && c.LinkDown()
 	switch failure.Code {
@@ -22,5 +30,13 @@ func (c SupervisorConfig) retryDelay(attempt uint32, failure FailureDescriptor) 
 	if slow {
 		policy.Initial = policy.Maximum
 	}
-	return policy.delay(attempt, c.Random)
+	delay, err := policy.delay(attempt, c.Random)
+	if err == nil && acquiring && !slow && c.RecentRetry != nil && !c.recentUntil.IsZero() {
+		if now := c.Now(); now.Before(c.recentUntil) {
+			if limit := c.RecentRetry(now); limit > 0 {
+				delay = min(delay, limit)
+			}
+		}
+	}
+	return delay, err
 }

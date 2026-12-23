@@ -21,6 +21,16 @@ import (
 // The supervisor and its dial source survive the remote process. Only the
 // session workload is replaced with a blocking read to isolate transport loss.
 func TestRecoveryTargetProcessRestart(t *testing.T) {
+	exerciseListenerRestart(t, 1)
+}
+
+// With no network notification, let the authenticated peer return at the
+// start of a backoff that would normally have grown to two seconds.
+func TestRecentRecoveryAfterRefusals(t *testing.T) {
+	exerciseListenerRestart(t, 5)
+}
+
+func exerciseListenerRestart(t *testing.T, restartAt int) {
 	dir := filepath.Join(t.TempDir(), "identity")
 	if _, err := peercredentials.Generate(dir, "127.0.0.1", time.Now()); err != nil {
 		t.Fatal(err)
@@ -70,12 +80,14 @@ func TestRecoveryTargetProcessRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions := 0
+	sessions, waits := 0, 0
 	var ready time.Time
 	err = RunSupervisor(ctx, SupervisorConfig{
 		Session: Config{QueueCapacity: 1, Now: time.Now}, Backoff: DefaultBackoffPolicy(), Now: time.Now,
+		RecentRetry: func(time.Time) time.Duration { return 750 * time.Millisecond },
 		Wait: func(ctx context.Context, d time.Duration) error {
-			if sessions == 1 && ready.IsZero() {
+			waits++
+			if sessions == 1 && waits == restartAt && ready.IsZero() {
 				child = launch()
 				ready = time.Now()
 			}
@@ -98,7 +110,7 @@ func TestRecoveryTargetProcessRestart(t *testing.T) {
 				t.Fatal("expected link loss")
 			}
 			elapsed := time.Since(ready)
-			if ready.IsZero() || elapsed > 5*time.Second {
+			if ready.IsZero() || elapsed > 2*time.Second {
 				t.Fatal("restart exceeded budget", elapsed)
 			}
 			t.Logf("loopback listener restart to supervisor ACTIVE=%s", elapsed)

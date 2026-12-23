@@ -14,7 +14,7 @@ const (
 // WorkspaceProjection describes the fields allowed on an opt-in status reply.
 // Zero is reserved for standard status, including unrecognized queries.
 type WorkspaceProjection struct {
-	Features, Placement, Overlap, Presence, InputSwitch bool
+	Features, Placement, Overlap, Presence, InputSwitch, CapturePhase bool
 }
 
 var workspaceProjections = [...]WorkspaceProjection{
@@ -25,6 +25,7 @@ var workspaceProjections = [...]WorkspaceProjection{
 	4: {Features: true, Placement: true, Overlap: true},
 	5: {Features: true, Placement: true, Overlap: true, Presence: true},
 	6: {Features: true, Placement: true, Overlap: true, Presence: true, InputSwitch: true},
+	7: {Features: true, Placement: true, Overlap: true, Presence: true, InputSwitch: true, CapturePhase: true},
 }
 
 const workspaceStatusLatest = len(workspaceProjections) - 1
@@ -85,6 +86,12 @@ func workspaceStatusReader(source any, version int) func(context.Context) (Statu
 			WorkspaceStatusV5(context.Context) (Status, error)
 		}); ok {
 			return status.WorkspaceStatusV5
+		}
+	case 7:
+		if status, ok := source.(interface {
+			WorkspaceStatusV7(context.Context) (Status, error)
+		}); ok {
+			return status.WorkspaceStatusV7
 		}
 	case 6:
 		if status, ok := source.(interface {

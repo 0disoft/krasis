@@ -49,7 +49,7 @@ func TestRecoveryTargetLoopback(t *testing.T) {
 		name   string
 		budget time.Duration
 	}{
-		{"link", 3 * time.Second}, {"resume", 5 * time.Second}, {"peer", 5 * time.Second},
+		{"link", 2 * time.Second}, {"resume", 2 * time.Second}, {"peer", 2 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newMonitor(t.Context(), nil)

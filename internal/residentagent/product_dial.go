@@ -32,6 +32,8 @@ type boundedProductDial struct {
 	lastPath      uint64
 	lastTCPPath   uint64
 	recent        [2]string
+	recentPath    uint64
+	preferRecent  bool
 	fingerprint   string
 	tlsConfig     *tls.Config
 	anchor        *x509.Certificate
@@ -141,6 +143,7 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 			return nil, errors.Join(stopped, connection.Close())
 		}
 		source.remember(address)
+		source.recentPath, source.preferRecent = initialPath, source.path() == initialPath
 		return connection, nil
 	}
 	_, port, _ := net.SplitHostPort(profile.Address)
@@ -195,7 +198,11 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		}
 		return finish(connection, address, true)
 	}
-	if preferred != "" && source.path() == initialPath {
+	// A saved workspace hint may lag a successful authenticated migration.
+	// Give the last working primary one head start on the same network only.
+	recentFirst := source.preferRecent && source.recentPath == initialPath && source.recent[0] == profile.Address
+	source.preferRecent = false
+	if !recentFirst && preferred != "" && source.path() == initialPath {
 		if conn, err := candidate(preferred); conn != nil || err != nil {
 			return conn, err
 		}
@@ -221,6 +228,11 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 	}
 	if original == nil {
 		return finish(connection, profile.Address, false)
+	}
+	if recentFirst && preferred != "" && source.path() == initialPath {
+		if conn, err := candidate(preferred); conn != nil || err != nil {
+			return conn, err
+		}
 	}
 	if source.discover == nil || source.save == nil {
 		return nil, original

@@ -136,6 +136,9 @@ func (o *Operations) workspaceStatusForPeer(ctx context.Context, version int, se
 	trust, err := o.Trust(ctx)
 	o.mu.Lock()
 	status, input, sessionPeer := o.statusLocked(), o.workspaceInput, o.sessionFingerprint
+	if projection.CapturePhase && status.State == "CONNECTED" {
+		status.CapturePhase = o.heartbeatPressure.Load().phase(time.Now())
+	}
 	var progress inputSwitchProgress
 	if projection.InputSwitch && o.switchProgress != nil {
 		progress = *o.switchProgress

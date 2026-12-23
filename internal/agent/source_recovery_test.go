@@ -48,7 +48,7 @@ func TestCaptureRestartRequiresProofAndLiveLease(t *testing.T) {
 				watch := func() application.LeaseWatch {
 					return application.LeaseWatch{State: control.StateLocal, Sealed: tc.sealed}
 				}
-				err = runRecoveringSource(t.Context(), hook, s, nil, watch, func() { ready++ })
+				err = runRecoveringSource(t.Context(), hook, s, nil, watch, nil, func() { ready++ })
 				if err != tc.err || ready != 1 || hook.calls != tc.calls {
 					t.Fatalf("calls %d ready %d err %v", hook.calls, ready, err)
 				}

@@ -99,3 +99,36 @@ func (o *Operations) peerInputState(peer string) string {
 	state, _ := o.peerInputObservation(peer)
 	return state
 }
+
+func TestWorkspaceCapturePhaseAndPressureExpiry(t *testing.T) {
+	o, err := New(t.Context(), productidentity.PublicIdentity{Fingerprint: "self", Generation: 1}, nil, nil, &stubTrustStore{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.stopAgent(nil)
+	o.sessionDone, o.sessionState = make(chan struct{}), "CONNECTED"
+	p := &heartbeatPressure{}
+	o.heartbeatPressure.Store(p)
+	check := func(version int, want string) {
+		t.Helper()
+		v, err := o.WorkspaceStatusFor(t.Context(), version)
+		if err != nil || v.CapturePhase != want {
+			t.Fatal(version, v.CapturePhase, err)
+		}
+	}
+	now := time.Now()
+	p.busy(now)
+	check(6, "")
+	check(7, "DELAYED")
+	p.recovering.Store(true)
+	check(7, "INPUT_RECOVERY")
+	o.sessionState = "RECONNECTING"
+	check(7, "")
+	if p.recentRetry(now) != 750*time.Millisecond || p.recentRetry(now.Add(1900*time.Millisecond)) != 100*time.Millisecond {
+		t.Fatal("pressure deadline ignored")
+	}
+	p.recovering.Store(false)
+	if p.phase(now.Add(2*time.Second)) != "" {
+		t.Fatal("stale delay")
+	}
+}

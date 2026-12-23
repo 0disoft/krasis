@@ -23,7 +23,10 @@ func (b *SourceRestartBudget) Admit(now time.Time) bool {
 	return true
 }
 
-func runRecoveringSource(ctx context.Context, hook SourceHook, source *wininput.SourceSession, boundary wininput.BoundaryObserver, watch func() application.LeaseWatch, ready func()) error {
+func runRecoveringSource(ctx context.Context, hook SourceHook, source *wininput.SourceSession, boundary wininput.BoundaryObserver, watch func() application.LeaseWatch, recovering func(bool), ready func()) error {
+	if recovering != nil {
+		defer recovering(false)
+	}
 	var budget SourceRestartBudget
 	initial := true
 	for {
@@ -35,6 +38,9 @@ func runRecoveringSource(ctx context.Context, hook SourceHook, source *wininput.
 				initial = false
 			} else if ctx.Err() == nil {
 				source.ResumeCapture()
+				if recovering != nil {
+					recovering(false)
+				}
 			}
 		})
 		if !started || ctx.Err() != nil || !cleanupresult.Confirmed(err) || !errors.Is(err, wininput.ErrCaptureUnresponsive) || !budget.Admit(time.Now()) {
@@ -44,6 +50,9 @@ func runRecoveringSource(ctx context.Context, hook SourceHook, source *wininput.
 		// controller must finish the peer revoke before another owner starts.
 		if watch().Sealed || !source.PauseRetiredCapture() {
 			return err
+		}
+		if recovering != nil {
+			recovering(true)
 		}
 		cleanup, cancel := context.WithTimeout(ctx, wininput.SourceCleanupTimeout)
 		for source.LocalReturnPending() {

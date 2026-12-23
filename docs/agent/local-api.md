@@ -244,8 +244,10 @@ is saved and connection settings are saved, and intermediate failures are report
 
 An authenticated GET to `/v1/status?workspaceInput=N` selects a projection.
 V1 reports workspace input. V2 adds capabilities, V3 placement, V4 overlap,
-V5 presence and V6 input-switch progress. The standard status JSON and all
-six response shapes are unchanged.
+V5 presence and V6 input-switch progress. V7 adds optional `capturePhase`
+while connected. `INPUT_RECOVERY` takes precedence over `DELAYED`. Omission
+means no current indication or no support. These values confer no control
+authority. Standard status and V1 through V6 retain their previous shapes.
 
 For a recognized query the response header `X-Krasis-Workspace-Input`
 acknowledges the selected version even if optional metadata is unavailable.

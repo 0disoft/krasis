@@ -52,6 +52,7 @@ type Config struct {
 	QueueObserver             wininput.SourceQueueObserver
 	ControlObserver           peer.ControlFlowObserver
 	DestinationObserver       application.InputDispositionObserver
+	CaptureRecovery           func(bool)
 	RecoveryObserver          func(RecoveryReport)
 	ActivationFailureObserver func(error)
 	TerminationObserver       func(SessionTermination)
@@ -266,7 +267,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 			return source.RunWithReady(runContext, func() { close(sourceReady) })
 		}},
 		{role: componentSourceHook, name: "source-hook", wait: sourceReady, run: func() error {
-			return runRecoveringSource(runContext, dependencies.Hook, source, hookBoundary, runtime.LeaseWatch, func() {
+			return runRecoveringSource(runContext, dependencies.Hook, source, hookBoundary, runtime.LeaseWatch, config.CaptureRecovery, func() {
 				if continuation != nil {
 					continuation.ready.Store(true)
 				}

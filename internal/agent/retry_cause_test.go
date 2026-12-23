@@ -116,3 +116,25 @@ func TestRetryBriefSessionsKeepBudgetUntilStable(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentRetryRespectsSlowAndSessionBudgets(t *testing.T) {
+	now := time.Now()
+	c := SupervisorConfig{Backoff: DefaultBackoffPolicy(), Now: func() time.Time { return now }, RecentRetry: func(time.Time) time.Duration { return 750 * time.Millisecond }, recentUntil: now.Add(30 * time.Second)}
+	check := func(code string, want time.Duration) {
+		t.Helper()
+		delay, err := c.acquisitionDelay(5, FailureDescriptor{Code: code})
+		if err != nil || delay != want {
+			t.Fatal(code, delay, err)
+		}
+	}
+	check("network_refused", 750*time.Millisecond)
+	check("tls_identity_mismatch", 30*time.Second)
+	if d, err := c.retryDelay(5, FailureDescriptor{}); err != nil || d != 4*time.Second {
+		t.Fatal(d, err)
+	}
+	c.LinkDown = func() bool { return true }
+	check("network_refused", 30*time.Second)
+	c.LinkDown = nil
+	now = c.recentUntil
+	check("network_refused", 4*time.Second)
+}

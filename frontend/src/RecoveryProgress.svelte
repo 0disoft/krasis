@@ -2,7 +2,7 @@
   import { recoveryView } from './recovery-progress.js';
   import { readinessView } from './readiness.js';
 
-  let { t, state: linkState, peer, read, retry, busy, diagnose, linkDown } = $props();
+  let { t, state: linkState, capturePhase, peer, read, retry, busy, diagnose, linkDown } = $props();
   const id = $derived(peer.fingerprint);
   let sample = $state.raw(), now = $state(0), pending = $state(false), failed = $state(false);
   const view = $derived(recoveryView(sample,linkState,now));
@@ -41,7 +41,11 @@
     finally { pending = false; }
   }
 </script>
-{#if view}
+{#if linkState === 'CONNECTED' && capturePhase}
+  <section role="status">
+    <strong><bdi>{peer.alias}</bdi></strong> · {t(capturePhase === 'INPUT_RECOVERY' ? 'rc_input_recovery' : 'rc_delayed')}
+  </section>
+{:else if view}
   <section aria-label={t('rc_history')}>
     <div class="row">
       <strong><bdi>{peer.alias}</bdi></strong>

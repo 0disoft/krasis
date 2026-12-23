@@ -552,6 +552,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		}
 		progress.captureTrace = captureTrace
 		progress.sampleTrace = sampleTrace
+		config.CaptureRecovery = progress.pressure.recovering.Store
 		config.LivenessObserver = progress
 		config.QueueObserver = progress
 		config.DestinationObserver = progress
@@ -602,7 +603,15 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			sessionHook = pointer
 		}
 		if worker != nil {
-			sessionHook = protectedSessionHook(hook, log.Event)
+			sessionHook = protectedSessionHook(hook, func(code string) {
+				switch code {
+				case "installed_source_refresh_joined":
+					progress.pressure.recovering.Store(true)
+				case "installed_source_capture_ready", "installed_source_capture_protected_ready", "installed_source_receive_only":
+					progress.pressure.recovering.Store(false)
+				}
+				log.Event(code)
+			})
 			if capture, ok := sessionHook.(interface{ SetProtectedSource(agent.SourceHook) }); ok {
 				capture.SetProtectedSource(worker.source)
 			}
@@ -686,6 +695,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		supervisor := agent.SupervisorConfig{Session: config, Backoff: backoff, Now: time.Now, Wait: network.Wait, Observer: observer}
 		if native == nil {
 			supervisor.LinkDown = network.LinkDown
+			supervisor.RecentRetry = progress.pressure.recentRetry
 			if route != nil && route.operations.updates != nil {
 				online, unsubscribe := route.operations.updates.WatchOnline(fingerprint)
 				defer unsubscribe()

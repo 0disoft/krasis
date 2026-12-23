@@ -1,4 +1,6 @@
 {
+  "rc_delayed": "Saisie retardée",
+  "rc_input_recovery": "Rétablissement de la saisie",
   "rc_history": "Récupération récente",
   "rc_attempts": "Tentatives : {n}",
   "rc_next": "Prochaine tentative dans environ {n} s",
