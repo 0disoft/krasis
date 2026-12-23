@@ -318,7 +318,7 @@ func (runtime *SessionRuntime) RevokeLocalReturn(
 	ctx context.Context,
 	intent control.ReturnIntent,
 ) (LeaseIdentity, ControlOutcome, error) {
-	return runtime.revokeReturn(ctx, intent, "")
+	return runtime.revokeReturn(ctx, intent, "", nil)
 }
 
 // A planned retirement releases held inputs under the same runtime lock before
@@ -327,11 +327,24 @@ func (runtime *SessionRuntime) RetireInbound(ctx context.Context, identity Lease
 	if identity.LeaseID == "" {
 		return LeaseIdentity{}, ControlOutcome{}, ErrStaleReturnIntent
 	}
-	return runtime.revokeReturn(ctx, control.ReturnIntent{SessionID: identity.SessionID, Epoch: identity.Epoch}, identity.LeaseID)
+	return runtime.revokeReturn(ctx, control.ReturnIntent{SessionID: identity.SessionID, Epoch: identity.Epoch}, identity.LeaseID, nil)
 }
 
-func (runtime *SessionRuntime) revokeReturn(ctx context.Context, intent control.ReturnIntent, leaseID string) (LeaseIdentity, ControlOutcome, error) {
-	runtime.mu.Lock()
+// RetireSilentInbound fences exactly the progress observed by the liveness
+// owner. A concurrent heartbeat or admitted input cancels the early return.
+func (runtime *SessionRuntime) RetireSilentInbound(ctx context.Context, identity LeaseIdentity, expected LeaseWatch) (LeaseIdentity, ControlOutcome, error) {
+	if identity.LeaseID == "" || expected.Sealed || expected.State != control.StateInboundActive {
+		return LeaseIdentity{}, ControlOutcome{}, ErrStaleReturnIntent
+	}
+	return runtime.revokeReturn(ctx, control.ReturnIntent{SessionID: identity.SessionID, Epoch: identity.Epoch}, identity.LeaseID, &expected)
+}
+
+func (runtime *SessionRuntime) revokeReturn(ctx context.Context, intent control.ReturnIntent, leaseID string, expected *LeaseWatch) (LeaseIdentity, ControlOutcome, error) {
+	if expected == nil {
+		runtime.mu.Lock()
+	} else if err := runtime.mu.LockContext(ctx); err != nil {
+		return LeaseIdentity{}, ControlOutcome{}, err
+	}
 	defer runtime.mu.Unlock()
 	if err := intent.Validate(); err != nil {
 		return LeaseIdentity{}, ControlOutcome{}, err
@@ -349,6 +362,12 @@ func (runtime *SessionRuntime) revokeReturn(ctx context.Context, intent control.
 		SessionID: runtime.control.SessionID,
 		LeaseID:   runtime.control.LeaseID,
 		Epoch:     runtime.stream.Epoch,
+	}
+	if expected != nil {
+		watch := runtime.watch.Load()
+		if watch == nil || *watch != *expected || ctx.Err() != nil || !runtime.sealLeaseWatch(watch) {
+			return LeaseIdentity{}, ControlOutcome{}, ErrStaleReturnIntent
+		}
 	}
 	retired := runtime.stream
 	outcome, err := HandleControlEvent(ctx, runtime.control, control.Event{Kind: control.EventRevokeRequested}, runtime.executor)

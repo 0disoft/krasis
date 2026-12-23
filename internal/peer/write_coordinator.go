@@ -25,6 +25,7 @@ type SessionWriteCoordinator struct {
 	writer    FrameWriter
 	heartbeat heartbeatEncoding
 	pressure  *inputPressure
+	check     *linkCheck
 	mu        sync.Mutex
 	busy      bool
 	waiting   list.List
@@ -37,6 +38,9 @@ func NewSessionWriteCoordinator(writer FrameWriter) (*SessionWriteCoordinator, e
 	c := &SessionWriteCoordinator{writer: writer}
 	if capability, ok := writer.(interface{ SupportsInputPressure() bool }); ok && capability.SupportsInputPressure() {
 		c.pressure = &inputPressure{}
+	}
+	if capability, ok := writer.(interface{ SupportsLinkCheck() bool }); ok && capability.SupportsLinkCheck() {
+		c.check = &linkCheck{}
 	}
 	return c, nil
 }

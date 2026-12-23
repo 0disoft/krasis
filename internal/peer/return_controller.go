@@ -47,14 +47,14 @@ func NewReturnControllerObserved(
 }
 
 func (controller *ReturnController) Revoke(ctx context.Context, intent control.ReturnIntent) error {
-	return controller.revoke(ctx, intent, nil)
+	return controller.revoke(ctx, intent, nil, nil)
 }
 
 func (controller *ReturnController) Retire(ctx context.Context, identity application.LeaseIdentity) error {
-	return controller.revoke(ctx, control.ReturnIntent{SessionID: identity.SessionID, Epoch: identity.Epoch}, &identity)
+	return controller.revoke(ctx, control.ReturnIntent{SessionID: identity.SessionID, Epoch: identity.Epoch}, &identity, nil)
 }
 
-func (controller *ReturnController) revoke(ctx context.Context, intent control.ReturnIntent, planned *application.LeaseIdentity) error {
+func (controller *ReturnController) revoke(ctx context.Context, intent control.ReturnIntent, planned *application.LeaseIdentity, expected *application.LeaseWatch) error {
 	if controller == nil || controller.Coordinator == nil || controller.Runtime == nil || controller.Returns == nil {
 		return errors.New("return controller is not initialized")
 	}
@@ -71,7 +71,9 @@ func (controller *ReturnController) revoke(ctx context.Context, intent control.R
 		}
 		var identity application.LeaseIdentity
 		var revokeErr error
-		if planned == nil {
+		if expected != nil {
+			identity, _, revokeErr = controller.Runtime.RetireSilentInbound(ctx, *planned, *expected)
+		} else if planned == nil {
 			identity, _, revokeErr = controller.Runtime.RevokeLocalReturn(ctx, intent)
 		} else {
 			identity, _, revokeErr = controller.Runtime.RetireInbound(ctx, *planned)

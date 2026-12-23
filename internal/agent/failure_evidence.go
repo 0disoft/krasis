@@ -204,6 +204,11 @@ func newSessionConnectionEvidence(connection Connection, observer peer.ControlFl
 	return &sessionConnectionEvidence{Connection: connection, observer: observer}
 }
 
+func (connection *sessionConnectionEvidence) SupportsLinkCheck() bool {
+	capability, ok := connection.Connection.(interface{ SupportsLinkCheck() bool })
+	return ok && capability.SupportsLinkCheck()
+}
+
 func (connection *sessionConnectionEvidence) SupportsInputPressure() bool {
 	capability, ok := connection.Connection.(interface{ SupportsInputPressure() bool })
 	return ok && capability.SupportsInputPressure()

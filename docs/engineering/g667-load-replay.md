@@ -120,3 +120,17 @@ and delivered all 1,001 moves and 40 key pairs in each trial. The g669
 input P95 was about 1.25 seconds because the mock receiver was blocked.
 This reproduces one failure path. It cannot attribute disconnects on
 physical machines to that path without matching diagnostic evidence.
+
+## g671 link checks
+
+```sh
+go test -race ./internal/agent -run '^Test(SilentSenderSameStream|JoinedAgentsRecoverAfterBlockedPulse|TCPResetDuringHeldKey)$' -count=10
+go test ./internal/transport -run '^TestLinkChecksFallBackToPressureOnlyPeer$'
+```
+
+The first two agent tests use virtual time and framed pipes. They exercise a
+2.05 s one-way pause with a fresh grant on the original stream, missing and
+incorrect responses, legacy expiry, and two joined agents with a stalled write.
+The TCP case resets a loopback socket after a simulated key-down. It requires
+exactly one release before native owner retirement. None of these tests inject
+desktop input or reproduce an entire machine being suspended.

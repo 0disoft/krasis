@@ -10,6 +10,10 @@ import (
 
 func heartbeatReadLane(ctx context.Context, runtime *application.SessionRuntime, now ObservationClock, timeout time.Duration, observer LivenessObserver, pressure *inputPressure) func(transport.Frame) (bool, error) {
 	return func(frame transport.Frame) (bool, error) {
+		// Link checks always stay ordered behind their preceding revoke.
+		if len(frame.Payload) >= 3 && frame.Payload[2] != 0 {
+			return false, nil
+		}
 		started := time.Now()
 		busy := pressure != nil && transport.TakeInputPressure(frame.Payload)
 		sessionID, err := transport.DecodeHeartbeatPayload(frame.Payload)

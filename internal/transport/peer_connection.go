@@ -8,7 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"strings"
+
 	"sync"
 	"time"
 
@@ -33,11 +33,11 @@ type PeerConnection struct {
 const FrameWriteTimeout = 2 * time.Second
 
 func (connection *PeerConnection) SupportsInputPreparation() bool {
-	return connection.SupportsCursorHeight() || connection != nil && connection.connection != nil && strings.TrimPrefix(connection.connection.ConnectionState().NegotiatedProtocol, pressurePrefix) == ALPNInputPreparation
+	return connection.SupportsCursorHeight() || connection != nil && connection.connection != nil && basePeerProtocol(connection.connection.ConnectionState().NegotiatedProtocol) == ALPNInputPreparation
 }
 
 func (connection *PeerConnection) SupportsCursorHeight() bool {
-	return connection != nil && connection.connection != nil && (connection.layoutExit.Valid() || strings.TrimPrefix(connection.connection.ConnectionState().NegotiatedProtocol, pressurePrefix) == ALPNCursorHeight)
+	return connection != nil && connection.connection != nil && (connection.layoutExit.Valid() || basePeerProtocol(connection.connection.ConnectionState().NegotiatedProtocol) == ALPNCursorHeight)
 }
 
 func NewPeerConnection(ctx context.Context, connection *tls.Conn, anchors ...*x509.Certificate) (*PeerConnection, error) {
@@ -76,7 +76,7 @@ func NewPeerConnection(ctx context.Context, connection *tls.Conn, anchors ...*x5
 	if err != nil {
 		return nil, err
 	}
-	layoutExit, overlap := peerLayout(strings.TrimPrefix(connection.ConnectionState().NegotiatedProtocol, pressurePrefix))
+	layoutExit, overlap := peerLayout(basePeerProtocol(connection.ConnectionState().NegotiatedProtocol))
 	if peer.Role == AuthenticatedPeerListener {
 		layoutExit, overlap = layoutExit.Opposite(), overlap.Reversed()
 	}

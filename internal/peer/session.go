@@ -157,7 +157,8 @@ func runSession(
 		}
 		controlCtx := ctx
 		readCompleted := time.Now()
-		if frame.Kind == transport.MessageHeartbeat && !heartbeatObserved && heartbeatProgress != nil {
+		isCheck := frame.Kind == transport.MessageHeartbeat && coordinator != nil && coordinator.check != nil && len(frame.Payload) >= 3 && frame.Payload[2] != 0
+		if frame.Kind == transport.MessageHeartbeat && !isCheck && !heartbeatObserved && heartbeatProgress != nil {
 			heartbeatProgress.ObserveHeartbeatReceive(HeartbeatStart, readCompleted)
 		}
 		handoff.ReadProgress(ctx, handoff.ReadBetweenFrames, readCompleted, true)
@@ -247,6 +248,11 @@ func runSession(
 				}
 			}
 		case transport.MessageHeartbeat:
+			if isCheck {
+				heartbeatObserved = true // Never report a transport check as lease progress.
+				err = coordinator.handleLinkCheck(ctx, frame.Payload)
+				break
+			}
 			if heartbeatObserved {
 				break
 			} // Already validated on this exact active lease.

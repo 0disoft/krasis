@@ -62,3 +62,28 @@ func TestInputPressureDoesNotAcceptOtherHeartbeatFlags(t *testing.T) {
 		t.Fatal("unexpected flag accepted")
 	}
 }
+
+func TestLinkChecksFallBackToPressureOnlyPeer(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		f := newTLSFixture(t)
+		sc := mustServerTLSConfig(t, f.serverIdentity, f.roots)
+		cc := mustClientTLSConfig(t, f.clientIdentity, f.roots, f.serverName)
+		EnableCursorHeight(sc)
+		EnableCursorHeight(cc)
+		EnableInputPressure(sc)
+		EnableInputPressure(cc)
+		if legacy {
+			cc.NextProtos = cc.NextProtos[1:]
+		}
+		s, c := openTLSPair(t, sc, cc)
+		server, client, se, ce := authenticateConnectionPair(t, s, c)
+		if se != nil || ce != nil {
+			t.Fatal(se, ce)
+		}
+		for _, pc := range []*PeerConnection{server, client} {
+			if pc.SupportsLinkCheck() == legacy || !pc.SupportsCursorHeight() || !pc.SupportsInputPressure() {
+				t.Fatal("wrong capabilities", legacy)
+			}
+		}
+	}
+}

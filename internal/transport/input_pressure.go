@@ -9,19 +9,32 @@ import (
 // negotiates its original protocol, including strict layout constraints.
 const pressurePrefix = "krasis/1.flow/"
 
+const checkPrefix = "krasis/1.check/"
+
+func basePeerProtocol(s string) string {
+	if layout, ok := strings.CutPrefix(s, checkPrefix); ok {
+		return layout
+	}
+	return strings.TrimPrefix(s, pressurePrefix)
+}
+
+func (c *PeerConnection) SupportsLinkCheck() bool {
+	return c != nil && c.connection != nil && strings.HasPrefix(c.connection.ConnectionState().NegotiatedProtocol, checkPrefix)
+}
+
 func EnableInputPressure(config *tls.Config) {
 	if len(config.NextProtos) == 0 {
 		return
 	}
 	preferred := config.NextProtos[0]
-	if !validPeerProtocol(preferred) || strings.HasPrefix(preferred, pressurePrefix) {
+	if !validPeerProtocol(preferred) || basePeerProtocol(preferred) != preferred {
 		return
 	}
-	config.NextProtos = append([]string{pressurePrefix + preferred}, config.NextProtos...)
+	config.NextProtos = append([]string{checkPrefix + preferred, pressurePrefix + preferred}, config.NextProtos...)
 }
 
 func (c *PeerConnection) SupportsInputPressure() bool {
-	return c != nil && c.connection != nil && strings.HasPrefix(c.connection.ConnectionState().NegotiatedProtocol, pressurePrefix)
+	return c.SupportsLinkCheck() || c != nil && c.connection != nil && strings.HasPrefix(c.connection.ConnectionState().NegotiatedProtocol, pressurePrefix)
 }
 
 // The negotiated variant adds a single advisory bit. These helpers operate

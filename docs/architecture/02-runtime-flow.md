@@ -200,6 +200,33 @@ while retaining the fourth slot for presence. Waiting uses the original deadline
 native work retains its reservations through retirement. Windows priority policy stays
 at one step above normal for eligible input owners. No GUI or agent promotion is added.
 
+Starting with g671, v1 desktop peers offer `krasis/1.check/` plus the preferred
+layout ahead of the g669 flow variant. The check variant includes flow support.
+A mixed connection falls back to the previous common protocol and timeout behavior.
+The workspace v2 wire format is unchanged.
+
+With the check variant and the desktop 250 ms pulse, the ticker classifies active
+leases as normal, delayed, confirming or expired. Only verified progress counts.
+A local wakeup at least one interval late is a delay sample, never multiple
+missed remote observations. A gap of 500 ms indicates delay. After a slow
+receipt or local wakeup, four timely progress samples clear the delay history.
+At 750 ms of silence the sender enters confirmation. During confirmation or
+recent delay it may send every 125 ms. These signals cannot diagnose which
+endpoint stalled. The independent two-second watchdog is unchanged.
+
+After repeated confirmation of the same silent inbound watch, the receiver can
+return input at 1.75 s, before hard expiry. It seals the exact watch under the
+input owner, releases held keys and buttons, and sends the ordinary ordered
+revoke. Newer progress cancels this decision. A transport-only check follows
+the revoke. In a heartbeat frame its payload is version 1, length 16, request
+or response byte (1 or 2), zero flags and a random 16-byte token. The ordered
+dispatcher echoes the request token after processing the preceding revoke.
+Neither message grants or renews input. A matching reply within 500 ms keeps
+the stream usable for a **fresh** lease. A failed revoke, malformed reply,
+unanswered check or hard expiry closes the session. Outbound silence alone
+cannot initiate an inbound return. Reverting either endpoint disables checks
+on the next negotiation.
+
 In natural reversion, the receiver puts the current Y that has reached the boundary into revoke. After
 checking the exact outbound session/lease/epoch, the starting side only changes the vertical position
 within the existing capture deactivation command. Windows location changes are performed by the same
