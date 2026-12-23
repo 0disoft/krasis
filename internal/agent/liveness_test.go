@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/0disoft/krasis/internal/application"
@@ -43,7 +44,7 @@ func TestRunLivenessTicksExpiresSilentActivePeer(t *testing.T) {
 	times <- time.Unix(101, 0)
 	times <- time.Unix(103, 0)
 	times <- time.Unix(103, 0) // Expired proof is rechecked under the runtime owner.
-	err = runLivenessTicks(context.Background(), coordinator, runtime, policy, func() time.Time { return <-times }, observer, ticks)
+	err = runLivenessTicks(context.Background(), coordinator, runtime, policy, func() time.Time { return <-times }, observer, ticks, nil)
 	if !errors.Is(err, peer.ErrPeerLivenessExpired) {
 		t.Fatalf("runLivenessTicks() error = %v", err)
 	}
@@ -76,7 +77,7 @@ func TestRunLivenessTicksStopsOnCancellation(t *testing.T) {
 		LivenessPolicy{HeartbeatInterval: time.Second, PeerTimeout: 3 * time.Second},
 		time.Now,
 		nil,
-		make(chan time.Time),
+		make(chan time.Time), nil,
 	)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("runLivenessTicks(canceled) error = %v", err)
@@ -122,4 +123,52 @@ func (observer *recordingLivenessObserver) ObserveHeartbeatReceived(sessionID st
 func (writer *livenessWriter) WriteFrameContext(_ context.Context, frame transport.Frame) error {
 	writer.frames = append(writer.frames, frame)
 	return nil
+}
+
+type timedPulseWriter struct{ writes []time.Time }
+
+func (w *timedPulseWriter) WriteFrameContext(_ context.Context, f transport.Frame) error {
+	if f.Kind != transport.MessageHeartbeat {
+		return errors.New("expected a heartbeat")
+	}
+	w.writes = append(w.writes, time.Now())
+	return nil
+}
+
+func TestDelayedLivenessDoesNotBurstAfterWriterResumes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		r := newLivenessRuntime(t)
+		w := &timedPulseWriter{}
+		start := time.Now()
+		c, err := peer.NewSessionWriteCoordinator(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := make(chan struct{})
+		held := make(chan error, 1)
+		go func() { held <- c.Execute(ctx, func(peer.FrameWriter) error { <-release; return nil }) }()
+		synctest.Wait()
+		done := make(chan error, 1)
+		policy := LivenessPolicy{HeartbeatInterval: 250 * time.Millisecond, PeerTimeout: 2 * time.Second}
+		go func() { done <- runLiveness(ctx, c, r, policy, func() time.Time { return time.Unix(101, 0) }, nil) }()
+		synctest.Wait()
+		time.Sleep(550 * time.Millisecond)
+		close(release)
+		if err := <-held; err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		time.Sleep(250 * time.Millisecond)
+		synctest.Wait()
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		// Read only after the pulse worker has joined.
+		if len(w.writes) != 2 || w.writes[0].Sub(start) != 550*time.Millisecond || w.writes[1].Sub(start) != 800*time.Millisecond {
+			t.Fatal("expected a single delayed write then a full interval", w.writes)
+		}
+	})
 }

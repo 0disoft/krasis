@@ -12,7 +12,10 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = "bce5250c28a4072326ab07268803261d9a947029"
+BASES = {
+    "g665": "bce5250c28a4072326ab07268803261d9a947029",
+    "g667": "1092cd0b9fb073e1203abcf24585e6847f41e0f7",
+}
 CASES = ["idle"] + [
     f"{side}-{job}"
     for job in ("build", "memory", "files", "transfer", "mixed")
@@ -20,13 +23,13 @@ CASES = ["idle"] + [
 ]
 
 
-def baseline(tmp):
-    archive = tmp / "g665.zip"
+def baseline(tmp, version):
+    archive = tmp / (version + ".zip")
     subprocess.run(
-        ["git", "archive", "--format=zip", "-o", archive, BASE, "go.mod", "go.sum", "internal"],
+        ["git", "archive", "--format=zip", "-o", archive, BASES[version], "go.mod", "go.sum", "internal"],
         check=True, cwd=ROOT,
     )
-    root = tmp / "g665"
+    root = tmp / version
     with zipfile.ZipFile(archive) as tree:
         tree.extractall(root)
     for name in ("load_work_test.go", "load_session_test.go"):
@@ -65,7 +68,8 @@ def measure(version, exe, case, iteration, seconds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compare", action="store_true", help="also build the pinned g665 commit")
+    parser.add_argument("--compare", nargs="?", const="g665", choices=BASES,
+                        help="also build the pinned baseline (default g665)")
     parser.add_argument("--seconds", type=int, choices=range(1, 61), default=3, metavar="1..60")
     parser.add_argument("--repeat", type=int, choices=range(1, 21), default=2, metavar="1..20")
     parser.add_argument("--case", action="append", choices=CASES, dest="cases")
@@ -75,7 +79,7 @@ def main():
         tmp = Path(directory)
         builds = [build(ROOT, tmp)]
         if args.compare:
-            builds.append(build(baseline(tmp), tmp))
+            builds.append(build(baseline(tmp, args.compare), tmp))
         for case in args.cases or CASES:
             for i in range(1, args.repeat + 1):
                 # Alternate order to avoid always measuring the warm run last.
@@ -87,8 +91,11 @@ def main():
                 group = [r for r in results if r["case"] == case and r["version"] == version]
                 drops = sum(r["disconnects"] for r in group)
                 median = statistics.median(r["p95_us"] for r in group)
+                tick = max(r[side + "_tick_p99_us"] for r in group
+                           for side in ("sender", "receiver"))
                 print(f"{version} {case}: {drops}/{len(group)} interrupted, "
-                      f"median run P95 {median:g} us", file=sys.stderr)
+                      f"median input P95 {median:g} us, worst tick P99 {tick} us",
+                      file=sys.stderr)
     return int(any(r["disconnects"] for r in results))
 
 

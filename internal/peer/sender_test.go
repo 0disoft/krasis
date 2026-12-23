@@ -26,7 +26,9 @@ func TestSourceGenerationIsCheckedAfterWaitingForSessionWriter(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		<-coordinator.permit
+		if err := coordinator.acquire(context.Background(), orderedWrite); err != nil {
+			t.Fatal(err)
+		}
 		current := true
 		result := make(chan error, 1)
 		action := control.InputAction{Kind: control.InputPointerMove, DeltaX: 2}
@@ -43,7 +45,7 @@ func TestSourceGenerationIsCheckedAfterWaitingForSessionWriter(t *testing.T) {
 			t.Fatal(err)
 		}
 		current = false
-		coordinator.permit <- struct{}{}
+		coordinator.release()
 		if err := <-result; !errors.Is(err, ErrStaleSourceAction) {
 			t.Fatalf("retired action error = %v", err)
 		}

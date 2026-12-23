@@ -42,7 +42,7 @@ func PulseLivenessObserved(ctx context.Context, coordinator *SessionWriteCoordin
 		}
 	}
 	observe(HeartbeatStart)
-	err := coordinator.Execute(ctx, func(writer FrameWriter) error {
+	err := coordinator.execute(ctx, heartbeatWrite, func(writer FrameWriter) error {
 		observe(HeartbeatGate)
 		// Input retains its own ordered owner, but a healthy heartbeat reads
 		// only the immutable lease proof. Semantic control writes still own

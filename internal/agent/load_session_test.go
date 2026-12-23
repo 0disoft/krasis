@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/control"
+	"github.com/0disoft/krasis/internal/peer"
 	"github.com/0disoft/krasis/internal/peercredentials"
 	"github.com/0disoft/krasis/internal/transport"
 	"github.com/0disoft/krasis/internal/wininput"
@@ -26,26 +27,43 @@ import (
 // Opt-in loopback run. The receiver is the test parent. Only the sender
 // subprocess produces input. Neither endpoint installs a native hook.
 type loadEndpoint struct {
-	Deadline         bool
-	LateUS           int64
-	Cycles           map[string]int
-	Times            []int64
-	Pulses, Received int
-	TickMaxUS        int64
-	Clean            bool
-	Fault            string
+	Deadline                   bool
+	LateUS                     int64
+	Cycles                     map[string]int
+	Times                      []int64
+	Pulses, Received           int
+	TickMaxUS                  int64
+	TickP99, GateP99, WriteP99 int64
+	Ticks                      int
+	Clean                      bool
+	Fault                      string
 }
 
 type loadMeter struct {
-	sent, received, late atomic.Int64
+	sent, received atomic.Int64
+	// The single pulse worker writes these until RunSession joins it.
+	ticks, gate, write []int64
+	start, work        time.Time
 }
 
 func (m *loadMeter) ObserveHeartbeatSent(string, time.Time)     { m.sent.Add(1) }
 func (m *loadMeter) ObserveHeartbeatReceived(string, time.Time) { m.received.Add(1) }
 func (m *loadMeter) ObserveTimerLateness(d time.Duration) {
-	for old := m.late.Load(); d.Microseconds() > old; old = m.late.Load() {
-		if m.late.CompareAndSwap(old, d.Microseconds()) {
-			return
+	m.ticks = append(m.ticks, d.Microseconds())
+}
+
+func (m *loadMeter) ObserveHeartbeatSend(stage peer.HeartbeatStage, at time.Time) {
+	switch stage {
+	case peer.HeartbeatStart:
+		m.start = at
+		m.work = time.Time{}
+	case peer.HeartbeatGate:
+		m.gate = append(m.gate, at.Sub(m.start).Microseconds())
+	case peer.HeartbeatWork:
+		m.work = at
+	case peer.HeartbeatComplete, peer.HeartbeatFailed:
+		if !m.work.IsZero() {
+			m.write = append(m.write, at.Sub(m.work).Microseconds())
 		}
 	}
 }
@@ -162,7 +180,8 @@ func runLoadEndpoint(t *testing.T, ctx context.Context, c *tls.Conn, role string
 	work := newLoadWork(t, role)
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds*2+5)*time.Second)
 	defer cancel()
-	meter := &loadMeter{}
+	capacity := 4 * (seconds*2 + 6)
+	meter := &loadMeter{ticks: make([]int64, 0, capacity), gate: make([]int64, 0, capacity), write: make([]int64, 0, capacity)}
 	cfg := DefaultConfig(control.BoundaryConfig{Edge: control.ScreenEdgeRight, ScreenWidth: 100, RearmDistance: 10})
 	cfg.Liveness = &LivenessPolicy{HeartbeatInterval: 250 * time.Millisecond, PeerTimeout: 2 * time.Second}
 	cfg.LivenessObserver = meter
@@ -192,7 +211,15 @@ func runLoadEndpoint(t *testing.T, ctx context.Context, c *tls.Conn, role string
 	result, err := RunSession(ctx, cfg, deps)
 	report.Deadline = errors.Is(ctx.Err(), context.DeadlineExceeded)
 	report.Clean = result.Recovery.Verified()
-	report.Pulses, report.Received, report.TickMaxUS = int(meter.sent.Load()), int(meter.received.Load()), meter.late.Load()
+	report.Pulses, report.Received = int(meter.sent.Load()), int(meter.received.Load())
+	slices.Sort(meter.ticks)
+	slices.Sort(meter.gate)
+	slices.Sort(meter.write)
+	report.Ticks = len(meter.ticks)
+	report.TickMaxUS = loadPercentile(meter.ticks, 100)
+	report.TickP99 = loadPercentile(meter.ticks, 99)
+	report.GateP99 = loadPercentile(meter.gate, 99)
+	report.WriteP99 = loadPercentile(meter.write, 99)
 	if err != nil {
 		report.Fault = DescribeSessionFailure(err).Code
 	}
@@ -347,6 +374,10 @@ func measureLoad(t *testing.T) int {
 		row[role+"_heartbeats"] = endpoint.Pulses
 		row[role+"_received"] = endpoint.Received
 		row[role+"_tick_max_us"] = endpoint.TickMaxUS
+		row[role+"_ticks"] = endpoint.Ticks
+		row[role+"_tick_p99_us"] = endpoint.TickP99
+		row[role+"_gate_p99_us"] = endpoint.GateP99
+		row[role+"_write_p99_us"] = endpoint.WriteP99
 	}
 	if disconnects != 0 {
 		row["sender_fault"] = sender.Fault

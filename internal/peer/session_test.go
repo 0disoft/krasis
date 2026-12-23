@@ -168,7 +168,9 @@ func TestRunSessionObservedAdmitsHeartbeatBeforeCoordinatorWait(t *testing.T) {
 	payload, _ := transport.EncodeHeartbeatPayload("session-1")
 	connection := newObservedFrameConnection(transport.Frame{Kind: transport.MessageHeartbeat, Payload: payload})
 	coordinator := testWriteCoordinator(t, &recordingFrameWriter{})
-	<-coordinator.permit
+	if err := coordinator.acquire(context.Background(), orderedWrite); err != nil {
+		t.Fatal(err)
+	}
 	received := make(chan struct{}, 1)
 	observer := &laneHeartbeatObserver{received: received}
 	done := make(chan error, 1)
@@ -183,7 +185,7 @@ func TestRunSessionObservedAdmitsHeartbeatBeforeCoordinatorWait(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Error("heartbeat waited for writer permit")
 	}
-	coordinator.permit <- struct{}{}
+	coordinator.release()
 	select {
 	case err := <-done:
 		if !errors.Is(err, io.ErrUnexpectedEOF) {

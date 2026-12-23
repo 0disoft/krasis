@@ -157,10 +157,12 @@ func sendInputAction(
 		return err
 	}
 	ctx, complete := handoff.Input(ctx, "source")
-	recorded := false
+	class := orderedWrite
+	if action.Kind == control.InputPointerMove {
+		class = motionWrite
+	}
 	queued := time.Now()
-	err := coordinator.Execute(ctx, func(writer FrameWriter) (operationErr error) {
-		defer func() { complete(operationErr); recorded = true }()
+	err := coordinator.execute(ctx, class, func(writer FrameWriter) error {
 		handoff.Record(ctx, handoff.InputCoordinator, time.Since(queued))
 		if isCurrent != nil && !isCurrent() {
 			return ErrStaleSourceAction
@@ -194,9 +196,9 @@ func sendInputAction(
 		}
 		return writeInputFrame(ctx, writer, runtime, action)
 	})
-	if !recorded {
-		complete(err)
-	}
+	// Profile aggregation can wait for the collector. Release the semantic
+	// writer first, even on cancellation or a stale generation.
+	complete(err)
 	return err
 }
 
@@ -226,7 +228,7 @@ func SendHeartbeat(
 	if coordinator == nil || runtime == nil {
 		return errors.New("write coordinator and runtime are required")
 	}
-	return coordinator.Execute(ctx, func(writer FrameWriter) error {
+	return coordinator.execute(ctx, heartbeatWrite, func(writer FrameWriter) error {
 		snapshot := runtime.Snapshot()
 		if snapshot.Control.State != control.StateInboundActive && snapshot.Control.State != control.StateOutboundActive {
 			return errors.New("heartbeat requires an active lease")

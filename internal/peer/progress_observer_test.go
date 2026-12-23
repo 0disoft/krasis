@@ -97,7 +97,9 @@ func TestInputAdmissionDoesNotWaitForSemanticWriter(t *testing.T) {
 	payload, _ := transport.EncodeInputPayload(control.InputEnvelope{SessionID: "s", Epoch: "e", Sequence: 1}, control.InputAction{Kind: control.InputPointerMove, DeltaX: 1})
 	connection := &scriptedConnection{frames: []transport.Frame{{Kind: transport.MessageInput, Payload: payload}}}
 	coordinator := testWriteCoordinator(t, &recordingFrameWriter{})
-	<-coordinator.permit
+	if err := coordinator.acquire(context.Background(), orderedWrite); err != nil {
+		t.Fatal(err)
+	}
 	observer := &queuedDispatchObserver{queued: make(chan struct{}, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -108,7 +110,7 @@ func TestInputAdmissionDoesNotWaitForSemanticWriter(t *testing.T) {
 	select {
 	case <-observer.queued:
 	case <-time.After(time.Second):
-		coordinator.permit <- struct{}{}
+		coordinator.release()
 		close(input.release)
 		t.Fatal("reader did not reach gate")
 	}
@@ -118,7 +120,7 @@ func TestInputAdmissionDoesNotWaitForSemanticWriter(t *testing.T) {
 		close(input.release)
 		t.Fatal("admitted reader did not inject")
 	}
-	coordinator.permit <- struct{}{}
+	coordinator.release()
 	acquiredDuringInjection, completeDuringInjection := observer.acquired.Load(), observer.complete.Load()
 	close(input.release)
 	select {
