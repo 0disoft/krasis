@@ -77,6 +77,7 @@ func (adapter *InputAdapter) PrepareEntry(ctx context.Context, sourceEdge contro
 	if err != nil {
 		return err
 	}
+	state.rect = monitor
 	adapter.setReturnGeometry(monitor.Top, monitor.Height)
 	if adapter.injection != nil {
 		// A lost worker ACK may follow an applied cursor write. Preserve a
@@ -188,6 +189,11 @@ func (adapter *InputAdapter) RollbackEntry(ctx context.Context) (outcome applica
 }
 
 func (adapter *InputAdapter) Press(ctx context.Context, token control.PressedToken) error {
+	if adapter != nil {
+		if e := adapter.beforeButton(ctx, token); e != nil {
+			return &application.InjectionError{Certainty: application.InjectionNotApplied, Requested: 1, Cause: e}
+		}
+	}
 	if ctx != nil && ctx.Err() == nil && adapter.explorerButton(token, true) {
 		return adapter.recordReturnInput(token, true)
 	}
@@ -222,6 +228,9 @@ func (adapter *InputAdapter) Move(ctx context.Context, deltaX, deltaY int32) err
 			}
 			return adapter.Wheel(ctx, 0, wheel)
 		}
+	}
+	if adapter.first != nil && adapter.first.active {
+		return adapter.moveBeforeClick(ctx, deltaX, deltaY)
 	}
 	var injectErr error
 	var position point

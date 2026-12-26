@@ -1,0 +1,107 @@
+package wininput
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/0disoft/krasis/internal/control"
+)
+
+type clickScreen struct {
+	linuxTestPort
+	width, height int32
+	clicks        int
+}
+
+func (s *clickScreen) displayGeometry(context.Context) (DisplayGeometry, error) {
+	return DisplayGeometry{Count: 1, Width: s.width, Height: s.height}, nil
+}
+func (s *clickScreen) Press(context.Context, control.PressedToken) error { s.clicks++; return nil }
+
+func TestFirstClickPlacement(t *testing.T) {
+	ctx := t.Context()
+	button := control.PressedToken{Kind: control.PressedMouseButton, Code: 1}
+	for _, width := range []int32{1280, 1536, 1920, 2560, 3840} {
+		for _, edge := range []control.ScreenEdge{control.ScreenEdgeRight, control.ScreenEdgeLeft} {
+			for _, delta := range [][2]int32{{0, 0}, {1, 0}, {125, 37}, {700, -250}, {4500, 3000}} {
+				screen := &clickScreen{width: width, height: width * 9 / 16}
+				a, err := NewInputAdapterWithInjection(10, width, screen)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stop, e := a.BeginEntryConfirmation()
+				if e != nil {
+					t.Fatal(e)
+				}
+				if err = a.PrepareEntry(ctx, edge); err != nil {
+					t.Fatal(err)
+				}
+				a.CommitEntry()
+				dx, dy := delta[0], delta[1]
+				if edge == control.ScreenEdgeLeft {
+					dx = -dx
+				}
+				wantX := max(int32(0), min(width-1, screen.x+dx))
+				wantY := max(int32(0), min(screen.height-1, screen.y+dy))
+				if dx != 0 || dy != 0 {
+					screen.x = width / 2 // an unrelated warp must not redefine the entry origin
+					if err = a.Move(ctx, dx, dy); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err = a.VerifyEntryPosition(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err = a.Press(ctx, button); err != nil || screen.clicks != 1 || screen.x != wantX || screen.y != wantY {
+					t.Fatal(width, edge, delta, err)
+				}
+				if err = a.Release(ctx, button); err != nil {
+					t.Fatal(err)
+				}
+				stop()
+			}
+		}
+	}
+}
+func TestFirstClickFailsClosed(t *testing.T) {
+	for _, scenario := range []string{"unconfirmed", "before", "after", "failed-write"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			p := &clickScreen{width: 1920, height: 1080}
+			a, e := NewInputAdapterWithInjection(10, p.width, p)
+			if e != nil {
+				t.Fatal(e)
+			}
+			stop, e := a.BeginEntryConfirmation()
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer stop()
+			if e = a.PrepareEntry(ctx, control.ScreenEdgeRight); e != nil {
+				t.Fatal(e)
+			}
+			a.CommitEntry()
+			switch scenario {
+			case "before":
+				p.x++
+				if a.VerifyEntryPosition(ctx) == nil {
+					t.Fatal("accepted drift")
+				}
+			case "after":
+				if e = a.VerifyEntryPosition(ctx); e != nil {
+					t.Fatal(e)
+				}
+				p.y++
+			case "failed-write":
+				p.fail = errors.New("unknown")
+				if a.Move(ctx, 10, 10) == nil || p.writes != 2 {
+					t.Fatal("retry or false success")
+				}
+			}
+			if a.Press(ctx, control.PressedToken{Kind: control.PressedMouseButton, Code: 1}) == nil || p.clicks != 0 {
+				t.Fatal("unexpected click")
+			}
+		})
+	}
+}

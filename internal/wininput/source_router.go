@@ -36,6 +36,9 @@ func routePhysicalAction(
 	session.physicalMu.Lock()
 	defer session.physicalMu.Unlock()
 	session.observePhysicalPress(action)
+	if session.crossing.tracking && !session.Active() {
+		session.crossing.observe(action)
+	}
 	if boundary != nil {
 		var h control.EdgeHeight
 		if len(height) != 0 {
@@ -72,4 +75,29 @@ func ObserveBoundaryHeight(boundary BoundaryObserver, action control.InputAction
 		return positioned.ObserveHeight(action, pointerX, height)
 	}
 	return boundary.Observe(action, pointerX)
+}
+
+// The remote grant may still be refused. Never suppress local input or
+// replay discrete events while waiting for it.
+type entryMotion struct {
+	tracking, invalid bool
+	dx, dy            int32
+}
+
+func (s *SourceSession) BeginEntryMotion() {
+	s.physicalMu.Lock()
+	defer s.physicalMu.Unlock()
+	s.crossing = entryMotion{tracking: true}
+}
+func (m *entryMotion) observe(a control.InputAction) {
+	if a.Kind != control.InputPointerMove || a.Validate() != nil {
+		m.invalid = true
+		return
+	}
+	dx, dy := int64(m.dx)+int64(a.DeltaX), int64(m.dy)+int64(a.DeltaY)
+	if dx > control.MaxInputDelta || dx < -control.MaxInputDelta || dy > control.MaxInputDelta || dy < -control.MaxInputDelta {
+		m.invalid = true
+		return
+	}
+	m.dx, m.dy = int32(dx), int32(dy)
 }

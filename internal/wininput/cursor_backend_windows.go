@@ -72,3 +72,5 @@ func (nativeInjectionPort) SetCursorPosition(ctx context.Context, x, y int32) er
 	}
 	return nil
 }
+
+func defaultEntryPort() (application.CursorPositionPort, bool) { return nativeInjectionPort{}, true }

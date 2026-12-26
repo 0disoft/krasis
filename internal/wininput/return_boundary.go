@@ -14,6 +14,7 @@ const ReturnIntentQueueCapacity = 1
 const defaultReturnRearmDistance int32 = 32
 
 type InputAdapter struct {
+	first          *firstPosition
 	returns        *returnBoundaryState
 	entry          *cursorEntryState
 	injection      application.InputPort
@@ -41,6 +42,7 @@ func (adapter *InputAdapter) SetPreviewMonitor(monitor control.MonitorRect) {
 }
 
 type cursorEntryState struct {
+	rect         control.MonitorRect
 	mu           sync.Mutex
 	pending      bool
 	enteredKnown bool
@@ -101,6 +103,9 @@ func (adapter *InputAdapter) CommitEntry() {
 		return
 	}
 	state.mu.Lock()
+	if adapter.first != nil && state.pending && state.enteredKnown {
+		adapter.first.start(state)
+	}
 	state.clear()
 	state.mu.Unlock()
 }
@@ -113,6 +118,7 @@ func (adapter *InputAdapter) cursorEntryState() (*cursorEntryState, error) {
 }
 
 func (state *cursorEntryState) clear() {
+	state.rect = control.MonitorRect{}
 	state.pending = false
 	state.enteredKnown = false
 	state.previousX = 0

@@ -140,6 +140,7 @@ type queuedAction struct {
 }
 
 type SourceSession struct {
+	crossing         entryMotion // physicalMu, current outbound request only
 	sink             SourceSink
 	observer         SourcePipelineObserver
 	queueObserver    SourceQueueObserver
@@ -252,8 +253,19 @@ func (session *SourceSession) commitActivation(ctx context.Context, revision uin
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	motion := session.crossing
+	session.crossing = entryMotion{}
+	if motion.invalid {
+		return ErrCursorEntryState
+	}
 	session.generation.Add(1)
 	session.active.Store(true)
+	// The physical gate is still held. The first live click cannot overtake
+	// movement observed while the remote backend was preparing its entry.
+	if motion.tracking && (motion.dx != 0 || motion.dy != 0) && !session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: motion.dx, DeltaY: motion.dy}) {
+		session.active.Store(false)
+		return ErrSourceQueueOverflow
+	}
 	return nil
 }
 

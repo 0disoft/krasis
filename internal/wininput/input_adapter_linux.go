@@ -209,6 +209,7 @@ func (a *InputAdapter) PrepareEntry(ctx context.Context, edge control.ScreenEdge
 	if err != nil {
 		return err
 	}
+	s.rect = g.MonitorRect()
 	s.pending = true
 	a.setReturnGeometry(g.Top, g.Height)
 	s.previousX, s.previousY = x, y
@@ -273,6 +274,9 @@ func (a *InputAdapter) Press(ctx context.Context, t control.PressedToken) error 
 	if a == nil || a.injection == nil {
 		return ErrInputInjection
 	}
+	if e := a.beforeButton(ctx, t); e != nil {
+		return &application.InjectionError{Certainty: application.InjectionNotApplied, Requested: 1, Cause: e}
+	}
 	if err := a.injection.Press(ctx, t); err != nil {
 		return err
 	}
@@ -290,6 +294,9 @@ func (a *InputAdapter) Release(ctx context.Context, t control.PressedToken) erro
 func (a *InputAdapter) Move(ctx context.Context, x, y int32) error {
 	if a == nil || a.injection == nil {
 		return ErrInputInjection
+	}
+	if a.first != nil && a.first.active {
+		return a.moveBeforeClick(ctx, x, y)
 	}
 	p, ok := a.injection.(application.PositionedMovePort)
 	if !ok {
