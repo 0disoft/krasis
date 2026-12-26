@@ -33,6 +33,14 @@ func BenchmarkIndexedShelfActions(b *testing.B) {
 		b.Fatal(err)
 	}
 	id := list.Items[0].ID
+	b.Run("DuplicateText", func(b *testing.B) {
+		draft := Draft{Text: "new text"}
+		for b.Loop() {
+			if found, err := Duplicate(base, draft); err != nil || found {
+				b.Fatal(found, err)
+			}
+		}
+	})
 	b.Run("CopyText", func(b *testing.B) {
 		for b.Loop() {
 			if v, err := Read(base, id); err != nil || v.Text != text {

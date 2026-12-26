@@ -226,6 +226,11 @@ func TestIndexedActionsRespectLegacyReplacement(t *testing.T) {
 	if draft, err := Read(base, id); err != nil || draft.Text != "Replaced" {
 		t.Fatal(draft, err)
 	}
+	for _, text := range []string{"Original", "Replaced", "replaced"} {
+		if found, err := Duplicate(base, Draft{Title: "different title", Text: text}); err != nil || found != (text == "Replaced") {
+			t.Fatalf("duplicate after replacement for %q: %v, %v", text, found, err)
+		}
+	}
 	if err := writePrivate(dir, fileName, []byte(`{"version":1,"items":[]}`)); err != nil {
 		t.Fatal(err)
 	}

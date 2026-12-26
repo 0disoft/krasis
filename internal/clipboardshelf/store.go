@@ -366,6 +366,20 @@ func Duplicate(base string, draft Draft) (bool, error) {
 		return false, err
 	}
 	found := false
+	if len(draft.PNG) == 0 {
+		err := withShelf(base, func(dir *securefs.Directory) error {
+			entries, err := searchEntries(base, dir)
+			if err != nil {
+				return err
+			}
+			// Compare the exact original, not the folded search key or truncated preview.
+			found = slices.ContainsFunc(entries, func(entry searchEntry) bool {
+				return entry.originalText == draft.Text
+			})
+			return nil
+		})
+		return found, err
+	}
 	err := withDocument(base, func(_ *securefs.Directory, doc *document) error {
 		found = slices.ContainsFunc(doc.Items, func(i item) bool { return draft.Text == i.Text && bytes.Equal(draft.PNG, i.PNG) })
 		return nil
