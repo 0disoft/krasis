@@ -79,10 +79,12 @@
   });
   export function updateControls() { return releaseControls; }
 </script>
-{#snippet releaseControls()}
+{#snippet releaseControls(progress)}
   <button type="button" disabled={!bridge || checking || ['CHECKING','DOWNLOADING','APPLYING'].includes(release.state)} onclick={checkRelease}>{t('app_check_updates')}</button>
   {#if release.state === 'READY' && value.autoUpdate}<button type="button" class="primary" disabled={checking} onclick={installRelease}>{t('prefs_install')}</button>{/if}
-  {#if release.state !== 'IDLE'}<span role="status">{appReleaseNotice(release.state, busy ? null : value, locale, release.readyGeneration)}</span>{/if}
+  {#if progress && release.state === 'CURRENT'}
+    {#if release.readyGeneration > 0}<span role="status">{t('release_retained')}</span>{/if}
+  {:else if release.state !== 'IDLE'}<span role="status">{appReleaseNotice(release.state, busy ? null : value, locale, release.readyGeneration)}</span>{/if}
 {/snippet}
 <div class="app-settings">
   <label><input type="checkbox" checked={value.startAtLogin} indeterminate={!value.preferencesKnown} disabled={busy || !value.preferencesKnown} onchange={e=>change(e.currentTarget,'startAtLogin')} />{t('prefs_start')}</label>

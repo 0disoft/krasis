@@ -240,7 +240,7 @@
     {/if}
   </section>
   {#snippet incomingSection()}
-  <section aria-labelledby="device-file-incoming-title">
+  <section class:empty={!incoming.length && !batch} aria-labelledby="device-file-incoming-title">
     <h3 id="device-file-incoming-title" data-waiting-request={reviewFirst || undefined} tabindex="-1">{t('device_file_incoming')}</h3>
     {#if batch}
       <div class="file-batch">
@@ -295,7 +295,7 @@
   </section>
   {/snippet}
   {#if !reviewFirst}{@render incomingSection()}{/if}
-  <section aria-labelledby="received-file-title">
+  <section class:empty={!received.length && !result.transfers?.historyUnavailable} aria-labelledby="received-file-title">
     <h3 id="received-file-title">{t('device_file_history')}</h3>
     {#if result.transfers?.historyUnavailable}
       <p class="file-error" role="status">{t('device_file_history_unavailable')}</p>
@@ -332,8 +332,12 @@
   p { margin: 6px 0; }
   .file-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .queue-controls { margin: 8px 0; justify-content: space-between; }
-  .file-controls label { margin: 0; max-width: 100%; }
-  select { max-width: min(235px, 45vw); }
+  .file-controls label { margin:0; max-width:100%; flex:1 1 224px; }
+  .file-controls label select { flex:1; min-width:0; text-overflow:ellipsis; }
+  .empty { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 16px; }
+  .empty h3, .empty p { margin:0; font-size:14px; }
+  .empty p { color:var(--muted); }
+  select { max-width:100%; }
   .hint, .file-detail span { color: #b4b8c7; font-size: .88em; }
   ul { list-style: none; padding: 0; margin: 0; }
   .file-job { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 12px 0; gap: 8px; border-top:1px solid var(--line); }

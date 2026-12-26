@@ -50,30 +50,24 @@
 </script>
 <svelte:window onresize={() => display = displayContext()} />
 
-<div class="dlg-head"><h2 id="device-directory-title">{t('device_directory')}</h2></div>
+<div class="dlg-head">
+  <h2 id="device-directory-title">{t('device_directory')}</h2>
+  <button type="button" aria-pressed={organize} disabled={groupsLoading || saving || profileModel.busy}
+    onclick={() => { organize = !organize; editing = ''; status = ''; }}>{t('device_organize')}</button>
+</div>
 <div class="dlg-body">
   {#if !peers.length}<p>{t('device_file_pair')}</p>{/if}
   {#if organize && groupsUnavailable}<p role="status">{t('device_groups_unavailable')}</p>{/if}
   {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
-  <div class="directory-tools">
-  <button type="button" aria-pressed={organize} disabled={groupsLoading || saving || profileModel.busy}
-    onclick={() => { organize = !organize; editing = ''; status = ''; }}>{t('device_organize')}</button>
   {#if !organize && suggestion}
-    <button class="suggestion" disabled={profileModel.busy || !!switching} onclick={() => profileModel.change('select',suggestion)}>
-      {t('ws_suggest')} · {workspaceName(profileModel.profiles,suggestion,t)} →
-    </button>
-    <button onclick={dismiss}>{t("cancel")}</button>
-  {/if}
-  </div>
-  {#if peers.length >= 2 && previewBridge}
-    <SwitchBoard bind:this={switchBoard} {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
-      inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
+    <div class="directory-tools">
+      <button class="suggestion" disabled={profileModel.busy || !!switching} onclick={() => profileModel.change('select',suggestion)}>
+        {t('ws_suggest')} · {workspaceName(profileModel.profiles,suggestion,t)} →
+      </button>
+      <button onclick={dismiss}>{t("cancel")}</button>
+    </div>
   {/if}
   {#if organize}<WorkspaceProfiles {...profileModel} {suggestion} {dismiss} {peers} {t} />{/if}
-  {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout bind:this={layoutEditor} monitors={previewBridge.monitors} bindings={shortcutModel.keys} peers={displayPeers} inspect={previewBridge.inspect} move={movePeer} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
-  {#if organize || peers.length >= 2 || Object.keys(shortcutModel.keys ?? {}).length}
-    <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
-  {/if}
   {#each sections as [name, items] (name)}
     <section>
       {#if organize}<h3><bdi>{name === null ? t('ws_here') : name || t('device_ungrouped')}</bdi></h3>{/if}
@@ -82,13 +76,15 @@
           <li>
             <div class="device-row">
               <div class="device-details">
-                <strong><bdi>{deviceName(peer,profileModel.profiles)}</bdi></strong>
-                <div class="device-state">
+                <div class="device-heading">
+                  <strong><bdi>{deviceName(peer,profileModel.profiles)}</bdi></strong>
                   {#if peer.inputConnected}<span class="input-connected">{t('device_input_connected')}</span>{/if}
                   {#if peer.online}
                     <span>{t('device_online')}</span>
                   {:else if peer.lastSeenMillis}<span>{t('ws_offline')}</span>
                   {:else}<span>{t('device_presence_unknown')}</span>{/if}
+                  </div>
+                <div class="device-state">
                   {#if peer.lastSeenMillis}
                     <span>{t('device_last_seen').replace('{time}', () => dateFormat.format(peer.lastSeenMillis))}</span>
                   {/if}
@@ -135,22 +131,34 @@
   {#if organize}<datalist id="device-group-names">
     {#each names as name (name)}<option value={name}></option>{/each}
   </datalist>{/if}
+  {#if peers.length >= 2 && previewBridge}
+    <SwitchBoard bind:this={switchBoard} {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
+      inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
+  {/if}
+  {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout bind:this={layoutEditor} monitors={previewBridge.monitors} bindings={shortcutModel.keys} peers={displayPeers} inspect={previewBridge.inspect} move={movePeer} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
+  {#if organize || peers.length >= 2 || Object.keys(shortcutModel.keys ?? {}).length}
+    <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
+  {/if}
 </div>
 
 <style>
   section + section { margin-top: 14px; }
   h3 { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
   ul { list-style: none; margin: 0; padding: 0; }
-  .directory-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-bottom:14px; }
-  .directory-tools button { font-size:13px; padding:7px 12px; }
-  .directory-tools button[aria-pressed=true] { background:#49396b; }
-  .directory-tools button.suggestion { background:transparent; color:#d6baff; }
+  .directory-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-bottom:10px; justify-content:space-between; }
+  .dlg-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .dlg-head button, .directory-tools button { font-size:13px; padding:7px 12px; }
+  .dlg-head button[aria-pressed=true] { background:#49396b; }
+  .directory-tools button.suggestion { padding-inline:4px; text-align:left; overflow-wrap:anywhere; background:transparent; color:#d6baff; }
   .directory-tools button.suggestion:hover:not(:disabled) { background:#372d4c; }
-  li { padding: 14px 0 10px; border-top:1px solid var(--line); }
+  li { padding: 12px 0 8px; }
+  li + li, .directory-tools + section { border-top:1px solid var(--line); }
   .device-actions:empty { display:none; }
   .device-row, .device-actions, form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .device-row { padding:0; justify-content: space-between; }
-  .device-details { min-width: 0; overflow-wrap: anywhere; }
+  .device-row { padding:0; gap:10px; justify-content: space-between; }
+  .device-details { flex:1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+  .device-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; font-size:13px; color:var(--muted); }
+  .device-heading strong { font-size:16px; color:#f4f4fc; }
   .device-state { display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 3px; margin-top: 4px; font-size: 13px; color: var(--muted); }
   .input-connected { color: #93edb7; }
   form { margin-top: 10px; }

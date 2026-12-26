@@ -15,7 +15,7 @@
       <td class:attention={['INPUT','FILES','PEER','WAITING','APPROVAL','PERMISSION','UNCONFIRMED','MISMATCH'].includes(state)} class:verified={state==='CURRENT'||state==='RECONNECTED'}><span role="status">{t('overview_'+state)}</span></td>
     {/each}</tr>
     <tr><th scope="row">{t('overview_installed')}</th>{#each columns as col}<td>{version(col.report?.installed)}</td>{/each}</tr>
-    <tr><th scope="row">{t('overview_candidate')}</th>{#each columns as col}<td>{version(col.report?.candidate)}</td>{/each}</tr>
+    <tr><th scope="row">{t('overview_candidate')}</th>{#each columns as col}<td class:newer={col.report?.installed > 0 && col.report.candidate > col.report.installed}>{version(col.report?.candidate)}</td>{/each}</tr>
     <tr><th scope="row">{t('overview_route')}</th>{#each columns as col}<td>{col.report ? t('overview_'+col.report.channel) : col===columns[1] && current.peerUpdateChannel==='APT' ? 'Ubuntu APT' : '—'}</td>{/each}</tr>
     <tr><th scope="row">{t('upd_app_version')}</th>{#each columns as col}<td>{version(col.app)}</td>{/each}</tr>
     <tr><th scope="row">{t('overview_agent')}</th>{#each columns as col}<td>{version(col.agent)}</td>{/each}</tr>
@@ -33,9 +33,13 @@
   table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:13px; text-align:center; font-variant-numeric:tabular-nums; }
   th,td { padding:5px 7px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
   th:first-child,thead td { width:29%; }
-  thead th { color:#d6c2ff; line-height:1.35; }
+  thead th { color:#f1edff; font-size:14px; line-height:1.5; }
+  td.newer { color:#d3b9ff; font-weight:650; }
+  tbody tr:nth-child(4) > * { border-bottom-color:#57586b; }
+  tbody tr:nth-child(5), tbody tr:nth-child(6) { color:#c2c6d6; }
   tbody th { font-weight:500; color:var(--muted); text-align:left; padding-left:4px; }
   thead { background:#191b23; }
+  @media(min-height:700px) { th,td { padding-block:8px; } }
   tbody tr:first-child td { font-weight:600; color:#d6c2ff; }
   tbody tr:first-child td.attention { color:#ffd096; }
   tbody tr:first-child td.verified { color:#72e2b7; }

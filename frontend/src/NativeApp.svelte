@@ -387,7 +387,19 @@
     const controls = dlg?.querySelectorAll('select:not([disabled]), input:not([disabled]), summary, button:not([disabled]):not([data-window-control])') ?? [];
     [...controls].find(control => control.getClientRects().length > 0)?.focus();
   }
-  function openDialog(dlg) { if (!dlg || dlg.open) return; opener = document.activeElement; dlg.showModal(); if (dlg === settingsDlg) settingsOpen = true; if (dlg === diagnosticsDlg) { diagnosticsOpen = true; void runDiagnostics('status',true); } focusFirstControl(dlg); }
+  function openDialog(dlg) {
+    if (!dlg || dlg.open) return;
+    opener = document.activeElement;
+    dlg.showModal();
+    if (dlg === settingsDlg) {
+      settingsOpen = true;
+      dlg.querySelector('.settings-body').scrollTop = 0;
+      dlg.querySelector('#workspace-settings-title').focus();
+      return;
+    }
+    if (dlg === diagnosticsDlg) { diagnosticsOpen = true; void runDiagnostics('status',true); }
+    focusFirstControl(dlg);
+  }
   function restoreDialogFocus() { if (opener && opener.focus) opener.focus(); opener = null; }
   async function openUpdates() { if (!updatesDlg || updatesDlg.open) return; opener = document.activeElement; updatesOpen = true; await tick(); if (updatesDlg.open) { focusFirstControl(updatesDlg); return; } updatesDlg.showModal(); await tick(); focusFirstControl(updatesDlg); }
   let clipboard = $state({peer:'',code:'unavailable'});
@@ -803,7 +815,7 @@
     diagnose={() => openDialog(diagnosticsDlg)} settings={() => openDialog(settingsDlg)} {maintenanceNotice}
     uiReplacement={replacement.value} uiReplacementBusy={replacement.busy} {retryUIReplacement} {setupNotice} {busy} available={!!bridge} {refreshInput}
     {appSettingsCode} {releaseState} {updatePhase} {releasePreferences} {readyReleaseGeneration} />
-  <DeviceCanvas {t} {snapshot} {connectionNotice} {inputDisplay} {canRetryPermission} {switchNotice} {switchTarget}
+  <DeviceCanvas {t} {snapshot} {connectionNotice} {updateNotice} {openUpdates} {inputDisplay} {canRetryPermission} {switchNotice} {switchTarget}
     {peerName} {localPlatform} {savedOverlap} {shownEdge} addDevice={() => openDialog(pairingDlg)} />
   {#if displayPeers.length > 1}
     <DeviceCards peers={displayPeers} {selected} {back} bindings={shortcuts.keys} {locale} {t}
@@ -823,7 +835,7 @@
 </dialog>
 <dialog class="workspace-settings" bind:this={settingsDlg} aria-labelledby="workspace-settings-title" onclose={() => { if (!settingsDlg?.open) { settingsOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  <div class="dlg-head settings-heading"><h2 id="workspace-settings-title">{t('settings')}</h2><span>Krasis {windowVersion}</span></div>
+  <div class="dlg-head settings-heading"><h2 id="workspace-settings-title" tabindex="-1">{t('settings')}</h2><span>Krasis {windowVersion}</span></div>
   <div class="dlg-body settings-body">
     <section class="settings-section">
       <h3>{t('placement_settings')}</h3>
@@ -855,7 +867,7 @@
         {/if}
       {/if}
       {#if placementNotice}<p role="status">{t(placementNotice)}</p>{/if}
-      {#if snapshot.state !== 'LOCAL'}<p>{t('placementLocked')}</p>
+      {#if snapshot.state !== 'LOCAL'}<p class="locked">{t('placementLocked')}</p>
       {:else if selectedPeer && layoutPeer === selected && layout.code === 'unconfigured'}<p>{t('unconfigured')}</p>{/if}
     </section>
 {#if !linux}    <section class="settings-section"><KeyboardPanel peer={selected} {locale} active={settingsOpen} /></section>{/if}
@@ -982,20 +994,21 @@
     display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(110px,1fr) auto auto;
     gap:clamp(4px,1vh,10px);
   }
-  .updates-dialog { width:min(650px,calc(100vw - 32px)); max-width:none; }
+  .updates-dialog { width:min(716px,calc(100vw - 32px)); max-width:none; }
   .device-files-dialog, .shelf-dialog { width:min(650px, calc(100vw - 32px)); max-width:none; }
-  .shelf-dialog[open] { display:flex; flex-direction:column; max-height:min(760px,calc(100dvh - 76px)); margin-block:auto; top:48px; }
-  .shelf-dialog :global(.dlg-body) { max-height:none; }
-  .workspace-settings { width:min(560px,calc(100vw - 32px)); max-height:calc(100dvh - 80px); }
+  .shelf-dialog[open], .workspace-settings[open], .device-files-dialog[open], .updates-dialog[open] { display:flex; flex-direction:column; max-height:min(760px,calc(100dvh - 76px)); margin-block:auto; top:48px; }
+  :is(.shelf-dialog, .workspace-settings, .device-files-dialog, .updates-dialog)[open] :global(.dlg-body) { max-height:none; }
+  .workspace-settings { width:min(560px,calc(100vw - 32px)); }
   .settings-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
   .settings-heading span { font-size:12px; color:var(--muted); }
-  .settings-body { max-height:calc(100dvh - 220px); padding-block:0; }
-  .settings-section { padding:18px 0; }
+  .settings-body { padding-block:0; }
+  .settings-section { padding:14px 0; }
   .settings-section + .settings-section { border-top:1px solid var(--line); }
   .settings-section h3 { font-size:14px; font-weight:600; margin:0 0 12px; }
   .settings-section p { font-size:12px; margin-top:8px; }
   .settings-section :global(.keyboard-panel) { margin:0; }
   .placement-settings { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+  .settings-section .locked { color:#f2ca94; margin-block:4px; }
   .placement-settings button { padding:8px 12px; font-size:13px; }
   .language-setting { display:flex; align-items:center; justify-content:space-between; gap:16px; font-size:14px; }
   .language-setting select { min-width:150px; }

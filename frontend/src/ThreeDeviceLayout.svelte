@@ -194,8 +194,8 @@
 {/if}
 
 <style>
-  details { border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:14px; }
-  summary { cursor:pointer; font-weight:600; }
+  details { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; }
+  summary { cursor:pointer; font-weight:550; font-size:14px; color:#d6c6f8; }
   p { margin:8px 0; color:var(--muted); font-size:13px; }
   .pair { display:flex; gap:8px; margin:10px 0; }
   label { flex:1; min-width:0; }

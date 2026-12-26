@@ -58,6 +58,8 @@
   {/if}
 </details>
 <style>
+  details { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; }
+  summary { cursor:pointer; font-weight:550; font-size:14px; color:#d6c6f8; }
   .map {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-items:center;text-align:center}
   strong {grid-area:2/2}
   .TOP {grid-area:1/2} .LEFT {grid-area:2/1} .RIGHT {grid-area:2/3} .BOTTOM {grid-area:3/2}

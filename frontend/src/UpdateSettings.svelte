@@ -116,8 +116,8 @@
       {#if !current.localDesktop}<p>{t('upd_platform_routes')}</p>{/if}
       <PackageUpdate {locale} {progress} />
     {:else}
-      <div class="upd-send-row local-actions">{@render windowsControls?.()}</div>
-      {#if progress}<p role="status">{progress}</p>{/if}
+      <div class="upd-send-row local-actions">{@render windowsControls?.(progress)}</div>
+      {#if progress}<p class="update-progress" role="status">{progress}</p>{/if}
     {/if}
     <UpdateOverview {current} {selectedName} {t} />
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
@@ -179,6 +179,7 @@
   .upd-send-row { margin-top:0; font-size:13px; }
   .upd-permission-head { padding-top:16px; border-top:1px solid var(--line); }
   .upd-send p { font-size:13px; }
+  .update-progress { margin:8px 0; color:#e5defb; line-height:1.55; text-wrap:pretty; }
   .local-actions :global(button:first-child) { background:#49396b; }
   .local-actions :global(button:first-child:hover:not(:disabled)) { background:#594481; }
   .upd-details { margin-top:6px; }

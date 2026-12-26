@@ -84,6 +84,8 @@ async function checkDesktopChanges(port) {
   await page.locator('#more-actions button').nth(1).click();
   const settings = page.locator('dialog[open][aria-labelledby=workspace-settings-title]');
   await settings.waitFor();
+  assert.equal(await settings.locator('.settings-body').evaluate(el => el.scrollTop), 0);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'workspace-settings-title');
   assert.equal(await settings.locator('.package-update, .app-settings button').count(), 0);
   assert.equal(await settings.getByRole('button', {name:'Check for updates', exact:true}).count(), 0);
   if (port === 4181) await settings.getByRole('checkbox', {name:'Automatic updates'}).waitFor();
@@ -102,6 +104,13 @@ async function checkDesktopChanges(port) {
   await check.click();
   await updates.getByText(port === 4181 ? /Applies automatically when input/ : /Update available.*g635/).first().waitFor();
   if (port === 4181) {
+    await open('state=CONNECTED&clipboard=on&update=1');
+    await page.locator('.view-update').click();
+    await updates.locator('td.newer').getByText('g635').waitFor();
+    await updates.locator('.update-progress').waitFor();
+    assert.equal(await updates.locator('.local-actions [role=status]').count(), 0);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.activeElement === document.querySelector('.view-update'));
     await open('state=CONNECTED&clipboard=on&update=1&releaseReady=1');
     await page.waitForSelector('.both-ready');
     await page.locator('.workspace-actions>button').nth(3).click();
@@ -144,8 +153,8 @@ async function checkDesktopChanges(port) {
   await recovery.press('Enter');
   await directory.getByText('Saved.', {exact:true}).first().waitFor();
   await directory.getByRole('button',{name:'Organize devices'}).click();
-  const keySection = directory.locator('details').filter({has:page.getByText('Input shortcuts',{exact:true})}).last();
-  await keySection.locator('summary').first().click();
+  const keySection = directory.getByRole('region', {name:'Input shortcuts', exact:true});
+  await keySection.getByRole('checkbox').waitFor({state:'visible'});
   await keySection.getByRole('button',{name:'Edit',exact:true}).click();
   await keySection.locator('select').nth(1).selectOption('a'.repeat(64));
   await keySection.getByRole('button',{name:'Save group'}).click();

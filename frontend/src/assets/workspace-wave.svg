@@ -1,18 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 216" preserveAspectRatio="none">
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" preserveAspectRatio="none">
   <defs>
-    <linearGradient id="sky" x1="0" y1="1" x2="1" y2="0">
-      <stop stop-color="#543690"/><stop offset=".46" stop-color="#29254c"/><stop offset="1" stop-color="#15172f"/>
+    <linearGradient id="sky" x2=".84" y2="1">
+      <stop stop-color="#483884"/><stop offset=".53" stop-color="#201c45"/><stop offset="1" stop-color="#15162f"/>
     </linearGradient>
-    <linearGradient id="fold" x2="0.25" y2="1">
-      <stop stop-color="#b493ff"/><stop offset=".36" stop-color="#8051e1"/><stop offset="1" stop-color="#2c215d"/>
+    <linearGradient id="silk" x1="0" y1="0" x2=".24" y2="1">
+      <stop stop-color="#f9caff"/><stop offset=".19" stop-color="#bc87ff"/><stop offset=".48" stop-color="#7a4ae6"/><stop offset="1" stop-color="#292268"/>
     </linearGradient>
-    <linearGradient id="rim" x2=".15" y2="1">
-      <stop stop-color="#af99ff"/><stop offset=".13" stop-color="#6644cf"/><stop offset=".85" stop-color="#271e58"/>
+    <linearGradient id="fold" x1=".28" y1="0" x2=".52" y2="1">
+      <stop stop-color="#9661ff"/><stop offset=".28" stop-color="#6643df"/><stop offset="1" stop-color="#171840"/>
+    </linearGradient>
+    <linearGradient id="glint">
+      <stop stop-color="#ffcbff"/><stop offset=".6" stop-color="#a285ff" stop-opacity=".1"/><stop offset="1" stop-color="#bea7ff"/>
     </linearGradient>
   </defs>
-  <path fill="url(#sky)" d="M0 0H400V216H0Z"/>
-  <path fill="url(#fold)" opacity=".42" d="M0 56C76 175 136 210 267 174Q344 150 400 181V216H0Z"/>
-  <path fill="url(#fold)" d="M0 112C131 264 193 108 400 186V216H0Z"/>
-  <path fill="url(#rim)" d="M0 192C140 133 170 209 300 169Q354 151 400 116V216H0Z"/>
-  <path fill="url(#fold)" opacity=".6" d="M40 216C183 165 270 236 400 129V216Z"/>
+  <path fill="url(#sky)" d="M0 0H640V360H0Z"/>
+  <path fill="url(#fold)" opacity=".42" d="M0 0C127 31 138 420 640 233V360H0Z"/>
+  <path fill="url(#silk)" d="M0 52C123 286 229 381 640 255V360H0Z"/>
+  <path fill="url(#fold)" d="M0 132C241 539 503 215 640 226V360H0Z"/>
+  <path fill="url(#silk)" opacity=".84" d="M0 329C148 243 277 419 640 255V360H0Z"/>
+  <path fill="none" stroke="url(#glint)" stroke-width="2" d="M0 329C148 243 277 419 640 255M0 52C123 286 229 381 640 255"/>
 </svg>

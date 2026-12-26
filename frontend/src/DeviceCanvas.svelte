@@ -1,7 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import { oppositeEdge } from './edge-overlap.js';
-  let { t, snapshot, connectionNotice, inputDisplay, canRetryPermission, switchNotice, switchTarget, peerName, localPlatform, savedOverlap, shownEdge, addDevice } = $props();
+  let { t, snapshot, connectionNotice, updateNotice, openUpdates, inputDisplay, canRetryPermission, switchNotice, switchTarget, peerName, localPlatform, savedOverlap, shownEdge, addDevice } = $props();
   const verticalPlacement = $derived(shownEdge === 'TOP' || shownEdge === 'BOTTOM');
   const peerFirst = $derived(shownEdge === 'LEFT' || shownEdge === 'TOP');
   const firstPosition = $derived(verticalPlacement ? 'above' : 'left');
@@ -28,10 +28,13 @@
 
   <section class="canvas workspace-canvas" aria-label={t('devices')}>
     {#if connectionNotice}
-      <p class="input-permission" class:connection-progress={!inputDisplay.permission && !canRetryPermission} role="status">
+      <div class="input-permission" class:connection-progress={!inputDisplay.permission && !canRetryPermission} role="status">
         <Icon name="info" size={19} />
-        {t(connectionNotice).replace('{device}', () => switchNotice ? switchTarget || t('switch_progress_selected_device') : inputDisplay.platform || peerName)}
-      </p>
+        <span>{t(connectionNotice).replace('{device}', () => switchNotice ? switchTarget || t('switch_progress_selected_device') : inputDisplay.platform || peerName)}</span>
+        {#if connectionNotice === updateNotice && !inputDisplay.permission && !canRetryPermission}
+          <button class="view-update" aria-haspopup="dialog" onclick={openUpdates}>{t('update_short')}</button>
+        {/if}
+      </div>
     {/if}
     {#if snapshot.state === 'LOCAL' && snapshot.peers.length === 0}
       <div class="empty-workspace"><Icon name="laptop" size={40} /><h2>{t('welcome_title')}</h2>
@@ -62,7 +65,7 @@
     {/if}
   </section>
 <style>
-  .workspace-canvas { padding:16px 24px; min-height:0; background:radial-gradient(circle,#ffffff0d .8px,transparent 1px) center / 18px 18px, #101218; border:0; border-radius:14px; }
+  .workspace-canvas { padding:16px 24px; min-height:0; background:radial-gradient(ellipse at 50% 80%,#202039,transparent 70%), #101118; border:0; border-radius:14px; }
   .workspace-canvas::before { display:none; }
   .screens { min-height:0; gap:clamp(8px,1.6vw,22px); container-type:size; }
   .screens.vertical { flex-direction:column; gap:4px; }
@@ -72,23 +75,28 @@
   .display-panel {
     position:absolute; inset:1% 0 17%; border-radius:clamp(5px,3cqw,14px);
     background:center / 100% 100% url('./assets/workspace-wave.svg');
-    border:1px solid #bfa9ff96; box-shadow:inset 0 0 0 3px #100f1d, 0 9px 16px -8px #0009;
+    border:1px solid #888da6; box-shadow:inset 0 0 0 clamp(2px,1.2cqw,6px) #090a13, 0 16px 26px -12px #000b;
   }
   .screen:last-child .display-panel { transform:scaleX(-1); }
-  .screen:not(.peer) .display-panel { filter:hue-rotate(-34deg); }
+  .screen:not(.peer) .display-panel { filter:hue-rotate(-47deg); }
   .screens:not(.connected) .peer .display-panel { filter:grayscale(.88) brightness(.68); }
   .screen::before,.screen::after { content:""; position:absolute; left:50%; transform:translateX(-50%); }
-  .screen::before { width:16%; bottom:4%; height:14%; background:linear-gradient(#343642,#818496); clip-path:polygon(15% 0,85% 0,100% 100%,0 100%); }
-  .screen::after { width:33%; height:2.5%; bottom:2%; background:#9396a8; border-radius:5px 5px 2px 2px; }
-  .screen-content { gap:clamp(2px,2cqw,8px); inset:1% 5% 19%; text-shadow:0 1px 6px #18122799; }
+  .screen::before { width:14%; bottom:4%; height:14%; background:linear-gradient(#141524,#6e7289 85%,#989cb3); clip-path:polygon(15% 0,85% 0,100% 100%,0 100%); }
+  .screen::after { width:31%; height:2%; bottom:2%; background:linear-gradient(#acb0c6,#64687b); box-shadow:0 4px 10px #0009; border-radius:5px 5px 2px 2px; }
+  .screen-content { gap:clamp(2px,2.2cqw,9px); inset:1% 6% 21%; text-align:center; text-shadow:0 1px 6px #18122799; }
   .screen.peer .screen-content strong { color:#fff; }
-  .screens:not(.vertical) .input-indicator { position:relative; top:-5%; }
+  .screens:not(.vertical) .input-indicator { position:relative; top:-9%; }
   .screens.vertical .display-panel { inset:1% 0; }
   .screens.vertical .screen::before,.screens.vertical .screen::after { display:none; }
   .screens.vertical .screen-content { inset:0 4%; }
   .screens.vertical .screen-content span { font-size:clamp(10px,6cqw,14px); }
   .screens.vertical .monitor-overlap { inset:2% 0; }
   .screens.vertical .screen { aspect-ratio:1.85; width:min(92%,calc(88cqh - 32px),360px); }
+  @container (max-height:240px) {
+    .screens.vertical .screen { aspect-ratio:2.7; width:min(92%,calc(128cqh - 48px)); }
+    .screens.vertical .screen-content span { font-size:11px; }
+    .screens.vertical .screen-content strong { font-size:15px; }
+  }
   @container (max-width:155px) {
     .screen-content { gap:2px; }
     .screen-content span { line-height:1.1; }
@@ -104,11 +112,13 @@
   .monitor-overlap [data-edge=BOTTOM] { bottom:0; }
   .screen-content strong { font-size:clamp(14px,8.7cqw,36px); letter-spacing:-.035em; font-weight:600; }
   .screen-content span { font-size:clamp(10px,5cqw,14px); color:#e0def5; font-weight:500; }
-  .input-permission { display:flex; align-items:center; gap:10px; margin:0; padding:10px 14px; background:#382e21; border:1px solid #88673b; color:#ffe3b5; border-radius:8px; font-size:14px; }
-  .connection-progress { background:#212731; border-color:#4a5567; color:#e3e9f5; }
+  .input-permission { display:flex; align-items:center; gap:10px; margin:0; padding:8px 12px; background:#382e21; border-inline-start:3px solid #f4bd70; color:#ffe3b5; border-radius:3px; font-size:14px; }
+  .connection-progress { background:transparent; border:0; padding:0; color:#d1d4e5; }
+  .input-permission span { flex:1; text-wrap:pretty; }
+  .view-update { flex:none; background:#352c50; color:#e0d1ff; font-size:13px; padding:6px 13px; min-height:32px; }
   .input-permission :global(.icon) { flex-shrink:0; }
   .input-indicator { flex:0 0 90px; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; text-align:center; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
-  .input-indicator.active { color:#d1b6ff; }
+  .input-indicator.active { color:#dbcbff; font-weight:550; font-size:13px; }
   .input-indicator.active :global(.icon) { filter:brightness(0) saturate(100%) invert(70%) sepia(42%) saturate(624%) hue-rotate(213deg) brightness(107%); }
   .empty-workspace { display:flex; align-items:center; justify-content:center; flex-direction:column; gap:12px; min-height:200px; text-align:center; }
   .empty-workspace h2 { font-size:20px; margin:0; }

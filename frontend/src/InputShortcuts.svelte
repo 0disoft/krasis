@@ -22,8 +22,11 @@
     } finally { saving=false; }
   }
 </script>
-<details>
-  <summary>{t('keys_title')}</summary>
+<section aria-labelledby="input-shortcuts-title">
+  <div class="heading-row">
+    <h3 id="input-shortcuts-title">{t('keys_title')}</h3>
+    {#if !rows}<button disabled={!model.code} onclick={edit}>{t('ws_edit')}</button>{/if}
+  </div>
   <p>{t('keys_help')}</p>
   <label><input type="checkbox" checked={!!model.only}
     disabled={saving || !!rows || !model.setOnly || (!model.only && !Object.keys(model.keys ?? {}).length)}
@@ -49,14 +52,14 @@
     {#each Object.entries(model.keys ?? {}) as [key,id]}
       <p>Ctrl + Alt + {key} → <bdi>{peers.find(p=>p.fingerprint===id)?.alias ?? t('workspace_unavailable_peer')}</bdi></p>
     {/each}
-    <button disabled={!model.code} onclick={edit}>{t('ws_edit')}</button>
   {/if}
   {#if model.code && model.code!=='ok'}<p role="status">{t(model.code==='portal' ? 'keys_portal' : 'keys_failed')}</p>{/if}
-</details>
+</section>
 <style>
-  details { margin-bottom:14px; padding-top:12px; border-top:1px solid var(--line); }
-  summary { cursor:pointer; font-weight:600; }
-  p { color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
+  section { margin-top:10px; padding-top:12px; border-top:1px solid var(--line); }
+  .heading-row { justify-content:space-between; }
+  h3 { font-size:15px; margin:0; }
+  p { margin:6px 0; color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
   div { display:flex; gap:6px; align-items:center; margin-bottom:8px; }
   select:last-child { flex:1; min-width:0; }
 </style>

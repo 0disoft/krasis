@@ -224,6 +224,18 @@ Updates keeps the peer selector in the header and the local actions above
 the status comparison. Windows receive permissions stay visible. Only
 build identifiers and history require expansion in that dialog.
 
+The toolbar groups the peer and connection status together. Update notices
+link to the same dialog as the bottom Updates action. While a progress
+message is visible, Windows omits the redundant “up to date” message but
+keeps retained downloads and errors visible. A newer channel generation
+is highlighted only when an installed generation is known.
+
+Devices and their switch actions precede optional maps and layout tools.
+Shortcut bindings and shortcut-only mode are visible without expanding a
+section. Settings opens at the placement controls even if a connection
+locks them. Check that Tab reaches the first available control and Escape
+returns focus to the opener.
+
 Open File transfer after the incoming badge appears with `?folder=1`.
 Check that the incoming heading has focus, before the destination and
 decline controls. Opening File transfer from a specific send target keeps
