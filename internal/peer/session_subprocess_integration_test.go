@@ -367,6 +367,11 @@ func runSourcePeerProcess(t *testing.T, ctx context.Context) {
 		return
 	}
 	waitSignal(t, activation.deactivated, "TLS source return revoke")
+	// RevokePeer deactivates capture before updating the runtime. Join
+	// that same coordinator operation before inspecting the final state.
+	if err := coordinator.Execute(ctx, func(FrameWriter) error { return nil }); err != nil {
+		t.Fatalf("wait for TLS source revoke: %v", err)
+	}
 	if runtime.Snapshot().Control.State != control.StateLocal {
 		t.Fatalf("source runtime = %s", runtime.Snapshot())
 	}
