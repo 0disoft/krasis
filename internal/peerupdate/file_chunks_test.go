@@ -4,6 +4,7 @@ package peerupdate
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -708,5 +709,72 @@ func TestResumableFileRestartAfterTerminalReceipt(t *testing.T) {
 				t.Fatalf("new receive blocked: %s", code)
 			}
 		})
+	}
+}
+
+func TestResumableRestartAfterWorkerRepairsHistory(t *testing.T) {
+	base, folder := t.TempDir(), t.TempDir()
+	m := openFileAgentGeneration(t, base, FileQueueGeneration)
+	peer := strings.Repeat("d", 64)
+	allow := func() bool { return true }
+	payload := []byte("published once before history recovery")
+	offer := deviceFileTestOffer(payload)
+	m.files.updateFromPeerMode(peer, fileFrame{Offer: &offer}, true)
+	if code := m.DecideFile(peer, offer.ID, "ACCEPT", folder, allow); code != "ok" {
+		t.Fatal(code)
+	}
+	history := filepath.Join(m.path, receivedHistoryName)
+	if err := os.Mkdir(history, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := postTestChunk(m.handler(peer, allow), offer.ID, 0, payload, offer.Bytes, chunkSHA(payload)); got != http.StatusNoContent {
+		t.Fatalf("final chunk status: %d", got)
+	}
+	before := m.FileTransfersWithHistory()
+	if !before.HistoryUnavailable || len(before.History) != 1 || before.History[0].State != fileDone || before.History[0].ID != offer.ID || before.History[0].Peer != peer {
+		t.Fatalf("expected one unsaved completion: %+v", before)
+	}
+	if err := os.Remove(history); err != nil {
+		t.Fatal(err)
+	}
+	m.runNextQueuedFile(context.Background(), func(context.Context, string) bool { t.Fatal("unexpected outbound transfer"); return false })
+	// The worker must persist the original receipt before shutdown can retry it.
+	saved, err := readReceivedHistory(m.files.history.directory)
+	if err != nil || len(saved) != 1 || saved[0] != before.History[0] {
+		t.Fatalf("worker changed or lost the receipt: %+v, %v", saved, err)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restarted := openFileAgentGeneration(t, base, FileQueueGeneration)
+	if _, err := os.Stat(filepath.Join(restarted.path, receiveCheckpointName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale receive checkpoint: %v", err)
+	}
+	if got := restarted.FileTransfersWithHistory(); len(got.Incoming) != 0 {
+		t.Fatalf("restart revived a completed transfer: %+v", got.Incoming)
+	}
+	restarted.files.updateFromPeerMode(peer, fileFrame{Offer: &offer}, true)
+	receipt := restarted.files.frameMode(peer, true, offer.ID).Receipt
+	if receipt == nil || receipt.ID != offer.ID || receipt.State != fileDone {
+		t.Fatalf("missing replayed completion: %+v", receipt)
+	}
+	if got := postTestChunk(restarted.handler(peer, allow), offer.ID, 0, payload, offer.Bytes, chunkSHA(payload)); got != http.StatusConflict {
+		t.Fatalf("replayed final chunk status: %d", got)
+	}
+	after := restarted.FileTransfersWithHistory()
+	// Replaying the offer caches its terminal receipt for the next connector poll.
+	if len(after.Incoming) != 1 || after.Incoming[0].ID != offer.ID || after.Incoming[0].Peer != peer || after.Incoming[0].State != fileDone {
+		t.Fatalf("expected only the cached completion: %+v", after.Incoming)
+	}
+	if after.HistoryUnavailable || len(after.History) != 1 || after.History[0] != saved[0] {
+		t.Fatalf("duplicate or changed transfer after restart: %+v", after)
+	}
+	dir := filepath.Join(folder, receivedDirectory)
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != offer.Name {
+		t.Fatal(entries, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, offer.Name)); err != nil || !bytes.Equal(data, payload) {
+		t.Fatal("published bytes changed", err)
 	}
 }
