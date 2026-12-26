@@ -109,7 +109,7 @@ func TestInputV4Review(t *testing.T) {
 		t.Fatal("pending rollback")
 	}
 	g.Phase = "released"
-	q := localapi.CutoverRequest{Group: &v2.Command{Group: g.ID}, Intent: "session-v4", MotionPort: 45010}
+	q := localapi.CutoverRequest{Group: &v2.Command{Group: g.ID}, Intent: "session-v4", MotionPort: 45010, ReplaceMotion: true, MotionAddress: "192.168.1.8"}
 	var out bytes.Buffer
 	call := func(_ context.Context, q localapi.CutoverRequest) (localapi.CutoverResult, error) {
 		if q.Approval != "" {
@@ -117,7 +117,7 @@ func TestInputV4Review(t *testing.T) {
 		}
 		return localapi.CutoverResult{Group: g, Code: "review", Approval: strings.Repeat("a", 64)}, nil
 	}
-	if confirm(t.Context(), call, q, strings.NewReader("session\n"), &out) != 2 || !strings.Contains(out.String(), "45010") || !strings.Contains(out.String(), "real keyboard") {
+	if confirm(t.Context(), call, q, strings.NewReader("session\n"), &out) != 2 || !strings.Contains(out.String(), "45010") || !strings.Contains(out.String(), "192.168.1.8:45010") || !strings.Contains(out.String(), "real keyboard") {
 		t.Fatal(out.String())
 	}
 }

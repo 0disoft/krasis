@@ -18,6 +18,9 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 	var offer transport.MotionOptions
 	if s.q.MotionPort != 0 {
 		offer = transport.MotionOffer(s.listener, s.q.ReplaceMotion, !wininput.IsWaylandSession())
+		if s.q.MotionAddress != "" {
+			offer |= transport.MoveMotionAddress
+		}
 	}
 	options, e := l.NegotiateMotion(s.listener, offer, false)
 	if e != nil {
@@ -84,6 +87,20 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 				}
 				return candidate, nil
 			})
+			if options&transport.MoveMotionAddress != 0 {
+				snapshot := j.State()
+				decision := a
+				decision.InputBase = "motion-address-v1/" + s.q.MotionAddress
+				target, _ := netip.ParseAddr(s.q.MotionAddress)
+				s.addressSession = conn
+				conn.PrepareMotionAddress(func(parent context.Context) *transport.PeerConnection {
+					old, err := netip.ParseAddrPort(s.address)
+					if err != nil || !sameMotionNetwork(old.Addr(), target.String()) {
+						return nil
+					}
+					return s.motionAt(parent, l, r, j, decision, target, snapshot)
+				})
+			}
 		}
 		conn.EnableMotionRanges(send, receive, options&transport.ConfirmEveryClick != 0, credits)
 		if credits && receive {
@@ -103,8 +120,15 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 // Optional path failure is resolved on the primary before any input is sent.
 // Never substitute a different peer, address or generation.
 func (s *nativePairSource) tryMotion(parent context.Context, l *pairLink, r PairRun, j *appsettings.PairJournal, a transport.Agreement) *transport.PeerConnection {
+	addr, err := netip.ParseAddrPort(s.address)
+	if err != nil {
+		return nil
+	}
+	return s.motionAt(parent, l, r, j, a, addr.Addr(), j.State())
+}
+func (s *nativePairSource) motionAt(parent context.Context, l *pairLink, r PairRun, j *appsettings.PairJournal, a transport.Agreement, ip netip.Addr, state appsettings.PairState) *transport.PeerConnection {
 	var motion *transport.PeerConnection
-	if s.extraPath(parent, r, j, func(m *pairLink) error {
+	if s.extraAt(parent, r, j, ip, state, func(m *pairLink) error {
 		var err error
 		motion, err = l.JoinMotion(m.WorkspaceChannel, a, s.listener, s.prepared.edge, s.prepared.overlap, m.doc, *s.q.Group)
 		return err
@@ -119,14 +143,17 @@ func (s *nativePairSource) extraPath(parent context.Context, r PairRun, j *appse
 	if err != nil {
 		return nil
 	}
+	return s.extraAt(parent, r, j, addr.Addr(), j.State(), join)
+}
+func (s *nativePairSource) extraAt(parent context.Context, r PairRun, j *appsettings.PairJournal, ip netip.Addr, state appsettings.PairState, join func(*pairLink) error) *pairLink {
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
-	raw, err := cutoverSocket(ctx, netip.AddrPortFrom(addr.Addr(), s.q.MotionPort).String(), s.listener)
+	raw, err := cutoverSocket(ctx, netip.AddrPortFrom(ip, s.q.MotionPort).String(), s.listener)
 	if err != nil {
 		return nil
 	}
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
-	m, err := s.o.preparePair(ctx, raw, r, j)
+	m, err := s.o.openPair(ctx, raw, r, j, state, nil)
 	if err == nil && m.check() == nil && m.Peer == s.prepared.peer {
 		err = join(m)
 	} else {

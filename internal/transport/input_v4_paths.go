@@ -24,6 +24,7 @@ const (
 	IndependentRelease
 	AppliedMotionCredits
 	ReplaceMotionPath
+	MoveMotionAddress
 )
 
 func MotionOffer(listener, replace, readback bool) MotionOptions {
@@ -153,4 +154,28 @@ func (c *PeerConnection) EnablePathReplacement(open func(context.Context, string
 	ctx, cancel := context.WithCancel(context.Background())
 	c.repair = &pathRepair{ctx: ctx, cancel: cancel, open: open, resume: make(chan error, 1), generation: 1}
 	c.repair.current.Store(c.motion)
+}
+
+// PrepareMotionAddress never delays the first input or retries a rejected address.
+func (c *PeerConnection) PrepareMotionAddress(open func(context.Context) *PeerConnection) {
+	r := c.repair
+	a := &motionAddress{done: make(chan struct{})}
+	r.address = a
+	in, out := c.inputIn.binding, c.inputOut.binding
+	go func() {
+		defer close(a.done)
+		p := open(r.ctx)
+		if p == nil {
+			return
+		}
+		if p.peer != c.peer || p.connection == c.connection || p.connection == c.motion.connection || p.inputIn == nil || p.inputOut == nil || p.inputIn.binding != in || p.inputOut.binding != out {
+			p.Close()
+			return
+		}
+		a.candidate.Store(p)
+	}()
+}
+
+func (c *PeerConnection) MotionAddressVerified() bool {
+	return c.repair != nil && c.repair.address != nil && c.repair.address.installed.Load() && c.repair.address.verified.Load()
 }

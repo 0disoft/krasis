@@ -58,6 +58,21 @@ func TestInputV4Route(t *testing.T) {
 	q := CutoverRequest{Intent: "session-v4", Operation: id("pair"), Stage: 1, Revision: 1, Port: 45000, MotionPort: 45002,
 		Group:  &v2.Command{ID: id("command"), Group: id("group"), Expected: 1, Revision: 1},
 		Review: v1.PairReview{LocalDisplay: id("a"), RemoteDisplay: id("b"), Plan: strings.Repeat("a", 64), Peer: strings.Repeat("b", 64)}}
+	candidate := q
+	candidate.MotionAddress = "192.168.1.8"
+	if candidate.Valid() {
+		t.Fatal("alternate address without motion replacement")
+	}
+	candidate.ReplaceMotion = true
+	if !candidate.Valid() {
+		t.Fatal("valid alternate address rejected")
+	}
+	for _, ip := range []string{"example.org", "0.0.0.0", "8.8.8.8", "::1", "192.168.1.2:45002"} {
+		candidate.MotionAddress = ip
+		if candidate.Valid() {
+			t.Fatal("unapproved address", ip)
+		}
+	}
 	for _, tc := range []struct {
 		path, intent string
 		auth         bool

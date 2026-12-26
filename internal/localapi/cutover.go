@@ -3,6 +3,7 @@ package localapi
 import (
 	"context"
 	"net/http"
+	"net/netip"
 
 	"github.com/0disoft/krasis/internal/control"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
@@ -22,6 +23,7 @@ type LayoutDraft struct {
 // CutoverRequest is a local decision. Both hosts review the same topology
 // revision, but their staging revisions and import digests are independent.
 type CutoverRequest struct {
+	MotionAddress string         `json:"motionAddress,omitempty"`
 	ReplaceMotion bool           `json:"replaceMotion,omitempty"`
 	MotionPort    uint16         `json:"motionPort,omitempty"`
 	Allocation    *v2.Allocation `json:"allocation,omitempty"`
@@ -77,6 +79,12 @@ func (q CutoverRequest) ConfirmedSession() bool {
 }
 
 func (q CutoverRequest) Valid() bool {
+	if q.MotionAddress != "" {
+		addr, err := netip.ParseAddr(q.MotionAddress)
+		if !q.ReplaceMotion || err != nil || !addr.Is4() || !(addr.IsPrivate() || addr.IsLoopback()) {
+			return false
+		}
+	}
 	if q.ReplaceMotion && q.MotionPort == 0 {
 		return false
 	}

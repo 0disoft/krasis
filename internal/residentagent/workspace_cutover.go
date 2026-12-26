@@ -99,6 +99,9 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		if e != nil || q.MotionPort != 0 && (q.MotionPort == addr.Port() || int(q.MotionPort) == int(addr.Port())+1) || q.Port == addr.Port() || int(q.Port) == int(addr.Port())+1 {
 			return v1.ErrInvalid
 		}
+		if q.MotionAddress != "" && !sameMotionNetwork(addr.Addr(), q.MotionAddress) {
+			return v1.ErrInvalid
+		}
 		addr = netip.AddrPortFrom(addr.Addr(), q.Port)
 		listener := endpoint.Kind == "bind"
 		if !listener && endpoint.Kind != "dial" {
@@ -332,4 +335,22 @@ func agreeCutover(l *pairLink, q localapi.CutoverRequest, listener bool, result 
 		result.Code = "withdrawn"
 	}
 	return nil
+}
+
+func sameMotionNetwork(old netip.Addr, address string) bool {
+	next, err := netip.ParseAddr(address)
+	if err != nil || !old.Is4() || !next.Is4() || old == next || !(old.IsPrivate() && next.IsPrivate() || old.IsLoopback() && next.IsLoopback()) {
+		return false
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		prefix, e := netip.ParsePrefix(a.String())
+		if e == nil && prefix.Bits() > 0 && prefix.Contains(old) && prefix.Contains(next) {
+			return true
+		}
+	}
+	return false
 }

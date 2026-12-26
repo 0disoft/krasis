@@ -24,6 +24,7 @@ type previewHook struct {
 	boundary wininput.BoundaryObserver
 }
 type previewDesktop struct {
+	address    chan agent.Connection
 	sent       chan control.InputActionKind
 	load       *motionLoad
 	rejectPath bool
@@ -102,7 +103,7 @@ func (d *previewDesktop) runner(n pairNode) SessionRunner {
 		config.Boundary.EdgeSpan = p.overlap.Local
 		config.Liveness = &agent.LivenessPolicy{HeartbeatInterval: 250 * time.Millisecond, PeerTimeout: 2 * time.Second}
 		return agent.RunSupervisor(ctx, agent.SupervisorConfig{Session: config, Backoff: agent.DefaultBackoffPolicy(), Now: time.Now, Wait: agent.Wait, Observer: observer}, agent.SupervisorDependencies{
-			Source: &disconnectSource{ConnectionSource: observedSource{source, d.motion}, intent: ctx, log: n.operations.log}, Hook: d, Input: d, Effects: agent.RuntimeEffects{}, Authorizer: productAuthorizer{policy}, RunSession: source.wrap(agent.RunSession),
+			Source: &disconnectSource{ConnectionSource: observedSource{source, d.motion, d.address}, intent: ctx, log: n.operations.log}, Hook: d, Input: d, Effects: agent.RuntimeEffects{}, Authorizer: productAuthorizer{policy}, RunSession: source.wrap(agent.RunSession),
 		})
 	}
 }
@@ -331,11 +332,18 @@ func TestNativeWorkspaceWorkerLost(t *testing.T) {
 
 type observedSource struct {
 	agent.ConnectionSource
-	motion chan bool
+	motion  chan bool
+	address chan agent.Connection
 }
 
 func (o observedSource) Next(ctx context.Context) (agent.Connection, error) {
 	conn, err := o.ConnectionSource.Next(ctx)
+	if err == nil && o.address != nil {
+		select {
+		case o.address <- conn:
+		case <-ctx.Done():
+		}
+	}
 	if err == nil && o.motion != nil {
 		select {
 		case o.motion <- conn.(interface{ SeparateMotion() bool }).SeparateMotion():

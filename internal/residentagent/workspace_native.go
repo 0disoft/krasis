@@ -83,6 +83,7 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 }
 
 type nativePairSource struct {
+	addressSession *transport.PeerConnection
 	creditReceiver *transport.PeerConnection
 	releaseLane    *releaseLane
 	replace        bool
@@ -344,8 +345,16 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		} else {
 			release = s.journal.Released(s.term)
 		}
+		var save error
+		if release == nil && s.addressSession != nil && s.addressSession.MotionAddressVerified() {
+			save = s.journal.SaveMotionAddress(s.address, s.q.MotionAddress, s.q.MotionPort, *s.q.Group)
+		}
+		s.q.MotionAddress = ""
 		if err := errors.Join(release, s.Close()); err != nil {
 			return result, errors.Join(e, agent.ErrRecoveryUnverified, err)
+		}
+		if save != nil {
+			return result, errors.Join(e, save)
 		}
 		// A replacement decision authorizes a single connection. On recovery
 		// both peers deterministically resume the sequential confirmation mode.
@@ -372,6 +381,7 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 
 // Closing a source by itself cannot certify OS key release.
 func (s *nativePairSource) Close() error {
+	s.addressSession = nil
 	s.creditReceiver = nil
 	if s.releaseLane != nil {
 		s.releaseLane.raw.Close()

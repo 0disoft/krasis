@@ -150,6 +150,15 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 			if e := connection.ranges.credits.accept(frame, time.Now()); e != nil {
 				return Frame{}, e
 			}
+			if e := connection.addressReceipt(frame); e != nil {
+				return Frame{}, e
+			}
+			continue
+		}
+		if r := connection.repair; r != nil && r.address != nil && frame.Kind == MessageControl && len(frame.Payload) > 0 && frame.Payload[0] == addressTag {
+			if e := connection.switchAddress(frame.Payload); e != nil {
+				return Frame{}, e
+			}
 			continue
 		}
 		if connection.repair != nil && frame.Kind == MessageControl && len(frame.Payload) > 0 && frame.Payload[0] == repairTag {
@@ -278,6 +287,10 @@ func (connection *PeerConnection) SetReadDetailObserver(observer func(int, time.
 }
 
 func (connection *PeerConnection) WriteFrameContext(ctx context.Context, frame Frame) error {
+	return connection.writeFrameContext(ctx, frame, nil)
+}
+
+func (connection *PeerConnection) writeFrameContext(ctx context.Context, frame Frame, receipt *InputV4Result) error {
 	started := time.Now()
 	var admitted time.Time
 	failure := func(phase string, cause error) error {
@@ -366,7 +379,14 @@ func (connection *PeerConnection) WriteFrameContext(ctx context.Context, frame F
 			return failure("confirmation", err)
 		}
 	}
-	return connection.writeLocked(ctx, frame, &admitted, failure)
+	err := connection.writeLocked(ctx, frame, &admitted, failure)
+	// Publish the placement before returning the gate. The peer can propose
+	// an address change as soon as the receipt reaches its primary reader.
+	if err == nil && receipt != nil && connection.repair != nil && receipt.Outcome != InputCancel {
+		connection.repair.applied.Store(receipt.Last)
+		connection.repair.address.applied(receipt.Path)
+	}
+	return err
 }
 func (connection *PeerConnection) writeLocked(ctx context.Context, frame Frame, admitted *time.Time, failure func(string, error) error) error {
 	deadline, hasDeadline := ctx.Deadline()
@@ -434,6 +454,10 @@ func (connection *PeerConnection) Close() error {
 	connection.closeOnce.Do(func() {
 		if connection.repair != nil {
 			connection.repair.cancel()
+			if a := connection.repair.address; a != nil {
+				<-a.done
+				a.discard()
+			}
 		}
 		if connection.entry != nil && connection.entry.closed != nil {
 			close(connection.entry.closed)

@@ -266,3 +266,37 @@ func (g *motionStall) fail(t *testing.T, ctx context.Context, h *[2]previewHook,
 	close(g.thaw)
 	previewRead(t, ctx, g.done)
 }
+
+// The reviewed alternate IP remains identical on both ends. Only the port
+// is translated so the test can disconnect this socket independently.
+func relayAddress(t *testing.T, ctx context.Context, p *previewPair) func() {
+	endpoint := func(i int) string {
+		return (&net.TCPAddr{IP: net.IPv4(127, 0, 0, 2), Port: int(p.requests[i].MotionPort)}).String()
+	}
+	ln, err := net.Listen("tcp4", endpoint(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := endpoint(0)
+	context.AfterFunc(ctx, func() { ln.Close() })
+	cut := make(chan func(), 1)
+	go func() {
+		defer ln.Close()
+		client, e := ln.Accept()
+		if e != nil {
+			return
+		}
+		defer client.Close()
+		server, e := cutoverSocket(ctx, target, false)
+		if e != nil {
+			return
+		}
+		defer server.Close()
+		closeBoth := func() { client.Close(); server.Close() }
+		context.AfterFunc(ctx, closeBoth)
+		cut <- closeBoth
+		go io.Copy(server, client)
+		io.Copy(client, server)
+	}()
+	return func() { previewRead(t, ctx, cut)() }
+}

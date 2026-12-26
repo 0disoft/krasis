@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 
 	"net"
 	"testing"
 	"time"
 
+	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/application"
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/control"
@@ -185,6 +187,12 @@ func TestNativePositionGroup(t *testing.T)  { testNativeGroup(t, "skip-positions
 func TestNativeStrictGroup(t *testing.T)    { testNativeGroup(t, "session") }
 func TestNativeConfirmedGroup(t *testing.T) { testNativeGroup(t, "entry-confirm") }
 func TestNativeInputV4(t *testing.T)        { testNativeGroup(t, "session-v4") }
+func TestMotionAddress(t *testing.T) {
+	for _, path := range []string{"address", "address-mismatch", "address-unilateral", "address-idle", "address-cut"} {
+		t.Run(path, func(t *testing.T) { testPaths(t, "session-v4", path) })
+	}
+}
+
 func TestMotionPaths(t *testing.T) {
 	for _, name := range []string{"split", "blocked", "one-sided", "ranges", "range-one-sided", "wayland-pair", "fallback"} {
 		t.Run(name, func(t *testing.T) { testPaths(t, "session-v4", name) })
@@ -236,7 +244,8 @@ func testPaths(t *testing.T, mode, path string) {
 		devices[0].sent = make(chan control.InputActionKind, 64)
 	}
 	stall := repair || path == "stalled" || path == "stalled-fault"
-	ranges := path == "motion-load" || stall || path == "held-button" || path == "ranges" || path == "fallback"
+	address := path == "address-cut" || path == "address" || path == "address-mismatch" || path == "address-unilateral" || path == "address-idle"
+	ranges := address || path == "motion-load" || stall || path == "held-button" || path == "ranges" || path == "fallback"
 	if path != "single" {
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
@@ -249,6 +258,15 @@ func testPaths(t *testing.T, mode, path string) {
 			l.Close()
 		}
 		for i := range p.requests {
+			if address && (i == 0 || path != "address-unilateral") {
+				p.requests[i].MotionAddress = "127.0.0.2"
+				if i == 1 && path == "address-mismatch" {
+					p.requests[i].MotionAddress = "127.0.0.3"
+				}
+			}
+			if address {
+				devices[i].address = make(chan agent.Connection, 2)
+			}
 			devices[i].motion = make(chan bool, 2)
 			devices[i].rejectPath = path == "fallback"
 			p.requests[i].ReplaceMotion = ranges || path == "wayland-pair" || path == "range-one-sided" && i == 0
@@ -261,10 +279,24 @@ func testPaths(t *testing.T, mode, path string) {
 		t.Setenv("XDG_SESSION_TYPE", "wayland")
 	}
 	var stalled *motionStall
+	var cutAddress func()
+	if path == "address-cut" {
+		stallMotion(t, ctx, p)
+		cutAddress = relayAddress(t, ctx, p)
+	}
 	if stall {
 		stalled = stallMotion(t, ctx, p)
 	}
 	p.review(t, ctx, mode)
+	if path == "address" {
+		changed := p.requests[0]
+		for _, ip := range []string{"127.0.0.1", "192.168.1.2", "127.0.0.3"} {
+			changed.MotionAddress = ip
+			if res, e := p.clients[0].Cutover(ctx, changed); e != nil || res.Code == "input_starting" || res.Code == "review" {
+				t.Fatal("reused address approval", ip, res.Code, e)
+			}
+		}
+	}
 	p.both(t, ctx, "input_starting")
 	hooks := [2]previewHook{previewRead(t, ctx, devices[0].hooks), previewRead(t, ctx, devices[1].hooks)}
 	if path != "single" {
@@ -341,6 +373,47 @@ func testPaths(t *testing.T, mode, path string) {
 	if path == "motion-load" {
 		rounds = 0
 	}
+	if address {
+		if path == "address-idle" {
+			rounds = 0
+		} else {
+			hooks[0].cross(t, ctx, 0)
+			intent := previewRead(t, ctx, devices[1].armed)
+			conn := previewRead(t, ctx, devices[0].address).(*transport.PeerConnection)
+			var longest time.Duration
+			var repaired time.Duration
+			cut := false
+			// Allow the asynchronous TLS dial its full two-second budget even
+			// when the first hundred placements finish before it.
+			deadline := time.Now().Add(3 * time.Second)
+			for n := 0; n < 100 || path == "address" && !conn.MotionAddressVerified() || cutAddress != nil && !cut; n++ {
+				if time.Now().After(deadline) {
+					t.Fatal("address handover not observed", n)
+				}
+				breakNow := !cut && cutAddress != nil && conn.MotionAddressVerified()
+				if breakNow {
+					cutAddress()
+					cut = true
+				}
+				start := time.Now()
+				if !hooks[0].session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: int32(n + 1)}) || previewRead(t, ctx, devices[1].events) != "move "+strconv.Itoa(n+1)+" 0" {
+					t.Fatal("motion", n)
+				}
+				if breakNow {
+					repaired = time.Since(start)
+				} else {
+					longest = max(longest, time.Since(start))
+				}
+				time.Sleep(4 * time.Millisecond)
+			}
+			if cutAddress != nil && (!cut || conn.MotionAddressVerified()) {
+				t.Fatal("alternate path was not replaced")
+			}
+			t.Log("longest offer to placement", longest, "after forced disconnect", repaired)
+			devices[1].returns <- intent
+			hooks[0].wait(t, ctx, false)
+		}
+	}
 	for range rounds {
 		for i, h := range hooks {
 			h.cross(t, ctx, i)
@@ -355,12 +428,12 @@ func testPaths(t *testing.T, mode, path string) {
 			if !h.session.Offer(control.InputAction{Kind: control.InputKeyUp, Code: 30}) || previewRead(t, ctx, d.events) != "-30" {
 				t.Fatal("release")
 			}
-			if mode == "entry-confirm" || mode == "skip-positions" || path == "ranges" {
+			if mode == "entry-confirm" || mode == "skip-positions" || path == "ranges" || address {
 				for click := range 2 {
 					if !h.session.Offer(control.InputAction{Kind: control.InputButtonDown, Code: 1}) {
 						t.Fatal("down")
 					}
-					if (click == 0 || path == "ranges") && previewRead(t, ctx, d.events) != "verified" {
+					if (click == 0 || path == "ranges" || address) && previewRead(t, ctx, d.events) != "verified" {
 						t.Fatal("missing ordered confirmation")
 					}
 					if previewRead(t, ctx, d.events) != "+1" {
@@ -399,6 +472,21 @@ func testPaths(t *testing.T, mode, path string) {
 		n.operations.mu.Unlock()
 		if done != nil {
 			previewRead(t, ctx, done)
+		}
+		if address {
+			paths, err := productidentity.ResolveWindowsPaths(n.operations.localAppData)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(filepath.Join(paths.Root, "launch", "motion-address-v1.json"))
+			if path == "address" {
+				var receipt appsettings.MotionAddressReceipt
+				if err != nil || json.Unmarshal(b, &receipt) != nil || receipt.Term != expectedFloor || receipt.Address != net.JoinHostPort("127.0.0.2", strconv.Itoa(int(p.requests[0].MotionPort))) || receipt.PairDigest != s.Digest {
+					t.Fatal("address receipt", err, receipt)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatal("unconfirmed address saved", err)
+			}
 		}
 		if state := pairState(t, n); state.Outstanding || state.Floor != expectedFloor {
 			t.Fatal("unreleased group", state.Floor, expectedFloor)

@@ -17,6 +17,7 @@ import (
 
 // Local dispatch barrier. Never accepted as a wire message kind.
 const MessageMotionLost MessageKind = 248
+const checkpointSize = 16 + 5*8
 const repairTag byte = 0xf5
 const (
 	requestPath byte = 0x51 + iota
@@ -26,6 +27,7 @@ const (
 )
 
 type pathRepair struct {
+	address    *motionAddress
 	ctx        context.Context
 	cancel     context.CancelFunc
 	open       func(context.Context, string) (*PeerConnection, error)
@@ -63,7 +65,7 @@ func (c *PeerConnection) readPrimary() (Frame, error) {
 // Bind the peer's applied prefix, including the reliable event counter,
 // to the next path. Do not transmit coordinates or input bodies here.
 func (s inputV4Stream) checkpoint(next uint64) []byte {
-	data := make([]byte, 16+5*8)
+	data := make([]byte, checkpointSize)
 	copy(data, s.reference[:])
 	for i, v := range [...]uint64{s.entry, next, s.event, s.position, s.sequence} {
 		binary.BigEndian.PutUint64(data[16+i*8:], v)
@@ -235,6 +237,10 @@ func (c *PeerConnection) replacePath(parent context.Context, stream *control.Inp
 	old := r.current.Swap(candidate)
 	installed = true
 	r.generation = next
+	if r.address != nil {
+		r.address.installed.Store(false)
+		r.address.discard()
+	}
 	c.inputIn.path, c.inputOut.path = next, next
 	old.Close()
 	if stream == nil {

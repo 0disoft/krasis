@@ -70,10 +70,7 @@ func (c *PeerConnection) StartMotionReceipts(parent context.Context) (func(conte
 			case result := <-replies:
 				f, err := result.Frame()
 				if err == nil {
-					err = c.WriteFrameContext(ctx, f)
-				}
-				if err == nil && c.repair != nil && result.Outcome != InputCancel {
-					c.repair.applied.Store(result.Last)
+					err = c.writeFrameContext(ctx, f, &result)
 				}
 				if err != nil {
 					if ctx.Err() == nil {

@@ -176,6 +176,9 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		} else if q.Intent == "session-v4" {
 			fmt.Fprintf(out, "Start real keyboard and mouse sharing over krasis/4 for group %s, generation %d. Disconnect to end.\n", q.Group.Group, q.Group.Expected+1)
 			if q.ReplaceMotion {
+				if q.MotionAddress != "" {
+					fmt.Fprintf(out, "Approve one alternate motion address %s:%d on both PCs. Keep the original control connection. Save the address separately only after verified placement and release.\n", q.MotionAddress, q.MotionPort)
+				}
 				fmt.Fprintln(out, "Replace adjacent unsent moves only if both PCs approve and the receiver supports cursor readback. Buttons, drags and keys stay ordered. A new connection starts sequentially.")
 				fmt.Fprintln(out, "When supported by both PCs, the sender limits unfinished movement using placement receipts. Invalid or stalled receipts end the session and require verified release before sequential reconnect.")
 				fmt.Fprintln(out, "If just the motion connection drops, compatible PCs can restore it on the same port after agreeing on the last applied position. Held keys or buttons and uncertain events require a full release.")
