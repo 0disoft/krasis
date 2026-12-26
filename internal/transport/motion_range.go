@@ -20,6 +20,7 @@ type motionPacket struct {
 }
 
 type motionWriter struct {
+	credits    *motionCredits
 	interrupt  func() error
 	queue      chan motionPacket
 	stop, done chan struct{}
@@ -61,8 +62,16 @@ func (w *motionWriter) offer(ctx context.Context, data []byte, entryChanged bool
 // another sample or cross a control, drag, wheel, key or lease boundary.
 func (w *motionWriter) run(send func([]byte) error) {
 	defer close(w.done)
+	var timer *time.Timer
+	if w.credits != nil {
+		timer = time.NewTimer(FrameWriteTimeout)
+		defer timer.Stop()
+	}
 	var pending motionPacket
 	for {
+		if w.credits != nil && !w.awaitMotion(&pending, timer) {
+			return
+		}
 		if pending.data == nil {
 			select {
 			case <-w.stop:
@@ -90,7 +99,12 @@ func (w *motionWriter) run(send func([]byte) error) {
 				break drain
 			}
 		}
-		if send(packMotion(batch[:n])) != nil {
+		data := packMotion(batch[:n])
+		if w.credits != nil && w.credits.record(data, time.Now()) != nil {
+			w.interrupt()
+			return
+		}
+		if send(data) != nil {
 			return
 		}
 	}
@@ -198,6 +212,14 @@ func (c *PeerConnection) readMotionRange(f Frame) (Frame, error) {
 		}
 		if err = c.connection.SetReadDeadline(time.Time{}); err != nil {
 			return Frame{}, err
+		}
+	}
+	if c.receipts != nil {
+		first := control.InputEnvelope{SessionID: next.session, Epoch: next.epoch, Sequence: next.sequence - uint64(n) + 1}
+		select {
+		case c.receipts <- receivedMotion{motionResult(f.Payload), first}:
+		default:
+			return Frame{}, ErrInvalidFrame
 		}
 	}
 	if c.entry.every {

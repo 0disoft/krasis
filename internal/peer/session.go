@@ -231,6 +231,7 @@ func runSession(
 			// Runtime owns sequence, pressed state and joined native cleanup.
 			// Input performs no peer write and must not retain the semantic
 			// writer permit while awaiting a local worker ACK.
+			var positionResult application.InputDisposition
 			err = func() (dispatchErr error) {
 				if coordinatorProgress != nil {
 					coordinatorProgress.ObserveDispatchCoordinatorAcquired(time.Now())
@@ -238,7 +239,8 @@ func runSession(
 				defer func() { complete(dispatchErr); recorded = true }()
 				handoff.Record(inputCtx, handoff.InputCoordinator, time.Since(queued))
 				if ahead != nil && ahead.path.Count() != 0 {
-					err := runtime.HandlePositionPath(inputCtx, ahead.path, now, peerTimeout)
+					var err error
+					positionResult, err = runtime.HandlePositionPathResult(inputCtx, ahead.path, now, peerTimeout)
 					if errors.Is(err, application.ErrInputLivenessExpired) {
 						return errors.Join(ErrPeerLivenessExpired, err)
 					}
@@ -259,6 +261,9 @@ func runSession(
 				complete(err)
 			}
 			stopInput()
+			if err == nil && positionResult != 0 && ahead.queue.policy.Settle != nil {
+				err = ahead.queue.policy.Settle(ctx, ahead.path, positionResult == application.InputDispositionApplied)
+			}
 			if err != nil {
 				err = errors.Join(ErrPeerInputDispatch, err)
 				if ahead != nil {

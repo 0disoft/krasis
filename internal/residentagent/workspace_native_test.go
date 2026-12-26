@@ -24,6 +24,7 @@ type previewHook struct {
 	boundary wininput.BoundaryObserver
 }
 type previewDesktop struct {
+	load       *motionLoad
 	rejectPath bool
 	motion     chan bool
 	hooks      chan previewHook
@@ -33,7 +34,7 @@ type previewDesktop struct {
 }
 
 func newPreviewDesktop() *previewDesktop {
-	return &previewDesktop{false, nil, make(chan previewHook, 4), make(chan string, 64), make(chan control.ReturnIntent, 4), make(chan control.ReturnIntent, 4)}
+	return &previewDesktop{nil, false, nil, make(chan previewHook, 4), make(chan string, 64), make(chan control.ReturnIntent, 4), make(chan control.ReturnIntent, 4)}
 }
 func (d *previewDesktop) RunWithBoundary(ctx context.Context, session *wininput.SourceSession, b wininput.BoundaryObserver, ready func()) error {
 	ready()
@@ -42,6 +43,9 @@ func (d *previewDesktop) RunWithBoundary(ctx context.Context, session *wininput.
 	return ctx.Err()
 }
 func (d *previewDesktop) Press(_ context.Context, k control.PressedToken) error {
+	if d.load != nil {
+		d.load.press = time.Now()
+	}
 	d.events <- fmt.Sprintf("+%d", k.Code)
 	return nil
 }

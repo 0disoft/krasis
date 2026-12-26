@@ -73,7 +73,11 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 	if e == nil && motion != nil {
 		s.releaseLane = lane
 		send, receive := options.Directions(s.listener)
-		conn.EnableMotionRanges(send, receive, options&transport.ConfirmEveryClick != 0)
+		credits := lane != nil && options&transport.AppliedMotionCredits != 0 && options&transport.ConfirmEveryClick != 0
+		conn.EnableMotionRanges(send, receive, options&transport.ConfirmEveryClick != 0, credits)
+		if credits && receive {
+			s.creditReceiver = conn
+		}
 		s.replace = receive
 	}
 	if e != nil && motion != nil {

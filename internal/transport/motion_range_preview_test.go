@@ -46,7 +46,7 @@ func TestMotionRangeWireBarrier(t *testing.T) {
 		rx, tx := initial, initial
 		reader.inputIn = &rx
 		reader.motion = motion
-		reader.EnableMotionRanges(false, true, true)
+		reader.EnableMotionRanges(false, true, true, false)
 		first := motionSample(t, &tx, 1, delta(100, 0))
 		last := motionSample(t, &tx, 2, delta(-5, 0))
 		// Two reliable markers, only one movement record. A control frame
@@ -133,5 +133,19 @@ func TestClickLegacyMotionPeer(t *testing.T) {
 	}
 	if probes != 1 {
 		t.Fatal(probes)
+	}
+}
+
+func TestMotionCreditNegotiation(t *testing.T) {
+	current := MotionOffer(true, true, true)
+	older := SeparatePath | listenerMoves | dialerMoves | ConfirmEveryClick | IndependentRelease
+	if current&older != older || current&AppliedMotionCredits == 0 {
+		t.Fatal("missing v2.3 compatibility or v2.4 credits")
+	}
+	if current&MotionOffer(false, false, true)&AppliedMotionCredits != 0 {
+		t.Fatal("unapproved replacement")
+	}
+	if current&MotionOffer(false, true, false)&AppliedMotionCredits == 0 {
+		t.Fatal("one-way sender lost credit support")
 	}
 }

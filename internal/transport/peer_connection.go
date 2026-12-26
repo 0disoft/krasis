@@ -16,6 +16,7 @@ import (
 )
 
 type PeerConnection struct {
+	receipts            chan receivedMotion
 	entry               *entryConfirmation
 	strictIn, strictOut *strictCounters
 	inputIn, inputOut   *inputV4Stream
@@ -130,6 +131,12 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 		frame, err = connection.reader.ReadFrame()
 		if err != nil || connection.entry == nil {
 			break
+		}
+		if connection.ranges != nil && connection.ranges.credits != nil && frame.Kind == MessageControl && len(frame.Payload) > 0 && frame.Payload[0] == 0xf4 {
+			if e := connection.ranges.credits.accept(frame, time.Now()); e != nil {
+				return Frame{}, e
+			}
+			continue
 		}
 		var counters strictCounters
 		if connection.strictIn != nil {

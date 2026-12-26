@@ -168,6 +168,9 @@ func (d *previewDesktop) VerifyClickPosition(ctx context.Context) error {
 	return d.VerifyEntryPosition(ctx)
 }
 func (d *previewDesktop) MovePath(ctx context.Context, path control.PointerPath) error {
+	if d.load != nil {
+		return d.load.place(ctx, path)
+	}
 	if d.rejectPath {
 		d.events <- "mismatch"
 		return application.ErrCursorEntryMismatch
@@ -196,6 +199,9 @@ func testPaths(t *testing.T, mode, path string) {
 	p.both(t, ctx, "activated")
 	s := pairState(t, p.nodes[0])
 	devices := [2]*previewDesktop{newPreviewDesktop(), newPreviewDesktop()}
+	if path == "motion-load" {
+		devices[1].load = new(motionLoad)
+	}
 	for i, n := range p.nodes {
 		n.operations.runner = devices[i].runner(n)
 		p.requests[i].Group = &v2.Command{Group: s.GroupID(), Revision: s.Document.Revision, Expected: s.Floor, ID: v1.SeedID("op", "upgrade")}
@@ -226,7 +232,7 @@ func testPaths(t *testing.T, mode, path string) {
 	t.Setenv("XDG_SESSION_TYPE", "x11")
 	t.Setenv("WAYLAND_DISPLAY", "")
 	stall := path == "stalled" || path == "stalled-fault"
-	ranges := stall || path == "held-button" || path == "ranges" || path == "fallback"
+	ranges := path == "motion-load" || stall || path == "held-button" || path == "ranges" || path == "fallback"
 	if path != "single" {
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
@@ -312,9 +318,19 @@ func testPaths(t *testing.T, mode, path string) {
 		// therefore use a fresh strict session, without replaying the failed move.
 		expectedFloor++
 	}
+	if path == "motion-load" {
+		hooks[0].cross(t, ctx, 0)
+		intent := previewRead(t, ctx, devices[1].armed)
+		measureMotion(t, ctx, hooks[0], devices[1])
+		devices[1].returns <- intent
+		hooks[0].wait(t, ctx, false)
+	}
 	rounds := 1
 	if mode == "entry-confirm" || mode == "skip-positions" || path == "ranges" {
 		rounds = 3
+	}
+	if path == "motion-load" {
+		rounds = 0
 	}
 	for range rounds {
 		for i, h := range hooks {

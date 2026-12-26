@@ -44,3 +44,17 @@ func (p *PointerPath) Target(rect MonitorRect, x, y int32) (int32, int32, bool) 
 	}
 	return p.x.at(x), p.y.at(y), true
 }
+
+// Concat composes two clamped translations without dropping reversals at
+// an edge. Each axis maps x to clamp(x+shift, low, high).
+func (p *PointerPath) Concat(next PointerPath) bool {
+	if p.count == 0 || next.count == 0 || p.count+next.count > MaxPathMoves || p.rect != next.rect || next.first != p.Envelope(p.count) || next.first.Sequence <= p.first.Sequence {
+		return false
+	}
+	join := func(a, b axisPath) axisPath {
+		return axisPath{shift: a.shift + b.shift, low: int64(b.at(int32(a.low))), high: int64(b.at(int32(a.high)))}
+	}
+	p.x, p.y = join(p.x, next.x), join(p.y, next.y)
+	p.count += next.count
+	return true
+}

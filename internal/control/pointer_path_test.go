@@ -30,3 +30,31 @@ func TestPointerPathClampsEveryStep(t *testing.T) {
 		}
 	}
 }
+
+func TestPointerPathConcat(t *testing.T) {
+	rect := MonitorRect{Left: -12, Top: -7, Width: 33, Height: 17}
+	var first, second, all PointerPath
+	for i, d := range [][2]int32{{80, -40}, {-17, 3}, {9, 45}, {-2, -4}} {
+		p := &first
+		if i >= 2 {
+			p = &second
+		}
+		e := InputEnvelope{SessionID: "s", Epoch: "e", Sequence: uint64(i + 1)}
+		a := InputAction{Kind: InputPointerMove, DeltaX: d[0], DeltaY: d[1]}
+		if !p.Append(rect, e, a) || !all.Append(rect, e, a) {
+			t.Fatal(i)
+		}
+	}
+	if !first.Concat(second) || first.Count() != 4 || first.Concat(second) {
+		t.Fatal("order")
+	}
+	for x := rect.Left; x < rect.Left+rect.Width; x++ {
+		for y := rect.Top; y < rect.Top+rect.Height; y++ {
+			ax, ay, a := first.Target(rect, x, y)
+			bx, by, b := all.Target(rect, x, y)
+			if !a || !b || ax != bx || ay != by {
+				t.Fatal(x, y, ax, ay, bx, by)
+			}
+		}
+	}
+}

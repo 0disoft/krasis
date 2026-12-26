@@ -206,3 +206,29 @@ func TestStrictPositionQueuePreservesEdgeReversal(t *testing.T) {
 		}
 	}
 }
+
+func TestPositionReceiptRetiredDrain(t *testing.T) {
+	p := &positionSink{}
+	r, err := application.NewSessionRuntime(effectExecutor{}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err = r.GrantInbound(ctx, control.Event{Kind: control.EventInboundLeaseGranted, SessionID: "s", LeaseID: "l"}, "e", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []application.InputDisposition{application.InputDispositionApplied, application.InputDispositionRetiredDrained} {
+		if i == 1 {
+			if _, _, err = r.RevokeLocalReturn(ctx, control.ReturnIntent{SessionID: "s", Epoch: "e"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var path control.PointerPath
+		if !path.Append(control.MonitorRect{Width: 1920, Height: 1080}, control.InputEnvelope{SessionID: "s", Epoch: "e", Sequence: uint64(i + 1)}, control.InputAction{Kind: control.InputPointerMove, DeltaX: 1}) {
+			t.Fatal("path")
+		}
+		if got, err := r.HandlePositionPathResult(ctx, path, time.Now, time.Second); err != nil || got != want || p.calls != 1 {
+			t.Fatal(got, err, p.calls)
+		}
+	}
+}

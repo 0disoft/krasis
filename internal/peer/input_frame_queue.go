@@ -18,6 +18,7 @@ type inputQueueObserver interface {
 }
 
 type PositionPolicy struct {
+	Settle  func(context.Context, control.PointerPath, bool) error
 	Rect    control.MonitorRect
 	Enabled bool
 	// Counter-only callback under the queue lock.
@@ -147,10 +148,17 @@ func (q *inputFrameQueue) appendLast(item *queuedInputFrame) bool {
 		return false
 	}
 	if q.policy != nil && q.policy.Enabled {
-		if item.drag || last.drag || item.count != 1 || tail.count != 0 || !last.path.Append(q.policy.Rect, item.first, item.move) {
+		if item.drag || last.drag || tail.count != 0 {
 			return false
 		}
-		last.count++
+		if q.policy.Settle != nil {
+			if !last.path.Concat(item.path) {
+				return false
+			}
+		} else if item.count != 1 || !last.path.Append(q.policy.Rect, item.first, item.move) {
+			return false
+		}
+		last.count += item.count
 		if q.policy.Replaced != nil {
 			q.policy.Replaced()
 		}

@@ -533,7 +533,7 @@ func (runtime *SessionRuntime) handleInputAction(
 	now func() time.Time,
 	timeout time.Duration,
 ) (returnErr error) {
-	return runtime.handleInputActions(ctx, []control.InputEnvelope{envelope}, action, now, timeout, nil)
+	return runtime.handleInputActions(ctx, []control.InputEnvelope{envelope}, action, now, timeout, nil, nil)
 }
 
 func (runtime *SessionRuntime) handleInputActions(
@@ -543,12 +543,16 @@ func (runtime *SessionRuntime) handleInputActions(
 	now func() time.Time,
 	timeout time.Duration,
 	path *control.PointerPath,
+	result *InputDisposition,
 ) (returnErr error) {
 	count := len(envelopes)
 	if path != nil {
 		count = path.Count()
 	}
 	disposition := InputDispositionRejected
+	if result != nil {
+		defer func() { *result = disposition }()
+	}
 	if runtime.inputObserver != nil {
 		runtime.inputObserver.ObserveDestinationInputReceived()
 		defer func() {

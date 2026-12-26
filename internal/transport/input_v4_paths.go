@@ -21,6 +21,7 @@ const (
 	dialerMoves
 	ConfirmEveryClick
 	IndependentRelease
+	AppliedMotionCredits
 )
 
 func MotionOffer(listener, replace, readback bool) MotionOptions {
@@ -28,12 +29,12 @@ func MotionOffer(listener, replace, readback bool) MotionOptions {
 		return SeparatePath | IndependentRelease
 	}
 	if readback {
-		return SeparatePath | listenerMoves | dialerMoves | ConfirmEveryClick | IndependentRelease
+		return SeparatePath | listenerMoves | dialerMoves | ConfirmEveryClick | IndependentRelease | AppliedMotionCredits
 	}
 	if listener {
-		return SeparatePath | listenerMoves | ConfirmEveryClick | IndependentRelease
+		return SeparatePath | listenerMoves | ConfirmEveryClick | IndependentRelease | AppliedMotionCredits
 	}
-	return SeparatePath | dialerMoves | ConfirmEveryClick | IndependentRelease
+	return SeparatePath | dialerMoves | ConfirmEveryClick | IndependentRelease | AppliedMotionCredits
 }
 func (o MotionOptions) Directions(listener bool) (send, receive bool) {
 	if o&SeparatePath == 0 {
@@ -100,15 +101,21 @@ func (c WorkspaceChannel) JoinMotion(m WorkspaceChannel, a Agreement, first bool
 
 // EnableMotionRanges is called once, before handing the connection to the
 // supervisor and only after both authenticated endpoints agreed on each direction.
-func (c *PeerConnection) EnableMotionRanges(send, receive, every bool) {
+func (c *PeerConnection) EnableMotionRanges(send, receive, every, credits bool) {
 	if !send && !receive {
 		return
 	}
 	c.entry = &entryConfirmation{closed: make(chan struct{}), v4: c.inputIn, sendOnly: !receive, every: every}
+	if credits && receive {
+		c.receipts = make(chan receivedMotion, motionSlots)
+	}
 	if !send {
 		return
 	}
 	w := &motionWriter{interrupt: sync.OnceValue(c.connection.NetConn().Close), queue: make(chan motionPacket, motionWindow), stop: make(chan struct{}), done: make(chan struct{})}
+	if credits {
+		w.credits = newMotionCredits()
+	}
 	c.ranges = w
 
 	go w.run(func(data []byte) error {

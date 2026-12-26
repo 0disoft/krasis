@@ -177,6 +177,7 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 			fmt.Fprintf(out, "Start real keyboard and mouse sharing over krasis/4 for group %s, generation %d. Disconnect to end.\n", q.Group.Group, q.Group.Expected+1)
 			if q.ReplaceMotion {
 				fmt.Fprintln(out, "Replace adjacent unsent moves only if both PCs approve and the receiver supports cursor readback. Buttons, drags and keys stay ordered. A new connection starts sequentially.")
+				fmt.Fprintln(out, "When supported by both PCs, the sender limits unfinished movement using placement receipts. Invalid or stalled receipts end the session and require verified release before sequential reconnect.")
 				fmt.Fprintln(out, "On that path, both PCs must support per-click confirmation to check every press. Older v2.1 peers check only the first press after entry.")
 			}
 			if q.MotionPort != 0 {
