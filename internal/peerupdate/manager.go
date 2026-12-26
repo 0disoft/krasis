@@ -188,11 +188,11 @@ func (m *Manager) closeContext(ctx context.Context) error {
 				_ = discovery.Close()
 			}
 			m.workers.Wait()
-			m.files.close()
+			filesErr := m.files.close()
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			cleanupErr := m.retireOfferLocked("CANCELLED")
-			m.closeErr = errors.Join(cleanupErr, m.root.Close())
+			m.closeErr = errors.Join(filesErr, cleanupErr, m.root.Close())
 		}()
 	}
 	done := m.closeDone

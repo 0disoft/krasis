@@ -272,6 +272,8 @@ func (m *Manager) runNextQueuedFile(ctx context.Context, authorized func(context
 		f.mu.Unlock()
 		return
 	}
+	// A failed retry remains visible as HistoryUnavailable until saved.
+	_ = f.history.retryWrite()
 	if f.pendingBatchCompletion {
 		f.saveReceiveBatch(f.batchIn)
 	}

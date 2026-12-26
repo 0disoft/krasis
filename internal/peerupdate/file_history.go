@@ -24,10 +24,11 @@ type ReceivedFile struct {
 }
 
 type receivedHistory struct {
-	directory *securefs.Directory
-	items     []ReceivedFile
-	blocked   bool // A failed load must never overwrite the stored history.
-	unsaved   bool
+	directory    *securefs.Directory
+	items        []ReceivedFile
+	blocked      bool // A failed load must never overwrite the stored history.
+	unsaved      bool
+	pendingWrite bool // Only a failed disk write can be retried from items.
 }
 
 func (h *receivedHistory) open(path string) {
@@ -116,7 +117,18 @@ func (h *receivedHistory) record(job FileTransferJob) {
 	}
 }
 
+// Retry the same snapshot under the file lock, never the transfer or its timestamp.
+func (h *receivedHistory) retryWrite() error {
+	if !h.pendingWrite || h.blocked {
+		return nil
+	}
+	err := h.save()
+	h.unsaved = err != nil
+	return err
+}
+
 func (h *receivedHistory) save() error {
+	h.pendingWrite = false
 	data, err := json.Marshal(h.items)
 	if err != nil {
 		return err
@@ -124,7 +136,9 @@ func (h *receivedHistory) save() error {
 	if len(data) > ReceivedHistoryBytes {
 		return ErrDenied
 	}
-	return replaceFileState(h.directory, receivedHistoryName, data)
+	err = replaceFileState(h.directory, receivedHistoryName, data)
+	h.pendingWrite = err != nil
+	return err
 }
 
 func replaceFileState(dir *securefs.Directory, destination string, data []byte) error {

@@ -118,3 +118,48 @@ func TestUnreadableReceivedHistoryDoesNotRewriteTheExistingFile(t *testing.T) {
 		t.Fatal("failed load overwrote existing history", err)
 	}
 }
+
+func TestReceivedHistoryWriteRecoveryWithoutAnotherTransfer(t *testing.T) {
+	for _, mode := range []string{"worker", "shutdown", "persistent"} {
+		t.Run(mode, func(t *testing.T) {
+			base := t.TempDir()
+			m := openFileAgentGeneration(t, base, FileQueueGeneration)
+			path := filepath.Join(m.path, receivedHistoryName)
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			peer := strings.Repeat("a", 64)
+			offer := deviceFileTestOffer([]byte("test"))
+			m.files.updateFromPeer(peer, fileFrame{Offer: &offer})
+			if code := m.DecideFile(peer, offer.ID, "DECLINE", "", func() bool { return true }); code != "ok" {
+				t.Fatal(code)
+			}
+			before := m.FileTransfersWithHistory()
+			if !before.HistoryUnavailable || len(before.History) != 1 || before.History[0].State != fileDeclined {
+				t.Fatal(before)
+			}
+			if mode == "persistent" {
+				if err := m.Close(); err == nil {
+					t.Fatal("lost final history write error")
+				}
+				return
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "worker" {
+				m.runNextQueuedFile(context.Background(), func(context.Context, string) bool { t.Fatal("unexpected transfer"); return false })
+				if m.FileTransfersWithHistory().HistoryUnavailable {
+					t.Fatal("worker did not flush history")
+				}
+			}
+			if err := m.Close(); err != nil {
+				t.Fatal(err)
+			}
+			got := openFileAgentGeneration(t, base, FileQueueGeneration).FileTransfersWithHistory()
+			if got.HistoryUnavailable || len(got.History) != 1 || got.History[0] != before.History[0] {
+				t.Fatalf("history changed after restart: %+v", got)
+			}
+		})
+	}
+}

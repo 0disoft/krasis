@@ -119,7 +119,7 @@ type deviceFiles struct {
 	nextBoostSendChunk, nextBoostReceiveChunk time.Time
 }
 
-func (f *deviceFiles) close() {
+func (f *deviceFiles) close() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.closed = true
@@ -140,8 +140,10 @@ func (f *deviceFiles) close() {
 		}
 	}
 	if f.history.directory != nil {
-		_ = f.history.directory.Close()
+		err := f.history.retryWrite()
+		return errors.Join(err, f.history.directory.Close())
 	}
+	return nil
 }
 
 func (f *deviceFiles) finishIncoming(j *fileJob, state string) {
