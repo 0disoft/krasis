@@ -164,6 +164,9 @@ func (d *previewDesktop) VerifyEntryPosition(context.Context) error {
 	d.events <- "verified"
 	return nil
 }
+func (d *previewDesktop) VerifyClickPosition(ctx context.Context) error {
+	return d.VerifyEntryPosition(ctx)
+}
 func (d *previewDesktop) MovePath(ctx context.Context, path control.PointerPath) error {
 	if d.rejectPath {
 		d.events <- "mismatch"
@@ -292,7 +295,7 @@ func testPaths(t *testing.T, mode, path string) {
 					if !h.session.Offer(control.InputAction{Kind: control.InputButtonDown, Code: 1}) {
 						t.Fatal("down")
 					}
-					if click == 0 && previewRead(t, ctx, d.events) != "verified" {
+					if (click == 0 || path == "ranges") && previewRead(t, ctx, d.events) != "verified" {
 						t.Fatal("missing ordered confirmation")
 					}
 					if previewRead(t, ctx, d.events) != "+1" {
@@ -410,9 +413,15 @@ func TestEntryConfirmationGeometryChange(t *testing.T) {
 	if <-d.events != "verified" {
 		t.Fatal("missing readback")
 	}
+	if e = guard.VerifyClickPosition(t.Context()); e != nil || <-d.events != "verified" {
+		t.Fatal("missing click confirmation", e)
+	}
 	guard.geometry = func() error { return v1.ErrStale }
 	if e = guard.Press(t.Context(), control.PressedToken{Kind: control.PressedMouseButton, Code: 1}); e == nil || len(d.events) != 0 {
 		t.Fatal("geometry changed after receipt", e)
+	}
+	if e = guard.VerifyClickPosition(t.Context()); e == nil || len(d.events) != 0 {
+		t.Fatal("verified click on changed screen", e)
 	}
 	if e = guard.VerifyEntryPosition(t.Context()); e == nil || len(d.events) != 0 {
 		t.Fatal("geometry changed before receipt", e)

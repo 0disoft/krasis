@@ -589,6 +589,14 @@ func (r *LeaseResponder) confirmEntry(parent context.Context, f transport.Frame)
 	if !ok {
 		return transport.ErrUnsupportedFrame
 	}
+	verify := verifier.VerifyEntryPosition
+	if transport.IsClickProbe(f) {
+		click, ok := r.Entry.(interface{ VerifyClickPosition(context.Context) error })
+		if !ok {
+			return transport.ErrUnsupportedFrame
+		}
+		verify = click.VerifyClickPosition
+	}
 	return r.Coordinator.Execute(ctx, func(w FrameWriter) error {
 		snap, e := r.Runtime.SnapshotContext(ctx)
 		if e != nil {
@@ -600,7 +608,7 @@ func (r *LeaseResponder) confirmEntry(parent context.Context, f transport.Frame)
 		if _, e = snap.InputStream.Accept(env); e != nil {
 			return e
 		}
-		if e = verifier.VerifyEntryPosition(ctx); e != nil {
+		if e = verify(ctx); e != nil {
 			return e
 		}
 		return w.WriteFrameContext(ctx, reply)

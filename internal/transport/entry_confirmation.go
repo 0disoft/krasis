@@ -15,10 +15,21 @@ const entryMarker byte = 0xfa
 const entryRequest byte = 0xf1
 const entryVerified byte = 0xf2
 
+// Only the authenticated reader creates this local tag. It attaches the
+// coverage receipt before the ordered dispatcher checks the actual cursor.
+const clickRequest byte = 0xf3
+
+func IsClickProbe(f Frame) bool {
+	return f.Kind == MessageEntryProbe && len(f.Payload) >= 2 && f.Payload[0] == entryMarker && f.Payload[1] == clickRequest
+}
+
 type entryEpoch struct{ session, epoch string }
 type entryConfirmation struct {
-	sendOnly bool
-	v4       *inputV4Stream
+	every         bool
+	sentRange     motionExtent // protected by mu
+	receivedRange motionExtent // reader only
+	sendOnly      bool
+	v4            *inputV4Stream
 	// Each direction has one owner (wire reader or serialized writer).
 	sent, received entryEpoch
 	pending        []byte
@@ -43,14 +54,18 @@ func clickEpoch(data []byte) (entryEpoch, bool) {
 	return entryEpoch{env.SessionID, env.Epoch}, e == nil && a.Kind == control.InputButtonDown
 }
 func EntryProbe(f Frame) (control.InputEnvelope, Frame, error) {
-	if f.Kind != MessageEntryProbe || len(f.Payload) < 2+strictHeaderSize+inputPayloadHeaderSize || f.Payload[0] != entryMarker || f.Payload[1] != entryRequest {
+	if f.Kind != MessageEntryProbe || len(f.Payload) < 2+strictHeaderSize+inputPayloadHeaderSize || f.Payload[0] != entryMarker || (f.Payload[1] != entryRequest && !IsClickProbe(f)) {
 		return control.InputEnvelope{}, Frame{}, ErrInvalidFrame
 	}
 	offset := 2 + clickOffset(f.Payload[2:])
-	if len(f.Payload) < offset {
+	end := len(f.Payload)
+	if IsClickProbe(f) {
+		end -= resultV4Size
+	}
+	if end < offset {
 		return control.InputEnvelope{}, Frame{}, ErrInvalidFrame
 	}
-	env, a, e := DecodeInputPayload(f.Payload[offset:])
+	env, a, e := DecodeInputPayload(f.Payload[offset:end])
 	if e != nil || a.Kind != control.InputButtonDown {
 		return control.InputEnvelope{}, Frame{}, ErrInvalidFrame
 	}
@@ -64,7 +79,7 @@ func EntryProbe(f Frame) (control.InputEnvelope, Frame, error) {
 // coordinates leave the receiver. An interrupted probe is never replayed.
 func (s *entryConfirmation) beforeClick(ctx context.Context, data []byte, write func(Frame) error) error {
 	epoch, down := clickEpoch(data)
-	if !down || s.sent == epoch {
+	if !down || !s.every && s.sent == epoch {
 		return nil
 	}
 	probe := Frame{Kind: MessageControl, Payload: append([]byte{entryMarker, entryRequest}, data...)}
@@ -79,6 +94,11 @@ func (s *entryConfirmation) beforeClick(ctx context.Context, data []byte, write 
 	}
 	select {
 	case <-ready:
+		select {
+		case <-s.closed:
+			return ErrInvalidFrame
+		default:
+		}
 		s.sent = epoch
 		return ctx.Err()
 	case <-s.closed:
@@ -93,9 +113,9 @@ func (s *entryConfirmation) receive(f *Frame, counters strictCounters) (bool, er
 			return false, nil
 		}
 		epoch, down := clickEpoch(f.Payload)
-		first := down && epoch != s.received
-		if first || s.pending != nil {
-			if !first || !bytes.Equal(s.pending, f.Payload) {
+		needsProof := down && (s.every || epoch != s.received)
+		if needsProof || s.pending != nil {
+			if !needsProof || !bytes.Equal(s.pending, f.Payload) {
 				return false, ErrInvalidFrame
 			}
 			s.received = epoch
@@ -110,7 +130,7 @@ func (s *entryConfirmation) receive(f *Frame, counters strictCounters) (bool, er
 	case entryVerified:
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.ready == nil || !bytes.Equal(f.Payload, s.expected) {
+		if s.ready == nil || !s.matchesReply(f.Payload) {
 			return false, ErrInvalidFrame
 		}
 		close(s.ready)
@@ -132,8 +152,16 @@ func (s *entryConfirmation) receive(f *Frame, counters strictCounters) (bool, er
 			return false, e
 		}
 		epoch, ok := clickEpoch(data)
-		if !ok || epoch == s.received || s.pending != nil {
+		if !ok || !s.every && epoch == s.received || s.pending != nil {
 			return false, ErrInvalidFrame
+		}
+		if s.every {
+			proof, err := s.receivedRange.receipt(data)
+			if err != nil {
+				return false, err
+			}
+			f.Payload = append(f.Payload, proof.Payload...)
+			f.Payload[1] = clickRequest
 		}
 		s.pending = bytes.Clone(data)
 		f.Kind = MessageEntryProbe

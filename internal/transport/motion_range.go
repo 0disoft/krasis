@@ -200,6 +200,9 @@ func (c *PeerConnection) readMotionRange(f Frame) (Frame, error) {
 			return Frame{}, err
 		}
 	}
+	if c.entry.every {
+		c.entry.receivedRange = extentOf(f.Payload)
+	}
 	*c.inputIn = next
 	return local, nil
 }

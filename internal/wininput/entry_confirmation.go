@@ -13,6 +13,7 @@ type firstPosition struct {
 	rect                     control.MonitorRect
 	x, y                     int32
 	active, verified, latest bool
+	every                    bool
 	checkpoint, resume       *EntryCheckpoint
 	port                     application.CursorPositionPort
 }
@@ -64,6 +65,27 @@ func (a *InputAdapter) VerifyEntryPosition(ctx context.Context) error {
 	f.verified = true
 	return nil
 }
+
+// Only a negotiated v4 probe may enable single-use confirmation for
+// subsequent presses. Keep the last confirmed position after button-up.
+func (a *InputAdapter) VerifyClickPosition(ctx context.Context) error {
+	if err := a.VerifyEntryPosition(ctx); err != nil {
+		return err
+	}
+	a.first.every = true
+	return nil
+}
+
+// Drag moves retain native relative injection. Keep the position reported
+// by that exact injection as the next click anchor, including button chords.
+func (a *InputAdapter) rememberDrag(x, y int32) {
+	if f := a.first; f != nil && f.every {
+		f.x, f.y = x, y
+		f.latest = true
+		f.verified = false
+	}
+}
+
 func (a *InputAdapter) beforeButton(ctx context.Context, t control.PressedToken) error {
 	f := a.first
 	if f == nil || (!f.active && !f.latest) || t.Kind != control.PressedMouseButton {
@@ -72,12 +94,15 @@ func (a *InputAdapter) beforeButton(ctx context.Context, t control.PressedToken)
 	if !f.verified {
 		return ErrCursorEntryState
 	}
+	if f.every {
+		f.verified = false
+	}
 	// The pointer may have moved locally during the confirmation round trip.
 	if e := f.check(ctx); e != nil {
 		return e
 	}
 	f.active = false
-	f.latest = false
+	f.latest = f.every
 	if f.checkpoint != nil {
 		*f.checkpoint = EntryCheckpoint{}
 	}
@@ -160,7 +185,7 @@ func (a *InputAdapter) resumePosition(rect control.MonitorRect, x, y int32) (int
 
 func (a *InputAdapter) MovePath(ctx context.Context, path control.PointerPath) error {
 	f := a.first
-	if f == nil || f.active && f.verified {
+	if f == nil || (f.active || f.every) && f.verified {
 		return ErrCursorEntryState
 	}
 	x, y := f.x, f.y

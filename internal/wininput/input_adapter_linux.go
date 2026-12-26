@@ -314,6 +314,7 @@ func (a *InputAdapter) Move(ctx context.Context, x, y int32) error {
 	if !g.Valid() {
 		return ErrDisplayGeometryChanged
 	}
+	a.rememberDrag(px, py)
 	return a.observeReturnPosition(px, g.Left, g.Width, py)
 }
 

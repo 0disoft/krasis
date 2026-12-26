@@ -152,6 +152,17 @@ func (input *guardedProductInput) VerifyEntryPosition(ctx context.Context) error
 	return p.VerifyEntryPosition(ctx)
 }
 
+func (input *guardedProductInput) VerifyClickPosition(ctx context.Context) error {
+	if err := input.ValidateEntry(ctx); err != nil {
+		return err
+	}
+	p, ok := input.InputBoundaryPort.(interface{ VerifyClickPosition(context.Context) error })
+	if !ok || !input.confirming {
+		return wininput.ErrUnsupportedInput
+	}
+	return p.VerifyClickPosition(ctx)
+}
+
 func (input *guardedProductInput) MovePath(ctx context.Context, path control.PointerPath) error {
 	port, ok := input.InputBoundaryPort.(application.PositionInput)
 	if !input.confirming || !ok {

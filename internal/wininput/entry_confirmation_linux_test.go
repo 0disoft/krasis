@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/0disoft/krasis/internal/application"
 	"github.com/0disoft/krasis/internal/control"
 )
 
@@ -13,12 +14,16 @@ type clickScreen struct {
 	linuxTestPort
 	width, height int32
 	clicks        int
+	pressErr      error
 }
 
 func (s *clickScreen) displayGeometry(context.Context) (DisplayGeometry, error) {
 	return DisplayGeometry{Count: 1, Width: s.width, Height: s.height}, nil
 }
-func (s *clickScreen) Press(context.Context, control.PressedToken) error { s.clicks++; return nil }
+func (s *clickScreen) Press(context.Context, control.PressedToken) error {
+	s.clicks++
+	return s.pressErr
+}
 
 func TestFirstClickPlacement(t *testing.T) {
 	ctx := t.Context()
@@ -155,7 +160,9 @@ func TestLatestPositionRollback(t *testing.T) {
 	}
 }
 
-func TestFirstClickX11Readback(t *testing.T) {
+func TestFirstClickX11Readback(t *testing.T) { testX11Readback(t, false) }
+func TestClickX11Readback(t *testing.T)      { testX11Readback(t, true) }
+func testX11Readback(t *testing.T, every bool) {
 	if os.Getenv("KRASIS_X11_TEST") != "1" {
 		t.Skip("requires isolated Xvfb")
 	}
@@ -181,14 +188,98 @@ func TestFirstClickX11Readback(t *testing.T) {
 	if err := a.Move(ctx, 35, 5); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.VerifyEntryPosition(ctx); err != nil {
-		t.Fatal(err)
+	verify := a.VerifyEntryPosition
+	count := 1
+	if every {
+		verify = a.VerifyClickPosition
+		count = 3
 	}
-	button := control.PressedToken{Kind: control.PressedMouseButton, Code: 1}
-	if err := a.Press(ctx, button); err != nil {
-		t.Fatal(err)
+	for range count {
+		if err := verify(ctx); err != nil {
+			t.Fatal(err)
+		}
+		button := control.PressedToken{Kind: control.PressedMouseButton, Code: 1}
+		if err := a.Press(ctx, button); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Release(ctx, button); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := a.Release(ctx, button); err != nil {
-		t.Fatal(err)
+}
+
+func TestClickAfterDragRequiresFreshReadback(t *testing.T) {
+	for _, drift := range []string{"before", "after", "unknown", "none"} {
+		t.Run(drift, func(t *testing.T) {
+			ctx := t.Context()
+			p := &clickScreen{width: 100, height: 80}
+			a, err := NewInputAdapterWithInjection(10, p.width, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop, err := a.BeginEntryConfirmation()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stop()
+			if err = a.PrepareEntry(ctx, control.ScreenEdgeRight); err != nil {
+				t.Fatal(err)
+			}
+			a.CommitEntry()
+			button := control.PressedToken{Kind: control.PressedMouseButton, Code: 1}
+			if err = a.VerifyClickPosition(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err = a.Press(ctx, button); err != nil {
+				t.Fatal(err)
+			}
+			if err = a.Move(ctx, 7, 2); err != nil {
+				t.Fatal(err)
+			}
+			if err = a.Release(ctx, button); err != nil {
+				t.Fatal(err)
+			}
+			if a.Press(ctx, button) == nil || p.clicks != 1 {
+				t.Fatal("reused first confirmation")
+			}
+			if drift == "before" {
+				p.x++
+			}
+			err = a.VerifyClickPosition(ctx)
+			if drift == "before" {
+				if err == nil || p.clicks != 1 {
+					t.Fatal("accepted drift before verification")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if drift == "after" {
+				p.x++
+			}
+			if drift == "unknown" {
+				p.pressErr = &application.InjectionError{Certainty: application.InjectionOutcomeUnknown, Requested: 1, Cause: errors.New("lost result")}
+				if err = a.Press(ctx, button); err != p.pressErr || p.clicks != 2 {
+					t.Fatal(err, p.clicks)
+				}
+				p.pressErr = nil
+				if a.Press(ctx, button) == nil || p.clicks != 2 {
+					t.Fatal("retried uncertain press")
+				}
+				return
+			}
+			err = a.Press(ctx, button)
+			if drift == "after" {
+				if err == nil || p.clicks != 1 {
+					t.Fatal("accepted drift after verification")
+				}
+			} else if err != nil || p.clicks != 2 {
+				t.Fatal(err, p.clicks)
+			}
+			if a.Press(ctx, button) == nil {
+				t.Fatal("reused confirmation")
+			}
+		})
 	}
 }

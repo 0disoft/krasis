@@ -48,7 +48,7 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 	conn, e := l.NativeInputV4(s.prepared.edge, s.prepared.overlap, l.doc, *s.q.Group, motion)
 	if e == nil && motion != nil {
 		send, receive := options.Directions(s.listener)
-		conn.EnableMotionRanges(send, receive)
+		conn.EnableMotionRanges(send, receive, options&transport.ConfirmEveryClick != 0)
 		s.replace = receive
 	}
 	if e != nil && motion != nil {

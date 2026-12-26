@@ -19,6 +19,7 @@ const (
 	SeparatePath MotionOptions = 1 << iota
 	listenerMoves
 	dialerMoves
+	ConfirmEveryClick
 )
 
 func MotionOffer(listener, replace, readback bool) MotionOptions {
@@ -26,12 +27,12 @@ func MotionOffer(listener, replace, readback bool) MotionOptions {
 		return SeparatePath
 	}
 	if readback {
-		return SeparatePath | listenerMoves | dialerMoves
+		return SeparatePath | listenerMoves | dialerMoves | ConfirmEveryClick
 	}
 	if listener {
-		return SeparatePath | listenerMoves
+		return SeparatePath | listenerMoves | ConfirmEveryClick
 	}
-	return SeparatePath | dialerMoves
+	return SeparatePath | dialerMoves | ConfirmEveryClick
 }
 func (o MotionOptions) Directions(listener bool) (send, receive bool) {
 	if o&SeparatePath == 0 {
@@ -98,11 +99,11 @@ func (c WorkspaceChannel) JoinMotion(m WorkspaceChannel, a Agreement, first bool
 
 // EnableMotionRanges is called once, before handing the connection to the
 // supervisor and only after both authenticated endpoints agreed on each direction.
-func (c *PeerConnection) EnableMotionRanges(send, receive bool) {
+func (c *PeerConnection) EnableMotionRanges(send, receive, every bool) {
 	if !send && !receive {
 		return
 	}
-	c.entry = &entryConfirmation{closed: make(chan struct{}), v4: c.inputIn, sendOnly: !receive}
+	c.entry = &entryConfirmation{closed: make(chan struct{}), v4: c.inputIn, sendOnly: !receive, every: every}
 	if !send {
 		return
 	}
@@ -111,6 +112,11 @@ func (c *PeerConnection) EnableMotionRanges(send, receive bool) {
 
 	go w.run(func(data []byte) error {
 		m := c.motion
+		if every {
+			c.entry.mu.Lock()
+			c.entry.sentRange = extentOf(data)
+			c.entry.mu.Unlock()
+		}
 		err := m.connection.SetWriteDeadline(time.Now().Add(FrameWriteTimeout))
 		if err == nil {
 			err = m.writer.WriteFrame(Frame{Kind: MessageInput, Payload: data})

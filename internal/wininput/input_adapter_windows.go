@@ -257,6 +257,7 @@ func (adapter *InputAdapter) Move(ctx context.Context, deltaX, deltaY int32) err
 			return err
 		}
 	}
+	adapter.rememberDrag(position.X, position.Y)
 	if monitor := adapter.previewMonitor; monitor.Width != 0 {
 		if !monitor.Contains(position.X, position.Y) {
 			return nil
