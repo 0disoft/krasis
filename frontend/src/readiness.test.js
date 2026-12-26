@@ -74,3 +74,19 @@ test('feature readiness uses the current layout and expires peer evidence indepe
     for (const key of [view.edge,view.clipboardLocal,view.clipboardPeer,view.fileLink,'placement_settings','clipboard_access_label','left','right','above']) assert.ok(catalog[key]?.trim(),key);
   }
 });
+
+test('input group labels use authority generations without rounding or exposing raw phases', () => {
+  const group = {id:'a'.repeat(32), floor:'9007199254740993', revision:'1'};
+  for (const phase of ['upgrade_prepared','upgrade_done','rollback_prepared','reserved','released',
+      'swap_prepared','swap_released','swap_committed','swap_aborted']) {
+    const value = read({group:{...group,phase}}).group;
+    assert.equal(value.floor,group.floor);
+    assert.notEqual(value.label,'ws_unknown');
+    for (const catalog of Object.values(nativeCatalogs)) {
+      assert.ok(catalog[value.label]?.trim());
+      assert.match(catalog.rd_group_term, /\{n\}.*\{r\}/);
+    }
+  }
+  assert.equal(read({group:{...group,phase:'future'}}).group.label,'ws_unknown');
+  assert.equal(read({group:{...group,id:'invalid'}}).group,null);
+});

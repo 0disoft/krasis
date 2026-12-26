@@ -34,6 +34,8 @@ type CutoverRequest struct {
 }
 
 type GroupStatus struct {
+	// ID remains the stable command scope. AssignedID is the current input group.
+	AssignedID                                             string `json:",omitempty"`
 	ObservedRuns, Replaceable, Replaced                    uint64
 	BaselineP99Micros, PositionP99Micros                   int64
 	PositionFallback                                       bool

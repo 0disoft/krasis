@@ -30,7 +30,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 	}
 	if q.Intent == "group-status" || q.Intent == "capabilities" {
 		state, e := appsettings.ReadPairState(o.localAppData)
-		if e != nil || !state.Committed || state.Retired || state.Operation != q.Operation || state.Stage != q.Stage || state.Document.Revision != q.Revision || state.CurrentPlan() != q.Review.Plan || state.Document.Devices[state.Document.Other()].Key != q.Review.Peer {
+		if e != nil || !state.Committed || state.Retired || state.Operation != q.Operation || state.Stage != q.Stage || state.Document.Revision != q.Revision || state.CurrentPlan() != q.Review.Plan || (state.Document.Devices[state.Document.Other()].Key != q.Review.Peer && !o.assignedPeer(state, q.Review.Peer)) {
 			return result
 		}
 		return localapi.CutoverResult{Code: "group_status", Group: o.groupStatus(state)}

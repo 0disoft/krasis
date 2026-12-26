@@ -9,6 +9,9 @@ import (
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
+	"github.com/0disoft/krasis/internal/transport"
+	"github.com/0disoft/krasis/internal/truststore"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
 func savedDecision(s appsettings.PairState, active bool) string {
@@ -20,7 +23,9 @@ func savedDecision(s appsettings.PairState, active bool) string {
 			return "reserved"
 		}
 		return "release"
-	case s.Modern() && s.Transition.Phase == "prepared":
+	case s.Modern() && s.Transition.Phase == "aborted":
+		return "cancelled"
+	case s.Modern() && (s.Transition.Phase == "prepared" || s.Transition.Phase == "released"):
 		return "prepared"
 	case s.Pending != nil:
 		return "layout"
@@ -75,9 +80,13 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 			}
 		}
 	case e == nil:
-		if s.Modern() && peer != "" && s.Document.Devices[s.Document.Other()].Key == peer {
+		if s.Modern() && o.assignedPeer(s, peer) {
 			g := o.groupStatus(s)
-			result.Group = &localapi.GroupSummary{ID: g.ID, Phase: g.Phase, Floor: g.Floor, Revision: g.Revision}
+			id := g.ID
+			if g.AssignedID != "" {
+				id = g.AssignedID
+			}
+			result.Group = &localapi.GroupSummary{ID: id, Phase: g.Phase, Floor: g.Floor, Revision: g.Revision}
 		}
 		result.Saved = savedDecision(s, active || native)
 		result.Vote = s.Leader != nil
@@ -177,7 +186,7 @@ func (o *Operations) groupStatus(s appsettings.PairState) *localapi.GroupStatus 
 		g.Phase = t.Intent + "_" + t.Phase
 		if x := t.Ledger.Swap; x != nil {
 			if m, _, ok := x.Member(s.Document.Local, x.Phase == "committed"); ok {
-				g.Source, g.Target = m.Source, m.Target
+				g.Source, g.Target, g.AssignedID = m.Source, m.Target, m.ID
 			}
 		}
 		for _, r := range t.Ledger.Groups {
@@ -193,4 +202,42 @@ func (o *Operations) groupStatus(s appsettings.PairState) *localapi.GroupStatus 
 		}
 	}
 	return g
+}
+
+// The journal retains the original pair for recovery. After a swap its
+// certificate is no longer evidence of the current input destination.
+func (o *Operations) assignedPeer(s appsettings.PairState, fp string) bool {
+	if fp == "" {
+		return false
+	}
+	d := s.Document
+	if s.Transition == nil || s.Transition.Ledger.Swap == nil {
+		return d.Devices[d.Other()].Key == fp
+	}
+	x := s.Transition.Ledger.Swap
+	m, _, ok := x.Member(d.Local, x.Phase == "committed")
+	if !ok {
+		return false
+	}
+	other := m.Source
+	if other == d.Local {
+		other = m.Target
+	}
+	if other == d.Other() {
+		return d.Devices[other].Key == fp
+	}
+	store, ok := o.trust.(*truststore.Store)
+	if !ok {
+		return false
+	}
+	peer, ok := o.updatePeer(fp)
+	if !ok {
+		return false
+	}
+	anchor, err := store.PeerKeyAnchor(transport.AuthenticatedPeerContext{Role: peer.Role, CertificateSHA256: fp}, time.Now())
+	if err != nil {
+		return false
+	}
+	key, err := transport.ProductKeyFingerprint(anchor)
+	return err == nil && v1.SeedID("role", key) == other
 }

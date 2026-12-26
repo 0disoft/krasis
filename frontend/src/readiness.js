@@ -9,6 +9,19 @@ const ttl = 6000;
 const decisions = new Set(['none','staged','prepared','committed','selection','layout','release','reserved','cancelled','applied','retired','unknown']);
 const links = new Set(['LOCAL','CONNECTING','CONNECTED','RECONNECTING','DISCONNECTING','FAULTED','UNKNOWN']);
 
+const groupPhases = new Map([
+  ['upgrade_prepared','rd_prepared'], ['upgrade_done','rd_committed'],
+  ['rollback_prepared','rd_rollback'], ['reserved','rd_reserved'], ['released','rd_released'],
+  ['swap_prepared','rd_swap_wait'], ['swap_released','rd_swap_released'],
+  ['swap_committed','rd_swap_done'], ['swap_aborted','rd_swap_abort'],
+]);
+
+function groupView(group) {
+  if (!group || !/^[0-9a-f]{32}$/.test(group.id) ||
+      ![group.floor,group.revision].every(v => typeof v === 'string' && /^[1-9][0-9]{0,19}$/.test(v))) return null;
+  return {...group, label:groupPhases.get(group.phase) ?? 'ws_unknown'};
+}
+
 function inputLabel(state) {
   switch (state) {
     case 'SEND_RECEIVE': return 'rd_receive';
@@ -49,6 +62,7 @@ export function readinessView(value, now, requested) {
   }
   if (value.saved === 'release') { here = 'rd_stop'; there = 'rd_wait'; }
   return {
+    group: groupView(value.group),
     saved: 'rd_'+value.saved, vote: value.vote === true, link: value.link,
     edge: value.link === 'CONNECTED' ? edges.get(value.edge) : undefined,
     clipboardLocal: clipboardAccessLabel(value.clipboardLocal),

@@ -192,6 +192,29 @@ func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2
 		previewRead(t, ctx, ds[i][1].hooks)
 	}
 	all("blocked")
+	for k, q := range req {
+		client := pairs[k/2].clients[k%2]
+		actual, err := client.Readiness(ctx, q.Review.Peer)
+		assigned := plan.Groups[k/2].ID
+		if k%2 == 1 {
+			assigned = plan.Groups[1-k/2].ID
+		}
+		if err != nil || actual.Group == nil || actual.Group.ID != assigned || actual.Group.Phase != "swap_committed" {
+			t.Fatal("missing current assignment", k, actual.Group, err)
+		}
+		old, err := client.Readiness(ctx, pairs[k/2].requests[k%2].Review.Peer)
+		if err != nil || old.Group != nil {
+			t.Fatal("previous peer shown as current", k, old.Group, err)
+		}
+		q.Intent = "group-status"
+		q.Approval = ""
+		q.Group = nil
+		q.Allocation = nil
+		status, err := client.Cutover(ctx, q)
+		if err != nil || status.Group == nil || status.Group.AssignedID != assigned || status.Group.ID != plan.Groups[k/2].ID {
+			t.Fatal("CLI assignment", status, err)
+		}
+	}
 	for i, h := range hooks {
 		h.cross(t, ctx, 0)
 		target := ds[1-i][1]
