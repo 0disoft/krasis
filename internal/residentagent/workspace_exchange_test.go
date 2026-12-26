@@ -5,7 +5,6 @@ package residentagent
 import (
 	"context"
 	"fmt"
-	"net"
 	"testing"
 	"time"
 
@@ -22,12 +21,7 @@ func TestWorkspaceExchange(t *testing.T) {
 	}
 }
 func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2][2]*previewDesktop, hooks [2]previewHook, plan v2.Allocation, mode string) {
-	l, e := net.Listen("tcp4", "127.0.0.1:0")
-	if e != nil {
-		t.Fatal(e)
-	}
-	port := uint16(l.Addr().(*net.TCPAddr).Port)
-	l.Close()
+	port := workspaceTestPorts(t, 4)
 	var req [4]localapi.CutoverRequest
 	for i, p := range pairs {
 		for j, n := range p.nodes {
@@ -148,6 +142,11 @@ func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2
 				}
 			}
 			j.Close()
+		}
+		// The review made before disconnect cannot authorize a different
+		// session lifetime, even with the same saved plan and command.
+		if r, err := pairs[1].clients[1].Cutover(ctx, req[3]); err != nil || r.Code != "blocked" {
+			t.Fatal("stale session approval", r.Code, err)
 		}
 		if mode == "abort" {
 			for i := range req {

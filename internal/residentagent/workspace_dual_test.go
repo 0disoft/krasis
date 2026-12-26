@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -48,12 +49,7 @@ func testDualWorkspace(t *testing.T, mode string) {
 	u, v := stagePairNodes(t, ctx, c, d)
 	pairs := []*previewPair{previewNodes(t, x, y), previewNodes(t, u, v)}
 	var desktops [2][2]*previewDesktop
-	l, e := net.Listen("tcp4", "127.0.0.1:0")
-	if e != nil {
-		t.Fatal(e)
-	}
-	plan := v2.Allocation{Port: uint16(l.Addr().(*net.TCPAddr).Port)}
-	l.Close()
+	plan := v2.Allocation{Port: workspaceTestPorts(t, 2)}
 	for i, p := range pairs {
 		p.review(t, ctx, "activate")
 		p.both(t, ctx, "activated")
@@ -270,4 +266,33 @@ func testDualWorkspace(t *testing.T, mode string) {
 		}
 	}
 	stop(0)
+}
+
+// The coordination and exchange routes bind consecutive ports. An ephemeral
+// first port alone says nothing about its neighbours.
+func workspaceTestPorts(t *testing.T, count int) uint16 {
+	t.Helper()
+	for range 32 {
+		first, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		base := first.Addr().(*net.TCPAddr).Port
+		listeners := []net.Listener{first}
+		for i := 1; i < count && base+i <= 65535; i++ {
+			l, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(base+i)))
+			if err != nil {
+				break
+			}
+			listeners = append(listeners, l)
+		}
+		for _, l := range listeners {
+			l.Close()
+		}
+		if len(listeners) == count {
+			return uint16(base)
+		}
+	}
+	t.Fatal("no contiguous workspace ports")
+	return 0
 }

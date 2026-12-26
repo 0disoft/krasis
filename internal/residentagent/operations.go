@@ -43,7 +43,8 @@ type trustStore interface {
 }
 
 type Operations struct {
-	exchangeNonce      [32]byte // serialized by exchangeBusy; never persisted
+	exchangeNonce      [32]byte      // serialized by exchangeBusy; never persisted
+	exchangeSession    chan struct{} // session seen at review, guarded by exchangeBusy
 	exchangeBusy       atomic.Bool
 	positions          atomic.Pointer[positionStats]
 	recoveryLoop       *recoveryCycle

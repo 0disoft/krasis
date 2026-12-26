@@ -164,6 +164,9 @@ func (o *Operations) exchange(ctx context.Context, q localapi.CutoverRequest) (o
 	b, _ := json.Marshal(q)
 	if approval == "" {
 		rand.Read(o.exchangeNonce[:])
+		o.mu.Lock()
+		o.exchangeSession = o.sessionDone
+		o.mu.Unlock()
 	} else if o.exchangeNonce == [32]byte{} {
 		return
 	}
@@ -179,6 +182,14 @@ func (o *Operations) exchange(ctx context.Context, q localapi.CutoverRequest) (o
 		return
 	}
 	o.exchangeNonce = [32]byte{}
+	reviewed := o.exchangeSession
+	o.exchangeSession = nil
+	o.mu.Lock()
+	same := o.sessionDone == reviewed
+	o.mu.Unlock()
+	if !same {
+		return
+	}
 	out.Code = "peer_unconfirmed"
 	defer func() { out.Unconfirmed = p.missing }()
 	defer p.close()
@@ -190,11 +201,16 @@ func (o *Operations) exchange(ctx context.Context, q localapi.CutoverRequest) (o
 	done := o.sessionDone
 	if done != nil {
 		live, err := appsettings.ReadPairState(o.localAppData)
-		if err != nil || !live.Outstanding || live.CheckExchange(*q.Group, *q.Allocation, q.Intent == "rollback") != nil || o.sessionStop == nil || o.sessionOutcome == nil || !o.sessionOutcome.nativeWorkspace {
+		if done != reviewed || err != nil || live.CheckExchange(*q.Group, *q.Allocation, q.Intent == "rollback") != nil || o.sessionStop == nil || o.sessionOutcome == nil || !o.sessionOutcome.nativeWorkspace {
 			o.mu.Unlock()
 			return
 		}
-		o.sessionStop(errLocalDisconnect)
+		// The old peer can close as soon as it finishes the review round.
+		// ReleaseGroup may already be durable while sessionDone is still
+		// waiting for this mutex. Join that same supervisor in either case.
+		if live.Outstanding {
+			o.sessionStop(errLocalDisconnect)
+		}
 	}
 	o.mu.Unlock()
 	if done != nil {
