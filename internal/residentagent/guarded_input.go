@@ -20,6 +20,7 @@ type productInputGuard interface {
 
 type guardedProductInput struct {
 	agent.InputBoundaryPort
+	confirming    bool
 	guard         productInputGuard
 	log           *productlog.Logger
 	mu            syncgate.Mutex
@@ -35,6 +36,11 @@ func (input *guardedProductInput) Press(ctx context.Context, token control.Press
 	defer input.mu.Unlock()
 	if err := input.checkProtectedInput(ctx); err != nil {
 		return &application.InjectionError{Certainty: application.InjectionNotApplied, Requested: 1, Cause: err}
+	}
+	if input.confirming && token.Kind == control.PressedMouseButton {
+		if err := input.ValidateEntry(ctx); err != nil {
+			return &application.InjectionError{Certainty: application.InjectionNotApplied, Requested: 1, Cause: err}
+		}
 	}
 	prepared, err := input.guard.PreparePressContext(ctx, token)
 	if err != nil {
@@ -121,4 +127,27 @@ func (input *guardedProductInput) RollbackEntry(ctx context.Context) (applicatio
 	outcome, err := input.InputBoundaryPort.RollbackEntry(ctx)
 	input.log.Injection("rollback", err)
 	return outcome, err
+}
+
+func (input *guardedProductInput) BeginEntryConfirmation() (func(), error) {
+	p, ok := input.InputBoundaryPort.(interface{ BeginEntryConfirmation() (func(), error) })
+	if !ok {
+		return nil, wininput.ErrUnsupportedInput
+	}
+	stop, err := p.BeginEntryConfirmation()
+	if err != nil {
+		return nil, err
+	}
+	input.confirming = true
+	return func() { input.confirming = false; stop() }, nil
+}
+func (input *guardedProductInput) VerifyEntryPosition(ctx context.Context) error {
+	if err := input.ValidateEntry(ctx); err != nil {
+		return err
+	}
+	p, ok := input.InputBoundaryPort.(interface{ VerifyEntryPosition(context.Context) error })
+	if !ok || !input.confirming {
+		return wininput.ErrUnsupportedInput
+	}
+	return p.VerifyEntryPosition(ctx)
 }

@@ -181,6 +181,13 @@ func runSession(
 		var observedAt time.Time
 		var heartbeat HeartbeatObservation
 		switch frame.Kind {
+		case transport.MessageEntryProbe:
+			responder, ok := requests.(*LeaseResponder)
+			if !ok {
+				err = transport.ErrInvalidFrame
+			} else {
+				err = responder.confirmEntry(ctx, frame)
+			}
 		case transport.MessageDisconnect:
 			if len(frame.Payload) != 0 {
 				err = transport.ErrInvalidFrame

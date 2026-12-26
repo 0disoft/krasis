@@ -21,6 +21,7 @@ type SourceActivation interface {
 }
 
 type OutboundController struct {
+	OnRequest   func()
 	LocalEdge   control.ScreenEdge
 	EdgeOverlap control.EdgeOverlap
 	Coordinator *SessionWriteCoordinator
@@ -72,6 +73,9 @@ func (controller *OutboundController) Begin(
 		// the writer is held.
 		if !controller.Ready() {
 			return ErrOutboundNotReady
+		}
+		if controller.OnRequest != nil {
+			controller.OnRequest()
 		}
 		return beginOutboundSessionAcquired(ctx, writer, controller.Runtime, sessionID, epoch, edge, controller.Observer, queued)
 	})

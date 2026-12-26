@@ -114,7 +114,12 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		if review.Group == nil || review.Group.ID != q.Group.Group {
 			return 1
 		}
-		if q.Intent == "session" {
+		if q.Intent == "entry-confirm" {
+			if !review.Group.EntryConfirmation {
+				return 1
+			}
+			fmt.Fprintf(out, "Start group %s, generation %d with first-click position confirmation on both PCs. Disconnect to end.\n", q.Group.Group, q.Group.Expected+1)
+		} else if q.Intent == "session" {
 			fmt.Fprintf(out, "Start bidirectional strict relative input for group %s, generation %d. Disconnect or safe-stop to end.\n", q.Group.Group, q.Group.Expected+1)
 		} else {
 			fmt.Fprintf(out, "Group %s / %s / %s / generation %d -> %d. Devices, routes and permissions unchanged. Input stays stopped.\n", q.Group.Group, review.Group.Schema, review.Group.Phase, q.Group.Expected, q.Group.Expected+1)
@@ -144,7 +149,7 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		switch {
 		case q.Group != nil && result.Code == q.Intent+"_done", q.Intent == "layout" && result.Code == "layout_committed", q.Intent == "activate" && result.Code == "activated",
 			q.Intent == "withdraw" && result.Code == "withdrawn",
-			(q.Intent == "session" || q.Intent == "input") && result.Code == "input_starting":
+			(q.GroupSession() || q.Intent == "input") && result.Code == "input_starting":
 			fmt.Fprintln(out, result.Code)
 			return 0
 		case result.Code == "blocked":

@@ -400,3 +400,8 @@ per-peer reminder. Enabling sharing always requires an explicit choice.
 새 원장의 소유권을 변경할 수 없다. 로컬 비상 정지와 조회는 유지한다.
 [설계와 검증 범위](../adr/0074-workspace-v3-preview.md) 및
 [명령 절차](../cli/command-contract.md#10-전환-실험용-명령)를 따른다.
+
+### 1.1 첫 클릭 위치 확인 실험
+
+양쪽이 동의한 한 조에서만 첫 버튼 누름 전에 수신 PC의 위치 확인을 기다린다.
+위치 확인에 실패하면 클릭을 다시 보내지 않는다. [활성화와 복귀 절차](../cli/command-contract.md#11-첫-클릭-위치-확인)를 따른다.

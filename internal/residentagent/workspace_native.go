@@ -18,7 +18,7 @@ import (
 // This first native mode needs two reciprocal grants for one display pair.
 // It never authorizes handoff to a third device or a layout under review.
 func nativeCommitted(s appsettings.PairState, q localapi.CutoverRequest) bool {
-	if s.Modern() != (q.Group != nil) || q.Group != nil && (q.Intent != "session" || s.CheckChange("session", *q.Group) != nil) {
+	if s.Modern() != (q.Group != nil) || q.Group != nil && (!q.GroupSession() || s.CheckChange("session", *q.Group) != nil) {
 		return false
 	}
 	d, r := s.Document, q.Review
@@ -133,6 +133,9 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 	}
 	if q.Group != nil {
 		a := transport.Agreement{Command: *q.Group, Intent: "native-strict", Phase: "review", Pair: q.Operation, Digest: digest, Source: source, Relative: true}
+		if q.Intent == "entry-confirm" {
+			a.Intent = "entry-confirm"
+		}
 		if e = link.AgreeV3(a, s.listener); e != nil {
 			return nil, e
 		}
@@ -148,7 +151,11 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 		}
 		var conn *transport.PeerConnection
 		if e == nil {
-			conn, e = link.NativeStrictInput(s.prepared.edge, s.prepared.overlap)
+			open := link.NativeStrictInput
+			if q.Intent == "entry-confirm" {
+				open = link.NativeConfirmedInput
+			}
+			conn, e = open(s.prepared.edge, s.prepared.overlap)
 		}
 		if e != nil {
 			return nil, errors.Join(e, j.ReleaseGroup(*q.Group))
@@ -193,6 +200,15 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		if s.journal == nil {
 			return agent.Result{}, agent.ErrRecoveryUnverified
 		}
+		if s.q.Intent == "entry-confirm" {
+			stop, e := beginConfirmation(d.Input)
+			if e != nil {
+				// No session or hook has run yet.
+				return agent.Result{}, errors.Join(e, s.journal.ReleaseGroup(*s.q.Group), s.Close())
+			}
+			defer stop()
+			c.EntryConfirmation = true
+		}
 		result, e := run(ctx, c, d)
 		report := result.Recovery
 		if errors.Is(e, agent.ErrRecoveryUnverified) || result.FinalState != control.StateLocal || !report.Verified() {
@@ -227,4 +243,12 @@ func (s *nativePairSource) Close() error {
 	j := s.journal
 	s.journal = nil
 	return j.Close()
+}
+
+func beginConfirmation(input agent.InputBoundaryPort) (func(), error) {
+	tracker, ok := input.(interface{ BeginEntryConfirmation() (func(), error) })
+	if !ok {
+		return nil, transport.ErrUnsupportedFrame
+	}
+	return tracker.BeginEntryConfirmation()
 }

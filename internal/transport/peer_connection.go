@@ -16,6 +16,7 @@ import (
 )
 
 type PeerConnection struct {
+	entry               *entryConfirmation
 	strictIn, strictOut *strictCounters
 	connection          *tls.Conn
 	reader              *Reader
@@ -120,7 +121,21 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 	if connection == nil || connection.reader == nil {
 		return Frame{}, errors.New("peer connection is not initialized")
 	}
-	frame, err := connection.reader.ReadFrame()
+	var frame Frame
+	var err error
+	for {
+		frame, err = connection.reader.ReadFrame()
+		if err != nil || connection.entry == nil {
+			break
+		}
+		consumed, e := connection.entry.receive(&frame, *connection.strictIn)
+		if e != nil {
+			return Frame{}, e
+		}
+		if !consumed {
+			break
+		}
+	}
 	if err == nil && connection.strictIn != nil && frame.Kind == MessageInput {
 		frame.Payload, err = connection.strictIn.decode(frame.Payload)
 		if err != nil {
@@ -231,6 +246,17 @@ func (connection *PeerConnection) WriteFrameContext(ctx context.Context, frame F
 		frame.Payload = data
 	}
 	admitted = time.Now()
+	if connection.entry != nil && frame.Kind == MessageInput {
+		if err := connection.entry.beforeClick(ctx, frame.Payload, func(probe Frame) error {
+			return connection.writeLocked(ctx, probe, &admitted, failure)
+		}); err != nil {
+			_ = connection.Close()
+			return failure("confirmation", err)
+		}
+	}
+	return connection.writeLocked(ctx, frame, &admitted, failure)
+}
+func (connection *PeerConnection) writeLocked(ctx context.Context, frame Frame, admitted *time.Time, failure func(string, error) error) error {
 	deadline, hasDeadline := ctx.Deadline()
 	if hasDeadline {
 		if err := connection.connection.SetWriteDeadline(deadline); err != nil {
@@ -254,7 +280,7 @@ func (connection *PeerConnection) WriteFrameContext(ctx context.Context, frame F
 	})
 	finishWrite()
 	if expiredBeforeWrite {
-		admitted = time.Time{}
+		*admitted = time.Time{}
 		return failure("admission", err)
 	}
 	if err != nil {
@@ -294,6 +320,9 @@ func (connection *PeerConnection) Close() error {
 	// User-stop intent is carried by the bounded MessageDisconnect write before
 	// this terminal close; transport EOF never authorizes a successful operation.
 	connection.closeOnce.Do(func() {
+		if connection.entry != nil && connection.entry.closed != nil {
+			close(connection.entry.closed)
+		}
 		connection.closeErr = connection.connection.NetConn().Close()
 	})
 	return connection.closeErr

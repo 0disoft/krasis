@@ -35,3 +35,12 @@ func (c WorkspaceChannel) native(edge control.ScreenEdge, overlap control.EdgeOv
 	}
 	return p, nil
 }
+
+// NativeConfirmedInput is only called after a bilateral entry-confirm decision.
+func (c WorkspaceChannel) NativeConfirmedInput(edge control.ScreenEdge, overlap control.EdgeOverlap) (*PeerConnection, error) {
+	p, e := c.NativeStrictInput(edge, overlap)
+	if e == nil {
+		p.entry = &entryConfirmation{closed: make(chan struct{})}
+	}
+	return p, e
+}

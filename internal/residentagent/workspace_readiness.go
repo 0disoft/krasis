@@ -163,7 +163,7 @@ func (observer *sessionObserver) prepareFeatures(peer, edge string) {
 }
 
 func groupStatus(s appsettings.PairState) *localapi.GroupStatus {
-	g := &localapi.GroupStatus{ID: s.GroupID(), Schema: s.Schema, Phase: "idle", Floor: s.Floor, Revision: s.Document.Revision, Outstanding: s.Outstanding, Source: s.Document.Local, Target: s.Document.Other()}
+	g := &localapi.GroupStatus{EntryConfirmation: s.Modern() && s.Transition.Ledger.Swap == nil, ID: s.GroupID(), Schema: s.Schema, Phase: "idle", Floor: s.Floor, Revision: s.Document.Revision, Outstanding: s.Outstanding, Source: s.Document.Local, Target: s.Document.Other()}
 	if t := s.Transition; t != nil {
 		g.Phase = t.Intent + "_" + t.Phase
 		if len(t.Ledger.Groups) == 1 {

@@ -823,6 +823,22 @@ desktop configuration or opens a peer connection.
    중단된 전환은 동일 검토 파일로 재확인한다. 미해제 상태에서는 수동으로
    저널을 지우거나 옛 명령으로 재시도하지 않는다.
 
-`entry-confirm`, `skip-positions`, `multi-group`, `swap`은 유효한 조 명령을
+`skip-positions`, `multi-group`, `swap`은 유효한 조 명령을
 보내도 `unsupported`를 반환한다. 구형 읽기 응답은 유지한다. 진단용 조 요약은
 `X-Krasis-Group: 1`을 요청한 해당 짝의 조회에만 포함한다.
+
+### 1.1 첫 클릭 위치 확인
+
+1.0의 전환을 완료한 격리된 TEST 프로필에서만 사용한다. 양쪽의
+`capabilities`에서 `EntryConfirmation`이 참이어야 한다. 이 값은 해당 에이전트의
+규격 지원을 나타낸다. 화면 위치를 읽고 지정할 수 있는 입력 장치도 필요하다.
+Windows와 Ubuntu X11을 대상으로 한다.
+
+- 두 PC에서 위의 `session` 절차를 따르되 `intent`를 `entry-confirm`으로 설정한다.
+  조 ID, 현재 세대, 배치 버전과 새 작업 ID를 일치시킨다. 양쪽에서 확인할 때에도
+  `entry-confirm`을 입력한다. 한쪽이 `session`을 선택하면 서로 승인할 수 없다.
+- 한쪽에서 지원하지 않으면 자동으로 구형 입력을 시작하지 않는다. 일반 순차
+  입력으로 돌아갈 때는 연결을 종료하고 양쪽 해제를 확인한 뒤 현재 세대를
+  다시 조회한다. 새 작업 ID로 양쪽 모두 `session`을 승인한다.
+- 확인이 끊긴 클릭은 자동으로 다시 보내지 않는다. 상대 앱에 이미 적용됐는지
+  확인한 뒤 필요할 때만 직접 다시 클릭한다.

@@ -32,7 +32,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		}
 		return localapi.CutoverResult{Code: "group_status", Group: groupStatus(state)}
 	}
-	if q.Group != nil && q.Intent != "upgrade" && q.Intent != "rollback" && q.Intent != "session" {
+	if q.Group != nil && q.Intent != "upgrade" && q.Intent != "rollback" && !q.GroupSession() {
 		return localapi.CutoverResult{Code: "unsupported"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -41,8 +41,12 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 	err := o.withWorkspaceDecision(ctx, func(ctx context.Context, j *appsettings.PairJournal) error {
 		state := j.State()
 		if q.Group != nil {
-			if !j.CompletedChange(q.Intent, *q.Group) {
-				if e := state.CheckChange(q.Intent, *q.Group); e != nil {
+			intent := q.Intent
+			if q.GroupSession() {
+				intent = "session"
+			}
+			if !j.CompletedChange(intent, *q.Group) {
+				if e := state.CheckChange(intent, *q.Group); e != nil {
 					return e
 				}
 			}
@@ -60,7 +64,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		} else if state.Retired && (state.Operation == q.Operation || state.Stage >= q.Stage) {
 			return v1.ErrStale
 		}
-		if (q.Intent == "input" || q.Intent == "session") && !nativeCommitted(state, q) {
+		if (q.Intent == "input" || q.GroupSession()) && !nativeCommitted(state, q) {
 			return v1.ErrDenied
 		}
 		stage, e := appsettings.ReadStage(o.localAppData)
@@ -132,7 +136,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		if !withdraw && q.Intent != "rollback" && !o.rolloutAllows(q.Review.Peer) {
 			return v1.ErrDenied
 		}
-		if q.Intent == "input" || q.Intent == "session" {
+		if q.Intent == "input" || q.GroupSession() {
 			// Launch under the decision gate, but wait for its journal lock
 			// to be released before the session opens its own journal.
 			ready := make(chan struct{})

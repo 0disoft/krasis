@@ -574,3 +574,34 @@ func writeControlOrFail(
 	}
 	return nil
 }
+
+// The network reader can run ahead of OS injection. Only the ordered
+// dispatcher may attest the position, after checking the active input stream.
+func (r *LeaseResponder) confirmEntry(parent context.Context, f transport.Frame) error {
+	ctx, cancel := context.WithTimeout(parent, application.InputInjectionTimeout)
+	defer cancel()
+	env, reply, e := transport.EntryProbe(f)
+	if e != nil {
+		return e
+	}
+	verifier, ok := r.Entry.(interface{ VerifyEntryPosition(context.Context) error })
+	if !ok {
+		return transport.ErrUnsupportedFrame
+	}
+	return r.Coordinator.Execute(ctx, func(w FrameWriter) error {
+		snap, e := r.Runtime.SnapshotContext(ctx)
+		if e != nil {
+			return e
+		}
+		if !snap.HasStream || snap.Control.State != control.StateInboundActive {
+			return transport.ErrInvalidFrame
+		}
+		if _, e = snap.InputStream.Accept(env); e != nil {
+			return e
+		}
+		if e = verifier.VerifyEntryPosition(ctx); e != nil {
+			return e
+		}
+		return w.WriteFrameContext(ctx, reply)
+	})
+}

@@ -157,7 +157,14 @@ func testGroupTransition(t *testing.T, drift bool) {
 	runPair(t, ctx, a, b, "clean")
 }
 
-func TestNativeStrictGroup(t *testing.T) {
+func (d *previewDesktop) BeginEntryConfirmation() (func(), error) { return func() {}, nil }
+func (d *previewDesktop) VerifyEntryPosition(context.Context) error {
+	d.events <- "verified"
+	return nil
+}
+func TestNativeStrictGroup(t *testing.T)    { testNativeGroup(t, "session") }
+func TestNativeConfirmedGroup(t *testing.T) { testNativeGroup(t, "entry-confirm") }
+func testNativeGroup(t *testing.T, mode string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	p := newPreviewPair(t, ctx)
@@ -176,24 +183,46 @@ func TestNativeStrictGroup(t *testing.T) {
 		g.Expected++
 		g.ID = v1.SeedID("op", "session")
 	}
-	p.review(t, ctx, "session")
+	p.review(t, ctx, mode)
 	p.both(t, ctx, "input_starting")
 	hooks := [2]previewHook{previewRead(t, ctx, devices[0].hooks), previewRead(t, ctx, devices[1].hooks)}
-	for i, h := range hooks {
-		h.cross(t, ctx, i)
-		d := devices[1-i]
-		intent := previewRead(t, ctx, d.armed)
-		if !h.session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: 7}) || previewRead(t, ctx, d.events) != "move 7 0" {
-			t.Fatal("move")
+	rounds := 1
+	if mode == "entry-confirm" {
+		rounds = 3
+	}
+	for range rounds {
+		for i, h := range hooks {
+			h.cross(t, ctx, i)
+			d := devices[1-i]
+			intent := previewRead(t, ctx, d.armed)
+			if !h.session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: 7}) || previewRead(t, ctx, d.events) != "move 7 0" {
+				t.Fatal("move")
+			}
+			if !h.session.Offer(control.InputAction{Kind: control.InputKeyDown, Code: 30}) || previewRead(t, ctx, d.events) != "+30" {
+				t.Fatal("press")
+			}
+			if !h.session.Offer(control.InputAction{Kind: control.InputKeyUp, Code: 30}) || previewRead(t, ctx, d.events) != "-30" {
+				t.Fatal("release")
+			}
+			if mode == "entry-confirm" {
+				for click := range 2 {
+					if !h.session.Offer(control.InputAction{Kind: control.InputButtonDown, Code: 1}) {
+						t.Fatal("down")
+					}
+					if click == 0 && previewRead(t, ctx, d.events) != "verified" {
+						t.Fatal("missing ordered confirmation")
+					}
+					if previewRead(t, ctx, d.events) != "+1" {
+						t.Fatal("duplicate or skipped click")
+					}
+					if !h.session.Offer(control.InputAction{Kind: control.InputButtonUp, Code: 1}) || previewRead(t, ctx, d.events) != "-1" {
+						t.Fatal("up")
+					}
+				}
+			}
+			d.returns <- intent
+			h.wait(t, ctx, false)
 		}
-		if !h.session.Offer(control.InputAction{Kind: control.InputKeyDown, Code: 30}) || previewRead(t, ctx, d.events) != "+30" {
-			t.Fatal("press")
-		}
-		if !h.session.Offer(control.InputAction{Kind: control.InputKeyUp, Code: 30}) || previewRead(t, ctx, d.events) != "-30" {
-			t.Fatal("release")
-		}
-		d.returns <- intent
-		h.wait(t, ctx, false)
 	}
 	stopped := make(chan struct{}, 2)
 	for _, n := range p.nodes {
@@ -269,5 +298,28 @@ func TestFrozenExchangeRestart(t *testing.T) {
 		if state.Transition.Phase != phase || state.CheckChange("session", next) == nil || appsettings.LegacyInputAllowed(base) {
 			t.Fatal("unsafe replay")
 		}
+	}
+}
+
+func TestEntryConfirmationGeometryChange(t *testing.T) {
+	d := newPreviewDesktop()
+	guard := &guardedProductInput{InputBoundaryPort: d}
+	stop, e := guard.BeginEntryConfirmation()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer stop()
+	if e = guard.VerifyEntryPosition(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	if <-d.events != "verified" {
+		t.Fatal("missing readback")
+	}
+	guard.geometry = func() error { return v1.ErrStale }
+	if e = guard.Press(t.Context(), control.PressedToken{Kind: control.PressedMouseButton, Code: 1}); e == nil || len(d.events) != 0 {
+		t.Fatal("geometry changed after receipt", e)
+	}
+	if e = guard.VerifyEntryPosition(t.Context()); e == nil || len(d.events) != 0 {
+		t.Fatal("geometry changed before receipt", e)
 	}
 }

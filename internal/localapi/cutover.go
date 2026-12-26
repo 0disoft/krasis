@@ -46,8 +46,12 @@ type CutoverResult struct {
 	Approval string              `json:"approval,omitempty"`
 }
 
+func (q CutoverRequest) GroupSession() bool {
+	return q.Intent == "session" || q.Intent == "entry-confirm"
+}
+
 func (q CutoverRequest) Valid() bool {
-	change := q.Intent == "session" || q.Intent == "upgrade" || q.Intent == "rollback" || q.Intent == "entry-confirm" || q.Intent == "skip-positions" || q.Intent == "swap" || q.Intent == "multi-group"
+	change := q.GroupSession() || q.Intent == "upgrade" || q.Intent == "rollback" || q.Intent == "skip-positions" || q.Intent == "swap" || q.Intent == "multi-group"
 	if change != (q.Group != nil) || change && (!q.Group.Valid() || q.Group.Revision != q.Revision || q.Group.ID == q.Operation) {
 		return false
 	}

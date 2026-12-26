@@ -40,6 +40,7 @@ type Connection interface {
 }
 
 type Config struct {
+	EntryConfirmation         bool
 	PointerPercent            int
 	Boundary                  control.BoundaryConfig
 	EdgeOverlap               control.EdgeOverlap
@@ -191,6 +192,9 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	}
 	outbound.LocalEdge, outbound.EdgeOverlap = config.Boundary.Edge, config.EdgeOverlap
 	outbound.Returns = dependencies.Input
+	if config.EntryConfirmation {
+		outbound.OnRequest = source.BeginEntryMotion
+	}
 	var admissionGate peer.BoundaryAdmissionGate
 	if gate, ok := dependencies.Hook.(peer.BoundaryAdmissionGate); ok {
 		admissionGate = gate
