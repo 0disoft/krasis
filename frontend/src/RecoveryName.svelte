@@ -60,6 +60,11 @@
   async function save(event) {
     event.preventDefault();
     if (busy || original === host) return;
+    // Never submit a clipped prefix as a valid 63-character label plus ".local".
+    if (host.trim().length > 69) {
+      status = 'failed';
+      return;
+    }
     busy = true;
     try {
       const v = await bridge.save(fp,host);
@@ -76,7 +81,7 @@
 {:else if status}
   <form onsubmit={save}>
     <label>{t('recovery_name')}
-      <input bind:value={host} placeholder="laptop.local" maxlength="69" autocapitalize="off"
+      <input bind:value={host} placeholder="laptop.local" autocapitalize="off"
         autocomplete="off" spellcheck="false" disabled={busy} oninput={() => status='ready'} />
     </label>
     <button disabled={busy || host === original}>{t('shelf_save')}</button>

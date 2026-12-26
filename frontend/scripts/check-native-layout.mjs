@@ -120,6 +120,16 @@ async function checkDesktopChanges(port) {
   const directory = page.locator('dialog[aria-labelledby=device-directory-title]');
   await directory.locator('.device-row + details > summary').first().click();
   const recovery = directory.getByPlaceholder('laptop.local').first();
+  const longestHost = 'a'.repeat(63) + '.local';
+  await recovery.focus();
+  await page.keyboard.insertText(longestHost + ':45872');
+  await recovery.press('Enter');
+  await directory.getByText('Could not save. Check the name.local format.', {exact:true}).first().waitFor();
+  assert.equal(await recovery.inputValue(), longestHost + ':45872');
+  await recovery.fill(longestHost);
+  await recovery.press('Enter');
+  await directory.getByText('Saved.', {exact:true}).first().waitFor();
+  assert.equal(await recovery.inputValue(), longestHost);
   await directory.getByRole('button',{name:'Fetch shared name'}).first().click();
   await page.waitForFunction(() => document.querySelector('input[placeholder="laptop.local"]')?.value==='desk.local');
   await directory.getByRole('button',{name:'Check file compatibility'}).first().click();
