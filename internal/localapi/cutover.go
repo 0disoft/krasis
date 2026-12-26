@@ -33,6 +33,9 @@ type CutoverRequest struct {
 }
 
 type GroupStatus struct {
+	ObservedRuns, Replaceable, Replaced                    uint64
+	BaselineP99Micros, PositionP99Micros                   int64
+	PositionFallback                                       bool
 	ID, Schema, Phase, Source, Target                      string
 	Floor, Revision                                        uint64
 	Outstanding                                            bool
@@ -47,11 +50,15 @@ type CutoverResult struct {
 }
 
 func (q CutoverRequest) GroupSession() bool {
-	return q.Intent == "session" || q.Intent == "entry-confirm"
+	return q.Intent == "session" || q.ConfirmedSession()
+}
+
+func (q CutoverRequest) ConfirmedSession() bool {
+	return q.Intent == "entry-confirm" || q.Intent == "skip-positions"
 }
 
 func (q CutoverRequest) Valid() bool {
-	change := q.GroupSession() || q.Intent == "upgrade" || q.Intent == "rollback" || q.Intent == "skip-positions" || q.Intent == "swap" || q.Intent == "multi-group"
+	change := q.GroupSession() || q.Intent == "upgrade" || q.Intent == "rollback" || q.Intent == "swap" || q.Intent == "multi-group"
 	if change != (q.Group != nil) || change && (!q.Group.Valid() || q.Group.Revision != q.Revision || q.Group.ID == q.Operation) {
 		return false
 	}

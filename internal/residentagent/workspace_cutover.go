@@ -30,7 +30,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		if e != nil || !state.Committed || state.Retired || state.Operation != q.Operation || state.Stage != q.Stage || state.Document.Revision != q.Revision || state.CurrentPlan() != q.Review.Plan || state.Document.Devices[state.Document.Other()].Key != q.Review.Peer {
 			return result
 		}
-		return localapi.CutoverResult{Code: "group_status", Group: groupStatus(state)}
+		return localapi.CutoverResult{Code: "group_status", Group: o.groupStatus(state)}
 	}
 	if q.Group != nil && q.Intent != "upgrade" && q.Intent != "rollback" && !q.GroupSession() {
 		return localapi.CutoverResult{Code: "unsupported"}
@@ -125,7 +125,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		if approved == "" {
 			result = localapi.CutoverResult{Overlap: control.EdgeOverlap{Local: route.From.Span, Remote: route.To.Span}, Code: "review", Edge: string(route.From.Edge), Approval: digest}
 			if q.Group != nil {
-				result.Group = groupStatus(state)
+				result.Group = o.groupStatus(state)
 			}
 			return nil
 		}
@@ -207,7 +207,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 				return e
 			}
 			result.Code = q.Intent + "_done"
-			result.Group = groupStatus(j.State())
+			result.Group = o.groupStatus(j.State())
 			return nil
 		}
 		return agreeCutover(l, q, listener, &result)

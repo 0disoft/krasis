@@ -162,6 +162,14 @@ func (d *previewDesktop) VerifyEntryPosition(context.Context) error {
 	d.events <- "verified"
 	return nil
 }
+func (d *previewDesktop) MovePath(ctx context.Context, path control.PointerPath) error {
+	x, y, ok := path.Target(control.MonitorRect{Width: 1000, Height: 1000}, 0, 0)
+	if !ok {
+		return control.ErrInvalidInputAction
+	}
+	return d.Move(ctx, x, y)
+}
+func TestNativePositionGroup(t *testing.T)  { testNativeGroup(t, "skip-positions") }
 func TestNativeStrictGroup(t *testing.T)    { testNativeGroup(t, "session") }
 func TestNativeConfirmedGroup(t *testing.T) { testNativeGroup(t, "entry-confirm") }
 func testNativeGroup(t *testing.T, mode string) {
@@ -187,7 +195,7 @@ func testNativeGroup(t *testing.T, mode string) {
 	p.both(t, ctx, "input_starting")
 	hooks := [2]previewHook{previewRead(t, ctx, devices[0].hooks), previewRead(t, ctx, devices[1].hooks)}
 	rounds := 1
-	if mode == "entry-confirm" {
+	if mode == "entry-confirm" || mode == "skip-positions" {
 		rounds = 3
 	}
 	for range rounds {
@@ -204,7 +212,7 @@ func testNativeGroup(t *testing.T, mode string) {
 			if !h.session.Offer(control.InputAction{Kind: control.InputKeyUp, Code: 30}) || previewRead(t, ctx, d.events) != "-30" {
 				t.Fatal("release")
 			}
-			if mode == "entry-confirm" {
+			if mode == "entry-confirm" || mode == "skip-positions" {
 				for click := range 2 {
 					if !h.session.Offer(control.InputAction{Kind: control.InputButtonDown, Code: 1}) {
 						t.Fatal("down")
@@ -214,6 +222,18 @@ func testNativeGroup(t *testing.T, mode string) {
 					}
 					if previewRead(t, ctx, d.events) != "+1" {
 						t.Fatal("duplicate or skipped click")
+					}
+					if mode == "skip-positions" {
+						for _, dx := range []int32{2, 3, 4} {
+							if !h.session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: dx}) {
+								t.Fatal("drag")
+							}
+						}
+						for _, want := range []string{"move 2 0", "move 3 0", "move 4 0"} {
+							if got := previewRead(t, ctx, d.events); got != want {
+								t.Fatal("drag reordered", got, want)
+							}
+						}
 					}
 					if !h.session.Offer(control.InputAction{Kind: control.InputButtonUp, Code: 1}) || previewRead(t, ctx, d.events) != "-1" {
 						t.Fatal("up")
@@ -321,5 +341,32 @@ func TestEntryConfirmationGeometryChange(t *testing.T) {
 	}
 	if e = guard.VerifyEntryPosition(t.Context()); e == nil || len(d.events) != 0 {
 		t.Fatal("geometry changed before receipt", e)
+	}
+}
+
+func TestPositionPolicyRegression(t *testing.T) {
+	o := new(Operations)
+	rect := control.MonitorRect{Width: 1000, Height: 800}
+	observe := o.positionPolicy("pair", 1, rect, false)
+	for range 100 {
+		observe.Replaced()
+		if observe.ObserveWait(time.Millisecond) {
+			t.Fatal("shadow mode interrupted")
+		}
+	}
+	active := o.positionPolicy("pair", 1, rect, true)
+	for i := range 200 {
+		active.Replaced()
+		if active.ObserveWait(30*time.Millisecond) != (i == 199) {
+			t.Fatal("unexpected regression decision", i)
+		}
+	}
+	stats := o.positions.Load()
+	if stats.eligible.Load() != 100 || stats.replaced.Load() != 200 || !stats.fallback.Load() {
+		t.Fatal("missing counters")
+	}
+	o.positionPolicy("pair", 2, rect, true)
+	if o.positions.Load().baseline.Load() != 0 {
+		t.Fatal("stale revision baseline")
 	}
 }

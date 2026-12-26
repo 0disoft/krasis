@@ -151,3 +151,23 @@ func (input *guardedProductInput) VerifyEntryPosition(ctx context.Context) error
 	}
 	return p.VerifyEntryPosition(ctx)
 }
+
+func (input *guardedProductInput) MovePath(ctx context.Context, path control.PointerPath) error {
+	port, ok := input.InputBoundaryPort.(application.PositionInput)
+	if !input.confirming || !ok {
+		return wininput.ErrUnsupportedInput
+	}
+	if e := input.ValidateEntry(ctx); e != nil {
+		return e
+	}
+	err := port.MovePath(ctx, path)
+	input.log.Injection("move", err)
+	return err
+}
+func (input *guardedProductInput) UseEntryCheckpoint(save, resume *wininput.EntryCheckpoint) {
+	if p, ok := input.InputBoundaryPort.(interface {
+		UseEntryCheckpoint(*wininput.EntryCheckpoint, *wininput.EntryCheckpoint)
+	}); ok {
+		p.UseEntryCheckpoint(save, resume)
+	}
+}

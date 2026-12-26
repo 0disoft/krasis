@@ -823,7 +823,7 @@ desktop configuration or opens a peer connection.
    중단된 전환은 동일 검토 파일로 재확인한다. 미해제 상태에서는 수동으로
    저널을 지우거나 옛 명령으로 재시도하지 않는다.
 
-`skip-positions`, `multi-group`, `swap`은 유효한 조 명령을
+`multi-group`, `swap`은 유효한 조 명령을
 보내도 `unsupported`를 반환한다. 구형 읽기 응답은 유지한다. 진단용 조 요약은
 `X-Krasis-Group: 1`을 요청한 해당 짝의 조회에만 포함한다.
 
@@ -842,3 +842,17 @@ Windows와 Ubuntu X11을 대상으로 한다.
   다시 조회한다. 새 작업 ID로 양쪽 모두 `session`을 승인한다.
 - 확인이 끊긴 클릭은 자동으로 다시 보내지 않는다. 상대 앱에 이미 적용됐는지
   확인한 뒤 필요할 때만 직접 다시 클릭한다.
+
+### 1.2 대기 중인 이동 대체
+
+1. 양쪽 TEST 프로필에서 먼저 `entry-confirm`으로 연결하고 양방향으로 이동한다.
+   `group-status`에서 관측한 이동 묶음 수(`ObservedRuns`), 예상 대체 수(`Replaceable`),
+   기준 대기 시간(`BaselineP99Micros`)을 확인한다. 기준값은 100묶음마다 갱신한다.
+   기준값이 없으면 지연 악화를 자동 판정할 수 없다.
+2. 양쪽 해제를 확인하고 현재 세대를 다시 조회한다. 양쪽에서 `SkipPositions`와
+   `EntryConfirmation`이 참이면 1.1 절차에 새 작업 ID와 `skip-positions`를 사용한다.
+   한쪽만 선택하면 연결되지 않는다.
+3. `Replaced`는 실제 대체 수, `PositionP99Micros`는 적용 모드의 대기 시간(µs),
+   `PositionFallback`은 해당 PC에서 감지한 복귀 여부다. 통계는 같은 조와 배치
+   버전의 에이전트 메모리에만 남는다. 자동 재연결 시에는 `entry-confirm`으로
+   돌아간다. 수동 복귀도 양쪽 해제 후 새 작업 ID로 `entry-confirm`을 승인한다.

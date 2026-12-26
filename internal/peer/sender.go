@@ -265,6 +265,7 @@ type ReturnBoundaryPort interface {
 }
 
 type LeaseResponder struct {
+	Positions   *PositionPolicy
 	EdgeOverlap control.EdgeOverlap
 	Preparation func(context.Context, time.Time)
 	Cursor      ReturnCursorPresentation

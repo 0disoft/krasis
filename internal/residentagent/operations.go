@@ -43,6 +43,7 @@ type trustStore interface {
 }
 
 type Operations struct {
+	positions          atomic.Pointer[positionStats]
 	recoveryLoop       *recoveryCycle
 	workspaceJobs      map[string]*workspaceJob
 	workspaceChanging  bool

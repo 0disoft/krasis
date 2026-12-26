@@ -19,6 +19,7 @@ type queuedSessionFrame struct {
 	heartbeatObserved bool
 }
 
+var ErrPositionDelay = errors.New("position queue delay exceeded observed baseline")
 var ErrInputDispatchBacklog = errors.New("input dispatch backlog exceeded its bounded wait")
 
 const inputDispatchQueueTimeout = 100 * time.Millisecond
@@ -27,6 +28,7 @@ const inputDispatchQueueTimeout = 100 * time.Millisecond
 // Dispatch retains input, control, retired-frame validation and all recovery.
 // Closing joins the reader; no native operation is detached from its lease.
 type inputReadAhead struct {
+	path          control.PointerPath
 	ctx           context.Context
 	frames        chan queuedSessionFrame
 	pending       queuedSessionFrame
@@ -39,13 +41,13 @@ type inputReadAhead struct {
 }
 
 func startInputReadAhead(ctx context.Context, connection SessionConnection) *inputReadAhead {
-	return startInputReadAheadWithHeartbeat(ctx, connection, nil, nil, nil, nil)
+	return startInputReadAheadWithHeartbeat(ctx, connection, nil, nil, nil, nil, nil)
 }
 
-func startInputReadAheadWithHeartbeat(ctx context.Context, connection SessionConnection, heartbeat func(transport.Frame) (bool, error), stop context.CancelCauseFunc, observer LivenessObserver, pressure *inputPressure) *inputReadAhead {
+func startInputReadAheadWithHeartbeat(ctx context.Context, connection SessionConnection, heartbeat func(transport.Frame) (bool, error), stop context.CancelCauseFunc, observer LivenessObserver, pressure *inputPressure, policy *PositionPolicy) *inputReadAhead {
 	r := &inputReadAhead{ctx: ctx, frames: make(chan queuedSessionFrame, application.MaxPointerMoveBatch), done: make(chan struct{})}
 	if heartbeat != nil {
-		r.queue = newInputFrameQueue()
+		r.queue = newPositionQueue(policy)
 		r.queue.pressure = pressure
 		r.queue.observer, _ = observer.(inputQueueObserver)
 	}

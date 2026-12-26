@@ -114,7 +114,12 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		if review.Group == nil || review.Group.ID != q.Group.Group {
 			return 1
 		}
-		if q.Intent == "entry-confirm" {
+		if q.Intent == "skip-positions" {
+			if !review.Group.SkipPositions || !review.Group.EntryConfirmation {
+				return 1
+			}
+			fmt.Fprintf(out, "Group %s, generation %d. Replace pending moves only. Observed %d runs, %d replaceable moves. Reconnect returns to sequential confirmation.\n", q.Group.Group, q.Group.Expected+1, review.Group.ObservedRuns, review.Group.Replaceable)
+		} else if q.Intent == "entry-confirm" {
 			if !review.Group.EntryConfirmation {
 				return 1
 			}

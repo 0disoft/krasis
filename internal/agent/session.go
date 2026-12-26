@@ -40,6 +40,7 @@ type Connection interface {
 }
 
 type Config struct {
+	Positions                 *peer.PositionPolicy
 	EntryConfirmation         bool
 	PointerPercent            int
 	Boundary                  control.BoundaryConfig
@@ -141,6 +142,12 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	if err != nil {
 		return Result{}, err
 	}
+	if config.Positions != nil && config.Positions.Enabled {
+		if !config.EntryConfirmation || !config.Positions.Rect.Valid() || config.Liveness == nil {
+			return Result{}, control.ErrInvalidBoundaryConfig
+		}
+		source.PreserveMotionOrder()
+	}
 	var boundaryObserver wininput.BoundaryObserver = emitter
 	var continuation *continuationBoundary
 	if config.RearmOnStart {
@@ -212,7 +219,7 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	if err != nil {
 		return Result{}, err
 	}
-	responder := &peer.LeaseResponder{
+	responder := &peer.LeaseResponder{Positions: config.Positions,
 		Coordinator: coordinator, Runtime: runtime, Authorizer: dependencies.Authorizer, EdgeOverlap: config.EdgeOverlap,
 		Peer: authenticatedPeer, Entry: dependencies.Input, Returns: dependencies.Input, Observer: config.ControlObserver,
 	}

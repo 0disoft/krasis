@@ -76,7 +76,7 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 		}
 	case e == nil:
 		if s.Modern() && peer != "" && s.Document.Devices[s.Document.Other()].Key == peer {
-			g := groupStatus(s)
+			g := o.groupStatus(s)
 			result.Group = &localapi.GroupSummary{ID: g.ID, Phase: g.Phase, Floor: g.Floor, Revision: g.Revision}
 		}
 		result.Saved = savedDecision(s, active || native)
@@ -162,8 +162,15 @@ func (observer *sessionObserver) prepareFeatures(peer, edge string) {
 	}
 }
 
-func groupStatus(s appsettings.PairState) *localapi.GroupStatus {
+func (o *Operations) groupStatus(s appsettings.PairState) *localapi.GroupStatus {
 	g := &localapi.GroupStatus{EntryConfirmation: s.Modern() && s.Transition.Ledger.Swap == nil, ID: s.GroupID(), Schema: s.Schema, Phase: "idle", Floor: s.Floor, Revision: s.Document.Revision, Outstanding: s.Outstanding, Source: s.Document.Local, Target: s.Document.Other()}
+	g.SkipPositions = g.EntryConfirmation
+	if st := o.positions.Load(); g.SkipPositions && st != nil && st.group == g.ID && st.revision == g.Revision {
+		g.ObservedRuns, g.Replaceable, g.Replaced = st.observed.Load(), st.eligible.Load(), st.replaced.Load()
+		g.BaselineP99Micros = st.baseline.Load() / 1000
+		g.PositionP99Micros = st.current.Load() / 1000
+		g.PositionFallback = st.fallback.Load()
+	}
 	if t := s.Transition; t != nil {
 		g.Phase = t.Intent + "_" + t.Phase
 		if len(t.Ledger.Groups) == 1 {

@@ -8,10 +8,13 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
+	"github.com/0disoft/krasis/internal/application"
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peer"
 	"github.com/0disoft/krasis/internal/transport"
+	"github.com/0disoft/krasis/internal/wininput"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
@@ -71,6 +74,7 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 }
 
 type nativePairSource struct {
+	resume   *wininput.EntryCheckpoint
 	o        *Operations
 	q        localapi.CutoverRequest
 	address  string
@@ -133,8 +137,8 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 	}
 	if q.Group != nil {
 		a := transport.Agreement{Command: *q.Group, Intent: "native-strict", Phase: "review", Pair: q.Operation, Digest: digest, Source: source, Relative: true}
-		if q.Intent == "entry-confirm" {
-			a.Intent = "entry-confirm"
+		if q.ConfirmedSession() {
+			a.Intent = q.Intent
 		}
 		if e = link.AgreeV3(a, s.listener); e != nil {
 			return nil, e
@@ -152,7 +156,7 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 		var conn *transport.PeerConnection
 		if e == nil {
 			open := link.NativeStrictInput
-			if q.Intent == "entry-confirm" {
+			if q.ConfirmedSession() {
 				open = link.NativeConfirmedInput
 			}
 			conn, e = open(s.prepared.edge, s.prepared.overlap)
@@ -200,7 +204,9 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		if s.journal == nil {
 			return agent.Result{}, agent.ErrRecoveryUnverified
 		}
-		if s.q.Intent == "entry-confirm" {
+		skip := s.q.Intent == "skip-positions"
+		var checkpoint wininput.EntryCheckpoint
+		if s.q.ConfirmedSession() {
 			stop, e := beginConfirmation(d.Input)
 			if e != nil {
 				// No session or hook has run yet.
@@ -208,6 +214,19 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 			}
 			defer stop()
 			c.EntryConfirmation = true
+			b := c.Boundary
+			rect := control.MonitorRect{Left: b.ScreenLeft, Top: b.ScreenTop, Width: b.ScreenWidth, Height: b.ScreenHeight}
+			c.Positions = s.o.positionPolicy(s.q.Group.Group, s.q.Group.Revision, rect, skip)
+			if port, ok := d.Input.(interface {
+				UseEntryCheckpoint(*wininput.EntryCheckpoint, *wininput.EntryCheckpoint)
+			}); ok {
+				if skip {
+					port.UseEntryCheckpoint(&checkpoint, nil)
+				} else if s.resume != nil {
+					port.UseEntryCheckpoint(nil, s.resume)
+				}
+			}
+			s.resume = nil
 		}
 		result, e := run(ctx, c, d)
 		report := result.Recovery
@@ -222,6 +241,17 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		}
 		if err := errors.Join(release, s.Close()); err != nil {
 			return result, errors.Join(e, agent.ErrRecoveryUnverified, err)
+		}
+		// A replacement decision authorizes a single connection. On recovery
+		// both peers deterministically resume the sequential confirmation mode.
+		if skip {
+			s.q.Intent = "entry-confirm"
+			if errors.Is(e, peer.ErrPositionDelay) || errors.Is(e, application.ErrCursorEntryMismatch) {
+				s.resume = &checkpoint
+				if stats := s.o.positions.Load(); stats != nil {
+					stats.fallback.Store(true)
+				}
+			}
 		}
 		// Only the live supervisor may continue a verified session. A new
 		// process must review a new command instead of replaying this one.

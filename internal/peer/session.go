@@ -102,7 +102,11 @@ func runSession(
 		if coordinator != nil {
 			pressure = coordinator.pressure
 		}
-		ahead = startInputReadAheadWithHeartbeat(readCtx, ownedConnection, heartbeatReadLane(readCtx, runtime, now, peerTimeout, observer, pressure), stopRead, observer, pressure)
+		var policy *PositionPolicy
+		if r, ok := requests.(*LeaseResponder); ok && r != nil {
+			policy = r.Positions
+		}
+		ahead = startInputReadAheadWithHeartbeat(readCtx, ownedConnection, heartbeatReadLane(readCtx, runtime, now, peerTimeout, observer, pressure), stopRead, observer, pressure, policy)
 		defer func() {
 			stopRead(context.Canceled)
 			_ = ownedConnection.Close()
@@ -203,7 +207,7 @@ func runSession(
 		case transport.MessageInput:
 			var envelopes []control.InputEnvelope
 			var move control.InputAction
-			if ahead != nil {
+			if ahead != nil && ahead.path.Count() == 0 {
 				envelopes, move = ahead.pointerBatch(frame)
 				if progress != nil {
 					// These original frames were consumed from the bounded reader,
@@ -233,6 +237,13 @@ func runSession(
 				}
 				defer func() { complete(dispatchErr); recorded = true }()
 				handoff.Record(inputCtx, handoff.InputCoordinator, time.Since(queued))
+				if ahead != nil && ahead.path.Count() != 0 {
+					err := runtime.HandlePositionPath(inputCtx, ahead.path, now, peerTimeout)
+					if errors.Is(err, application.ErrInputLivenessExpired) {
+						return errors.Join(ErrPeerLivenessExpired, err)
+					}
+					return err
+				}
 				// Even one pointer move is already decoded by pointerBatch.
 				// Reuse it rather than decoding its identifiers a second time.
 				if len(envelopes) > 0 {
