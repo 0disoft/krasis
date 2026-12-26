@@ -183,3 +183,53 @@ func TestFailedFavoritePreservesOriginalExpiry(t *testing.T) {
 		}
 	})
 }
+
+func TestExpiryWaitsForReadableFavorites(t *testing.T) {
+	base := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		for _, text := range []string{"keep", "expire"} {
+			if err := Add(base, Draft{Text: text}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		items := listItems(t, base, "")
+		if len(items) != 2 {
+			t.Fatal(items)
+		}
+		for _, item := range items {
+			if err := SetTemporary(base, item.ID, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dir, err := productidentity.PrepareLaunch(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dir.Close()
+		if err := writePrivate(dir, favoritesFile, []byte(`{"version":2,"ids":[]}`)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(24 * time.Hour)
+		got, err := List(base, "")
+		if err != nil || !got.FavoritesUnavailable || len(got.Items) != 2 {
+			t.Fatal("cleanup ran without readable favorites", got, err)
+		}
+		for _, item := range items {
+			if draft, err := Read(base, item.ID); err != nil || draft.Text != item.Preview {
+				t.Fatal("expired original lost during outage", draft, err)
+			}
+		}
+		// Restore the favorites file independently, leaving both old timers in place.
+		keep, expire := items[1].ID, items[0].ID
+		if err := writePrivate(dir, favoritesFile, []byte(`{"version":1,"ids":["`+keep+`"]}`)); err != nil {
+			t.Fatal(err)
+		}
+		got, err = List(base, "")
+		if err != nil || got.FavoritesUnavailable || len(got.Items) != 1 || got.Items[0].ID != keep || !got.Items[0].Favorite {
+			t.Fatal("cleanup did not respect restored favorites", got, err)
+		}
+		if _, err := Read(base, expire); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("expired non-favorite still stored", err)
+		}
+	})
+}
