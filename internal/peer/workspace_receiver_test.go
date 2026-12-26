@@ -118,6 +118,9 @@ func TestWorkspaceV1Receiver(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("idle lease kept key down")
 	}
+	if ok, e := rx.StopAtBoundary(lease, 1, false); ok || e != nil {
+		t.Fatal("expired boundary", e)
+	}
 	if rx.Deliver(t.Context(), lease, frame) == nil || rx.Renew(lease) == nil {
 		t.Fatal("expired lease revived")
 	}

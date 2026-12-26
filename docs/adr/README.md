@@ -76,6 +76,7 @@
 - `0080-motion-path-replacement-preview.md`: TEST 제어권을 유지한 이동 연결 교체
 - `0081-motion-address-preview.md`: TEST 양방향 적용 위치를 확인한 이동 주소 전환
 - `0082-motion-pause-preview.md`: TEST 정지 중 이동·클릭 취소와 커서 위치 확인 후 재개
+- `0083-motion-end-preview.md`: TEST 화면 전환 전 마지막 이동 범위와 경계 높이·해제 확인
 
 For the new crystal, copy `0000-template.md` and add it as the next number. When changing the meaning of a
 decision that is already Accepted, do not quietly overwrite the existing document, but record the

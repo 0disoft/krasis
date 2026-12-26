@@ -21,6 +21,7 @@ type SourceActivation interface {
 }
 
 type OutboundController struct {
+	Motion      *transport.MotionPause
 	OnRequest   func()
 	LocalEdge   control.ScreenEdge
 	EdgeOverlap control.EdgeOverlap
@@ -236,6 +237,11 @@ func (controller *OutboundController) RevokePeer(ctx context.Context, command tr
 		matched := !inbound && snapshot.Control.State == control.StateOutboundActive &&
 			snapshot.Control.SessionID == command.SessionID && snapshot.Control.LeaseID == command.LeaseID &&
 			snapshot.HasOutboundStream && snapshot.OutboundStream.Epoch == command.Epoch
+		if matched {
+			if err := controller.Motion.FinishReturn(ctx, command, snapshot.OutboundStream); err != nil {
+				return err
+			}
+		}
 		if profiled, ok := controller.Source.(interface{ DeactivateProfile(context.Context) }); ok && matched && command.Height != 0 {
 			height, ok := controller.EdgeOverlap.FromRemote(command.Height)
 			if !ok {

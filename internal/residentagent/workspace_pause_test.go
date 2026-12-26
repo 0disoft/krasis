@@ -28,6 +28,7 @@ func TestMotionPause(t *testing.T) {
 func exercisePause(t *testing.T, ctx context.Context, path string, p *previewPair, h *[2]previewHook, d [2]*previewDesktop) {
 	h[0].cross(t, ctx, 0)
 	intent := previewRead(t, ctx, d[1].armed)
+	intent.Height = control.NormalizeEdgeHeight(37, 0, 101)
 	send := func(a control.InputAction) {
 		if !h[0].session.Offer(a) {
 			t.Fatal("rejected", a)

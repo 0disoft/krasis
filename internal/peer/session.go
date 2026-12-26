@@ -191,6 +191,8 @@ func runSession(
 		switch {
 		case pause.Receiving() && frame.Kind != transport.MessageHeartbeat && frame.Kind != transport.MessageDisconnect && frame.Kind != transport.MessageMotionFence && !(frame.Kind == transport.MessageInput && ahead.path.Count() > 0):
 			err = transport.ErrInvalidFrame
+		case frame.Kind == transport.MessageMotionEnd:
+			err = pause.ConfirmReturn(ctx, frame, func(stream control.InputStream) bool { return runtime.ReturnDrained(ctx, stream) })
 		case frame.Kind == transport.MessageMotionFence:
 			if !pause.Receiving() {
 				err = transport.ErrInvalidFrame

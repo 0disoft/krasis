@@ -30,9 +30,10 @@ func (s *handoffTrace) record(event string) {
 }
 
 type handoffPort struct {
-	name  string
-	trace *handoffTrace
-	drop  net.Conn
+	observeMoves bool
+	name         string
+	trace        *handoffTrace
+	drop         net.Conn
 }
 
 func (p handoffPort) Press(_ context.Context, k control.PressedToken) error {
@@ -46,12 +47,18 @@ func (p handoffPort) Release(_ context.Context, k control.PressedToken) error {
 	}
 	return nil
 }
-func (handoffPort) Move(context.Context, int32, int32) error  { return nil }
+func (p handoffPort) Move(context.Context, int32, int32) error {
+	if p.observeMoves {
+		p.trace.record(p.name + "-move")
+	}
+	return nil
+}
 func (handoffPort) Wheel(context.Context, int32, int32) error { return nil }
 
 func TestHandoffDirect(t *testing.T) {
-	for _, mode := range []string{"roundtrip", "no-direct", "lost-release", "refuse", "disable", "wrong-display", "partial-dial"} {
+	for _, mode := range []string{"edges", "edge-no-direct", "edge-mismatch", "roundtrip", "no-direct", "lost-release", "refuse", "disable", "wrong-display", "partial-dial"} {
 		t.Run(mode, func(t *testing.T) {
+			edges := mode == "edge-no-direct" || mode == "edges" || mode == "edge-mismatch"
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			src, dst := handoffNodes(t, ctx)
@@ -74,7 +81,7 @@ func TestHandoffDirect(t *testing.T) {
 			space := doc.Spaces[doc.Active]
 			space.Members[c] = ""
 			space.Grants = append(space.Grants, v1.Grant{Source: b, Target: c, Input: true, Revision: 1})
-			if mode != "no-direct" {
+			if mode != "no-direct" && mode != "edge-no-direct" {
 				space.Grants = append(space.Grants, v1.Grant{Source: a, Target: c, Input: true, Revision: 1})
 			}
 			route := func(from, to string, edge control.ScreenEdge) string {
@@ -86,6 +93,11 @@ func TestHandoffDirect(t *testing.T) {
 			space.Routes = map[string]v1.Route{}
 			ab, bc := route(da, db, control.ScreenEdgeRight), route(db, dc, control.ScreenEdgeRight)
 			cb, ba := route(dc, db, control.ScreenEdgeLeft), route(db, da, control.ScreenEdgeLeft)
+			if edges {
+				r := space.Routes[bc]
+				r.To.Span = control.EdgeSpan{Start: 10, End: 70}
+				space.Routes[bc] = r
+			}
 			doc.Spaces[doc.Active] = space
 			digest, err := doc.HandoffDigest()
 			if err != nil {
@@ -93,27 +105,43 @@ func TestHandoffDirect(t *testing.T) {
 			}
 			trace := new(handoffTrace)
 			height := control.NormalizeEdgeHeight(50, 0, 101)
-			ch := make(chan HandoffEvent, 16)
+			ch := make(chan HandoffEvent, 24)
 			press := func(k control.InputActionKind, code uint32) {
 				ch <- HandoffEvent{Action: control.InputAction{Kind: k, Code: code}}
 			}
 			cross := func(id string) { ch <- HandoffEvent{Route: id, Height: height} }
-			press(control.InputKeyDown, 30)
-			press(control.InputButtonDown, 1)
-			if mode != "disable" {
-				if mode == "wrong-display" {
-					cross(cb)
-				} else {
-					cross(bc)
-				}
-				press(control.InputKeyDown, 30)
-				press(control.InputKeyUp, 30)
-				press(control.InputButtonUp, 1)
-				press(control.InputKeyDown, 31)
-				cross(cb)
-				press(control.InputKeyDown, 30)
-				cross(ba)
+			if edges {
+				ch <- HandoffEvent{Action: control.InputAction{Kind: control.InputPointerMove, DeltaX: 1}}
 				press(control.InputKeyDown, 32)
+				press(control.InputKeyUp, 32)
+				for _, id := range []string{bc, cb, ba} {
+					for _, x := range []int32{7, -5, 3} {
+						ch <- HandoffEvent{Action: control.InputAction{Kind: control.InputPointerMove, DeltaX: x}}
+					}
+					ch <- HandoffEvent{Route: id, Height: height, ObservedAt: time.Now()}
+					if id != ba {
+						press(control.InputButtonDown, 1)
+						press(control.InputButtonUp, 1)
+					}
+				}
+			} else {
+				press(control.InputKeyDown, 30)
+				press(control.InputButtonDown, 1)
+				if mode != "disable" {
+					if mode == "wrong-display" {
+						cross(cb)
+					} else {
+						cross(bc)
+					}
+					press(control.InputKeyDown, 30)
+					press(control.InputKeyUp, 30)
+					press(control.InputButtonUp, 1)
+					press(control.InputKeyDown, 31)
+					cross(cb)
+					press(control.InputKeyDown, 30)
+					cross(ba)
+					press(control.InputKeyDown, 32)
+				}
 			}
 			close(ch)
 			check := func() error { return ctx.Err() }
@@ -124,13 +152,31 @@ func TestHandoffDirect(t *testing.T) {
 				name := []string{"B", "C"}[i]
 				plan := doc.Clone()
 				plan.Local = []string{b, c}[i]
-				port := handoffPort{name: name, trace: trace}
+				port := handoffPort{name: name, trace: trace, observeMoves: edges}
 				if mode == "lost-release" && len(finishes) == 0 {
 					port.drop = right
 				}
 				n.run.Port = port
-				n.run.Handoff = &HandoffRun{Plan: plan, Source: a, Approved: digest, Route: id, Check: check, Enter: func(_ context.Context, p v1.Port, h control.EdgeHeight) error {
-					if p != space.Routes[id].To || h != height {
+				n.run.Handoff = &HandoffRun{ConfirmEdges: edges, ReadBoundary: func(_ context.Context, port v1.Port) (control.EdgeHeight, error) {
+					if port.Display != space.Routes[id].To.Display {
+						return 0, v1.ErrDenied
+					}
+					trace.record(name + "-edge")
+					if mode == "edge-mismatch" {
+						return height + 1, nil
+					}
+					return height, nil
+				}, Plan: plan, Source: a, Approved: digest, Route: id, Check: check, Enter: func(_ context.Context, p v1.Port, h control.EdgeHeight) error {
+					wantHeight := height
+					if edges && id == bc {
+						// Convert the 2–98% segment into 10–70%. The two
+						// rounded span endpoints give 26216 on the wire.
+						wantHeight = 26216
+						if y, e := h.Coordinate(0, 1441); e != nil || y != 576 {
+							return v1.ErrInvalid
+						}
+					}
+					if p != space.Routes[id].To || h != wantHeight {
 						return v1.ErrInvalid
 					}
 					if mode == "refuse" && i == 1 {
@@ -148,7 +194,13 @@ func TestHandoffDirect(t *testing.T) {
 			dialErr := errors.New("dial failed after opening connection")
 			tx := src[0]
 			tx.run.Sending = true
-			tx.run.Handoff = &HandoffRun{Plan: doc, Source: a, Approved: digest, Route: ab, Height: height, Check: check, Events: ch, Dial: func(_ context.Context, id string) (net.Conn, v1.PairReview, error) {
+			tx.run.Handoff = &HandoffRun{ConfirmEdges: edges, Enter: func(_ context.Context, port v1.Port, h control.EdgeHeight) error {
+				if port.Display != da || h != height {
+					return v1.ErrDenied
+				}
+				trace.record("A")
+				return nil
+			}, Plan: doc, Source: a, Approved: digest, Route: ab, Height: height, Check: check, Events: ch, Dial: func(_ context.Context, id string) (net.Conn, v1.PairReview, error) {
 				if id == c {
 					if mode == "partial-dial" {
 						local, remote := net.Pipe()
@@ -175,7 +227,7 @@ func TestHandoffDirect(t *testing.T) {
 					t.Errorf("expected closed handoff connection, got %v", e)
 				}
 			}
-			good := mode == "roundtrip" || mode == "disable"
+			good := mode == "edges" || mode == "roundtrip" || mode == "disable"
 			if (err == nil) != good {
 				t.Errorf("sender: %v", err)
 			}
@@ -190,6 +242,16 @@ func TestHandoffDirect(t *testing.T) {
 			if mode == "roundtrip" {
 				want = append(want, "C", "C+31", "C-31", "B", "B+30", "B-30")
 				count = 3
+			}
+			if edges {
+				want = []string{"B", "B-move", "B+32", "B-32"}
+				if mode != "edge-no-direct" {
+					want = append(want, "B-edge")
+				}
+				if mode == "edges" {
+					count = 3
+					want = append(want, "C", "C+1", "C-1", "C-edge", "B", "B+1", "B-1", "B-edge", "A")
+				}
 			}
 			if mode == "refuse" {
 				count = 2

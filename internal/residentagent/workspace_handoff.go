@@ -37,6 +37,12 @@ func BoundaryHandoff(view v1.Document, display string, intent control.BoundaryIn
 // HandoffRun is a locally reviewed overlay. Each destination independently
 // selects its incoming route. Dial returns a direct channel to the next peer.
 type HandoffRun struct {
+	ConfirmEdges bool
+	ReadBoundary func(context.Context, v1.Port) (control.EdgeHeight, error)
+	previous     edgeReceipt
+	backlog      []HandoffEvent
+	omitted      uint64
+
 	// Opt-in only. Dial must support concurrent cancellable calls. Prepared
 	// reports TLS readiness without granting input or waiting for a reader.
 	PrepareCandidates       bool
@@ -70,6 +76,10 @@ func (h HandoffRun) snapshot(sender bool) (*HandoffRun, error) {
 		sender && (h.Events == nil || h.Dial == nil) || !sender && h.Enter == nil {
 		return nil, v1.ErrDenied
 	}
+	if h.ConfirmEdges && (sender && h.Enter == nil || !sender && h.ReadBoundary == nil) {
+		return nil, v1.ErrDenied
+	}
+	h.previous, h.omitted, h.backlog = edgeReceipt{}, 0, nil
 	h.Plan = h.Plan.Clone()
 	h.held = make(map[control.PressedToken]bool)
 	h.blocked = make(map[control.PressedToken]bool)
@@ -144,6 +154,9 @@ func (h *HandoffRun) link(listener bool, pair v1.Document, r PairRun, l *pairLin
 	m := transport.PairDecision{Version: 1, Phase: "handoff", Source: src, Operation: v1.SeedID("handoff", r.Operation+h.Route+pd), Digest: h.Approved, Floor: max(1, state.Floor)}
 	if state.Selection != nil {
 		m.Operation = v1.SeedID("selected-handoff", m.Operation+r.Scope)
+	}
+	if h.ConfirmEdges {
+		m.Operation = v1.SeedID("confirmed-edges", m.Operation)
 	}
 	floor, err := l.ExchangePair(m, listener)
 	if err != nil {
@@ -239,6 +252,15 @@ func (o *Operations) driveHandoff(ctx context.Context, r PairRun, l *pairLink) (
 		}
 		dst := h.Plan.Displays[route.To.Display].Device
 		if dst == h.Source {
+			if h.ConfirmEdges {
+				id, height, ok := h.Plan.Resolve(route.From.Display, route.From.Edge, h.next.Height)
+				if !ok || id != h.next.Route || h.Check() != nil {
+					return v1.ErrDenied
+				}
+				bounded, cancel := context.WithTimeout(ctx, v1.LeaseTTL)
+				defer cancel()
+				return h.Enter(bounded, route.To, height)
+			}
 			return nil
 		}
 		if !h.Plan.Permissions(h.Source, dst).Input {

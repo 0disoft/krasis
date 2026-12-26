@@ -148,6 +148,13 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 			break
 		}
 		if p := connection.pause; p != nil {
+			if frame.Kind == MessageControl && len(frame.Payload) > 0 && frame.Payload[0] == endTag {
+				f, e := p.readEnd(frame.Payload)
+				if e != nil || f.Kind == MessageMotionEnd {
+					return f, e
+				}
+				continue
+			}
 			if frame.Kind == MessageControl && len(frame.Payload) > 0 && frame.Payload[0] == pauseTag {
 				f, e := p.handle(frame.Payload)
 				if e != nil || f.Kind == MessageMotionFence {

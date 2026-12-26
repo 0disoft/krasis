@@ -620,7 +620,16 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 	if err != nil {
 		return err
 	}
-	if err = l.control("prepare", b); err != nil {
+	if l.hop != nil && l.hop.ConfirmEdges {
+		if !l.hop.validEntry(b, l.hop.previous) {
+			return v1.ErrDenied
+		}
+		err = l.Writer.WriteFrame((edgeMessage{"edge-prepare", b, l.hop.previous}).frame())
+		l.hop.previous = edgeReceipt{}
+	} else {
+		err = l.control("prepare", b)
+	}
+	if err != nil {
 		return err
 	}
 	if _, err = l.expect("ready", b); err != nil {
@@ -680,9 +689,21 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 		stream = l.cursorStream(b)
 	}
 	var seq uint64
+	var pending chan HandoffEvent
 	for {
 		if err = l.deadline(); err != nil {
 			return err
+		}
+		source, switches := events, choices
+		if l.hop != nil && len(l.hop.backlog) > 0 {
+			switches = nil
+			if pending == nil {
+				pending = make(chan HandoffEvent, 1)
+			}
+			if len(pending) == 0 {
+				pending <- l.hop.backlog[0]
+			}
+			source = pending
 		}
 		var sample transport.Sample
 		var a control.InputAction
@@ -709,7 +730,7 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 		case <-l.drain:
 			// The normal release path below must still receive the authenticated
 			// peer's confirmation before the journal lock can be handed over.
-		case choice := <-choices:
+		case choice := <-switches:
 			if choice.ctx.Err() != nil {
 				continue
 			}
@@ -721,7 +742,12 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 			}
 		case sample, ok = <-samples:
 		case a, ok = <-actions:
-		case ev, open := <-events:
+		case ev, open := <-source:
+			if source != events {
+				l.hop.backlog = l.hop.backlog[1:]
+			} else if open {
+				ev = l.hop.collapse(ev)
+			}
 			if open && ev.Candidates != nil {
 				if err = l.check(); err != nil {
 					return err
@@ -742,6 +768,9 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 		if !ok {
 			if l.retire != nil {
 				l.retire()
+			}
+			if l.hop != nil && l.hop.ConfirmEdges && l.hop.next.Route != "" {
+				return l.closeEdge(b, seq)
 			}
 			if err = l.control("release", b); err != nil {
 				return err
@@ -805,6 +834,16 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 	if err != nil {
 		return err
 	}
+	if l.hop != nil && l.hop.ConfirmEdges {
+		msg, ok := readEdge(f, "edge-prepare")
+		if !ok || !l.hop.validEntry(msg.Binding, msg.Edge) {
+			return v1.ErrDenied
+		}
+		f, err = (transport.WorkspaceControl{Version: 4, Kind: "prepare", Binding: msg.Binding}).Frame()
+		if err != nil {
+			return err
+		}
+	}
 	m, err := transport.DecodeWorkspaceControl(f)
 	if err != nil || m.Kind != "prepare" {
 		return v1.ErrDenied
@@ -842,6 +881,8 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 	if err = l.reserve(b.Term, false); err != nil {
 		return err
 	}
+	var edge *edgeReceipt
+	var eligible bool
 	released := false
 	cleanup := func() error {
 		if released {
@@ -850,7 +891,13 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 		if l.retire != nil {
 			l.retire()
 		}
-		if e := rx.Stop(); e != nil {
+		if edge != nil {
+			var e error
+			eligible, e = rx.StopAtBoundary(b, edge.Delivered, edge.OmittedEnd > edge.Delivered)
+			if e != nil {
+				return e
+			}
+		} else if e := rx.Stop(); e != nil {
 			return e
 		}
 		if e := l.releaseGroup(b.Term); e != nil {
@@ -923,6 +970,20 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 				first = false
 			}
 			continue
+		}
+		if l.hop != nil && l.hop.ConfirmEdges {
+			if msg, ok := readEdge(f, "edge-end"); ok && msg.Binding == b && msg.Edge.Previous == b {
+				valid := l.verifyExit(ctx, msg.Edge)
+				edge = &msg.Edge
+				if err = cleanup(); err != nil {
+					return err
+				}
+				if !valid || !eligible {
+					return l.control("released", b)
+				}
+				msg.Phase = "edge-released"
+				return l.Writer.WriteFrame(msg.frame())
+			}
 		}
 		m, err = transport.DecodeWorkspaceControl(f)
 		if err != nil || m.Binding != b {

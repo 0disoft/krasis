@@ -12,6 +12,7 @@ import (
 )
 
 type ReturnController struct {
+	Motion      *transport.MotionPause
 	Coordinator *SessionWriteCoordinator
 	Runtime     *application.SessionRuntime
 	Returns     ReturnBoundaryPort
@@ -82,13 +83,17 @@ func (controller *ReturnController) revoke(ctx context.Context, intent control.R
 			return revokeErr
 		}
 		defer controller.Returns.DisarmReturn(intent)
-		payload, encodeErr := transport.EncodeControlPayload(transport.ControlCommand{
+		cmd := transport.ControlCommand{
 			Kind:      transport.ControlLeaseRevoke,
 			SessionID: identity.SessionID,
 			LeaseID:   identity.LeaseID,
 			Epoch:     identity.Epoch,
 			Height:    cursorHeightForWriter(writer, intent.Height),
-		})
+		}
+		if err := controller.Motion.ArmReturn(cmd); err != nil {
+			return err
+		}
+		payload, encodeErr := transport.EncodeControlPayload(cmd)
 		if encodeErr != nil {
 			return encodeErr
 		}

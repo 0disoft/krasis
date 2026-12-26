@@ -20,6 +20,7 @@ const (
 )
 
 type MotionPause struct {
+	end       *motionEnd
 	c         *PeerConnection
 	gate      control.MotionPause
 	receiving atomic.Bool

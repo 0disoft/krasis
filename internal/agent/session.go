@@ -213,6 +213,9 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	if err != nil {
 		return Result{}, err
 	}
+	if config.Positions != nil {
+		outbound.Motion, returns.Motion = config.Positions.Pause, config.Positions.Pause
+	}
 	orchestrator, err := peer.NewBoundaryOrchestratorObservedWithGate(
 		&peer.BidirectionalBoundary{Outbound: outbound, Return: returns},
 		peer.NewRandomOutboundIdentity,

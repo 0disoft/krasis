@@ -69,6 +69,26 @@ func (c *PeerConnection) StartMotionReceipts(parent context.Context) (func(conte
 	replies := make(chan reply, motionSlots)
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
+	if c.pause != nil && c.pause.end != nil {
+		c.pause.end.flush = func(call context.Context) error {
+			item := reply{settled: make(chan error, 1)}
+			select {
+			case <-call.Done():
+				return call.Err()
+			case <-done:
+				return ErrInvalidFrame
+			case replies <- item:
+			}
+			select {
+			case <-call.Done():
+				return call.Err()
+			case <-done:
+				return ErrInvalidFrame
+			case err := <-item.settled:
+				return err
+			}
+		}
+	}
 	go func() {
 		defer close(done)
 		for {
@@ -82,6 +102,10 @@ func (c *PeerConnection) StartMotionReceipts(parent context.Context) (func(conte
 				}
 			case item := <-replies:
 				result := item.result
+				if result.Outcome == 0 && item.settled != nil {
+					item.settled <- nil
+					continue
+				}
 				f, err := result.Frame()
 				if err == nil {
 					err = c.writeFrameContext(ctx, f, &result)

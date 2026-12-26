@@ -395,7 +395,7 @@ func testPaths(t *testing.T, mode, path string) {
 		hooks[0].wait(t, ctx, false)
 	}
 	rounds := 1
-	if mode == "entry-confirm" || mode == "skip-positions" || path == "ranges" {
+	if mode == "entry-confirm" || mode == "skip-positions" || path == "ranges" || path == "pause" {
 		rounds = 3
 	}
 	if path == "motion-load" {
@@ -447,6 +447,15 @@ func testPaths(t *testing.T, mode, path string) {
 			h.cross(t, ctx, i)
 			d := devices[1-i]
 			intent := previewRead(t, ctx, d.armed)
+			if path == "pause" {
+				intent.Height = control.NormalizeEdgeHeight(163, 0, 769)
+				if !h.session.Offer(control.InputAction{Kind: control.InputButtonDown, Code: 1}) || previewRead(t, ctx, d.events) != "verified" || previewRead(t, ctx, d.events) != "+1" {
+					t.Fatal("immediate click")
+				}
+				if !h.session.Offer(control.InputAction{Kind: control.InputButtonUp, Code: 1}) || previewRead(t, ctx, d.events) != "-1" {
+					t.Fatal("immediate release")
+				}
+			}
 			if !h.session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: 7}) || previewRead(t, ctx, d.events) != "move 7 0" {
 				t.Fatal("move")
 			}

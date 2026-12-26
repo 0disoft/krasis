@@ -147,6 +147,18 @@ func (r *WorkspaceReceiver) apply(ctx context.Context, a control.InputAction) er
 
 // Stop can be retried after an uncertain release. A remaining pressed token
 // prevents all activation, even for a higher term.
+// StopAtBoundary checks the final sequence and retires the lease under
+// the same lock as expiry. A rejected crossing still releases held input.
+func (r *WorkspaceReceiver) StopAtBoundary(b v1.Binding, delivered uint64, omitted bool) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.active.Valid() && r.active != b {
+		return false, v1.ErrDenied
+	}
+	ok := b.Valid() && r.active == b && time.Now().Before(r.expiry) && delivered != ^uint64(0) && r.stream.NextSequence == delivered+1 && (!omitted || r.pressed.Count() == 0)
+	return ok, r.stop()
+}
+
 func (r *WorkspaceReceiver) Stop() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

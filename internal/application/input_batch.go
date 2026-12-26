@@ -74,3 +74,12 @@ func (r *SessionRuntime) MotionAnchor(ctx context.Context, stream control.InputS
 	_, _, err = r.inputLivenessLocked(ctx, now, timeout)
 	return x, y, err
 }
+
+// Only the exact retired stream may acknowledge the last movement range.
+func (r *SessionRuntime) ReturnDrained(ctx context.Context, stream control.InputStream) bool {
+	if r.mu.LockContext(ctx) != nil {
+		return false
+	}
+	defer r.mu.Unlock()
+	return r.control.State == control.StateLocal && r.pressed.Count() == 0 && r.canDrainRetiredLocked() && r.retiredInbound == stream
+}
