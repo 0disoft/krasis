@@ -349,6 +349,33 @@ async function checkDesktopChanges(port) {
   await page.getByRole('button',{name:'Delete on shelf visit after 24 hours'}).first().click();
   await page.getByRole('button',{name:'Cancel auto-delete'}).click();
   await page.getByRole('button',{name:'Delete on shelf visit after 24 hours'}).first().waitFor();
+  // Control response order only in this preview page before closing it.
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    const items = ['a','b','c'].map(key => ({id:key.repeat(32),kind:'png'}));
+    Call.ByName = async (name,...args) => {
+      if (name.endsWith('.RecentClipboard')) return {enabled:true,images:true,hours:0,items:args[0]?items:[]};
+      if (name.endsWith('.RecentThumbnail')) {
+        if (args[0] === items[0].id) return new Promise((_,reject) => {
+          window.failOlderThumbnail = () => reject(new Error('late thumbnail failure'));
+        });
+        if (args[0] === items[2].id) return '';
+        return 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+      }
+      return original(name,...args);
+    };
+  });
+  await page.locator('.shelf-dialog summary').filter({hasText:'Recent clipboard'}).click();
+  const images = page.locator('.shelf-dialog .entries article button[aria-expanded]');
+  await images.nth(0).click();
+  await images.nth(1).click();
+  const shown = page.locator('.shelf-dialog .entries article').nth(1).locator('img');
+  await shown.waitFor();
+  await page.evaluate(async () => { window.failOlderThumbnail(); await new Promise(requestAnimationFrame); });
+  assert.equal(await shown.count(), 1, 'Late failure must not close the current thumbnail');
+  await images.nth(2).click();
+  assert.equal(await images.nth(2).getAttribute('aria-expanded'), 'false', 'Empty thumbnail must allow an immediate retry');
   await page.close();
 }
 

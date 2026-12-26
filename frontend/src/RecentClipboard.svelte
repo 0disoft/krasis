@@ -37,14 +37,19 @@
     hub.invalidate(key);
     if (ok && action === 'save') await savedRecent();
   }
+  let previewRequest = 0;
   async function show(id) {
+    const request = ++previewRequest;
     image = '';
     if (preview === id) { preview = ''; return; }
     preview = id;
-    try {
-      const data = await bridge.recentThumbnail(id);
-      if (preview === id) image = data;
-    } catch { preview = ''; }
+    let data;
+    try { data = await bridge.recentThumbnail(id); }
+    catch { data = ''; }
+    // Reopening the same item also supersedes its earlier request.
+    if (request !== previewRequest || preview !== id) return;
+    if (data) image = data;
+    else preview = '';
   }
 </script>
 
