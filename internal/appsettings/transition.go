@@ -8,10 +8,12 @@ import (
 )
 
 type Transition struct {
-	Command       v2.Command
-	Intent, Phase string
-	Used          []string
-	Ledger        v2.Ledger
+	AllocationPort   uint16 `json:",omitempty"`
+	AllocationDigest string `json:",omitempty"`
+	Command          v2.Command
+	Intent, Phase    string
+	Used             []string
+	Ledger           v2.Ledger
 }
 
 func (s PairState) Modern() bool    { return s.Schema == v2.Schema }
@@ -25,11 +27,28 @@ func (s PairState) validTransition() bool {
 		return false
 	}
 	c := t.Command
-	if !c.Valid() || c.Group != s.GroupID() || c.Revision != s.Document.Revision || c.Expected+1 != s.Floor || !slices.Contains(t.Used, c.ID) || !t.Ledger.Valid(s.Floor, c.Revision) {
+	if !c.Valid() || c.Group != s.GroupID() || c.Revision != s.Document.Revision || c.Expected+1 != s.Floor || !slices.Contains(t.Used, c.ID) {
 		return false
 	}
-	// A newer writer may have recorded a multi-group decision. Keep it
-	// fenced even after recovery. This reader cannot run a multi-group session.
+	if t.Intent == "multi-group" {
+		if t.Phase != "done" || t.Ledger.Swap != nil || len(t.Ledger.Groups) != 2 {
+			return false
+		}
+		a := v2.Allocation{Groups: slices.Clone(t.Ledger.Groups), Port: t.AllocationPort}
+		for i, g := range a.Groups {
+			if g.ID != c.Group {
+				continue
+			}
+			if g.Released == s.Outstanding || s.Outstanding && s.Sending != (g.Source == s.Document.Local) || !s.Document.Live(g.Source) || !s.Document.Live(g.Target) || !s.Document.Permissions(g.Source, g.Target).Input {
+				return false
+			}
+			a.Groups[i].Released = false
+		}
+		return a.Valid(c) && a.Digest() == t.AllocationDigest
+	}
+	if t.AllocationPort != 0 || t.AllocationDigest != "" || !t.Ledger.Valid(s.Floor, c.Revision) {
+		return false
+	}
 	if x := t.Ledger.Swap; x != nil {
 		if t.Intent != "swap" || x.ID != c.ID || t.Phase != x.Phase || s.Outstanding || s.Sending {
 			return false
@@ -128,6 +147,12 @@ func (j *PairJournal) FinishChange(intent string, c v2.Command) error {
 	return j.persist(s)
 }
 func (j *PairJournal) ReserveGroup(c v2.Command, sending bool) error {
+	return j.reserveInput(c, sending, nil)
+}
+func (j *PairJournal) ReserveAllocation(c v2.Command, sending bool, a v2.Allocation) error {
+	return j.reserveInput(c, sending, &a)
+}
+func (j *PairJournal) reserveInput(c v2.Command, sending bool, a *v2.Allocation) error {
 	s := j.State()
 	if err := s.CheckChange("session", c); err != nil {
 		return err
@@ -140,6 +165,16 @@ func (j *PairJournal) ReserveGroup(c v2.Command, sending bool) error {
 	s.Sending = sending
 	s.Floor++
 	s.Transition = &Transition{Command: c, Intent: "session", Phase: "done", Used: append(s.Transition.Used, c.ID), Ledger: v2.Ledger{Groups: []v2.Group{{ID: c.Group, Source: src, Target: dst, Revision: c.Revision, Generation: s.Floor}}}}
+	if a != nil {
+		if !a.Matches(c, src, dst) {
+			return v1.ErrDenied
+		}
+		t := s.Transition
+		t.Intent = "multi-group"
+		t.AllocationDigest = a.Digest()
+		t.AllocationPort = a.Port
+		t.Ledger.Groups = slices.Clone(a.Groups)
+	}
 	return j.persist(s)
 }
 func (j *PairJournal) ReleaseGroup(c v2.Command) error {
@@ -147,9 +182,19 @@ func (j *PairJournal) ReleaseGroup(c v2.Command) error {
 	if !s.Modern() || !s.Outstanding || s.Transition.Command != c {
 		return v1.ErrStale
 	}
+	if s.Transition.Intent == "multi-group" {
+		current, e := ReadPairState(j.base)
+		if e != nil || !current.Modern() || !current.Outstanding || current.Transition.Command != c || current.Transition.AllocationDigest != s.Transition.AllocationDigest || current.Digest != s.Digest {
+			return v1.ErrStale
+		}
+	}
 	s.Outstanding = false
 	s.Sending = false
-	s.Transition.Ledger.Groups[0].Released = true
+	for i, g := range s.Transition.Ledger.Groups {
+		if g.ID == c.Group {
+			s.Transition.Ledger.Groups[i].Released = true
+		}
+	}
 	return j.persist(s)
 }
 
