@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 	v2 "github.com/0disoft/krasis/internal/workspacev2"
 )
@@ -90,5 +91,33 @@ func TestOriginalPairReviewAfterSwap(t *testing.T) {
 		if canReviewOriginal(g) {
 			t.Fatal("different group")
 		}
+	}
+}
+
+func TestInputV4Review(t *testing.T) {
+	g := &localapi.GroupStatus{Schema: appsettings.InputTransitionSchema, Phase: "upgrade-v4_done", ID: strings.Repeat("1", 32)}
+	if !canReviewOriginal(g) {
+		t.Fatal("approved pair")
+	}
+	g.Outstanding = true
+	if canReviewOriginal(g) {
+		t.Fatal("unreleased pair")
+	}
+	g.Outstanding = false
+	g.Phase = "rollback-v4_prepared"
+	if canReviewOriginal(g) {
+		t.Fatal("pending rollback")
+	}
+	g.Phase = "released"
+	q := localapi.CutoverRequest{Group: &v2.Command{Group: g.ID}, Intent: "session-v4", MotionPort: 45010}
+	var out bytes.Buffer
+	call := func(_ context.Context, q localapi.CutoverRequest) (localapi.CutoverResult, error) {
+		if q.Approval != "" {
+			t.Fatal("legacy word authorized input")
+		}
+		return localapi.CutoverResult{Group: g, Code: "review", Approval: strings.Repeat("a", 64)}, nil
+	}
+	if confirm(t.Context(), call, q, strings.NewReader("session\n"), &out) != 2 || !strings.Contains(out.String(), "45010") || !strings.Contains(out.String(), "real keyboard") {
+		t.Fatal(out.String())
 	}
 }

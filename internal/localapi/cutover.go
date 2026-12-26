@@ -9,6 +9,7 @@ import (
 	v2 "github.com/0disoft/krasis/internal/workspacev2"
 )
 
+const inputCutoverPath = "/v3/workspace/cutover"
 const cutoverPath = "/v2/workspace/cutover"
 
 type LayoutDraft struct {
@@ -21,6 +22,7 @@ type LayoutDraft struct {
 // CutoverRequest is a local decision. Both hosts review the same topology
 // revision, but their staging revisions and import digests are independent.
 type CutoverRequest struct {
+	MotionPort uint16         `json:"motionPort,omitempty"`
 	Allocation *v2.Allocation `json:"allocation,omitempty"`
 	Group      *v2.Command    `json:"group,omitempty"`
 	Layout     *LayoutDraft   `json:"layout,omitempty"`
@@ -53,11 +55,20 @@ type CutoverResult struct {
 	Approval    string              `json:"approval,omitempty"`
 }
 
+func (q CutoverRequest) InputV4() bool {
+	return q.Intent == "upgrade-v4" || q.Intent == "rollback-v4" || q.Intent == "session-v4"
+}
+func (q CutoverRequest) path() string {
+	if q.InputV4() {
+		return inputCutoverPath
+	}
+	return cutoverPath
+}
 func (q CutoverRequest) Exchange() bool {
 	return q.Allocation != nil && (q.Intent == "swap" || q.Intent == "rollback")
 }
 func (q CutoverRequest) GroupSession() bool {
-	return q.Intent == "multi-group" && q.Allocation != nil || q.Intent == "session" || q.ConfirmedSession()
+	return q.Intent == "session-v4" || q.Intent == "multi-group" && q.Allocation != nil || q.Intent == "session" || q.ConfirmedSession()
 }
 
 func (q CutoverRequest) ConfirmedSession() bool {
@@ -65,7 +76,10 @@ func (q CutoverRequest) ConfirmedSession() bool {
 }
 
 func (q CutoverRequest) Valid() bool {
-	change := q.GroupSession() || q.Intent == "upgrade" || q.Intent == "rollback" || q.Intent == "swap" || q.Intent == "multi-group"
+	if q.MotionPort != 0 && (q.Intent != "session-v4" || q.MotionPort < 1024 || q.MotionPort == q.Port) {
+		return false
+	}
+	change := q.InputV4() || q.GroupSession() || q.Intent == "upgrade" || q.Intent == "rollback" || q.Intent == "swap" || q.Intent == "multi-group"
 	if change != (q.Group != nil) || change && (!q.Group.Valid() || q.Group.Revision != q.Revision || q.Group.ID == q.Operation) {
 		return false
 	}
@@ -106,7 +120,7 @@ func (c *Client) Cutover(ctx context.Context, q CutoverRequest) (CutoverResult, 
 	if !q.Valid() {
 		return result, ErrProtocol
 	}
-	err := c.request(ctx, http.MethodPost, cutoverPath, q, &result)
+	err := c.request(ctx, http.MethodPost, q.path(), q, &result)
 	return result, err
 }
 
@@ -123,7 +137,7 @@ func (h *handler) cutover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q CutoverRequest
-	if r.URL.RawQuery != "" || decodeStrict(r.Body, &q) != nil || !q.Valid() {
+	if r.URL.RawQuery != "" || decodeStrict(r.Body, &q) != nil || !q.Valid() || q.path() != r.URL.Path {
 		writeJSON(w, http.StatusBadRequest, CutoverResult{Code: "invalid_request"})
 		return
 	}

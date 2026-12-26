@@ -39,7 +39,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		}
 		return localapi.CutoverResult{Code: "group_status", Group: o.groupStatus(state)}
 	}
-	if q.Group != nil && q.Intent != "upgrade" && q.Intent != "rollback" && !q.GroupSession() {
+	if !q.InputV4() && q.Group != nil && q.Intent != "upgrade" && q.Intent != "rollback" && !q.GroupSession() {
 		return localapi.CutoverResult{Code: "unsupported"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -47,9 +47,13 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 	var finishAdmission func(bool)
 	err := o.withWorkspaceDecision(ctx, func(ctx context.Context, j *appsettings.PairJournal) error {
 		state := j.State()
+		if state.InputV4() && !q.InputV4() {
+			result.Code = "input_v4_required"
+			return v1.ErrDenied
+		}
 		if q.Group != nil {
 			intent := q.Intent
-			if q.GroupSession() {
+			if q.GroupSession() && !q.InputV4() {
 				intent = "session"
 			}
 			if !j.CompletedChange(intent, *q.Group) {
@@ -92,7 +96,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		}
 		endpoint := d.Endpoints[0]
 		addr, e := netip.ParseAddrPort(endpoint.Address)
-		if e != nil || q.Port == addr.Port() || int(q.Port) == int(addr.Port())+1 {
+		if e != nil || q.MotionPort != 0 && (q.MotionPort == addr.Port() || int(q.MotionPort) == int(addr.Port())+1) || q.Port == addr.Port() || int(q.Port) == int(addr.Port())+1 {
 			return v1.ErrInvalid
 		}
 		addr = netip.AddrPortFrom(addr.Addr(), q.Port)
@@ -145,7 +149,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 			return v1.ErrDenied
 		}
 		// Never gate bilateral withdrawal on rollout eligibility.
-		if !withdraw && q.Intent != "rollback" && !o.rolloutAllows(q.Review.Peer) {
+		if !withdraw && q.Intent != "rollback" && q.Intent != "rollback-v4" && !o.rolloutAllows(q.Review.Peer) {
 			return v1.ErrDenied
 		}
 		if q.Intent == "input" || q.GroupSession() {
@@ -167,7 +171,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		defer raw.Close()
 		stop := context.AfterFunc(ctx, func() { raw.Close() })
 		defer stop()
-		run := PairRun{decisionOnly: true, Withdraw: withdraw, Sending: true, Review: q.Review, Operation: q.Operation, Stage: q.Stage}
+		run := PairRun{inputV4: q.InputV4(), decisionOnly: true, Withdraw: withdraw, Sending: true, Review: q.Review, Operation: q.Operation, Stage: q.Stage}
 		if q.Layout != nil {
 			run.Layout = &decision.Change
 		}
@@ -190,7 +194,10 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		}
 		if q.Group != nil {
 			a := transport.Agreement{Command: *q.Group, Intent: q.Intent, Phase: "review", Pair: q.Operation, Digest: state.Digest}
-			if e = l.AgreeV3(a, listener); e != nil {
+			if q.InputV4() {
+				a.InputBase = state.InputBase()
+			}
+			if e = l.AgreeInput(a, listener, q.InputV4()); e != nil {
 				return e
 			}
 			if e = l.check(); e != nil {
@@ -203,7 +210,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 				}
 			}
 			a.Phase = "prepared"
-			if e = l.AgreeV3(a, listener); e != nil {
+			if e = l.AgreeInput(a, listener, q.InputV4()); e != nil {
 				return e
 			}
 			if e = l.check(); e != nil {
@@ -215,7 +222,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 				}
 			}
 			a.Phase = "done"
-			if e = l.AgreeV3(a, listener); e != nil {
+			if e = l.AgreeInput(a, listener, q.InputV4()); e != nil {
 				return e
 			}
 			result.Code = q.Intent + "_done"

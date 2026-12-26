@@ -30,6 +30,7 @@ type PairRun struct {
 	// Scope is the digest of the currently applied workspace view.
 	Scope            string
 	selection        bool
+	inputV4          bool
 	decisionOnly     bool // Joint cutover handshake, never a data session.
 	Handoff          *HandoffRun
 	Split            *SplitRun
@@ -408,7 +409,9 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 		return nil, err
 	}
 	open := transport.OpenPinnedWorkspace
-	if r.V3 != nil {
+	if r.inputV4 && r.decisionOnly && r.V3 != nil {
+		open = transport.OpenPinnedWorkspaceV4
+	} else if r.V3 != nil {
 		open = transport.OpenPinnedWorkspaceV3
 	}
 	ch, err := open(ctx, raw, func() (tls.Certificate, error) { return cert, nil }, anchor, listener, check)

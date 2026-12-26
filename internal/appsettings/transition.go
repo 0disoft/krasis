@@ -8,6 +8,7 @@ import (
 )
 
 type Transition struct {
+	PreviousSchema   string `json:",omitempty"`
 	AllocationPort   uint16 `json:",omitempty"`
 	AllocationDigest string `json:",omitempty"`
 	Command          v2.Command
@@ -16,7 +17,7 @@ type Transition struct {
 	Ledger           v2.Ledger
 }
 
-func (s PairState) Modern() bool    { return s.Schema == v2.Schema }
+func (s PairState) Modern() bool    { return s.Schema == v2.Schema || s.InputV4() }
 func (s PairState) GroupID() string { return v1.SeedID("group", s.Document.Active+s.Operation) }
 func (s PairState) validTransition() bool {
 	t := s.Transition
@@ -29,6 +30,24 @@ func (s PairState) validTransition() bool {
 	c := t.Command
 	if !c.Valid() || c.Group != s.GroupID() || c.Revision != s.Document.Revision || c.Expected+1 != s.Floor || !slices.Contains(t.Used, c.ID) {
 		return false
+	}
+	if !s.InputV4() && t.PreviousSchema != "" {
+		return false
+	}
+	if s.InputV4() {
+		if t.PreviousSchema != "krasis.pair-state/v1" && t.PreviousSchema != v2.Schema {
+			return false
+		}
+		switch t.Intent {
+		case "upgrade-v4", "rollback-v4":
+			return !s.Outstanding && (t.Phase == "prepared" || t.Intent == "upgrade-v4" && t.Phase == "done") && t.AllocationPort == 0 && t.AllocationDigest == "" && t.Ledger.Swap == nil && len(t.Ledger.Groups) == 0
+		case "session-v4":
+			if t.Ledger.Swap != nil {
+				return false
+			}
+		default:
+			return false
+		}
 	}
 	if t.Intent == "multi-group" {
 		if t.Phase != "done" || t.Ledger.Swap != nil || len(t.Ledger.Groups) != 2 {
@@ -74,7 +93,7 @@ func (s PairState) validTransition() bool {
 	if t.Intent == "upgrade" {
 		return !s.Outstanding && len(t.Ledger.Groups) == 0
 	}
-	if t.Intent != "session" || len(t.Ledger.Groups) != 1 {
+	if (t.Intent != "session" && !(s.InputV4() && t.Intent == "session-v4")) || len(t.Ledger.Groups) != 1 {
 		return false
 	}
 	g := t.Ledger.Groups[0]
@@ -101,6 +120,7 @@ func (s PairState) CheckChange(intent string, c v2.Command) error {
 	if !s.Committed || s.Retired || s.Outstanding || s.Selection != nil || s.Leader != nil || s.Pending != nil || s.Split.Digest != "" || s.ReviewedPlan != "" || !c.Valid() || c.Group != s.GroupID() || c.Revision != s.Document.Revision {
 		return v1.ErrDenied
 	}
+
 	if t := s.Transition; t != nil {
 		if !s.OriginalPairAssigned() {
 			return v1.ErrDenied
@@ -112,13 +132,28 @@ func (s PairState) CheckChange(intent string, c v2.Command) error {
 			return v1.ErrStale
 		}
 	}
-	if c.Expected != s.Floor || !(intent == "upgrade" && !s.Modern() || (intent == "rollback" || intent == "session") && s.Modern()) {
+	if c.Expected != s.Floor {
+		return v1.ErrStale
+	}
+	if s.InputV4() {
+		if intent == "session-v4" || intent == "rollback-v4" {
+			return nil
+		}
+		return v1.ErrDenied
+	}
+	if intent == "upgrade-v4" {
+		if t := s.Transition; t != nil && (t.Ledger.Swap != nil || len(t.Ledger.Groups) > 1) {
+			return v1.ErrDenied
+		}
+		return nil
+	}
+	if !(intent == "upgrade" && !s.Modern() || (intent == "rollback" || intent == "session") && s.Modern()) {
 		return v1.ErrStale
 	}
 	return nil
 }
 func (j *PairJournal) PrepareChange(intent string, c v2.Command) error {
-	if intent != "rollback" && intent != "upgrade" || j.lock == nil {
+	if j.lock == nil {
 		return v1.ErrDenied
 	}
 	s := j.State()
@@ -128,9 +163,21 @@ func (j *PairJournal) PrepareChange(intent string, c v2.Command) error {
 	if s.Transition != nil && s.Transition.Phase == "prepared" {
 		return nil
 	}
-	name := "workspace-v1-before-upgrade.json"
-	if intent == "rollback" {
+	var name string
+	switch intent {
+	case "upgrade":
+		name = "workspace-v1-before-upgrade.json"
+	case "rollback":
 		name = "workspace-v2-sealed.json"
+	case "upgrade-v4":
+		name = beforeInputV4
+	case "rollback-v4":
+		if _, err := j.previousInput(s); err != nil {
+			return err
+		}
+		name = "input-v4-sealed.json"
+	default:
+		return v1.ErrDenied
 	}
 	if err := write(j.base, name, s); err != nil {
 		return err
@@ -139,9 +186,15 @@ func (j *PairJournal) PrepareChange(intent string, c v2.Command) error {
 	if s.Transition != nil {
 		t.Used = s.Transition.Used
 	}
+	if intent == "upgrade-v4" || intent == "rollback-v4" {
+		t.PreviousSchema = s.InputBase()
+	}
 	t.Used = append(t.Used, c.ID)
 	s.Transition = t
 	s.Schema = v2.Schema
+	if intent == "upgrade-v4" || intent == "rollback-v4" {
+		s.Schema = InputTransitionSchema
+	}
 	s.Floor++
 	return j.persist(s)
 }
@@ -150,6 +203,9 @@ func (j *PairJournal) FinishChange(intent string, c v2.Command) error {
 	t := s.Transition
 	if t == nil || t.Phase != "prepared" || t.Command != c || t.Intent != intent {
 		return v1.ErrStale
+	}
+	if intent == "rollback-v4" {
+		return j.restoreInput(s, c)
 	}
 	if intent == "rollback" {
 		var old PairState
@@ -169,14 +225,14 @@ func (j *PairJournal) FinishChange(intent string, c v2.Command) error {
 	return j.persist(s)
 }
 func (j *PairJournal) ReserveGroup(c v2.Command, sending bool) error {
-	return j.reserveInput(c, sending, nil)
+	return j.reserveInput(c, sending, nil, "session")
 }
 func (j *PairJournal) ReserveAllocation(c v2.Command, sending bool, a v2.Allocation) error {
-	return j.reserveInput(c, sending, &a)
+	return j.reserveInput(c, sending, &a, "session")
 }
-func (j *PairJournal) reserveInput(c v2.Command, sending bool, a *v2.Allocation) error {
+func (j *PairJournal) reserveInput(c v2.Command, sending bool, a *v2.Allocation, intent string) error {
 	s := j.State()
-	if err := s.CheckChange("session", c); err != nil {
+	if err := s.CheckChange(intent, c); err != nil {
 		return err
 	}
 	src, dst := s.Document.Local, s.Document.Other()
@@ -186,7 +242,7 @@ func (j *PairJournal) reserveInput(c v2.Command, sending bool, a *v2.Allocation)
 	s.Outstanding = true
 	s.Sending = sending
 	s.Floor++
-	s.Transition = &Transition{Command: c, Intent: "session", Phase: "done", Used: append(s.Transition.Used, c.ID), Ledger: v2.Ledger{Groups: []v2.Group{{ID: c.Group, Source: src, Target: dst, Revision: c.Revision, Generation: s.Floor}}}}
+	s.Transition = &Transition{PreviousSchema: s.Transition.PreviousSchema, Command: c, Intent: intent, Phase: "done", Used: append(s.Transition.Used, c.ID), Ledger: v2.Ledger{Groups: []v2.Group{{ID: c.Group, Source: src, Target: dst, Revision: c.Revision, Generation: s.Floor}}}}
 	if a != nil {
 		if !a.Matches(c, src, dst) {
 			return v1.ErrDenied
@@ -230,7 +286,11 @@ func (j *PairJournal) CompletedChange(intent string, c v2.Command) bool {
 	if !c.Valid() || c.Expected+1 != s.Floor || c.Revision != s.Document.Revision || c.Group != s.GroupID() || s.Outstanding || s.Retired || !s.Committed {
 		return false
 	}
-	if intent == "upgrade" {
+	if intent == "rollback-v4" {
+		var receipt v2.Command
+		return !s.InputV4() && read(j.base, "input-v4-rollback.json", &receipt) == nil && receipt == c
+	}
+	if intent == "upgrade" || intent == "upgrade-v4" {
 		return s.Modern() && s.Transition.Intent == intent && s.Transition.Command == c && s.Transition.Phase == "done"
 	}
 	if intent != "rollback" || s.Modern() {

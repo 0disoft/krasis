@@ -1,10 +1,15 @@
 package localapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+	v2 "github.com/0disoft/krasis/internal/workspacev2"
 )
 
 type cutoverBackend struct {
@@ -43,6 +48,47 @@ func TestCutoverRequestBoundary(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		if w.Code != tc.code || backend.called {
+			t.Fatal(tc, w.Code)
+		}
+	}
+}
+
+func TestInputV4Route(t *testing.T) {
+	id := func(v string) string { return v1.SeedID("route-test", v) }
+	q := CutoverRequest{Intent: "session-v4", Operation: id("pair"), Stage: 1, Revision: 1, Port: 45000, MotionPort: 45002,
+		Group:  &v2.Command{ID: id("command"), Group: id("group"), Expected: 1, Revision: 1},
+		Review: v1.PairReview{LocalDisplay: id("a"), RemoteDisplay: id("b"), Plan: strings.Repeat("a", 64), Peer: strings.Repeat("b", 64)}}
+	for _, tc := range []struct {
+		path, intent string
+		auth         bool
+		code         int
+	}{
+		{inputCutoverPath, "session-v4", false, 401},
+		{inputCutoverPath, "session-v4", true, 200},
+		{cutoverPath, "session-v4", true, 400},
+		{inputCutoverPath, "session", true, 400},
+		{cutoverPath, "session", true, 200},
+	} {
+		q.Intent = tc.intent
+		if tc.intent == "session" {
+			q.MotionPort = 0
+		}
+		if !q.Valid() {
+			t.Fatal(tc)
+		}
+		data, e := json.Marshal(q)
+		if e != nil {
+			t.Fatal(e)
+		}
+		backend := &cutoverBackend{}
+		h := handler{token: strings.Repeat("b", 64), operations: backend}
+		req := httptest.NewRequest("POST", tc.path, bytes.NewReader(data))
+		if tc.auth {
+			req.Header.Set("Authorization", "Bearer "+h.token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.code || backend.called != (tc.code == 200) {
 			t.Fatal(tc, w.Code)
 		}
 	}

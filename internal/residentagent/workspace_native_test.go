@@ -24,6 +24,7 @@ type previewHook struct {
 	boundary wininput.BoundaryObserver
 }
 type previewDesktop struct {
+	motion  chan bool
 	hooks   chan previewHook
 	events  chan string
 	armed   chan control.ReturnIntent
@@ -31,7 +32,7 @@ type previewDesktop struct {
 }
 
 func newPreviewDesktop() *previewDesktop {
-	return &previewDesktop{make(chan previewHook, 4), make(chan string, 64), make(chan control.ReturnIntent, 4), make(chan control.ReturnIntent, 4)}
+	return &previewDesktop{nil, make(chan previewHook, 4), make(chan string, 64), make(chan control.ReturnIntent, 4), make(chan control.ReturnIntent, 4)}
 }
 func (d *previewDesktop) RunWithBoundary(ctx context.Context, session *wininput.SourceSession, b wininput.BoundaryObserver, ready func()) error {
 	ready()
@@ -92,7 +93,7 @@ func (d *previewDesktop) runner(n pairNode) SessionRunner {
 		config.Boundary.EdgeSpan = p.overlap.Local
 		config.Liveness = &agent.LivenessPolicy{HeartbeatInterval: 250 * time.Millisecond, PeerTimeout: 2 * time.Second}
 		return agent.RunSupervisor(ctx, agent.SupervisorConfig{Session: config, Backoff: agent.DefaultBackoffPolicy(), Now: time.Now, Wait: agent.Wait, Observer: observer}, agent.SupervisorDependencies{
-			Source: &disconnectSource{ConnectionSource: source, intent: ctx, log: n.operations.log}, Hook: d, Input: d, Effects: agent.RuntimeEffects{}, Authorizer: productAuthorizer{policy}, RunSession: source.wrap(agent.RunSession),
+			Source: &disconnectSource{ConnectionSource: observedSource{source, d.motion}, intent: ctx, log: n.operations.log}, Hook: d, Input: d, Effects: agent.RuntimeEffects{}, Authorizer: productAuthorizer{policy}, RunSession: source.wrap(agent.RunSession),
 		})
 	}
 }
@@ -317,4 +318,20 @@ func TestNativeWorkspaceWorkerLost(t *testing.T) {
 	if !errors.Is(err, agent.ErrRecoveryUnverified) || !errors.Is(err, errPrivilegedInput) {
 		t.Fatal(err)
 	}
+}
+
+type observedSource struct {
+	agent.ConnectionSource
+	motion chan bool
+}
+
+func (o observedSource) Next(ctx context.Context) (agent.Connection, error) {
+	conn, err := o.ConnectionSource.Next(ctx)
+	if err == nil && o.motion != nil {
+		select {
+		case o.motion <- conn.(interface{ SeparateMotion() bool }).SeparateMotion():
+		case <-ctx.Done():
+		}
+	}
+	return conn, err
 }

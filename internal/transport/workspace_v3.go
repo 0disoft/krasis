@@ -10,6 +10,7 @@ import (
 )
 
 type Agreement struct {
+	InputBase                           string `json:",omitempty"`
 	Command                             v2.Command
 	Intent, Phase, Pair, Digest, Source string
 	Relative                            bool
@@ -17,7 +18,14 @@ type Agreement struct {
 
 // AgreeV3 demands byte-identical decisions. No peer-selected defaults.
 func (c WorkspaceChannel) AgreeV3(a Agreement, first bool) error {
-	if c.Reader == nil || c.Writer == nil || c.Reader.version != 3 || c.Writer.version != 3 || c.Peer.Validate() != nil || !a.Command.Valid() || !v1.ValidHex(a.Digest, 64) || !v1.ValidHex(a.Pair, 32) {
+	return c.AgreeInput(a, first, false)
+}
+func (c WorkspaceChannel) AgreeInput(a Agreement, first, v4 bool) error {
+	version := uint8(3)
+	if v4 {
+		version = 4
+	}
+	if c.Reader == nil || c.Writer == nil || c.Reader.version != version || c.Writer.version != version || c.Peer.Validate() != nil || !a.Command.Valid() || !v1.ValidHex(a.Digest, 64) || !v1.ValidHex(a.Pair, 32) {
 		return ErrInvalidFrame
 	}
 	data, err := json.Marshal(a)

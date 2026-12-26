@@ -23,7 +23,11 @@ import (
 // This first native mode needs two reciprocal grants for one display pair.
 // It never authorizes handoff to a third device or a layout under review.
 func nativeCommitted(s appsettings.PairState, q localapi.CutoverRequest) bool {
-	if s.Modern() != (q.Group != nil) || q.Group != nil && (!q.GroupSession() || s.CheckChange("session", *q.Group) != nil) {
+	intent := "session"
+	if q.InputV4() {
+		intent = q.Intent
+	}
+	if s.Modern() != (q.Group != nil) || q.Group != nil && (!q.GroupSession() || s.CheckChange(intent, *q.Group) != nil) {
 		return false
 	}
 	d, r := s.Document, q.Review
@@ -143,7 +147,7 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 	if !nativeCommitted(state, q) {
 		return nil, v1.ErrStale
 	}
-	run := PairRun{Review: q.Review, Operation: q.Operation, Stage: q.Stage, decisionOnly: true}
+	run := PairRun{inputV4: q.InputV4(), Review: q.Review, Operation: q.Operation, Stage: q.Stage, decisionOnly: true}
 	if q.Group != nil {
 		run.V3 = &GroupRun{Command: *q.Group, Relative: true}
 	}
@@ -164,7 +168,7 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 	}
 	if q.Group != nil {
 		a := transport.Agreement{Command: *q.Group, Intent: "native-strict", Phase: "review", Pair: q.Operation, Digest: digest, Source: source, Relative: true}
-		if q.ConfirmedSession() {
+		if q.ConfirmedSession() || q.InputV4() {
 			a.Intent = q.Intent
 		}
 		if q.Allocation != nil {
@@ -176,7 +180,7 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 			sum := sha256.Sum256([]byte(digest + s.route.agreement.Digest))
 			a.Digest = hex.EncodeToString(sum[:])
 		}
-		if e = link.AgreeV3(a, s.listener); e != nil {
+		if e = link.AgreeInput(a, s.listener, q.InputV4()); e != nil {
 			return nil, e
 		}
 		if e = link.check(); e != nil {
@@ -185,21 +189,25 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 		if q.Allocation != nil {
 			e = j.ReserveAllocation(*q.Group, s.listener, *q.Allocation)
 		} else {
-			e = j.ReserveGroup(*q.Group, s.listener)
+			if q.InputV4() {
+				e = j.ReserveInputV4(*q.Group, s.listener)
+			} else {
+				e = j.ReserveGroup(*q.Group, s.listener)
+			}
 		}
 		if e != nil {
 			return nil, e
 		}
 		s.spent = s.route != nil
 		a.Phase = "reserved"
-		if e = link.AgreeV3(a, s.listener); e == nil {
+		if e = link.AgreeInput(a, s.listener, q.InputV4()); e == nil {
 			e = link.check()
 		}
 		if e == nil && s.route != nil && !s.route.primary {
 			s.link, e = s.joinLedger(ctx)
 			if e == nil {
 				a.Phase = "joined"
-				e = link.AgreeV3(a, s.listener)
+				e = link.AgreeInput(a, s.listener, q.InputV4())
 			}
 			if e == nil {
 				e = link.check()
@@ -211,7 +219,11 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 			if q.ConfirmedSession() {
 				open = link.NativeConfirmedInput
 			}
-			conn, e = open(s.prepared.edge, s.prepared.overlap)
+			if q.InputV4() {
+				conn, e = s.openInputV4(ctx, link, run, j, a)
+			} else {
+				conn, e = open(s.prepared.edge, s.prepared.overlap)
+			}
 		}
 		if e != nil {
 			if s.link != nil {

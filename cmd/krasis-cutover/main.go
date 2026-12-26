@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 	v2 "github.com/0disoft/krasis/internal/workspacev2"
@@ -66,6 +67,9 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) int {
 		var id [16]byte
 		rand.Read(id[:])
 		q.Intent = "session"
+		if g.Schema == appsettings.InputTransitionSchema {
+			q.Intent = "session-v4"
+		}
 		q.Group = &v2.Command{Group: g.ID, Expected: g.Floor, Revision: g.Revision, ID: fmt.Sprintf("%x", id)}
 		r, e = client.Cutover(ctx, q)
 		if e != nil || r.Code != "review" || r.Group == nil || r.Group.ID != g.ID {
@@ -81,6 +85,9 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) int {
 }
 
 func canReviewOriginal(g *localapi.GroupStatus) bool {
+	if g != nil && g.Schema == appsettings.InputTransitionSchema {
+		return !g.Outstanding && (g.Phase == "upgrade-v4_done" || g.Phase == "released")
+	}
 	if g == nil || g.Schema != v2.Schema || g.Outstanding {
 		return false
 	}
@@ -112,6 +119,9 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 			} else {
 				fmt.Fprintln(out, "Unsupported capability. No fallback attempted.")
 			}
+			return 1
+		case "input_v4_required":
+			fmt.Fprintln(out, "This pair requires session-v4. Review rollback-v4 on both PCs before using an older input mode.")
 			return 1
 		case "files_pending":
 			fmt.Fprintln(out, "Finish or cancel pending file jobs before activation.")
@@ -163,9 +173,20 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 				return 1
 			}
 			fmt.Fprintf(out, "Start group %s, generation %d with first-click position confirmation on both PCs. Disconnect to end.\n", q.Group.Group, q.Group.Expected+1)
+		} else if q.Intent == "session-v4" {
+			fmt.Fprintf(out, "Start real keyboard and mouse sharing over krasis/4 for group %s, generation %d. No skipped input. Disconnect to end.\n", q.Group.Group, q.Group.Expected+1)
+			if q.MotionPort != 0 {
+				fmt.Fprintf(out, "Optional motion port %d. If unavailable, both PCs use one krasis/4 connection.\n", q.MotionPort)
+			}
 		} else if q.Intent == "session" {
 			fmt.Fprintf(out, "Start bidirectional strict relative input for group %s, generation %d. Disconnect or safe-stop to end.\n", q.Group.Group, q.Group.Expected+1)
 		} else {
+			if q.Intent == "upgrade-v4" {
+				fmt.Fprintln(out, "Older input modes will be blocked until both PCs approve rollback-v4.")
+			}
+			if q.Intent == "rollback-v4" {
+				fmt.Fprintln(out, "Restore the previous input format. No prior input will be replayed.")
+			}
 			fmt.Fprintf(out, "Group %s / %s / %s / generation %d -> %d. Devices, routes and permissions unchanged. Input stays stopped.\n", q.Group.Group, review.Group.Schema, review.Group.Phase, q.Group.Expected, q.Group.Expected+1)
 		}
 	} else if q.Layout != nil {

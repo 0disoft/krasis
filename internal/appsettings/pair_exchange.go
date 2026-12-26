@@ -14,7 +14,7 @@ func consumed(id string) string { return v1.SeedID("swap-input", id) }
 func (s PairState) CheckExchange(c v2.Command, a v2.Allocation, abort bool) error {
 	x, e := a.ExchangeFor(c)
 	t := s.Transition
-	if e != nil || !s.Modern() || t == nil || c.Group != s.GroupID() || c.Revision != s.Document.Revision || c.ID == s.Operation {
+	if e != nil || s.InputV4() || !s.Modern() || t == nil || c.Group != s.GroupID() || c.Revision != s.Document.Revision || c.ID == s.Operation {
 		return v1.ErrDenied
 	}
 	g, _, ok := x.Member(s.Document.Local, false)

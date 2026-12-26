@@ -18,6 +18,8 @@ import (
 type PeerConnection struct {
 	entry               *entryConfirmation
 	strictIn, strictOut *strictCounters
+	inputIn, inputOut   *inputV4Stream
+	motion              *PeerConnection
 	connection          *tls.Conn
 	reader              *Reader
 	writer              *Writer
@@ -136,6 +138,35 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 			break
 		}
 	}
+	if err == nil && connection.inputIn != nil && frame.Kind == MessageInput {
+		// The marker keeps exact ordering in v4.0. Never consume a movement
+		// stream record without its matching place in the control stream.
+		marker := len(frame.Payload) == 1 && frame.Payload[0] == 4
+		if marker {
+			if connection.motion == nil {
+				return Frame{}, ErrInvalidFrame
+			}
+			m := connection.motion
+			if err = m.connection.SetReadDeadline(time.Now().Add(FrameWriteTimeout)); err != nil {
+				return Frame{}, err
+			}
+			frame, err = m.reader.ReadFrame()
+			if err != nil {
+				return Frame{}, err
+			}
+			if frame.Kind != MessageInput {
+				return Frame{}, ErrInvalidFrame
+			}
+		}
+		prev := *connection.inputIn
+		frame.Payload, err = connection.inputIn.decode(frame.Payload)
+		if err == nil && (connection.motion != nil && connection.inputIn.position != prev.position) != marker {
+			return Frame{}, ErrInvalidFrame
+		}
+		if err != nil {
+			return Frame{}, err
+		}
+	}
 	if err == nil && connection.strictIn != nil && frame.Kind == MessageInput {
 		frame.Payload, err = connection.strictIn.decode(frame.Payload)
 		if err != nil {
@@ -238,6 +269,28 @@ func (connection *PeerConnection) WriteFrameContext(ctx context.Context, frame F
 	if err := ctx.Err(); err != nil {
 		return failure("admission", err)
 	}
+	if connection.inputOut != nil && frame.Kind == MessageInput {
+		next := *connection.inputOut
+		data, e := next.encode(frame.Payload)
+		if e != nil {
+			return failure("admission", e)
+		}
+		frame.Payload = data
+		admitted = time.Now()
+		if connection.motion != nil && next.position != connection.inputOut.position {
+			if e = connection.writeLocked(ctx, Frame{Kind: MessageInput, Payload: []byte{4}}, &admitted, failure); e != nil {
+				return e
+			}
+			if e = connection.motion.writeLocked(ctx, frame, &admitted, failure); e != nil {
+				connection.Close()
+				return e
+			}
+		} else if e = connection.writeLocked(ctx, frame, &admitted, failure); e != nil {
+			return e
+		}
+		*connection.inputOut = next
+		return nil
+	}
 	if connection.strictOut != nil && frame.Kind == MessageInput {
 		data, e := connection.strictOut.encode(frame.Payload)
 		if e != nil {
@@ -324,6 +377,9 @@ func (connection *PeerConnection) Close() error {
 			close(connection.entry.closed)
 		}
 		connection.closeErr = connection.connection.NetConn().Close()
+		if connection.motion != nil {
+			connection.closeErr = errors.Join(connection.closeErr, connection.motion.Close())
+		}
 	})
 	return connection.closeErr
 }

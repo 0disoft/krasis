@@ -41,6 +41,12 @@ func OpenPinnedWorkspace(ctx context.Context, raw net.Conn, local func() (tls.Ce
 	return openPinned(ctx, raw, local, anchor, listener, authorize, WorkspaceALPN)
 }
 
+const WorkspaceV4ALPN = "krasis/4"
+
+func OpenPinnedWorkspaceV4(ctx context.Context, raw net.Conn, local func() (tls.Certificate, error), anchor *x509.Certificate, listener bool, authorize func() error) (WorkspaceChannel, error) {
+	return openPinned(ctx, raw, local, anchor, listener, authorize, WorkspaceV4ALPN)
+}
+
 const WorkspaceV3ALPN = "krasis/3"
 
 func OpenPinnedWorkspaceV3(ctx context.Context, raw net.Conn, local func() (tls.Certificate, error), anchor *x509.Certificate, listener bool, authorize func() error) (WorkspaceChannel, error) {
@@ -79,7 +85,9 @@ func openPinned(ctx context.Context, raw net.Conn, local func() (tls.Certificate
 		return WorkspaceChannel{}, err
 	}
 	ch := workspaceChannel(conn, peer)
-	if protocol == WorkspaceV3ALPN {
+	if protocol == WorkspaceV4ALPN {
+		ch.Reader.version, ch.Writer.version = 4, 4
+	} else if protocol == WorkspaceV3ALPN {
 		ch.Reader.version, ch.Writer.version = 3, 3
 	}
 	return ch, nil

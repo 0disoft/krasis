@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/control"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+	v2 "github.com/0disoft/krasis/internal/workspacev2"
 )
 
 // NativeInput transfers the already pinned stream to the native lease
@@ -44,3 +46,29 @@ func (c WorkspaceChannel) NativeConfirmedInput(edge control.ScreenEdge, overlap 
 	}
 	return p, e
 }
+
+func (c WorkspaceChannel) NativeInputV4(edge control.ScreenEdge, overlap control.EdgeOverlap, d v1.Document, cmd v2.Command, motion *PeerConnection) (*PeerConnection, error) {
+	if d.Validate() != nil || d.Devices[d.Other()].Key != c.Peer.CertificateSHA256 {
+		return nil, ErrPeerAuthentication
+	}
+	outbound, err := newInputV4Stream(d, cmd, d.Local, d.Other())
+	if err != nil {
+		return nil, err
+	}
+	inbound, err := newInputV4Stream(d, cmd, d.Other(), d.Local)
+	if err != nil {
+		return nil, err
+	}
+	p, err := c.native(edge, overlap, 4, WorkspaceV4ALPN)
+	if err != nil {
+		return nil, err
+	}
+	if motion != nil && (motion.peer != p.peer || motion.connection == p.connection || motion.inputIn == nil || motion.inputOut == nil || motion.inputIn.binding != inbound.binding || motion.inputOut.binding != outbound.binding || motion.motion != nil) {
+		return nil, ErrPeerAuthentication
+	}
+	p.motion = motion
+	p.inputIn, p.inputOut = inbound, outbound
+	return p, nil
+}
+
+func (p *PeerConnection) SeparateMotion() bool { return p.motion != nil }

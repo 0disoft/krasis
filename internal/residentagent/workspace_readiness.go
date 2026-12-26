@@ -174,7 +174,7 @@ func (observer *sessionObserver) prepareFeatures(peer, edge string) {
 
 func (o *Operations) groupStatus(s appsettings.PairState) *localapi.GroupStatus {
 	g := &localapi.GroupStatus{ID: s.GroupID(), Schema: s.Schema, Phase: "idle", Floor: s.Floor, Revision: s.Document.Revision, Outstanding: s.Outstanding, Source: s.Document.Local, Target: s.Document.Other()}
-	g.MultipleGroups = s.Modern() && s.OriginalPairAssigned()
+	g.MultipleGroups = !s.InputV4() && s.Modern() && s.OriginalPairAssigned()
 	// Wayland reports commanded coordinates, not the compositor cursor.
 	g.EntryConfirmation = g.MultipleGroups && !wininput.IsWaylandSession()
 	g.SkipPositions = g.EntryConfirmation

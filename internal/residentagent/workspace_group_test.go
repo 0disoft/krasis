@@ -173,7 +173,14 @@ func (d *previewDesktop) MovePath(ctx context.Context, path control.PointerPath)
 func TestNativePositionGroup(t *testing.T)  { testNativeGroup(t, "skip-positions") }
 func TestNativeStrictGroup(t *testing.T)    { testNativeGroup(t, "session") }
 func TestNativeConfirmedGroup(t *testing.T) { testNativeGroup(t, "entry-confirm") }
-func testNativeGroup(t *testing.T, mode string) {
+func TestNativeInputV4(t *testing.T)        { testNativeGroup(t, "session-v4") }
+func TestMotionPaths(t *testing.T) {
+	for _, name := range []string{"split", "blocked", "one-sided"} {
+		t.Run(name, func(t *testing.T) { testPaths(t, "session-v4", name) })
+	}
+}
+func testNativeGroup(t *testing.T, mode string) { testPaths(t, mode, "single") }
+func testPaths(t *testing.T, mode, path string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	p := newPreviewPair(t, ctx)
@@ -185,14 +192,18 @@ func testNativeGroup(t *testing.T, mode string) {
 		n.operations.runner = devices[i].runner(n)
 		p.requests[i].Group = &v2.Command{Group: s.GroupID(), Revision: s.Document.Revision, Expected: s.Floor, ID: v1.SeedID("op", "upgrade")}
 	}
-	p.review(t, ctx, "upgrade")
-	p.both(t, ctx, "upgrade_done")
+	upgrade := "upgrade"
+	if mode == "session-v4" {
+		upgrade = "upgrade-v4"
+	}
+	p.review(t, ctx, upgrade)
+	p.both(t, ctx, upgrade+"_done")
 	for i := range p.nodes {
 		g := p.requests[i].Group
 		g.Expected++
 		g.ID = v1.SeedID("op", "session")
 	}
-	if runtime.GOOS == "linux" && mode != "session" {
+	if runtime.GOOS == "linux" && mode != "session" && mode != "session-v4" {
 		t.Setenv("XDG_SESSION_TYPE", "wayland")
 		q := p.requests[0]
 		q.Intent, q.Approval = mode, ""
@@ -206,9 +217,34 @@ func testNativeGroup(t *testing.T, mode string) {
 	}
 	t.Setenv("XDG_SESSION_TYPE", "x11")
 	t.Setenv("WAYLAND_DISPLAY", "")
+	if path != "single" {
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := uint16(l.Addr().(*net.TCPAddr).Port)
+		if path == "blocked" {
+			defer l.Close()
+		} else {
+			l.Close()
+		}
+		for i := range p.requests {
+			devices[i].motion = make(chan bool, 2)
+			if path != "one-sided" || i == 0 {
+				p.requests[i].MotionPort = port
+			}
+		}
+	}
 	p.review(t, ctx, mode)
 	p.both(t, ctx, "input_starting")
 	hooks := [2]previewHook{previewRead(t, ctx, devices[0].hooks), previewRead(t, ctx, devices[1].hooks)}
+	if path != "single" {
+		for _, d := range devices {
+			if split := previewRead(t, ctx, d.motion); split != (path == "split") {
+				t.Fatalf("path %s split=%v", path, split)
+			}
+		}
+	}
 	rounds := 1
 	if mode == "entry-confirm" || mode == "skip-positions" {
 		rounds = 3
