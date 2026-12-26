@@ -74,6 +74,17 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 		s.releaseLane = lane
 		send, receive := options.Directions(s.listener)
 		credits := lane != nil && options&transport.AppliedMotionCredits != 0 && options&transport.ConfirmEveryClick != 0
+		if credits && (send || receive) && options&transport.ReplaceMotionPath != 0 {
+			conn.EnablePathReplacement(func(parent context.Context, proof string) (*transport.PeerConnection, error) {
+				decision := a
+				decision.InputBase = proof
+				candidate := s.tryMotion(parent, l, r, j, decision)
+				if candidate == nil {
+					return nil, transport.ErrPeerAuthentication
+				}
+				return candidate, nil
+			})
+		}
 		conn.EnableMotionRanges(send, receive, options&transport.ConfirmEveryClick != 0, credits)
 		if credits && receive {
 			s.creditReceiver = conn

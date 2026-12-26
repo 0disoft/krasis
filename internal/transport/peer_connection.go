@@ -16,6 +16,7 @@ import (
 )
 
 type PeerConnection struct {
+	repair              *pathRepair
 	receipts            chan receivedMotion
 	entry               *entryConfirmation
 	strictIn, strictOut *strictCounters
@@ -128,12 +129,31 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 	var frame Frame
 	var err error
 	for {
-		frame, err = connection.reader.ReadFrame()
+		if r := connection.repair; r != nil && r.waiting {
+			select {
+			case <-r.ctx.Done():
+				return Frame{}, r.ctx.Err()
+			case err = <-r.resume:
+				if err != nil {
+					return Frame{}, err
+				}
+			}
+			r.waiting = false
+			frame = Frame{Kind: MessageInput, Payload: []byte{4}}
+			break
+		}
+		frame, err = connection.readPrimary()
 		if err != nil || connection.entry == nil {
 			break
 		}
 		if connection.ranges != nil && connection.ranges.credits != nil && frame.Kind == MessageControl && len(frame.Payload) > 0 && frame.Payload[0] == 0xf4 {
 			if e := connection.ranges.credits.accept(frame, time.Now()); e != nil {
+				return Frame{}, e
+			}
+			continue
+		}
+		if connection.repair != nil && frame.Kind == MessageControl && len(frame.Payload) > 0 && frame.Payload[0] == repairTag {
+			if e := connection.answerRepair(frame); e != nil {
 				return Frame{}, e
 			}
 			continue
@@ -158,13 +178,20 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 			if connection.motion == nil {
 				return Frame{}, ErrInvalidFrame
 			}
-			m := connection.motion
-			if err = m.connection.SetReadDeadline(time.Now().Add(FrameWriteTimeout)); err != nil {
+			m := connection.currentMotion()
+			if err = m.connection.SetReadDeadline(time.Now().Add(FrameWriteTimeout)); err == nil {
+				frame, err = m.reader.ReadFrame()
+			}
+			if err != nil {
+				if connection.repair != nil && connection.receipts != nil && motionDisconnected(err) && !connection.repair.retrying {
+					connection.repair.waiting = true
+					connection.repair.retrying = true
+					return Frame{Kind: MessageMotionLost}, nil
+				}
 				return Frame{}, err
 			}
-			frame, err = m.reader.ReadFrame()
-			if err != nil {
-				return Frame{}, err
+			if connection.repair != nil {
+				connection.repair.retrying = false
 			}
 			if frame.Kind != MessageInput {
 				return Frame{}, ErrInvalidFrame
@@ -302,7 +329,7 @@ func (connection *PeerConnection) WriteFrameContext(ctx context.Context, frame F
 			if connection.ranges != nil {
 				e = connection.ranges.offer(ctx, data, next.entry != connection.inputOut.entry)
 			} else {
-				e = connection.motion.writeLocked(ctx, frame, &admitted, failure)
+				e = connection.currentMotion().writeLocked(ctx, frame, &admitted, failure)
 			}
 			if e != nil {
 				connection.Close()
@@ -405,6 +432,9 @@ func (connection *PeerConnection) Close() error {
 	// User-stop intent is carried by the bounded MessageDisconnect write before
 	// this terminal close; transport EOF never authorizes a successful operation.
 	connection.closeOnce.Do(func() {
+		if connection.repair != nil {
+			connection.repair.cancel()
+		}
 		if connection.entry != nil && connection.entry.closed != nil {
 			close(connection.entry.closed)
 		}
@@ -415,7 +445,17 @@ func (connection *PeerConnection) Close() error {
 			connection.closeErr = connection.connection.NetConn().Close()
 		}
 		if connection.motion != nil {
-			connection.closeErr = errors.Join(connection.closeErr, connection.motion.Close())
+			// Interrupt a blocked motion write before waiting for the
+			// replacement lock. A concurrent install may have won already.
+			current := connection.currentMotion()
+			connection.closeErr = errors.Join(connection.closeErr, current.Close())
+			if r := connection.repair; r != nil {
+				r.mu.Lock()
+				if latest := r.current.Load(); latest != current {
+					connection.closeErr = errors.Join(connection.closeErr, latest.Close())
+				}
+				r.mu.Unlock()
+			}
 			if connection.ranges != nil {
 				<-connection.ranges.done
 			}

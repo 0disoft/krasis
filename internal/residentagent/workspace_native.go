@@ -320,6 +320,7 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 				settle, stop := s.creditReceiver.StartMotionReceipts(child)
 				defer stop()
 				config.Positions.Settle = settle
+				config.Positions.Recover = s.creditReceiver.RecoverMotion
 				return run(child, config, deps)
 			}
 		}

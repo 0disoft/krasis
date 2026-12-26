@@ -20,6 +20,7 @@ type motionPacket struct {
 }
 
 type motionWriter struct {
+	repair     *pathRepair
 	credits    *motionCredits
 	interrupt  func() error
 	queue      chan motionPacket
@@ -100,14 +101,26 @@ func (w *motionWriter) run(send func([]byte) error) {
 			}
 		}
 		data := packMotion(batch[:n])
-		if w.credits != nil && w.credits.record(data, time.Now()) != nil {
-			w.interrupt()
-			return
-		}
-		if send(data) != nil {
+		if w.sendBatch(data, send) != nil {
 			return
 		}
 	}
+}
+
+func (w *motionWriter) sendBatch(data []byte, send func([]byte) error) error {
+	if w.repair != nil {
+		w.repair.mu.Lock()
+		defer w.repair.mu.Unlock()
+		if err := w.repair.ctx.Err(); err != nil {
+			return err
+		}
+		binary.BigEndian.PutUint64(data[25:], w.repair.generation)
+	}
+	if w.credits != nil && w.credits.record(data, time.Now()) != nil {
+		w.interrupt()
+		return ErrInvalidFrame
+	}
+	return send(data)
 }
 
 // Decode against a copy. The caller must also account for all corresponding
@@ -202,7 +215,7 @@ func (c *PeerConnection) readMotionRange(f Frame) (Frame, error) {
 			return Frame{}, err
 		}
 		for i := 1; i < n; i++ {
-			marker, e := c.reader.ReadFrame()
+			marker, e := c.readPrimary()
 			if e != nil {
 				return Frame{}, e
 			}

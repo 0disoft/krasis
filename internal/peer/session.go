@@ -185,6 +185,22 @@ func runSession(
 		var observedAt time.Time
 		var heartbeat HeartbeatObservation
 		switch frame.Kind {
+		case transport.MessageMotionLost:
+			if ahead == nil || ahead.queue == nil || ahead.queue.policy == nil || ahead.queue.policy.Recover == nil {
+				err = transport.ErrInvalidFrame
+				break
+			}
+			err = coordinator.Execute(ctx, func(FrameWriter) error {
+				snap, e := runtime.SnapshotContext(ctx)
+				if e != nil {
+					return e
+				}
+				watch := runtime.LeaseWatch()
+				if !snap.HasStream || snap.Control.State != control.StateInboundActive || snap.PressedCount != 0 || watch.Sealed || watch.SessionID != snap.InputStream.SessionID || watch.State != control.StateInboundActive {
+					return transport.ErrInvalidFrame
+				}
+				return ahead.queue.policy.Recover(ctx, snap.InputStream)
+			})
 		case transport.MessageEntryProbe:
 			responder, ok := requests.(*LeaseResponder)
 			if !ok {

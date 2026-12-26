@@ -231,7 +231,11 @@ func testPaths(t *testing.T, mode, path string) {
 	}
 	t.Setenv("XDG_SESSION_TYPE", "x11")
 	t.Setenv("WAYLAND_DISPLAY", "")
-	stall := path == "stalled" || path == "stalled-fault"
+	repair := path == "repair-rejected" || path == "repair-burst" || path == "repair-control" || path == "repair" || path == "repair-held" || path == "repair-first"
+	if repair {
+		devices[0].sent = make(chan control.InputActionKind, 64)
+	}
+	stall := repair || path == "stalled" || path == "stalled-fault"
 	ranges := path == "motion-load" || stall || path == "held-button" || path == "ranges" || path == "fallback"
 	if path != "single" {
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -297,7 +301,12 @@ func testPaths(t *testing.T, mode, path string) {
 		return
 	}
 	expectedFloor := s.Floor + 2
-	if stalled != nil {
+	if repair {
+		stalled.replace(t, ctx, path, &hooks, devices)
+		if path == "repair-held" || path == "repair-control" || path == "repair-rejected" {
+			expectedFloor++
+		}
+	} else if stalled != nil {
 		if path == "stalled" {
 			stalled.check(t, ctx, p, hooks, devices, expectedFloor)
 			return

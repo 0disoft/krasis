@@ -3,6 +3,7 @@
 package transport
 
 import (
+	"context"
 	"encoding/binary"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ const (
 	ConfirmEveryClick
 	IndependentRelease
 	AppliedMotionCredits
+	ReplaceMotionPath
 )
 
 func MotionOffer(listener, replace, readback bool) MotionOptions {
@@ -29,12 +31,12 @@ func MotionOffer(listener, replace, readback bool) MotionOptions {
 		return SeparatePath | IndependentRelease
 	}
 	if readback {
-		return SeparatePath | listenerMoves | dialerMoves | ConfirmEveryClick | IndependentRelease | AppliedMotionCredits
+		return SeparatePath | listenerMoves | dialerMoves | ConfirmEveryClick | IndependentRelease | AppliedMotionCredits | ReplaceMotionPath
 	}
 	if listener {
-		return SeparatePath | listenerMoves | ConfirmEveryClick | IndependentRelease | AppliedMotionCredits
+		return SeparatePath | listenerMoves | ConfirmEveryClick | IndependentRelease | AppliedMotionCredits | ReplaceMotionPath
 	}
-	return SeparatePath | dialerMoves | ConfirmEveryClick | IndependentRelease | AppliedMotionCredits
+	return SeparatePath | dialerMoves | ConfirmEveryClick | IndependentRelease | AppliedMotionCredits | ReplaceMotionPath
 }
 func (o MotionOptions) Directions(listener bool) (send, receive bool) {
 	if o&SeparatePath == 0 {
@@ -116,10 +118,11 @@ func (c *PeerConnection) EnableMotionRanges(send, receive, every, credits bool) 
 	if credits {
 		w.credits = newMotionCredits()
 	}
+	w.repair = c.repair
 	c.ranges = w
 
 	go w.run(func(data []byte) error {
-		m := c.motion
+		m := c.currentMotion()
 		if every {
 			c.entry.mu.Lock()
 			c.entry.sentRange = extentOf(data)
@@ -130,10 +133,24 @@ func (c *PeerConnection) EnableMotionRanges(send, receive, every, credits bool) 
 			err = m.writer.WriteFrame(Frame{Kind: MessageInput, Payload: data})
 		}
 		if err != nil {
+			if c.repair != nil && motionDisconnected(err) {
+				// The reader of the matching marker initiates repair. Keep
+				// only pending, never acknowledged, positions in the ledger.
+				m.Close()
+				return nil
+			}
 			// Interrupt the supervisor's reader. Close joins this goroutine, so
 			// the worker cannot call the primary Close itself.
 			w.interrupt()
 		}
 		return err
 	})
+}
+
+// Configure before starting either worker. Reopening is restricted to the
+// reviewed peer, group and endpoint of this particular connection.
+func (c *PeerConnection) EnablePathReplacement(open func(context.Context, string) (*PeerConnection, error)) {
+	ctx, cancel := context.WithCancel(context.Background())
+	c.repair = &pathRepair{ctx: ctx, cancel: cancel, open: open, resume: make(chan error, 1), generation: 1}
+	c.repair.current.Store(c.motion)
 }

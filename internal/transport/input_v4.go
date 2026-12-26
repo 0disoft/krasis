@@ -20,6 +20,7 @@ type inputV4Stream struct {
 	session, epoch                   string
 	sequence, entry, event, position uint64
 	buttons                          uint8
+	path                             uint64
 }
 
 func newInputV4Stream(d v1.Document, c v2.Command, src, dst string) (*inputV4Stream, error) {
@@ -50,13 +51,11 @@ func (s inputV4Stream) next(data []byte, header []byte) (inputV4Stream, error) {
 		s.entry++
 		s.session, s.epoch = e.SessionID, e.Epoch
 		s.sequence, s.buttons = 0, 0
-		b := s.binding
-		b.Session = v1.SeedID("native-session", e.SessionID)
-		b.Epoch = v1.SeedID("native-epoch", e.Epoch)
-		if !b.Valid() {
-			return s, ErrInvalidInputPayload
+		ref, err := s.sessionReference(e.SessionID, e.Epoch)
+		if err != nil {
+			return s, err
 		}
-		s.reference = b.Reference()
+		s.reference = ref
 	}
 	if s.sequence == ^uint64(0) || e.Sequence != s.sequence+1 {
 		return s, ErrInvalidInputPayload
@@ -80,7 +79,7 @@ func (s inputV4Stream) next(data []byte, header []byte) (inputV4Stream, error) {
 	copy(header[1:], s.reference[:])
 	// Entry, path generation, reliable event, final position, path base,
 	// first covered position (zero for events), required position.
-	for i, n := range [...]uint64{s.entry, 1, s.event, s.position, base, first, base} {
+	for i, n := range [...]uint64{s.entry, max(s.path, 1), s.event, s.position, base, first, base} {
 		binary.BigEndian.PutUint64(header[17+8*i:], n)
 	}
 	return s, nil
@@ -106,4 +105,14 @@ func (s *inputV4Stream) decode(data []byte) ([]byte, error) {
 	}
 	*s = next
 	return data[inputV4Header:], nil
+}
+
+func (s inputV4Stream) sessionReference(session, epoch string) ([16]byte, error) {
+	b := s.binding
+	b.Session = v1.SeedID("native-session", session)
+	b.Epoch = v1.SeedID("native-epoch", epoch)
+	if !b.Valid() {
+		return [16]byte{}, ErrInvalidInputPayload
+	}
+	return b.Reference(), nil
 }

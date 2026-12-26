@@ -24,6 +24,7 @@ type previewHook struct {
 	boundary wininput.BoundaryObserver
 }
 type previewDesktop struct {
+	sent       chan control.InputActionKind
 	load       *motionLoad
 	rejectPath bool
 	motion     chan bool
@@ -34,7 +35,7 @@ type previewDesktop struct {
 }
 
 func newPreviewDesktop() *previewDesktop {
-	return &previewDesktop{nil, false, nil, make(chan previewHook, 4), make(chan string, 64), make(chan control.ReturnIntent, 4), make(chan control.ReturnIntent, 4)}
+	return &previewDesktop{hooks: make(chan previewHook, 4), events: make(chan string, 64), armed: make(chan control.ReturnIntent, 4), returns: make(chan control.ReturnIntent, 4)}
 }
 func (d *previewDesktop) RunWithBoundary(ctx context.Context, session *wininput.SourceSession, b wininput.BoundaryObserver, ready func()) error {
 	ready()
@@ -94,6 +95,9 @@ func (d *previewDesktop) runner(n pairNode) SessionRunner {
 		}
 		route.ObserveInputCapabilities(n.run.Review.Peer, true)
 		config := agent.DefaultConfig(control.BoundaryConfig{Edge: p.edge, ScreenWidth: 1000, ScreenHeight: 1000, RearmDistance: p.profile.Rearm()})
+		if d.sent != nil {
+			config.SourceObserver = d
+		}
 		config.EdgeOverlap = p.overlap
 		config.Boundary.EdgeSpan = p.overlap.Local
 		config.Liveness = &agent.LivenessPolicy{HeartbeatInterval: 250 * time.Millisecond, PeerTimeout: 2 * time.Second}

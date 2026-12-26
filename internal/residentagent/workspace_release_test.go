@@ -26,13 +26,15 @@ func TestMotionStalledFault(t *testing.T) { testPaths(t, "session-v4", "stalled-
 
 type motionStall struct {
 	freeze              atomic.Bool
+	rejectNew           atomic.Bool
+	cut                 chan struct{}
 	blocked, thaw, done chan struct{}
 }
 
 // Relay encrypted bytes unchanged. Only the first socket (motion) from the
 // listener to the dialer is held; neither primary nor release traffic stops.
 func stallMotion(t *testing.T, ctx context.Context, p *previewPair) *motionStall {
-	gate := &motionStall{blocked: make(chan struct{}), thaw: make(chan struct{}), done: make(chan struct{})}
+	gate := &motionStall{cut: make(chan struct{}), blocked: make(chan struct{}), thaw: make(chan struct{}), done: make(chan struct{})}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +44,7 @@ func stallMotion(t *testing.T, ctx context.Context, p *previewPair) *motionStall
 	context.AfterFunc(ctx, func() { ln.Close() })
 	go func() {
 		defer ln.Close()
-		for i := range 4 {
+		for i := range 5 {
 			client, err := ln.Accept()
 			if err != nil {
 				return
@@ -53,6 +55,10 @@ func stallMotion(t *testing.T, ctx context.Context, p *previewPair) *motionStall
 				return
 			}
 			closeBoth := func() { client.Close(); server.Close() }
+			if i == 2 && gate.rejectNew.Load() {
+				closeBoth()
+				continue
+			}
 			context.AfterFunc(ctx, closeBoth)
 			go func() { io.Copy(server, client); server.Close() }()
 			go func() {
@@ -70,6 +76,9 @@ func stallMotion(t *testing.T, ctx context.Context, p *previewPair) *motionStall
 							close(gate.blocked)
 							select {
 							case <-gate.thaw:
+							case <-gate.cut:
+								closeBoth()
+								return
 							case <-ctx.Done():
 								return
 							}

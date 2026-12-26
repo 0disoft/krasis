@@ -72,6 +72,9 @@ func (c *PeerConnection) StartMotionReceipts(parent context.Context) (func(conte
 				if err == nil {
 					err = c.WriteFrameContext(ctx, f)
 				}
+				if err == nil && c.repair != nil && result.Outcome != InputCancel {
+					c.repair.applied.Store(result.Last)
+				}
 				if err != nil {
 					if ctx.Err() == nil {
 						c.Close()
@@ -128,6 +131,7 @@ func (c *PeerConnection) motionReceipt(p control.PointerPath, applied bool) (Inp
 }
 
 type sentMotion struct {
+	data   []byte
 	result InputV4Result
 	at     time.Time
 }
@@ -139,6 +143,7 @@ type motionCredits struct {
 	wake          chan struct{}
 	samples       uint64
 	retired       uint64
+	confirmed     uint64
 	target, quiet int
 }
 
@@ -152,7 +157,7 @@ func (c *motionCredits) record(data []byte, now time.Time) error {
 	if c.size >= motionSlots {
 		return ErrInvalidFrame
 	}
-	c.pending[(c.head+c.size)%motionSlots] = sentMotion{motionResult(data), now}
+	c.pending[(c.head+c.size)%motionSlots] = sentMotion{data: data, result: motionResult(data), at: now}
 	c.size++
 	return nil
 }
@@ -193,6 +198,7 @@ func (c *motionCredits) accept(f Frame, now time.Time) error {
 		} else {
 			// Observe first, then bound outstanding placements. A combined receipt
 			// indicates receiver backlog. Require a quiet streak before growing.
+			c.confirmed = r.Last
 			c.samples++
 			if i > 0 || c.size >= steadySlots {
 				c.target, c.quiet = busySlots, 0
@@ -202,6 +208,9 @@ func (c *motionCredits) accept(f Frame, now time.Time) error {
 					c.target, c.quiet = steadySlots, 0
 				}
 			}
+		}
+		for n := 0; n <= i; n++ {
+			c.pending[(c.head+n)%motionSlots] = sentMotion{}
 		}
 		c.head = (c.head + i + 1) % motionSlots
 		c.size -= i + 1
