@@ -18,9 +18,9 @@ PLAN = f"Inst krasis-workspace [0.9.4~preview.g629-1] {VERSION}\nConf krasis-wor
 
 class UpdateTest(unittest.TestCase):
     def test_major_bridge(self):
-        for base in ("1.0.0", "1.0.1", "1.0.0-rc", "2.0.0"):
+        for base in ("1.0.0", "1.0.1", "1.0.0-rc", "2.0.0", "2.0.1", "2.10.0", "2.0.0-rc", "3.0.0"):
             with patch.object(update, "output", return_value=PLAN.replace("0.9.4~preview.g630", base + "~preview.g701")):
-                if base == "1.0.0":
+                if base in ("1.0.0", "2.0.0"):
                     self.assertEqual(update.plan(), TARGET.replace("0.9.4~preview.g630", base + "~preview.g701"))
                 else:
                     with self.assertRaises(ValueError):
@@ -31,7 +31,13 @@ class UpdateTest(unittest.TestCase):
             version = f"1.{minor}.0~preview.g701-1"
             with patch.object(update, "output", return_value=PLAN.replace("0.9.4~preview.g630-1", version)):
                 self.assertEqual(update.plan(), "krasis-workspace=" + version)
-        for version in ("1.5.0~preview.g701-1", "1.4.0~preview.g678-1", "1.4.0~preview.g699-1", "1.4.0~preview.g700-1"):
+        for minor in range(10):
+            version = f"2.{minor}.0~preview.g701-1"
+            with patch.object(update, "output", return_value=PLAN.replace("0.9.4~preview.g630-1", version)):
+                self.assertEqual(update.plan(), "krasis-workspace=" + version)
+        with patch.object(update, "output", return_value=PLAN.replace("0.9.4~preview.g630", "2.0.0~preview.g678")), self.assertRaises(ValueError):
+            update.plan()
+        for version in ("2.9.0~preview.g700-1", "1.5.0~preview.g701-1", "1.4.0~preview.g678-1", "1.4.0~preview.g699-1", "1.4.0~preview.g700-1"):
             candidate = PLAN.replace("g629", "g700").replace("0.9.4~preview.g630-1", version)
             with patch.object(update, "output", return_value=candidate), self.assertRaises(ValueError):
                 update.plan()

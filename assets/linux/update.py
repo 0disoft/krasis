@@ -59,7 +59,7 @@ def plan():
         return None
     if len(actions) != 2:
         raise ValueError("Unexpected APT changes")
-    match = re.fullmatch(r"Inst krasis-workspace \[([^ ]+)\] \(((?:0\.9\.4|1\.[0-4]\.0)~preview\.g(?:[1-9][0-9]{0,5}|1000000)-[1-9][0-9]?) KrasisUbuntuPreview:ubuntu-preview \[amd64\]\)", actions[0])
+    match = re.fullmatch(r"Inst krasis-workspace \[([^ ]+)\] \(((?:0\.9\.4|1\.[0-4]\.0|2\.[0-9]\.0)~preview\.g(?:[1-9][0-9]{0,5}|1000000)-[1-9][0-9]?) KrasisUbuntuPreview:ubuntu-preview \[amd64\]\)", actions[0])
     if not match or actions[1] != "Conf krasis-workspace (" + actions[0].split(" (", 1)[1]:
         raise ValueError("Unexpected package, origin or version")
     old, new = match.groups()
@@ -68,7 +68,7 @@ def plan():
     previous = re.fullmatch(r"([0-9]+[.][0-9]+[.][0-9]+)~preview[.]g([0-9]+)-[0-9]+", old)
     if not previous or generation < int(previous[2]) or (base != previous[1] and generation == int(previous[2])):
         raise ValueError("Preview generation did not advance")
-    if base.startswith("1.") and generation <= 678:
+    if base != "0.9.4" and generation <= 678:
         raise ValueError("Generation predates the new preview series")
     subprocess.run(["dpkg", "--compare-versions", new, "gt", old], check=True)
     return PACKAGE + "=" + new

@@ -164,7 +164,14 @@ func TestPreviewPackageVersionContract(t *testing.T) {
 }
 
 func TestMajorBridgeVersion(t *testing.T) {
+	for minor := '0'; minor <= '9'; minor++ {
+		base := "2." + string(minor) + ".0~preview.g"
+		if packageGeneration(base+"701-1") != 701 || packageGeneration(base+"678-1") != 0 {
+			t.Fatal(base)
+		}
+	}
 	for s, want := range map[string]int{
+		"2.0.1~preview.g701-1": 0, "2.10.0~preview.g701-1": 0, "3.0.0~preview.g701-1": 0,
 		"1.1.0~preview.g701-1": 701, "1.2.0~preview.g701-1": 701, "1.3.0~preview.g701-1": 701, "1.4.0~preview.g701-1": 701,
 		"1.4.0~preview.g678-1": 0, "1.5.0~preview.g701-1": 0, "1.0.0~preview.g701-1": 701, "0.9.4~preview.g678-1": 678, "1.0.1~preview.g701-1": 0, "1.0.0~preview.g0701-1": 0, "1.0.0~preview.g701-1x": 0} {
 		if got := packageGeneration(s); got != want {
