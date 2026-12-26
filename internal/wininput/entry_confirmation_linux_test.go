@@ -105,3 +105,51 @@ func TestFirstClickFailsClosed(t *testing.T) {
 		})
 	}
 }
+
+func TestLatestPositionRollback(t *testing.T) {
+	ctx := t.Context()
+	screen := &clickScreen{width: 100, height: 80}
+	rect := control.MonitorRect{Width: 100, Height: 80}
+	a, e := NewInputAdapterWithInjection(10, 100, screen)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var cp EntryCheckpoint
+	stop, e := a.BeginEntryConfirmation()
+	if e != nil {
+		t.Fatal(e)
+	}
+	a.UseEntryCheckpoint(&cp, nil)
+	if e = a.PrepareEntry(ctx, control.ScreenEdgeRight); e != nil {
+		t.Fatal(e)
+	}
+	a.CommitEntry()
+	var path control.PointerPath
+	for i, dx := range []int32{120, -20} {
+		if !path.Append(rect, control.InputEnvelope{SessionID: "s", Epoch: "e", Sequence: uint64(i + 1)}, control.InputAction{Kind: control.InputPointerMove, DeltaX: dx}) {
+			t.Fatal("path")
+		}
+	}
+	if e = a.MovePath(ctx, path); e != nil || screen.x != 79 || screen.writes != 2 {
+		t.Fatal(e, screen.x, screen.writes)
+	}
+	screen.fail = errors.New("unknown")
+	if e = a.MovePath(ctx, path); e == nil || screen.writes != 3 {
+		t.Fatal("replay")
+	}
+	stop()
+	screen.fail = nil
+	stop, e = a.BeginEntryConfirmation()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer stop()
+	a.UseEntryCheckpoint(nil, &cp)
+	if e = a.PrepareEntry(ctx, control.ScreenEdgeRight); e != nil || screen.x != 79 {
+		t.Fatal("lost verified checkpoint", e)
+	}
+	a.CommitEntry()
+	if e = a.PrepareEntry(ctx, control.ScreenEdgeRight); e != nil || screen.x != 1 {
+		t.Fatal("reused checkpoint", e)
+	}
+}

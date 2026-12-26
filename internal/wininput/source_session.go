@@ -140,6 +140,7 @@ type queuedAction struct {
 }
 
 type SourceSession struct {
+	orderedMotion    bool
 	crossing         entryMotion // physicalMu, current outbound request only
 	sink             SourceSink
 	observer         SourcePipelineObserver
@@ -322,7 +323,7 @@ func (session *SourceSession) Offer(action control.InputAction) bool {
 		session.observeWheelQueue(action, SourceQueueRejectedInactive)
 		return false
 	}
-	if action.Kind == control.InputPointerMove && session.pendingMove != nil && session.pendingMove.generation == generation {
+	if !session.orderedMotion && action.Kind == control.InputPointerMove && session.pendingMove != nil && session.pendingMove.generation == generation {
 		pending := session.pendingMove
 		if pending.mergeMove(action.DeltaX, action.DeltaY) {
 			session.queueMu.Unlock()
@@ -486,7 +487,7 @@ func (session *SourceSession) runSender(ctx context.Context) error {
 			// Keep only the latest unclaimed move open for merging. An edge,
 			// wheel, nonmergeable move or cancellation wakes the sender immediately.
 			// No coordinator or producer lock is held during the bounded wait.
-			if queued.action.Kind == control.InputPointerMove && pressure != nil && pressure.MotionPressure() && session.current(queued.generation) {
+			if !session.orderedMotion && queued.action.Kind == control.InputPointerMove && pressure != nil && pressure.MotionPressure() && session.current(queued.generation) {
 				session.motionWaiting.Store(true)
 				if len(session.queue) == 0 {
 					const window = 4 * time.Millisecond
@@ -641,3 +642,7 @@ func (session *SourceSession) cleanupSession(
 		return errors.Join(cause, interruptErr, senderErr, ErrSourceCleanupIncomplete, cleanupCtx.Err())
 	}
 }
+
+// PreserveMotionOrder is configured before capture starts. Only the receiver
+// knows monitor bounds and button state at the point of OS injection.
+func (s *SourceSession) PreserveMotionOrder() { s.orderedMotion = true }

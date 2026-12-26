@@ -210,6 +210,7 @@ func (a *InputAdapter) PrepareEntry(ctx context.Context, edge control.ScreenEdge
 		return err
 	}
 	s.rect = g.MonitorRect()
+	tx, ty = a.resumePosition(s.rect, tx, ty)
 	s.pending = true
 	a.setReturnGeometry(g.Top, g.Height)
 	s.previousX, s.previousY = x, y

@@ -10,10 +10,11 @@ import (
 // firstPosition is private to the input runtime. Session setup and teardown
 // install/remove the tracker outside the lifetime of its input callbacks.
 type firstPosition struct {
-	rect             control.MonitorRect
-	x, y             int32
-	active, verified bool
-	port             application.CursorPositionPort
+	rect                     control.MonitorRect
+	x, y                     int32
+	active, verified, latest bool
+	checkpoint, resume       *EntryCheckpoint
+	port                     application.CursorPositionPort
 }
 
 func (a *InputAdapter) BeginEntryConfirmation() (func(), error) {
@@ -35,10 +36,12 @@ func (f *firstPosition) start(s *cursorEntryState) {
 	f.rect = s.rect
 	f.x, f.y = s.enteredX, s.enteredY
 	f.active = true
+	f.latest = false
+	f.savePosition()
 	f.verified = false
 }
 func (f *firstPosition) check(ctx context.Context) error {
-	if !f.active || !f.rect.Contains(f.x, f.y) {
+	if (!f.active && !f.latest) || !f.rect.Contains(f.x, f.y) {
 		return ErrCursorEntryState
 	}
 	x, y, e := f.port.CursorPosition(ctx)
@@ -63,7 +66,7 @@ func (a *InputAdapter) VerifyEntryPosition(ctx context.Context) error {
 }
 func (a *InputAdapter) beforeButton(ctx context.Context, t control.PressedToken) error {
 	f := a.first
-	if f == nil || !f.active || t.Kind != control.PressedMouseButton {
+	if f == nil || (!f.active && !f.latest) || t.Kind != control.PressedMouseButton {
 		return nil
 	}
 	if !f.verified {
@@ -74,6 +77,10 @@ func (a *InputAdapter) beforeButton(ctx context.Context, t control.PressedToken)
 		return e
 	}
 	f.active = false
+	f.latest = false
+	if f.checkpoint != nil {
+		*f.checkpoint = EntryCheckpoint{}
+	}
 	return nil
 }
 func addWithin(x, delta, left, width int32) int32 {
@@ -89,6 +96,11 @@ func (a *InputAdapter) moveBeforeClick(ctx context.Context, dx, dy int32) error 
 		return ErrCursorEntryState
 	}
 	x, y := addWithin(f.x, dx, r.Left, r.Width), addWithin(f.y, dy, r.Top, r.Height)
+	return a.placePosition(ctx, x, y)
+}
+func (a *InputAdapter) placePosition(ctx context.Context, x, y int32) error {
+	f := a.first
+	r := f.rect
 	if port, ok := f.port.(application.CursorPlacementPort); ok {
 		placement, e := port.PlaceCursor(ctx, x, y)
 		if e != nil {
@@ -113,5 +125,60 @@ func (a *InputAdapter) moveBeforeClick(ctx context.Context, dx, dy int32) error 
 		return e
 	}
 	f.x, f.y = x, y
+	f.savePosition()
 	return a.observeReturnPosition(x, r.Left, r.Width, y)
+}
+
+// Only the current connection supervisor may hand a verified position to
+// its immediate sequential successor. No input or coordinates are persisted.
+type EntryCheckpoint struct {
+	rect control.MonitorRect
+	x, y int32
+}
+
+func (a *InputAdapter) UseEntryCheckpoint(p, resume *EntryCheckpoint) {
+	if a.first != nil {
+		a.first.checkpoint = p
+		a.first.resume = resume
+	}
+}
+func (f *firstPosition) savePosition() {
+	if f.checkpoint != nil {
+		*f.checkpoint = EntryCheckpoint{f.rect, f.x, f.y}
+	}
+}
+func (a *InputAdapter) resumePosition(rect control.MonitorRect, x, y int32) (int32, int32) {
+	if a.first != nil && a.first.resume != nil {
+		p := *a.first.resume
+		a.first.resume = nil
+		if p.rect == rect && rect.Contains(p.x, p.y) {
+			return p.x, p.y
+		}
+	}
+	return x, y
+}
+
+func (a *InputAdapter) MovePath(ctx context.Context, path control.PointerPath) error {
+	f := a.first
+	if f == nil || f.active && f.verified {
+		return ErrCursorEntryState
+	}
+	x, y := f.x, f.y
+	if !f.active && !f.latest {
+		// A drag moves via the strict backend. Re-anchor only after button-up.
+		var err error
+		x, y, err = f.port.CursorPosition(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	x, y, ok := path.Target(f.rect, x, y)
+	if !ok {
+		return ErrDisplayGeometryChanged
+	}
+	if err := a.placePosition(ctx, x, y); err != nil {
+		return err
+	}
+	f.latest = true
+	return nil
 }

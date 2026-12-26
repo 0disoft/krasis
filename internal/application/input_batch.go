@@ -18,5 +18,18 @@ func (runtime *SessionRuntime) HandlePointerMoveBatch(ctx context.Context, envel
 	if len(envelopes) == 0 || len(envelopes) > MaxPointerMoveBatch || move.Kind != control.InputPointerMove || move.Validate() != nil || now == nil || timeout <= 0 {
 		return errors.New("invalid pointer move batch")
 	}
-	return runtime.handleInputActions(ctx, envelopes, move, now, timeout)
+	return runtime.handleInputActions(ctx, envelopes, move, now, timeout, nil)
+}
+
+type PositionInput interface {
+	MovePath(context.Context, control.PointerPath) error
+}
+
+// The path can only grow via contiguous, validated pointer frames. Consume
+// every envelope under the lease lock and issue exactly one OS placement.
+func (r *SessionRuntime) HandlePositionPath(ctx context.Context, p control.PointerPath, now func() time.Time, timeout time.Duration) error {
+	if p.Count() == 0 || now == nil || timeout <= 0 {
+		return control.ErrInvalidInputAction
+	}
+	return r.handleInputActions(ctx, nil, control.InputAction{}, now, timeout, &p)
 }

@@ -533,7 +533,7 @@ func (runtime *SessionRuntime) handleInputAction(
 	now func() time.Time,
 	timeout time.Duration,
 ) (returnErr error) {
-	return runtime.handleInputActions(ctx, []control.InputEnvelope{envelope}, action, now, timeout)
+	return runtime.handleInputActions(ctx, []control.InputEnvelope{envelope}, action, now, timeout, nil)
 }
 
 func (runtime *SessionRuntime) handleInputActions(
@@ -542,7 +542,12 @@ func (runtime *SessionRuntime) handleInputActions(
 	action control.InputAction,
 	now func() time.Time,
 	timeout time.Duration,
+	path *control.PointerPath,
 ) (returnErr error) {
+	count := len(envelopes)
+	if path != nil {
+		count = path.Count()
+	}
 	disposition := InputDispositionRejected
 	if runtime.inputObserver != nil {
 		runtime.inputObserver.ObserveDestinationInputReceived()
@@ -561,10 +566,18 @@ func (runtime *SessionRuntime) handleInputActions(
 
 	if runtime.control.State != control.StateInboundActive || runtime.stream.SessionID == "" {
 		if runtime.canDrainRetiredLocked() {
-			if err := action.Validate(); err != nil {
-				return err
+			if path == nil {
+				if err := action.Validate(); err != nil {
+					return err
+				}
 			}
-			for _, envelope := range envelopes {
+			for i := range count {
+				var envelope control.InputEnvelope
+				if path != nil {
+					envelope = path.Envelope(i)
+				} else {
+					envelope = envelopes[i]
+				}
 				next, err := runtime.retiredInbound.Accept(envelope)
 				if err != nil {
 					return err
@@ -580,11 +593,19 @@ func (runtime *SessionRuntime) handleInputActions(
 		}
 		return ErrRuntimeNotInbound
 	}
-	if err := action.Validate(); err != nil {
-		_, faultErr := runtime.faultLocked(ctx, err)
-		return faultErr
+	if path == nil {
+		if err := action.Validate(); err != nil {
+			_, faultErr := runtime.faultLocked(ctx, err)
+			return faultErr
+		}
 	}
-	for _, envelope := range envelopes {
+	for i := range count {
+		var envelope control.InputEnvelope
+		if path != nil {
+			envelope = path.Envelope(i)
+		} else {
+			envelope = envelopes[i]
+		}
 		next, outcome, accepted, err := HandleInputEnvelope(
 			ctx,
 			runtime.control,
@@ -606,7 +627,7 @@ func (runtime *SessionRuntime) handleInputActions(
 		return err
 	}
 
-	err = runtime.injectAction(injectionCtx, action)
+	err = runtime.injectAction(injectionCtx, action, path)
 	if expired := injectionCtx.Err(); expired != nil {
 		// A late successful return cannot turn an expired operation into a
 		// receipt. Keep its press ledger and recover instead of retrying input.
@@ -629,10 +650,22 @@ func (runtime *SessionRuntime) handleInputActions(
 	return faultErr
 }
 
-func (runtime *SessionRuntime) injectAction(ctx context.Context, action control.InputAction) (err error) {
+func (runtime *SessionRuntime) injectAction(ctx context.Context, action control.InputAction, path *control.PointerPath) (err error) {
 	if observer, ok := runtime.inputObserver.(InputInjectionObserver); ok {
 		observer.ObserveDestinationInjectionStarted(time.Now())
 		defer func() { observer.ObserveDestinationInjectionCompleted(time.Now()) }()
+	}
+	if path != nil {
+		port, ok := runtime.input.(PositionInput)
+		if !ok {
+			return control.ErrInvalidInputAction
+		}
+		for code := uint32(1); code <= 5; code++ {
+			if runtime.pressed.Contains(control.PressedToken{Kind: control.PressedMouseButton, Code: code}) {
+				return control.ErrInvalidInputAction
+			}
+		}
+		return port.MovePath(ctx, *path)
 	}
 	if token, pressed, discrete := action.PressedToken(); discrete {
 		if pressed {

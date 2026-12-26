@@ -78,6 +78,7 @@ func (adapter *InputAdapter) PrepareEntry(ctx context.Context, sourceEdge contro
 		return err
 	}
 	state.rect = monitor
+	x, y = adapter.resumePosition(monitor, x, y)
 	adapter.setReturnGeometry(monitor.Top, monitor.Height)
 	if adapter.injection != nil {
 		// A lost worker ACK may follow an applied cursor write. Preserve a
