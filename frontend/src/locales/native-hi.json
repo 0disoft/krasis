@@ -483,6 +483,7 @@
   "shelf_copy": "कॉपी करें",
   "shelf_delete": "हटाएँ",
   "shelf_saved_items": "संग्रह में सहेजे आइटम",
+  "shelf_query_too_long": "खोज में अधिकतम 128 अक्षर लिख सकते हैं।",
   "shelf_search": "नाम, टेक्स्ट, फ़ोल्डर या टैग खोजें",
   "shelf_empty": "कोई आइटम सहेजा नहीं है।",
   "shelf_no_matches": "कोई नतीजा नहीं।",

@@ -483,6 +483,7 @@
   "shelf_copy": "Copier",
   "shelf_delete": "Supprimer",
   "shelf_saved_items": "Éléments enregistrés",
+  "shelf_query_too_long": "La recherche est limitée à 128 caractères.",
   "shelf_search": "Rechercher noms, textes, dossiers ou étiquettes",
   "shelf_empty": "Aucun élément enregistré.",
   "shelf_no_matches": "Aucun résultat.",

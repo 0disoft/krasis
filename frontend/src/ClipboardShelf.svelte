@@ -139,6 +139,11 @@
     loading = true;
     listError = '';
     try {
+      // List counts code points. Never query or copy from a truncated prefix.
+      if (search.length > 256 || Array.from(search).length > 128) {
+        listError = 'shelf_query_too_long';
+        return;
+      }
       const result = await bridge.list(search);
       if (!active || read !== revision) return;
       if (result.code !== 'ok') {
@@ -351,7 +356,7 @@
     {#if used.length}<button aria-pressed={byUse} onclick={() => byUse = !byUse}>{t('shelf_by_use')}</button>{/if}
     <div class="shelf-search-row">
       <label class="shelf-search">{t('shelf_search')}
-        <input data-shelf-search type="search" bind:this={searchInput} bind:value={query} oninput={searchChanged} onkeydown={resultKeys} maxlength="128" />
+        <input data-shelf-search type="search" bind:this={searchInput} bind:value={query} oninput={searchChanged} onkeydown={resultKeys} />
       </label>
       <button type="button" class="shelf-favorites" aria-pressed={favoritesOnly} disabled={favoritesUnavailable} onclick={() => { pendingShare = null; favoritesOnly = !favoritesOnly; }}>{t('shelf_favorites')}</button>
       <select aria-label={t('shelf_type')} bind:value={category} onchange={() => pendingShare = null}>
@@ -382,7 +387,7 @@
     {#if favoritesUnavailable}<p role="status">{t('shelf_favorites_unavailable')}</p>{/if}
     {#if listError}
       <p role="status">{t(listError)}</p>
-      <button onclick={refresh}>{t('shelf_retry')}</button>
+      {#if listError !== 'shelf_query_too_long'}<button onclick={refresh}>{t('shelf_retry')}</button>{/if}
     {:else if loading}<p role="status">{t('shelf_loading')}</p>
     {:else if visibleItems.length === 0}<p>{t(query.trim() || category || folder ? 'shelf_no_matches' : favoritesOnly ? 'shelf_no_favorites' : 'shelf_empty')}</p>
     {:else}

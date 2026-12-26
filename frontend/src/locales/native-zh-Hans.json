@@ -483,6 +483,7 @@
   "shelf_copy": "复制",
   "shelf_delete": "删除",
   "shelf_saved_items": "已保存的项目",
+  "shelf_query_too_long": "搜索内容不能超过 128 个字符。",
   "shelf_search": "搜索名称、文本、文件夹或标签",
   "shelf_empty": "暂无已保存项目。",
   "shelf_no_matches": "没有匹配项。",

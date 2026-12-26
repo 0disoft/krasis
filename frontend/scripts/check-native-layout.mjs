@@ -320,6 +320,21 @@ async function checkDesktopChanges(port) {
   }
   await editor.locator('button.primary').click();
   await page.locator('.shelf-item-summary').getByText(title, {exact:true}).waitFor();
+  const query = page.locator('[data-shelf-search]');
+  await query.focus();
+  // The first 64 emoji match the renamed item, but the complete query does not.
+  const needle = '😀'.repeat(64) + '가';
+  await page.keyboard.insertText(needle);
+  assert.equal(await query.inputValue(), needle);
+  await page.getByText('No matching items.', {exact:true}).waitFor();
+  await query.fill('😀'.repeat(128));
+  await page.getByText('No matching items.', {exact:true}).waitFor();
+  await page.keyboard.insertText('가');
+  await page.getByText('Search queries can contain up to 128 characters.').waitFor();
+  assert.equal(await page.locator('[data-shelf-copy]').count(), 0);
+  await query.fill(title);
+  await page.locator('.shelf-item-summary').getByText(title, {exact:true}).waitFor();
+  await query.fill('');
   await page.getByRole('button',{name:'Select items',exact:true}).click();
   await page.getByRole('button',{name:'Delete on shelf visit after 24 hours'}).first().click();
   await page.getByRole('button',{name:'Cancel auto-delete'}).click();
