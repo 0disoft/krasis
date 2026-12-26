@@ -15,10 +15,17 @@ const MaxPointerMoveBatch = 64
 // pointer moves, never cross a discrete/control frame, or omit an envelope.
 // Success renews liveness only after injection, just like a single input.
 func (runtime *SessionRuntime) HandlePointerMoveBatch(ctx context.Context, envelopes []control.InputEnvelope, move control.InputAction, now func() time.Time, timeout time.Duration) error {
+	_, err := runtime.HandlePointerMoveBatchResult(ctx, envelopes, move, now, timeout)
+	return err
+}
+
+func (runtime *SessionRuntime) HandlePointerMoveBatchResult(ctx context.Context, envelopes []control.InputEnvelope, move control.InputAction, now func() time.Time, timeout time.Duration) (InputDisposition, error) {
 	if len(envelopes) == 0 || len(envelopes) > MaxPointerMoveBatch || move.Kind != control.InputPointerMove || move.Validate() != nil || now == nil || timeout <= 0 {
-		return errors.New("invalid pointer move batch")
+		return InputDispositionRejected, errors.New("invalid pointer move batch")
 	}
-	return runtime.handleInputActions(ctx, envelopes, move, now, timeout, nil, nil, false)
+	var outcome InputDisposition
+	err := runtime.handleInputActions(ctx, envelopes, move, now, timeout, nil, &outcome, false)
+	return outcome, err
 }
 
 type PositionInput interface {

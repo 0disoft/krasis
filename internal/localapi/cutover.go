@@ -23,6 +23,7 @@ type LayoutDraft struct {
 // CutoverRequest is a local decision. Both hosts review the same topology
 // revision, but their staging revisions and import digests are independent.
 type CutoverRequest struct {
+	JointMotion   bool           `json:"jointMotion,omitempty"`
 	PauseMotion   bool           `json:"pauseMotion,omitempty"`
 	MotionAddress string         `json:"motionAddress,omitempty"`
 	ReplaceMotion bool           `json:"replaceMotion,omitempty"`
@@ -81,6 +82,9 @@ func (q CutoverRequest) ConfirmedSession() bool {
 }
 
 func (q CutoverRequest) Valid() bool {
+	if q.JointMotion && !q.Exchange() {
+		return false
+	}
 	if q.PauseMotion && !q.ReplaceMotion {
 		return false
 	}

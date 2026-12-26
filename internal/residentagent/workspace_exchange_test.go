@@ -5,6 +5,7 @@ package residentagent
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,12 +16,21 @@ import (
 	v2 "github.com/0disoft/krasis/internal/workspacev2"
 )
 
+func jointTest(mode string) bool { return strings.HasPrefix(mode, "joint") }
 func TestWorkspaceExchange(t *testing.T) {
-	for _, mode := range []string{"exchange", "deny", "abort", "recover", "partition"} {
+	for _, mode := range []string{"joint", "joint-tail", "joint-partition", "joint-missing", "joint-abort", "joint-mixed", "exchange", "deny", "abort", "recover", "partition"} {
 		t.Run(mode, func(t *testing.T) { testDualWorkspace(t, mode) })
 	}
 }
 func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2][2]*previewDesktop, hooks [2]previewHook, plan v2.Allocation, mode string) {
+	joint := jointTest(mode)
+	if joint {
+		for i, h := range hooks {
+			if !h.session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: 7}) || previewRead(t, ctx, ds[i][1].events) != "move 7 0" {
+				t.Fatal("old motion")
+			}
+		}
+	}
 	port := workspaceTestPorts(t, 4)
 	var req [4]localapi.CutoverRequest
 	for i, p := range pairs {
@@ -32,6 +42,10 @@ func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2
 			c.Expected++
 			q.Group = &c
 			q.Intent = "swap"
+			q.JointMotion = joint && !(mode == "joint-mixed" && k == 3)
+			if mode == "joint-abort" {
+				q.Intent = "rollback"
+			}
 			q.Approval = ""
 			q.Port = port
 			q.Review.Peer = deviceFileTestPeer(t, n.flowNode, []string{"ledger-d", "ledger-c", "ledger-b", "ledger-a"}[k])
@@ -86,7 +100,61 @@ func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2
 		}
 		return
 	}
-	if mode == "partition" {
+	if mode == "joint-mixed" {
+		all("peer_unconfirmed")
+		for _, h := range hooks {
+			if !h.session.Active() {
+				t.Fatal("stopped on unsupported exchange")
+			}
+		}
+		return
+	}
+	if mode == "joint-tail" {
+		// Keep real release evidence but model three admitted movements per
+		// source lost in transit after the last observed placement.
+		for _, p := range pairs {
+			for _, n := range p.nodes {
+				n.operations.Disconnect(ctx, localapi.OperationRequest{})
+			}
+			src := p.nodes[0].operations
+			saved := *src.motionRelease.Load()
+			saved.end.Sent += 3
+			src.motionRelease.Store(&saved)
+		}
+		review()
+	}
+	if mode == "joint-missing" {
+		for _, p := range pairs {
+			for _, n := range p.nodes {
+				n.operations.Disconnect(ctx, localapi.OperationRequest{})
+			}
+		}
+		pairs[0].nodes[0].operations.motionRelease.Store(nil)
+		review()
+		all("peer_unconfirmed")
+		for _, p := range pairs {
+			for _, n := range p.nodes {
+				state := pairState(t, n)
+				if state.Outstanding || state.Transition.Phase != "prepared" || state.Transition.AllocationDigest != "pending" {
+					t.Fatal("not sealed", state.Transition)
+				}
+			}
+		}
+		return
+	}
+	if mode == "joint-abort" {
+		all("rollback_done")
+		for _, p := range pairs {
+			for _, n := range p.nodes {
+				state := pairState(t, n)
+				if state.Outstanding || state.Transition.Phase != "aborted" || !state.Transition.MotionConfirmed() || !state.OriginalPairAssigned() {
+					t.Fatal("abort", state.Transition)
+				}
+			}
+		}
+		return
+	}
+	if mode == "joint-partition" || mode == "partition" {
 		split, stop := context.WithTimeout(ctx, 800*time.Millisecond)
 		defer stop()
 		done := make(chan localapi.CutoverResult, 3)
@@ -194,6 +262,36 @@ func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2
 		previewRead(t, ctx, ds[i][1].hooks)
 	}
 	all("blocked")
+	if joint {
+		var digest string
+		for _, p := range pairs {
+			for _, n := range p.nodes {
+				state, err := appsettings.ReadPairState(n.operations.localAppData)
+				if err != nil {
+					t.Fatal(err)
+				}
+				end := n.operations.motionRelease.Load()
+				wantSent := uint64(1)
+				if mode == "joint-tail" {
+					wantSent = 4
+				}
+				if end == nil || state.Document.Local != end.end.Device {
+					t.Fatal("missing release")
+				}
+				if end.end.Device == plan.Groups[0].Source || end.end.Device == plan.Groups[1].Source {
+					if end.end.Sent != wantSent || len(end.end.Received) != 0 {
+						t.Fatal("wrong admitted range", end)
+					}
+				} else if end.end.Sent != 0 || len(end.end.Received) != 1 || !end.end.Received[0].Applied || end.end.Received[0].End != 1 {
+					t.Fatal("missing motion", end)
+				}
+				if !state.Transition.MotionConfirmed() || digest != "" && digest != state.Transition.AllocationDigest {
+					t.Fatal("joint proof", state.Transition)
+				}
+				digest = state.Transition.AllocationDigest
+			}
+		}
+	}
 	for k, q := range req {
 		client := pairs[k/2].clients[k%2]
 		actual, err := client.Readiness(ctx, q.Review.Peer)
@@ -208,6 +306,7 @@ func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2
 		if err != nil || old.Group != nil {
 			t.Fatal("previous peer shown as current", k, old.Group, err)
 		}
+		q.JointMotion = false
 		q.Intent = "group-status"
 		q.Approval = ""
 		q.Group = nil
@@ -225,7 +324,7 @@ func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2
 			t.Fatal("wrong target")
 		}
 	}
-	if mode == "exchange" {
+	if mode == "exchange" || mode == "joint" {
 		x, e := plan.ExchangeFor(*req[0].Group)
 		if e != nil {
 			t.Fatal(e)

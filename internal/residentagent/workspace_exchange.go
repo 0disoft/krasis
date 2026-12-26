@@ -42,6 +42,18 @@ func (o *Operations) swapPlan(q localapi.CutoverRequest, s appsettings.PairState
 	digest := x.Digest()
 	c.Group = x.Before[0].ID
 	p.agreement = transport.Agreement{Command: c, Intent: q.Intent, Pair: c.Group, Digest: hex.EncodeToString(digest[:])}
+	if q.JointMotion {
+		p.agreement.InputBase = jointFeature
+	}
+	if s.Transition.Command == *q.Group {
+		t := s.Transition
+		if q.JointMotion != t.MotionConfirmed() || t.AllocationDigest == "pending" {
+			return nil, v1.ErrStale
+		}
+		if q.JointMotion {
+			p.agreement.InputBase += t.AllocationDigest
+		}
+	}
 	for i := range p.routes {
 		g, index, ok := x.Member(d.Local, i == 0)
 		if !ok {
@@ -131,12 +143,16 @@ func (p *swapRound) record(ctx context.Context, j *appsettings.PairJournal, c v2
 	if e := p.agree(ctx, phase); e != nil {
 		return e
 	}
-	current := j.State().Transition.Phase
+	t := j.State().Transition
+	if t.AllocationDigest != "" && (!t.MotionConfirmed() || p.agreement.InputBase != jointFeature+t.AllocationDigest) {
+		return v1.ErrStale
+	}
+	current := t.Phase
 	if phase == current || phase == "released" && current == "committed" {
 		return nil
 	}
 	votes := make(map[string]v2.Vote, 4)
-	vote := v2.Vote{Digest: p.proposal.Digest(), Phase: phase, Released: true}
+	vote := v2.Vote{Digest: p.proposal.DecisionDigest(t.AllocationDigest), Phase: phase, Released: true}
 	for _, g := range p.proposal.Before {
 		votes[g.Source], votes[g.Target] = vote, vote
 	}
@@ -227,7 +243,7 @@ func (o *Operations) exchange(ctx context.Context, q localapi.CutoverRequest) (o
 		if _, e := o.swapPlan(q, j.State()); e != nil {
 			return e
 		}
-		if e := j.PrepareExchange(*q.Group, *q.Allocation, abort); e != nil {
+		if e := p.prepare(ctx, j, q, o.motionRelease.Load()); e != nil {
 			return e
 		}
 		if abort {
@@ -305,6 +321,7 @@ func (s *nativePairSource) nextExchange(ctx context.Context) (agent.Connection, 
 	if e != nil {
 		return nil, errors.Join(e, j.ReleaseGroup(*q.Group))
 	}
+	s.strict = conn
 	s.link, s.route = p.links[1], p.routes[1]
 	s.route.agreement = p.agreement
 	p.links = [2]*ledgerLink{}

@@ -147,11 +147,17 @@ func (x Exchange) Digest() [32]byte {
 	return sha256.Sum256(data)
 }
 func (l Ledger) Recover(id, phase string, floor, rev uint64, votes map[string]Vote) (Ledger, error) {
+	return l.RecoverWithMotion(id, phase, floor, rev, votes, "")
+}
+func (l Ledger) RecoverWithMotion(id, phase string, floor, rev uint64, votes map[string]Vote, motion string) (Ledger, error) {
 	x := l.Swap
 	if !l.Valid(floor, rev) || x == nil || x.ID != id || len(votes) != 2*len(x.Before) {
 		return l, v1.ErrDenied
 	}
-	want := Vote{x.Digest(), phase, true}
+	if motion != "" && !v1.ValidHex(motion, 64) {
+		return l, v1.ErrDenied
+	}
+	want := Vote{x.DecisionDigest(motion), phase, true}
 	for _, g := range x.Before {
 		if votes[g.Source] != want || votes[g.Target] != want {
 			return l, v1.ErrDenied

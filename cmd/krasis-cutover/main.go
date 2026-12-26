@@ -147,6 +147,9 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 				return 1
 			}
 			fmt.Fprintf(out, "Four-device %s / transaction %s / current phase %s\n", q.Intent, q.Group.ID, review.Group.Phase)
+			if q.JointMotion {
+				fmt.Fprintln(out, "Confirm final pointer movement on both pairs. Missing release evidence blocks new input on all four devices.")
+			}
 			x, _ := q.Allocation.ExchangeFor(*q.Group)
 			for i, g := range x.Before {
 				fmt.Fprintf(out, "Source %s / target %s -> %s\n", g.Source, g.Target, x.After[i].Target)

@@ -17,6 +17,21 @@ import (
 func (c WorkspaceChannel) NativeInput(edge control.ScreenEdge, overlap control.EdgeOverlap) (*PeerConnection, error) {
 	return c.native(edge, overlap, 2, WorkspaceALPN)
 }
+
+// StrictMotionEnd is read after the session and its writers have joined.
+// Admission counts include a write interrupted before peer delivery.
+func (p *PeerConnection) StrictMotionEnd() (uint64, bool) {
+	if p == nil || p.strictOut == nil {
+		return 0, false
+	}
+	select {
+	case <-p.writeGate:
+		defer func() { p.writeGate <- struct{}{} }()
+		return p.strictOut.positions, true
+	default:
+		return 0, false
+	}
+}
 func (c WorkspaceChannel) NativeStrictInput(edge control.ScreenEdge, overlap control.EdgeOverlap) (*PeerConnection, error) {
 	return c.native(edge, overlap, 3, WorkspaceV3ALPN)
 }

@@ -65,7 +65,13 @@ func (s PairState) validTransition() bool {
 		}
 		return a.Valid(c) && a.Digest() == t.AllocationDigest
 	}
-	if t.AllocationPort != 0 || t.AllocationDigest != "" || !t.Ledger.Valid(s.Floor, c.Revision) {
+	if t.AllocationDigest != "" {
+		pending := t.AllocationDigest == "pending" && t.Phase == "prepared"
+		if t.Ledger.Swap == nil || !pending && !t.MotionConfirmed() {
+			return false
+		}
+	}
+	if t.AllocationPort != 0 || !t.Ledger.Valid(s.Floor, c.Revision) {
 		return false
 	}
 	if x := t.Ledger.Swap; x != nil {
@@ -306,10 +312,10 @@ func (j *PairJournal) CompletedChange(intent string, c v2.Command) bool {
 func (j *PairJournal) RecoverExchange(c v2.Command, phase string, votes map[string]v2.Vote) error {
 	s := j.State()
 	t := s.Transition
-	if !s.Modern() || t == nil || t.Command != c || t.Ledger.Swap == nil || j.lock == nil {
+	if !s.Modern() || t == nil || t.AllocationDigest == "pending" || t.Command != c || t.Ledger.Swap == nil || j.lock == nil {
 		return v1.ErrDenied
 	}
-	next, e := t.Ledger.Recover(c.ID, phase, s.Floor, c.Revision, votes)
+	next, e := t.Ledger.RecoverWithMotion(c.ID, phase, s.Floor, c.Revision, votes, t.AllocationDigest)
 	if e != nil {
 		return e
 	}

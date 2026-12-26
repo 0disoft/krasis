@@ -83,6 +83,7 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 }
 
 type nativePairSource struct {
+	strict         *transport.PeerConnection
 	pause          *transport.MotionPause
 	addressSession *transport.PeerConnection
 	creditReceiver *transport.PeerConnection
@@ -237,6 +238,9 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 			}
 			return nil, errors.Join(e, j.ReleaseGroup(*q.Group))
 		}
+		if q.Allocation != nil {
+			s.strict = conn
+		}
 		s.journal, s.term, handed = j, state.Floor+1, true
 		return conn, nil
 	}
@@ -305,6 +309,10 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 			}
 			s.resume = nil
 		}
+		var motion localMotionRelease
+		if s.strict != nil {
+			c.Positions.StrictResult = motion.record
+		}
 		var finish func()
 		if s.route != nil {
 			child, cancel := context.WithCancelCause(ctx)
@@ -347,6 +355,16 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 			release = s.journal.ReleaseGroup(*s.q.Group)
 		} else {
 			release = s.journal.Released(s.term)
+		}
+		if release == nil && s.strict != nil {
+			if sent, ok := s.strict.StrictMotionEnd(); ok && !motion.uncertain {
+				state := s.journal.State()
+				motion.command = state.Transition.Command
+				motion.end.Device = state.Document.Local
+				motion.end.Generation = state.Floor
+				motion.end.Sent = sent
+				s.o.motionRelease.Store(&motion)
+			}
 		}
 		var save error
 		if release == nil && s.addressSession != nil && s.addressSession.MotionAddressVerified() {

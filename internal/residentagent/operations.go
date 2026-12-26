@@ -43,6 +43,7 @@ type trustStore interface {
 }
 
 type Operations struct {
+	motionRelease      atomic.Pointer[localMotionRelease]
 	exchangeNonce      [32]byte      // serialized by exchangeBusy; never persisted
 	exchangeSession    chan struct{} // session seen at review, guarded by exchangeBusy
 	exchangeBusy       atomic.Bool

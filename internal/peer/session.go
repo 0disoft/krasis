@@ -296,7 +296,10 @@ func runSession(
 				// Even one pointer move is already decoded by pointerBatch.
 				// Reuse it rather than decoding its identifiers a second time.
 				if len(envelopes) > 0 {
-					err := runtime.HandlePointerMoveBatch(inputCtx, envelopes, move, now, peerTimeout)
+					outcome, err := runtime.HandlePointerMoveBatchResult(inputCtx, envelopes, move, now, peerTimeout)
+					if ahead.queue != nil && ahead.queue.policy != nil && ahead.queue.policy.StrictResult != nil {
+						ahead.queue.policy.StrictResult(len(envelopes), outcome)
+					}
 					if errors.Is(err, application.ErrInputLivenessExpired) {
 						return errors.Join(ErrPeerLivenessExpired, err)
 					}

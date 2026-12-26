@@ -56,6 +56,14 @@ func (s PairState) CheckExchange(c v2.Command, a v2.Allocation, abort bool) erro
 }
 
 func (j *PairJournal) PrepareExchange(c v2.Command, a v2.Allocation, abort bool) error {
+	return j.prepareExchange(c, a, abort, "")
+}
+
+func (j *PairJournal) PrepareJoint(c v2.Command, a v2.Allocation, abort bool) error {
+	return j.prepareExchange(c, a, abort, "pending")
+}
+
+func (j *PairJournal) prepareExchange(c v2.Command, a v2.Allocation, abort bool, motion string) error {
 	s := j.State()
 	if e := s.CheckExchange(c, a, abort); e != nil {
 		return e
@@ -64,6 +72,9 @@ func (j *PairJournal) PrepareExchange(c v2.Command, a v2.Allocation, abort bool)
 		return v1.ErrDenied
 	}
 	if s.Transition.Command == c {
+		if s.Transition.AllocationDigest != motion {
+			return v1.ErrStale
+		}
 		return nil
 	}
 	x, e := a.ExchangeFor(c)
@@ -71,7 +82,7 @@ func (j *PairJournal) PrepareExchange(c v2.Command, a v2.Allocation, abort bool)
 		return e
 	}
 	s.Floor = c.Expected + 1
-	s.Transition = &Transition{Command: c, Intent: "swap", Phase: x.Phase, Used: append(s.Transition.Used, c.ID), Ledger: v2.Ledger{Groups: slices.Clone(x.Before), Swap: &x}}
+	s.Transition = &Transition{AllocationDigest: motion, Command: c, Intent: "swap", Phase: x.Phase, Used: append(s.Transition.Used, c.ID), Ledger: v2.Ledger{Groups: slices.Clone(x.Before), Swap: &x}}
 	return j.persist(s)
 }
 
@@ -88,5 +99,22 @@ func (j *PairJournal) ReserveExchange(c v2.Command, a v2.Allocation) error {
 	s.Outstanding = true
 	s.Sending = g.Source == s.Document.Local
 	s.Transition.Used = append(s.Transition.Used, consumed(c.ID))
+	return j.persist(s)
+}
+
+// The swap already contains both allocations. Its otherwise unused
+// AllocationDigest binds the reviewed motion result to the swap ID.
+func (t *Transition) MotionConfirmed() bool {
+	return t.Intent == "swap" && v1.ValidHex(t.AllocationDigest, 64) && slices.Contains(t.Used, v1.SeedID("joint-motion", t.Command.ID+t.AllocationDigest))
+}
+
+func (j *PairJournal) ConfirmJoint(c v2.Command, digest string) error {
+	s := j.State()
+	t := s.Transition
+	if t == nil || t.Command != c || t.Intent != "swap" || t.Phase != "prepared" || t.AllocationDigest != "pending" || s.Outstanding || !v1.ValidHex(digest, 64) {
+		return v1.ErrStale
+	}
+	t.AllocationDigest = digest
+	t.Used = append(t.Used, v1.SeedID("joint-motion", c.ID+digest))
 	return j.persist(s)
 }
