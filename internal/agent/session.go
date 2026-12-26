@@ -142,8 +142,8 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 	if err != nil {
 		return Result{}, err
 	}
-	if config.Positions != nil && config.Positions.Enabled {
-		if !config.EntryConfirmation || !config.Positions.Rect.Valid() || config.Liveness == nil {
+	if config.Positions != nil {
+		if config.Liveness == nil || config.Positions.Enabled && (!config.EntryConfirmation || !config.Positions.Rect.Valid()) {
 			return Result{}, control.ErrInvalidBoundaryConfig
 		}
 		source.PreserveMotionOrder()

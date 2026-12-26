@@ -121,8 +121,7 @@ func TestPositionQueueStalls(t *testing.T) {
 					n := rate * ms / 1000
 					for _, enabled := range []bool{false, true} {
 						var ages, oldest []time.Duration
-						q := newInputFrameQueue()
-						q.policy = &PositionPolicy{Enabled: enabled, Rect: control.MonitorRect{Width: 1920, Height: 1080}}
+						q := newPositionQueue(&PositionPolicy{Enabled: enabled, Rect: control.MonitorRect{Width: 1920, Height: 1080}})
 						for range 100 {
 							start := time.Now()
 							for i := range n {
@@ -155,6 +154,9 @@ func TestPositionQueueStalls(t *testing.T) {
 						slices.Sort(oldest)
 						rank := len(ages)*99/100 - 1
 						t.Logf("replace=%t placements/stall=%d p99 oldest=%s latest=%s", enabled, len(ages)/100, oldest[rank], ages[rank])
+						if !enabled && len(ages) != 100*n {
+							t.Fatal("strict movement was merged")
+						}
 						if enabled && (len(ages) != 100 || ages[rank] != period) {
 							t.Fatal("stale target")
 						}
@@ -176,6 +178,31 @@ func TestPositionQueueLongDrag(t *testing.T) {
 		item, ok := q.pop()
 		if !ok || item.first.Sequence != uint64(seq+1) || item.path.Count() != 0 || item.count > 1 {
 			t.Fatal("drag lost", seq)
+		}
+	}
+}
+
+func TestStrictPositionQueuePreservesEdgeReversal(t *testing.T) {
+	for _, observe := range []bool{false, true} {
+		var eligible int
+		policy := &PositionPolicy{}
+		if observe {
+			policy.Replaced = func() { eligible++ }
+		}
+		q := newPositionQueue(policy)
+		for i, dx := range []int32{8, -8} {
+			queuePosition(t, q, uint64(i+1), "edge", control.InputAction{Kind: control.InputPointerMove, DeltaX: dx})
+		}
+		x := int32(98)
+		for i := range 2 {
+			item, ok := q.pop()
+			if !ok || item.first.Sequence != uint64(i+1) || item.count != 1 || item.path.Count() != 0 {
+				t.Fatal("strict move compacted")
+			}
+			x = min(99, x+item.move.DeltaX)
+		}
+		if x != 91 || observe && eligible != 1 {
+			t.Fatal(x, eligible)
 		}
 	}
 }

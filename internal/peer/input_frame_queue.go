@@ -70,7 +70,7 @@ func newInputFrameQueue() *inputFrameQueue {
 }
 func newPositionQueue(policy *PositionPolicy) *inputFrameQueue {
 	size := application.MaxPointerMoveBatch
-	if policy != nil && policy.Enabled {
+	if policy != nil {
 		// 200ms at 4kHz plus control frames. Preserve a hard backpressure
 		// bound even for a drag, where no movement may be discarded.
 		size = 1024
@@ -136,8 +136,13 @@ func (q *inputFrameQueue) appendLast(item *queuedInputFrame) bool {
 		}
 		return true
 	}
-	if q.policy != nil && !last.drag && !item.drag && tail.count == 0 && item.count == 1 && q.policy.Replaced != nil {
-		q.policy.Replaced()
+	if q.policy != nil {
+		// Shadow mode observes only moves that can actually enter the FIFO.
+		// Repeated attempts while the queue is full must not inflate the count.
+		if q.size < len(q.entries) && !last.drag && !item.drag && item.count == 1 && q.policy.Replaced != nil {
+			q.policy.Replaced()
+		}
+		return false
 	}
 	if item.count == 0 {
 		if q.size < pressureDepth || tail.count == len(tail.frames) {

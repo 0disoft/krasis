@@ -258,6 +258,10 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		}
 		skip := s.q.Intent == "skip-positions"
 		var checkpoint wininput.EntryCheckpoint
+		// A non-nil policy disables legacy delta merging on both ends.
+		if s.q.Group != nil {
+			c.Positions = &peer.PositionPolicy{}
+		}
 		if s.q.ConfirmedSession() {
 			stop, e := beginConfirmation(d.Input)
 			if e != nil {
