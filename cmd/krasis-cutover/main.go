@@ -174,7 +174,10 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 			}
 			fmt.Fprintf(out, "Start group %s, generation %d with first-click position confirmation on both PCs. Disconnect to end.\n", q.Group.Group, q.Group.Expected+1)
 		} else if q.Intent == "session-v4" {
-			fmt.Fprintf(out, "Start real keyboard and mouse sharing over krasis/4 for group %s, generation %d. No skipped input. Disconnect to end.\n", q.Group.Group, q.Group.Expected+1)
+			fmt.Fprintf(out, "Start real keyboard and mouse sharing over krasis/4 for group %s, generation %d. Disconnect to end.\n", q.Group.Group, q.Group.Expected+1)
+			if q.ReplaceMotion {
+				fmt.Fprintln(out, "Replace adjacent unsent moves only if both PCs approve and the receiver supports cursor readback. Buttons, drags and keys stay ordered. A new connection starts sequentially.")
+			}
 			if q.MotionPort != 0 {
 				fmt.Fprintf(out, "Optional motion port %d. If unavailable, both PCs use one krasis/4 connection.\n", q.MotionPort)
 			}

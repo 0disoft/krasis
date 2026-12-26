@@ -22,17 +22,18 @@ type LayoutDraft struct {
 // CutoverRequest is a local decision. Both hosts review the same topology
 // revision, but their staging revisions and import digests are independent.
 type CutoverRequest struct {
-	MotionPort uint16         `json:"motionPort,omitempty"`
-	Allocation *v2.Allocation `json:"allocation,omitempty"`
-	Group      *v2.Command    `json:"group,omitempty"`
-	Layout     *LayoutDraft   `json:"layout,omitempty"`
-	Intent     string         `json:"intent"`
-	Operation  string         `json:"operation"`
-	Revision   uint64         `json:"revision"`
-	Stage      uint64         `json:"stage"`
-	Port       uint16         `json:"port"`
-	Review     v1.PairReview  `json:"review"`
-	Approval   string         `json:"approval,omitempty"`
+	ReplaceMotion bool           `json:"replaceMotion,omitempty"`
+	MotionPort    uint16         `json:"motionPort,omitempty"`
+	Allocation    *v2.Allocation `json:"allocation,omitempty"`
+	Group         *v2.Command    `json:"group,omitempty"`
+	Layout        *LayoutDraft   `json:"layout,omitempty"`
+	Intent        string         `json:"intent"`
+	Operation     string         `json:"operation"`
+	Revision      uint64         `json:"revision"`
+	Stage         uint64         `json:"stage"`
+	Port          uint16         `json:"port"`
+	Review        v1.PairReview  `json:"review"`
+	Approval      string         `json:"approval,omitempty"`
 }
 
 type GroupStatus struct {
@@ -76,6 +77,9 @@ func (q CutoverRequest) ConfirmedSession() bool {
 }
 
 func (q CutoverRequest) Valid() bool {
+	if q.ReplaceMotion && q.MotionPort == 0 {
+		return false
+	}
 	if q.MotionPort != 0 && (q.Intent != "session-v4" || q.MotionPort < 1024 || q.MotionPort == q.Port) {
 		return false
 	}

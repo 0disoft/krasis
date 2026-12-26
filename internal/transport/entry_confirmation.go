@@ -17,6 +17,8 @@ const entryVerified byte = 0xf2
 
 type entryEpoch struct{ session, epoch string }
 type entryConfirmation struct {
+	sendOnly bool
+	v4       *inputV4Stream
 	// Each direction has one owner (wire reader or serialized writer).
 	sent, received entryEpoch
 	pending        []byte
@@ -26,18 +28,29 @@ type entryConfirmation struct {
 	closed         chan struct{}
 }
 
+func clickOffset(data []byte) int {
+	if len(data) > 0 && data[0] == 4 {
+		return inputV4Header
+	}
+	return strictHeaderSize
+}
 func clickEpoch(data []byte) (entryEpoch, bool) {
-	if len(data) < strictHeaderSize+inputPayloadHeaderSize || data[strictHeaderSize+1] != encodeInputActionKind(control.InputButtonDown) {
+	offset := clickOffset(data)
+	if len(data) < offset+inputPayloadHeaderSize || data[offset+1] != encodeInputActionKind(control.InputButtonDown) {
 		return entryEpoch{}, false
 	}
-	env, a, e := DecodeInputPayload(data[strictHeaderSize:])
+	env, a, e := DecodeInputPayload(data[offset:])
 	return entryEpoch{env.SessionID, env.Epoch}, e == nil && a.Kind == control.InputButtonDown
 }
 func EntryProbe(f Frame) (control.InputEnvelope, Frame, error) {
 	if f.Kind != MessageEntryProbe || len(f.Payload) < 2+strictHeaderSize+inputPayloadHeaderSize || f.Payload[0] != entryMarker || f.Payload[1] != entryRequest {
 		return control.InputEnvelope{}, Frame{}, ErrInvalidFrame
 	}
-	env, a, e := DecodeInputPayload(f.Payload[2+strictHeaderSize:])
+	offset := 2 + clickOffset(f.Payload[2:])
+	if len(f.Payload) < offset {
+		return control.InputEnvelope{}, Frame{}, ErrInvalidFrame
+	}
+	env, a, e := DecodeInputPayload(f.Payload[offset:])
 	if e != nil || a.Kind != control.InputButtonDown {
 		return control.InputEnvelope{}, Frame{}, ErrInvalidFrame
 	}
@@ -76,6 +89,9 @@ func (s *entryConfirmation) beforeClick(ctx context.Context, data []byte, write 
 }
 func (s *entryConfirmation) receive(f *Frame, counters strictCounters) (bool, error) {
 	if f.Kind == MessageInput {
+		if s.sendOnly {
+			return false, nil
+		}
 		epoch, down := clickEpoch(f.Payload)
 		first := down && epoch != s.received
 		if first || s.pending != nil {
@@ -101,8 +117,18 @@ func (s *entryConfirmation) receive(f *Frame, counters strictCounters) (bool, er
 		s.ready = nil
 		return true, nil
 	case entryRequest:
+		if s.sendOnly {
+			return false, ErrInvalidFrame
+		}
 		data := f.Payload[2:]
-		if _, e := counters.decode(data); e != nil {
+		var e error
+		if s.v4 != nil {
+			copy := *s.v4
+			_, e = copy.decode(data)
+		} else {
+			_, e = counters.decode(data)
+		}
+		if e != nil {
 			return false, e
 		}
 		epoch, ok := clickEpoch(data)

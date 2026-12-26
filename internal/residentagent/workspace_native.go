@@ -83,6 +83,7 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 }
 
 type nativePairSource struct {
+	replace  bool
 	spent    bool
 	route    *ledgerRoute
 	link     *ledgerLink
@@ -278,7 +279,7 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		if s.q.Group != nil {
 			c.Positions = &peer.PositionPolicy{}
 		}
-		if s.q.ConfirmedSession() {
+		if s.q.ConfirmedSession() || s.replace {
 			stop, e := beginConfirmation(d.Input)
 			if e != nil {
 				// No session or hook has run yet.
@@ -288,7 +289,7 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 			c.EntryConfirmation = true
 			b := c.Boundary
 			rect := control.MonitorRect{Left: b.ScreenLeft, Top: b.ScreenTop, Width: b.ScreenWidth, Height: b.ScreenHeight}
-			c.Positions = s.o.positionPolicy(s.q.Group.Group, s.q.Group.Revision, rect, skip)
+			c.Positions = s.o.positionPolicy(s.q.Group.Group, s.q.Group.Revision, rect, skip || s.replace)
 			if port, ok := d.Input.(interface {
 				UseEntryCheckpoint(*wininput.EntryCheckpoint, *wininput.EntryCheckpoint)
 			}); ok {
@@ -315,6 +316,9 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		if finish != nil {
 			finish()
 		}
+		// A new lease after any interruption starts from a fresh sequential
+		// anchor. Re-enabling ranges requires a new bilateral review.
+		s.q.ReplaceMotion = false
 		report := result.Recovery
 		if errors.Is(e, agent.ErrRecoveryUnverified) || result.FinalState != control.StateLocal || !report.Verified() {
 			return result, errors.Join(e, agent.ErrRecoveryUnverified, s.Close())

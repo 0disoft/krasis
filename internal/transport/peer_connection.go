@@ -20,6 +20,7 @@ type PeerConnection struct {
 	strictIn, strictOut *strictCounters
 	inputIn, inputOut   *inputV4Stream
 	motion              *PeerConnection
+	ranges              *motionWriter
 	connection          *tls.Conn
 	reader              *Reader
 	writer              *Writer
@@ -130,7 +131,11 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 		if err != nil || connection.entry == nil {
 			break
 		}
-		consumed, e := connection.entry.receive(&frame, *connection.strictIn)
+		var counters strictCounters
+		if connection.strictIn != nil {
+			counters = *connection.strictIn
+		}
+		consumed, e := connection.entry.receive(&frame, counters)
 		if e != nil {
 			return Frame{}, e
 		}
@@ -156,6 +161,9 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 			}
 			if frame.Kind != MessageInput {
 				return Frame{}, ErrInvalidFrame
+			}
+			if connection.entry != nil && !connection.entry.sendOnly {
+				return connection.readMotionRange(frame)
 			}
 		}
 		prev := *connection.inputIn
@@ -269,6 +277,9 @@ func (connection *PeerConnection) WriteFrameContext(ctx context.Context, frame F
 	if err := ctx.Err(); err != nil {
 		return failure("admission", err)
 	}
+	if connection.ranges != nil && frame.Kind != MessageInput {
+		connection.ranges.contiguous = false
+	}
 	if connection.inputOut != nil && frame.Kind == MessageInput {
 		next := *connection.inputOut
 		data, e := next.encode(frame.Payload)
@@ -281,12 +292,26 @@ func (connection *PeerConnection) WriteFrameContext(ctx context.Context, frame F
 			if e = connection.writeLocked(ctx, Frame{Kind: MessageInput, Payload: []byte{4}}, &admitted, failure); e != nil {
 				return e
 			}
-			if e = connection.motion.writeLocked(ctx, frame, &admitted, failure); e != nil {
+			if connection.ranges != nil {
+				e = connection.ranges.offer(ctx, data, next.entry != connection.inputOut.entry)
+			} else {
+				e = connection.motion.writeLocked(ctx, frame, &admitted, failure)
+			}
+			if e != nil {
 				connection.Close()
 				return e
 			}
-		} else if e = connection.writeLocked(ctx, frame, &admitted, failure); e != nil {
-			return e
+		} else {
+			if connection.ranges != nil {
+				connection.ranges.contiguous = false
+				if e = connection.entry.beforeClick(ctx, data, func(probe Frame) error { return connection.writeLocked(ctx, probe, &admitted, failure) }); e != nil {
+					connection.Close()
+					return failure("confirmation", e)
+				}
+			}
+			if e = connection.writeLocked(ctx, frame, &admitted, failure); e != nil {
+				return e
+			}
 		}
 		*connection.inputOut = next
 		return nil
@@ -376,9 +401,17 @@ func (connection *PeerConnection) Close() error {
 		if connection.entry != nil && connection.entry.closed != nil {
 			close(connection.entry.closed)
 		}
-		connection.closeErr = connection.connection.NetConn().Close()
+		if connection.ranges != nil {
+			close(connection.ranges.stop)
+			connection.closeErr = connection.ranges.interrupt()
+		} else {
+			connection.closeErr = connection.connection.NetConn().Close()
+		}
 		if connection.motion != nil {
 			connection.closeErr = errors.Join(connection.closeErr, connection.motion.Close())
+			if connection.ranges != nil {
+				<-connection.ranges.done
+			}
 		}
 	})
 	return connection.closeErr

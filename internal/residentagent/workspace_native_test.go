@@ -24,15 +24,16 @@ type previewHook struct {
 	boundary wininput.BoundaryObserver
 }
 type previewDesktop struct {
-	motion  chan bool
-	hooks   chan previewHook
-	events  chan string
-	armed   chan control.ReturnIntent
-	returns chan control.ReturnIntent
+	rejectPath bool
+	motion     chan bool
+	hooks      chan previewHook
+	events     chan string
+	armed      chan control.ReturnIntent
+	returns    chan control.ReturnIntent
 }
 
 func newPreviewDesktop() *previewDesktop {
-	return &previewDesktop{nil, make(chan previewHook, 4), make(chan string, 64), make(chan control.ReturnIntent, 4), make(chan control.ReturnIntent, 4)}
+	return &previewDesktop{false, nil, make(chan previewHook, 4), make(chan string, 64), make(chan control.ReturnIntent, 4), make(chan control.ReturnIntent, 4)}
 }
 func (d *previewDesktop) RunWithBoundary(ctx context.Context, session *wininput.SourceSession, b wininput.BoundaryObserver, ready func()) error {
 	ready()

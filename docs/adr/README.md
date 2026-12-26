@@ -69,6 +69,7 @@
   normally as the basis for survival and excludes expired/failed inputs
 - `0072-independent-active-lease-heartbeat.md`: independent exact active-lease heartbeat admission during joined native input
 - `0075-input-v4-preview.md`: TEST 입력 규격 4, 단일 조 전환과 복귀
+- `0076-motion-range-preview.md`: TEST 이동 경로 대체와 순차 모드 복귀
 
 For the new crystal, copy `0000-template.md` and add it as the next number. When changing the meaning of a
 decision that is already Accepted, do not quietly overwrite the existing document, but record the

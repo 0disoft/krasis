@@ -82,6 +82,26 @@ func newPositionQueue(policy *PositionPolicy) *inputFrameQueue {
 // queue entry requires a full frame copy under the queue lock.
 func (q *inputFrameQueue) prepare(p queuedSessionFrame, item *queuedInputFrame) {
 	item.queuedSessionFrame = p
+	if p.err == nil && p.frame.Kind == transport.MessageMotionRange {
+		if q.policy == nil || !q.policy.Enabled {
+			item.err = transport.ErrInvalidFrame
+			return
+		}
+		path, err := transport.MotionPath(p.frame, q.policy.Rect)
+		if err != nil {
+			item.err = err
+			return
+		}
+		first := path.Envelope(0)
+		if q.buttonMask != 0 && q.buttonEpoch.SessionID == first.SessionID && q.buttonEpoch.Epoch == first.Epoch {
+			item.err = transport.ErrInvalidFrame
+			return
+		}
+		q.buttonEpoch, q.buttonMask = first, 0
+		item.first, item.path, item.count = first, path, path.Count()
+		item.frame = transport.Frame{Kind: transport.MessageInput}
+		return
+	}
 	if p.err == nil && p.frame.Kind == transport.MessageInput {
 		envelope, move, err := transport.DecodeInputPayloadReusingIdentifiers(p.frame.Payload, q.decodeHint)
 		if err == nil {
@@ -127,7 +147,7 @@ func (q *inputFrameQueue) appendLast(item *queuedInputFrame) bool {
 		return false
 	}
 	if q.policy != nil && q.policy.Enabled {
-		if item.drag || last.drag || item.count == 0 || tail.count != 0 || !last.path.Append(q.policy.Rect, item.first, item.move) {
+		if item.drag || last.drag || item.count != 1 || tail.count != 0 || !last.path.Append(q.policy.Rect, item.first, item.move) {
 			return false
 		}
 		last.count++

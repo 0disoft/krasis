@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0disoft/krasis/internal/application"
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
@@ -164,6 +165,10 @@ func (d *previewDesktop) VerifyEntryPosition(context.Context) error {
 	return nil
 }
 func (d *previewDesktop) MovePath(ctx context.Context, path control.PointerPath) error {
+	if d.rejectPath {
+		d.events <- "mismatch"
+		return application.ErrCursorEntryMismatch
+	}
 	x, y, ok := path.Target(control.MonitorRect{Width: 1000, Height: 1000}, 0, 0)
 	if !ok {
 		return control.ErrInvalidInputAction
@@ -175,7 +180,7 @@ func TestNativeStrictGroup(t *testing.T)    { testNativeGroup(t, "session") }
 func TestNativeConfirmedGroup(t *testing.T) { testNativeGroup(t, "entry-confirm") }
 func TestNativeInputV4(t *testing.T)        { testNativeGroup(t, "session-v4") }
 func TestMotionPaths(t *testing.T) {
-	for _, name := range []string{"split", "blocked", "one-sided"} {
+	for _, name := range []string{"split", "blocked", "one-sided", "ranges", "range-one-sided", "wayland-pair", "fallback"} {
 		t.Run(name, func(t *testing.T) { testPaths(t, "session-v4", name) })
 	}
 }
@@ -230,23 +235,42 @@ func testPaths(t *testing.T, mode, path string) {
 		}
 		for i := range p.requests {
 			devices[i].motion = make(chan bool, 2)
+			devices[i].rejectPath = path == "fallback"
+			p.requests[i].ReplaceMotion = path == "fallback" || path == "ranges" || path == "wayland-pair" || path == "range-one-sided" && i == 0
 			if path != "one-sided" || i == 0 {
 				p.requests[i].MotionPort = port
 			}
 		}
+	}
+	if path == "wayland-pair" {
+		t.Setenv("XDG_SESSION_TYPE", "wayland")
 	}
 	p.review(t, ctx, mode)
 	p.both(t, ctx, "input_starting")
 	hooks := [2]previewHook{previewRead(t, ctx, devices[0].hooks), previewRead(t, ctx, devices[1].hooks)}
 	if path != "single" {
 		for _, d := range devices {
-			if split := previewRead(t, ctx, d.motion); split != (path == "split") {
+			if split := previewRead(t, ctx, d.motion); split != (path == "fallback" || path == "split" || path == "ranges" || path == "range-one-sided" || path == "wayland-pair") {
 				t.Fatalf("path %s split=%v", path, split)
 			}
 		}
 	}
+	expectedFloor := s.Floor + 2
+	if path == "fallback" {
+		hooks[0].cross(t, ctx, 0)
+		previewRead(t, ctx, devices[1].armed)
+		if !hooks[0].session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: 13}) || previewRead(t, ctx, devices[1].events) != "mismatch" {
+			t.Fatal("missing position mismatch")
+		}
+		for i, d := range devices {
+			hooks[i] = previewRead(t, ctx, d.hooks)
+		}
+		// The sink keeps rejecting paths. The regular round trip below must
+		// therefore use a fresh strict session, without replaying the failed move.
+		expectedFloor++
+	}
 	rounds := 1
-	if mode == "entry-confirm" || mode == "skip-positions" {
+	if mode == "entry-confirm" || mode == "skip-positions" || path == "ranges" {
 		rounds = 3
 	}
 	for range rounds {
@@ -263,7 +287,7 @@ func testPaths(t *testing.T, mode, path string) {
 			if !h.session.Offer(control.InputAction{Kind: control.InputKeyUp, Code: 30}) || previewRead(t, ctx, d.events) != "-30" {
 				t.Fatal("release")
 			}
-			if mode == "entry-confirm" || mode == "skip-positions" {
+			if mode == "entry-confirm" || mode == "skip-positions" || path == "ranges" {
 				for click := range 2 {
 					if !h.session.Offer(control.InputAction{Kind: control.InputButtonDown, Code: 1}) {
 						t.Fatal("down")
@@ -274,7 +298,7 @@ func testPaths(t *testing.T, mode, path string) {
 					if previewRead(t, ctx, d.events) != "+1" {
 						t.Fatal("duplicate or skipped click")
 					}
-					if mode == "skip-positions" {
+					if mode == "skip-positions" || path == "ranges" {
 						for _, dx := range []int32{2, 3, 4} {
 							if !h.session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: dx}) {
 								t.Fatal("drag")
@@ -308,8 +332,8 @@ func testPaths(t *testing.T, mode, path string) {
 		if done != nil {
 			previewRead(t, ctx, done)
 		}
-		if state := pairState(t, n); state.Outstanding || state.Floor != s.Floor+2 {
-			t.Fatal("unreleased group")
+		if state := pairState(t, n); state.Outstanding || state.Floor != expectedFloor {
+			t.Fatal("unreleased group", state.Floor, expectedFloor)
 		}
 	}
 }

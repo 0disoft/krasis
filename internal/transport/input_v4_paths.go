@@ -4,46 +4,78 @@ package transport
 
 import (
 	"encoding/binary"
+	"sync"
+	"time"
 
 	"github.com/0disoft/krasis/internal/control"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 	v2 "github.com/0disoft/krasis/internal/workspacev2"
 )
 
+// Direction bits use the shared TLS roles rather than local send/receive.
+type MotionOptions uint64
+
+const (
+	SeparatePath MotionOptions = 1 << iota
+	listenerMoves
+	dialerMoves
+)
+
+func MotionOffer(listener, replace, readback bool) MotionOptions {
+	if !replace {
+		return SeparatePath
+	}
+	if readback {
+		return SeparatePath | listenerMoves | dialerMoves
+	}
+	if listener {
+		return SeparatePath | listenerMoves
+	}
+	return SeparatePath | dialerMoves
+}
+func (o MotionOptions) Directions(listener bool) (send, receive bool) {
+	if o&SeparatePath == 0 {
+		return false, false
+	}
+	if listener {
+		return o&listenerMoves != 0, o&dialerMoves != 0
+	}
+	return o&dialerMoves != 0, o&listenerMoves != 0
+}
+
 // NegotiateMotion runs on the primary stream both before opening the
 // optional path and after its independent pinned handshake. Unknown feature
 // bits never enable a local option.
-func (c WorkspaceChannel) NegotiateMotion(first, offer, ready bool) (bool, error) {
+func (c WorkspaceChannel) NegotiateMotion(first bool, offer MotionOptions, ready bool) (MotionOptions, error) {
 	if c.Reader == nil || c.Writer == nil || c.Reader.version != 4 || c.Writer.version != 4 || c.Peer.Validate() != nil {
-		return false, ErrInvalidFrame
+		return 0, ErrInvalidFrame
 	}
 	var payload [10]byte
 	payload[0] = 4
 	if ready {
 		payload[1] = 1
 	}
-	if offer {
-		binary.BigEndian.PutUint64(payload[2:], 1)
-	}
+	binary.BigEndian.PutUint64(payload[2:], uint64(offer))
 	send := func() error { return c.Writer.WriteFrame(Frame{Kind: MessageControl, Payload: payload[:]}) }
 	if first {
 		if err := send(); err != nil {
-			return false, err
+			return 0, err
 		}
 	}
 	f, err := c.Reader.ReadFrame()
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	if f.Kind != MessageControl || len(f.Payload) != len(payload) || f.Payload[0] != 4 || f.Payload[1] != payload[1] {
-		return false, ErrInvalidFrame
+		return 0, ErrInvalidFrame
 	}
 	if !first {
 		if err = send(); err != nil {
-			return false, err
+			return 0, err
 		}
 	}
-	return offer && binary.BigEndian.Uint64(f.Payload[2:])&1 != 0, nil
+	common := binary.BigEndian.Uint64(f.Payload[2:]) & binary.BigEndian.Uint64(payload[2:])
+	return MotionOptions(common), nil
 }
 
 // JoinMotion binds an independently authenticated path to the same
@@ -62,4 +94,32 @@ func (c WorkspaceChannel) JoinMotion(m WorkspaceChannel, a Agreement, first bool
 	}
 
 	return p, nil
+}
+
+// EnableMotionRanges is called once, before handing the connection to the
+// supervisor and only after both authenticated endpoints agreed on each direction.
+func (c *PeerConnection) EnableMotionRanges(send, receive bool) {
+	if !send && !receive {
+		return
+	}
+	c.entry = &entryConfirmation{closed: make(chan struct{}), v4: c.inputIn, sendOnly: !receive}
+	if !send {
+		return
+	}
+	w := &motionWriter{interrupt: sync.OnceValue(c.connection.NetConn().Close), queue: make(chan motionPacket, motionWindow), stop: make(chan struct{}), done: make(chan struct{})}
+	c.ranges = w
+
+	go w.run(func(data []byte) error {
+		m := c.motion
+		err := m.connection.SetWriteDeadline(time.Now().Add(FrameWriteTimeout))
+		if err == nil {
+			err = m.writer.WriteFrame(Frame{Kind: MessageInput, Payload: data})
+		}
+		if err != nil {
+			// Interrupt the supervisor's reader. Close joins this goroutine, so
+			// the worker cannot call the primary Close itself.
+			w.interrupt()
+		}
+		return err
+	})
 }

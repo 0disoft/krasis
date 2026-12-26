@@ -9,19 +9,29 @@ import (
 
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/transport"
+	"github.com/0disoft/krasis/internal/wininput"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
 func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairRun, j *appsettings.PairJournal, a transport.Agreement) (*transport.PeerConnection, error) {
-	split, e := l.NegotiateMotion(s.listener, s.q.MotionPort != 0, false)
+	s.replace = false
+	var offer transport.MotionOptions
+	if s.q.MotionPort != 0 {
+		offer = transport.MotionOffer(s.listener, s.q.ReplaceMotion, !wininput.IsWaylandSession())
+	}
+	options, e := l.NegotiateMotion(s.listener, offer, false)
 	if e != nil {
 		return nil, e
 	}
 	var motion *transport.PeerConnection
-	if split {
+	if options&transport.SeparatePath != 0 {
 		motion = s.tryMotion(ctx, l, r, j, a)
-		ready, err := l.NegotiateMotion(s.listener, motion != nil, true)
-		if !ready && motion != nil {
+		if motion == nil {
+			options = 0
+		}
+		var err error
+		options, err = l.NegotiateMotion(s.listener, options, true)
+		if options&transport.SeparatePath == 0 && motion != nil {
 			motion.Close()
 			motion = nil
 		}
@@ -36,6 +46,11 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 		return nil, e
 	}
 	conn, e := l.NativeInputV4(s.prepared.edge, s.prepared.overlap, l.doc, *s.q.Group, motion)
+	if e == nil && motion != nil {
+		send, receive := options.Directions(s.listener)
+		conn.EnableMotionRanges(send, receive)
+		s.replace = receive
+	}
 	if e != nil && motion != nil {
 		motion.Close()
 	}
