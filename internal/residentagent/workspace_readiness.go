@@ -180,7 +180,7 @@ func (o *Operations) groupStatus(s appsettings.PairState) *localapi.GroupStatus 
 	g.EntryConfirmation = g.MultipleGroups && !wininput.IsWaylandSession()
 	g.SkipPositions = g.EntryConfirmation
 	g.Swap = s.Modern() && (s.Transition.Intent == "multi-group" || s.Transition.Intent == "swap")
-	if st := o.positions.Load(); g.SkipPositions && st != nil && st.group == g.ID && st.revision == g.Revision {
+	if st := o.positions.Load(); (g.SkipPositions || s.InputV4()) && st != nil && st.group == g.ID && st.revision == g.Revision {
 		g.ObservedRuns, g.Replaceable, g.Replaced = st.observed.Load(), st.eligible.Load(), st.replaced.Load()
 		g.BaselineP99Micros = st.baseline.Load() / 1000
 		g.PositionP99Micros = st.current.Load() / 1000

@@ -54,3 +54,12 @@ v2.7.0 로드맵 8단계. [0079](0079-motion-credits-preview.md)의 적용 응�
 늦추지 않는지 확인한다. `TestMotionAnchorUsesActualCursor`는 마지막 목표와 다른
 좌표를 읽었을 때 다음 이동의 기준과 모니터 밖 좌표 거부를 검사한다.
 실물 Windows와 Ubuntu에서의 부하 허용 기준과 화면 표시 시간은 별도 검증 대상이다.
+
+## 전환 후 측정값
+
+`upgrade-v4`와 `rollback-v4` 확정 시 이전 규격의 측정 이력을 비운다.
+지연으로 순차 전송에 복귀한 뒤에는 새 구간을 합치고 100개 대기 시간을 다시
+측정해야 한다. v4에서도 `group-status`의 `Replaced`, `PositionP99Micros`,
+`PositionFallback`으로 해당 조의 판정 근거를 확인할 수 있다. 이때
+`SkipPositions`는 이전 규격의 명령 사용 가능 여부이므로 계속 거짓이다.
+일시 정지 중 취소한 클릭 알림은 해당 연결 종료 시 지운다.

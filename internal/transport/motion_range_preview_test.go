@@ -3,6 +3,9 @@
 package transport
 
 import (
+	"bytes"
+	"encoding/binary"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,5 +150,49 @@ func TestMotionCreditNegotiation(t *testing.T) {
 	}
 	if current&MotionOffer(false, true, false)&AppliedMotionCredits == 0 {
 		t.Fatal("one-way sender lost credit support")
+	}
+}
+
+// Reproduce the ten rollout capability masks on the v4 control wire.
+// 2.9 adds the separate four-party review, not another motion bit.
+func TestMotionMinorNegotiation(t *testing.T) {
+	masks := []MotionOptions{1, 7, 15, 31, 63, 127, 255, 511, 1023, 1023}
+	current := MotionOffer(true, true, true) | MoveMotionAddress | PauseMotion | ConfirmMotionEnd
+	if current != masks[9] {
+		t.Fatal("unexpected current motion mask", current)
+	}
+	for i, local := range masks {
+		for j, remote := range masks {
+			for _, ready := range []bool{false, true} {
+				var in, out bytes.Buffer
+				w, _ := NewWriter(&in)
+				w.version = 4
+				payload := make([]byte, 10)
+				payload[0] = 4
+				if ready {
+					payload[1] = 1
+				}
+				binary.BigEndian.PutUint64(payload[2:], uint64(remote)|1<<63)
+				if err := w.WriteFrame(Frame{Kind: MessageControl, Payload: payload}); err != nil {
+					t.Fatal(err)
+				}
+				r, _ := NewReader(&in)
+				r.version = 4
+				tx, _ := NewWriter(&out)
+				tx.version = 4
+				ch := WorkspaceChannel{Peer: AuthenticatedPeerContext{Role: AuthenticatedPeerListener, CertificateSHA256: strings.Repeat("a", 64)}, Reader: r, Writer: tx}
+				got, err := ch.NegotiateMotion(i <= j, local, ready)
+				if err != nil || got != masks[min(i, j)] {
+					t.Fatal(i, j, ready, got, err)
+				}
+				reply, _ := NewReader(&out)
+				reply.version = 4
+				f, e := reply.ReadFrame()
+				binary.BigEndian.PutUint64(payload[2:], uint64(local))
+				if e != nil || f.Kind != MessageControl || !bytes.Equal(f.Payload, payload) {
+					t.Fatal("wire offer", i, j, e)
+				}
+			}
+		}
 	}
 }

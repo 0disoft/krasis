@@ -404,6 +404,9 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 func (s *nativePairSource) Close() error {
 	if s.pause != nil {
 		s.pause.Stop()
+		if stats := s.o.positions.Load(); stats != nil {
+			stats.droppedUntil.Store(0)
+		}
 		s.pause = nil
 	}
 	s.addressSession = nil

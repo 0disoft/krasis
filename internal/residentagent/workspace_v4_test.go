@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/control"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 	v2 "github.com/0disoft/krasis/internal/workspacev2"
 )
@@ -32,6 +33,13 @@ func TestInputV4Cutover(t *testing.T) {
 				p.both(t, ctx, "upgrade_done")
 			}
 			prior := pairState(t, p.nodes[0])
+			for _, n := range p.nodes {
+				policy := n.operations.positionPolicy(prior.GroupID(), prior.Document.Revision, control.MonitorRect{Width: 100, Height: 100}, true)
+				policy.Replaced()
+				for range 100 {
+					policy.ObserveWait(time.Millisecond)
+				}
+			}
 			set("upgrade-v4")
 			p.review(t, ctx, "upgrade-v4")
 			// A different ALPN must fail before either side prepares a record.
@@ -68,6 +76,17 @@ func TestInputV4Cutover(t *testing.T) {
 				s := pairState(t, n)
 				if !s.InputV4() || s.Floor != prior.Floor+1 || s.Outstanding || appsettings.LegacyInputAllowed(n.operations.localAppData) {
 					t.Fatal("unsafe transition")
+				}
+				if n.operations.pauseEligible(s.GroupID(), s.Document.Revision) {
+					t.Fatal("pre-upgrade sample qualified v4 pause")
+				}
+				policy := n.operations.positionPolicy(s.GroupID(), s.Document.Revision, control.MonitorRect{Width: 100, Height: 100}, true)
+				policy.Replaced()
+				for range 100 {
+					policy.ObserveWait(time.Millisecond)
+				}
+				if g := n.operations.groupStatus(s); g.Replaced != 1 || g.PositionP99Micros != 1000 || g.SkipPositions {
+					t.Fatal("v4 statistics", g)
 				}
 				q := p.requests[i]
 				q.Intent = "session"

@@ -226,6 +226,10 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 				if e = j.FinishChange(q.Intent, *q.Group); e != nil {
 					return e
 				}
+				// A v3 queue sample cannot qualify the replacement path in v4.
+				if q.InputV4() {
+					o.positions.Store(nil)
+				}
 			}
 			a.Phase = "done"
 			if e = l.AgreeInput(a, listener, q.InputV4()); e != nil {

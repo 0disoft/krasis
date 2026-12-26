@@ -131,4 +131,20 @@ func TestMotionPauseEligibility(t *testing.T) {
 	if o.pauseEligible("g", 1) {
 		t.Fatal("slow group")
 	}
+	o.positions.Load().fallback.Store(true)
+	o.positions.Load().current.Store(int64(time.Millisecond))
+	policy = o.positionPolicy("g", 1, control.MonitorRect{Width: 100, Height: 100}, true)
+	if o.pauseEligible("g", 1) {
+		t.Fatal("reused pre-fallback sample")
+	}
+	for range 100 {
+		policy.ObserveWait(time.Millisecond)
+	}
+	if o.pauseEligible("g", 1) {
+		t.Fatal("reused pre-fallback replacement")
+	}
+	policy.Replaced()
+	if !o.pauseEligible("g", 1) {
+		t.Fatal("new sample rejected")
+	}
 }

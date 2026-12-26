@@ -29,7 +29,10 @@ func (o *Operations) positionPolicy(group string, revision uint64, rect control.
 		o.positions.Store(stats)
 	}
 	if enabled {
-		stats.fallback.Store(false)
+		if stats.fallback.Swap(false) {
+			stats.current.Store(0)
+			stats.replaced.Store(0)
+		}
 	}
 	// Only the dispatcher updates the window. The second largest of 100
 	// samples is nearest-rank p99. Never sort or allocate under the FIFO lock.

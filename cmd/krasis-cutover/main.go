@@ -186,13 +186,13 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 					fmt.Fprintln(out, "Motion pause unavailable. Run a loaded session with motion replacement on this group first. Both PCs need cursor readback and a passing queue latency sample.")
 					return 1
 				}
-				fmt.Fprintln(out, "If both PCs approve motion pause, stalled placement cancels pending moves and clicks. Keyboard input during pause ends sharing. Resume from the verified cursor position.")
+				fmt.Fprintln(out, "Motion pause requires approval and cursor readback on both PCs. Otherwise sharing continues without pause. While paused, clicks are canceled and keyboard input ends sharing. After the pointer resumes, check its position before clicking again.")
 			}
 			if q.ReplaceMotion {
 				if q.MotionAddress != "" {
 					fmt.Fprintf(out, "Approve one alternate motion address %s:%d on both PCs. Keep the original control connection. Save the address separately only after verified placement and release.\n", q.MotionAddress, q.MotionPort)
 				}
-				fmt.Fprintln(out, "Replace adjacent unsent moves only if both PCs approve and the receiver supports cursor readback. Buttons, drags and keys stay ordered. A new connection starts sequentially.")
+				fmt.Fprintln(out, "Combine adjacent moves only with both approvals and cursor readback on the receiving PC. A repaired path may also combine unconfirmed moves. Buttons, drags and keys stay ordered. A new connection starts sequentially.")
 				fmt.Fprintln(out, "When supported by both PCs, the sender limits unfinished movement using placement receipts. Invalid or stalled receipts end the session and require verified release before sequential reconnect.")
 				fmt.Fprintln(out, "If just the motion connection drops, compatible PCs can restore it on the same port after agreeing on the last applied position. Held keys or buttons and uncertain events require a full release.")
 				fmt.Fprintln(out, "On that path, both PCs must support per-click confirmation to check every press. Older v2.1 peers check only the first press after entry.")
