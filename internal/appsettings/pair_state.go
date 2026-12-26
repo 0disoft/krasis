@@ -13,6 +13,7 @@ const pairStateName = "workspace-v1-pair.json"
 // A prepared or committed record alone is never authority to start input.
 // Open holds a process-wide file lease through the final OS release.
 type PairState struct {
+	Transition              *Transition      `json:"transition,omitempty"`
 	Leader                  *LeaderVote      `json:"leaderVote,omitempty"`
 	Selection               *SelectionRecord `json:"selection,omitempty"`
 	Split                   SplitReceipt     `json:"split,omitzero"`
@@ -98,6 +99,12 @@ func (j *PairJournal) Close() error {
 
 func (j *PairJournal) State() PairState {
 	s := j.state
+	if s.Transition != nil {
+		t := *s.Transition
+		t.Ledger = t.Ledger.Clone()
+		t.Used = append([]string(nil), t.Used...)
+		s.Transition = &t
+	}
 	if s.Leader != nil {
 		v := *s.Leader
 		s.Leader = &v
@@ -113,7 +120,7 @@ func (j *PairJournal) State() PairState {
 
 func (s PairState) validate() error {
 	digest, err := s.Document.PairDigest()
-	if err != nil || s.Schema != "krasis.pair-state/v1" || s.Digest != digest ||
+	if err != nil || !s.validTransition() || s.Digest != digest ||
 		!v1.ValidHex(s.Operation, 32) || !v1.ValidHex(s.Plan, 64) || s.Stage == 0 || s.Floor == 0 ||
 		s.Outstanding && (!s.Committed || s.Retired) || s.Sending && !s.Outstanding {
 		return errInvalidDocument
@@ -128,6 +135,12 @@ func (s PairState) validate() error {
 }
 
 func (j *PairJournal) save(s PairState) error {
+	if j.state.Modern() || s.Modern() {
+		return v1.ErrDenied
+	}
+	return j.persist(s)
+}
+func (j *PairJournal) persist(s PairState) error {
 	if j.seedChange != nil && (s.Pending == nil || s.Pending.Change != *j.seedChange || s.PendingPlan == "") {
 		return v1.ErrDenied
 	}
