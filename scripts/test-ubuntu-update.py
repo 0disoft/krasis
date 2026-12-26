@@ -26,6 +26,18 @@ class UpdateTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         update.plan()
 
+    def test_roadmap_packages(self):
+        for minor in range(5):
+            version = f"1.{minor}.0~preview.g701-1"
+            with patch.object(update, "output", return_value=PLAN.replace("0.9.4~preview.g630-1", version)):
+                self.assertEqual(update.plan(), "krasis-workspace=" + version)
+        for version in ("1.5.0~preview.g701-1", "1.4.0~preview.g678-1", "1.4.0~preview.g699-1", "1.4.0~preview.g700-1"):
+            candidate = PLAN.replace("g629", "g700").replace("0.9.4~preview.g630-1", version)
+            with patch.object(update, "output", return_value=candidate), self.assertRaises(ValueError):
+                update.plan()
+        with patch.object(update, "output", return_value=PLAN.replace("g630-1", "g629-2")):
+            self.assertEqual(update.plan(), TARGET.replace("g630-1", "g629-2"))
+
     def test_simulation(self):
         with patch.object(update, "output", return_value=PLAN):
             self.assertEqual(update.plan(), TARGET)

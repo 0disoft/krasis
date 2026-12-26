@@ -146,13 +146,18 @@ const krasisAPTOrigin = "krasisubuntupreview-ubuntu-preview-"
 
 func packageGeneration(version string) int {
 	base, version, ok := strings.Cut(version, "~preview.g")
-	if !ok || (base != "0.9.4" && base != "1.0.0") {
+	if !ok {
+		return 0
+	}
+	switch base {
+	case "0.9.4", "1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0":
+	default:
 		return 0
 	}
 	g, r, ok := strings.Cut(version, "-")
 	gen, err := strconv.Atoi(g)
 	rev, revErr := strconv.Atoi(r)
-	if !ok || err != nil || revErr != nil || gen < 1 || base == "1.0.0" && gen <= 678 || gen > 1000000 || rev < 1 || rev > 99 || strconv.Itoa(gen) != g || strconv.Itoa(rev) != r {
+	if !ok || err != nil || revErr != nil || gen < 1 || base != "0.9.4" && gen <= 678 || gen > 1000000 || rev < 1 || rev > 99 || strconv.Itoa(gen) != g || strconv.Itoa(rev) != r {
 		return 0
 	}
 	return gen
