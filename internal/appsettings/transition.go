@@ -50,12 +50,17 @@ func (s PairState) validTransition() bool {
 		return false
 	}
 	if x := t.Ledger.Swap; x != nil {
-		if t.Intent != "swap" || x.ID != c.ID || t.Phase != x.Phase || s.Outstanding || s.Sending {
+		if t.Intent != "swap" || x.ID != c.ID || t.Phase != x.Phase || !s.Outstanding && s.Sending {
 			return false
 		}
-		for _, g := range x.Before {
-			if g.ID == c.Group {
-				return s.Document.Live(g.Source) && s.Document.Live(g.Target) && s.Document.Permissions(g.Source, g.Target).Input
+		if s.Outstanding && (x.Phase != "committed" || !slices.Contains(t.Used, consumed(c.ID))) {
+			return false
+		}
+		for _, groups := range [][]v2.Group{x.Before, x.After} {
+			for _, g := range groups {
+				if g.ID == c.Group && s.Document.Live(g.Source) && s.Document.Live(g.Target) && s.Document.Permissions(g.Source, g.Target).Input {
+					return !s.Outstanding || s.Sending == (s.Document.Local == g.Source)
+				}
 			}
 		}
 		return false
@@ -80,8 +85,20 @@ func (s PairState) CheckChange(intent string, c v2.Command) error {
 		return v1.ErrDenied
 	}
 	if t := s.Transition; t != nil {
-		if t.Ledger.Swap != nil {
-			return v1.ErrDenied
+		if x := t.Ledger.Swap; x != nil {
+			// Only a verified return to the original pair can use its old
+			// document again. Even then require a fresh command and generation.
+			original := x.Phase == "aborted"
+			if x.Phase == "committed" && slices.Contains(t.Used, consumed(x.ID)) {
+				original = true
+			}
+			if !original {
+				return v1.ErrDenied
+			}
+			m, _, ok := x.Member(s.Document.Local, x.Phase == "committed")
+			if !ok || m.ID != c.Group || !s.Document.Live(m.Source) || !s.Document.Live(m.Target) {
+				return v1.ErrDenied
+			}
 		}
 		if t.Phase == "prepared" && t.Command == c && t.Intent == intent {
 			return nil
@@ -182,14 +199,17 @@ func (j *PairJournal) ReleaseGroup(c v2.Command) error {
 	if !s.Modern() || !s.Outstanding || s.Transition.Command != c {
 		return v1.ErrStale
 	}
-	if s.Transition.Intent == "multi-group" {
+	if s.Transition.Intent == "multi-group" || s.Transition.Intent == "swap" {
 		current, e := ReadPairState(j.base)
-		if e != nil || !current.Modern() || !current.Outstanding || current.Transition.Command != c || current.Transition.AllocationDigest != s.Transition.AllocationDigest || current.Digest != s.Digest {
+		if e != nil || !current.Modern() || !current.Outstanding || current.Transition.Command != c || !slices.Equal(current.Transition.Ledger.Groups, s.Transition.Ledger.Groups) || current.Transition.AllocationDigest != s.Transition.AllocationDigest || current.Digest != s.Digest {
 			return v1.ErrStale
 		}
 	}
 	s.Outstanding = false
 	s.Sending = false
+	if s.Transition.Intent == "swap" {
+		return j.persist(s)
+	}
 	for i, g := range s.Transition.Ledger.Groups {
 		if g.ID == c.Group {
 			s.Transition.Ledger.Groups[i].Released = true
