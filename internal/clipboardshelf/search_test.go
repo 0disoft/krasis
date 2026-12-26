@@ -238,3 +238,45 @@ func TestIndexedActionsRespectLegacyReplacement(t *testing.T) {
 		t.Fatalf("stale label edit: %v", err)
 	}
 }
+
+func TestTemporaryUsesCurrentShelfIDsAfterReplacement(t *testing.T) {
+	base := t.TempDir()
+	if err := Add(base, Draft{Text: "temporary"}); err != nil {
+		t.Fatal(err)
+	}
+	id := listItems(t, base, "")[0].ID
+	dir, err := productidentity.PrepareLaunch(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	doc, err := read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replace just the ID, keeping the document size unchanged.
+	next := strings.Repeat("b", 32)
+	if id == next {
+		next = strings.Repeat("a", 32)
+	}
+	doc.Items[0].ID = next
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivate(dir, fileName, data); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetTemporary(base, id, true); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("stale expiry edit", err)
+	}
+	for _, enabled := range []bool{true, false} {
+		if err := SetTemporary(base, next, enabled); err != nil {
+			t.Fatal(err)
+		}
+		items := listItems(t, base, "")
+		if len(items) != 1 || items[0].ID != next || (items[0].Expires > 0) != enabled {
+			t.Fatalf("expiry enabled=%v: %+v", enabled, items)
+		}
+	}
+}

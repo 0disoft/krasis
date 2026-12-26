@@ -41,6 +41,18 @@ func BenchmarkIndexedShelfActions(b *testing.B) {
 			}
 		}
 	})
+	b.Run("ToggleExpiry", func(b *testing.B) {
+		enabled := true
+		for b.Loop() {
+			if err := SetTemporary(base, id, enabled); err != nil {
+				b.Fatal(err)
+			}
+			if _, err := List(base, "snippet"); err != nil {
+				b.Fatal(err)
+			}
+			enabled = !enabled
+		}
+	})
 	b.Run("CopyText", func(b *testing.B) {
 		for b.Loop() {
 			if v, err := Read(base, id); err != nil || v.Text != text {

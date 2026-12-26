@@ -44,7 +44,11 @@ func SetTemporary(base, id string, enabled bool) error {
 	if !validID(id) {
 		return ErrInvalid
 	}
-	return withDocument(base, func(dir *securefs.Directory, doc *document) error {
+	return withShelf(base, func(dir *securefs.Directory) error {
+		entries, err := searchEntries(base, dir)
+		if err != nil {
+			return err
+		}
 		prior, err := readExpiry(dir)
 		if err != nil {
 			return err
@@ -58,14 +62,15 @@ func SetTemporary(base, id string, enabled bool) error {
 		}
 		next := map[string]int64{}
 		found := false
-		for _, v := range doc.Items {
-			if v.ID == id {
+		for _, entry := range entries {
+			itemID := entry.summary.ID
+			if itemID == id {
 				found = true
 				if enabled {
 					next[id] = time.Now().Add(24 * time.Hour).UnixMilli()
 				}
-			} else if deadline := prior[v.ID]; deadline > 0 && !favorites[v.ID] {
-				next[v.ID] = deadline
+			} else if deadline := prior[itemID]; deadline > 0 && !favorites[itemID] {
+				next[itemID] = deadline
 			}
 		}
 		if !found {
