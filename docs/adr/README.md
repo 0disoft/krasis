@@ -71,6 +71,7 @@
 - `0075-input-v4-preview.md`: TEST 입력 규격 4, 단일 조 전환과 복귀
 - `0076-motion-range-preview.md`: TEST 이동 경로 대체와 순차 모드 복귀
 - `0077-click-confirmation-preview.md`: TEST 이동 대체 뒤 모든 마우스 누름의 위치 확인
+- `0078-independent-release-preview.md`: TEST 이동 대기 중 입력 세대 종료와 해제 확인
 
 For the new crystal, copy `0000-template.md` and add it as the next number. When changing the meaning of a
 decision that is already Accepted, do not quietly overwrite the existing document, but record the

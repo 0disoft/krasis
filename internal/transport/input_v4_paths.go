@@ -20,19 +20,20 @@ const (
 	listenerMoves
 	dialerMoves
 	ConfirmEveryClick
+	IndependentRelease
 )
 
 func MotionOffer(listener, replace, readback bool) MotionOptions {
 	if !replace {
-		return SeparatePath
+		return SeparatePath | IndependentRelease
 	}
 	if readback {
-		return SeparatePath | listenerMoves | dialerMoves | ConfirmEveryClick
+		return SeparatePath | listenerMoves | dialerMoves | ConfirmEveryClick | IndependentRelease
 	}
 	if listener {
-		return SeparatePath | listenerMoves | ConfirmEveryClick
+		return SeparatePath | listenerMoves | ConfirmEveryClick | IndependentRelease
 	}
-	return SeparatePath | dialerMoves | ConfirmEveryClick
+	return SeparatePath | dialerMoves | ConfirmEveryClick | IndependentRelease
 }
 func (o MotionOptions) Directions(listener bool) (send, receive bool) {
 	if o&SeparatePath == 0 {

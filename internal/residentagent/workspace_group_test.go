@@ -225,6 +225,8 @@ func testPaths(t *testing.T, mode, path string) {
 	}
 	t.Setenv("XDG_SESSION_TYPE", "x11")
 	t.Setenv("WAYLAND_DISPLAY", "")
+	stall := path == "stalled" || path == "stalled-fault"
+	ranges := stall || path == "held-button" || path == "ranges" || path == "fallback"
 	if path != "single" {
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
@@ -239,7 +241,7 @@ func testPaths(t *testing.T, mode, path string) {
 		for i := range p.requests {
 			devices[i].motion = make(chan bool, 2)
 			devices[i].rejectPath = path == "fallback"
-			p.requests[i].ReplaceMotion = path == "fallback" || path == "ranges" || path == "wayland-pair" || path == "range-one-sided" && i == 0
+			p.requests[i].ReplaceMotion = ranges || path == "wayland-pair" || path == "range-one-sided" && i == 0
 			if path != "one-sided" || i == 0 {
 				p.requests[i].MotionPort = port
 			}
@@ -248,17 +250,55 @@ func testPaths(t *testing.T, mode, path string) {
 	if path == "wayland-pair" {
 		t.Setenv("XDG_SESSION_TYPE", "wayland")
 	}
+	var stalled *motionStall
+	if stall {
+		stalled = stallMotion(t, ctx, p)
+	}
 	p.review(t, ctx, mode)
 	p.both(t, ctx, "input_starting")
 	hooks := [2]previewHook{previewRead(t, ctx, devices[0].hooks), previewRead(t, ctx, devices[1].hooks)}
 	if path != "single" {
 		for _, d := range devices {
-			if split := previewRead(t, ctx, d.motion); split != (path == "fallback" || path == "split" || path == "ranges" || path == "range-one-sided" || path == "wayland-pair") {
+			if split := previewRead(t, ctx, d.motion); split != (ranges || path == "split" || path == "range-one-sided" || path == "wayland-pair") {
 				t.Fatalf("path %s split=%v", path, split)
 			}
 		}
 	}
+	if path == "held-button" {
+		hooks[0].cross(t, ctx, 0)
+		previewRead(t, ctx, devices[1].armed)
+		if !hooks[0].session.Offer(control.InputAction{Kind: control.InputButtonDown, Code: 1}) || previewRead(t, ctx, devices[1].events) != "verified" || previewRead(t, ctx, devices[1].events) != "+1" {
+			t.Fatal("button not held")
+		}
+		result, err := p.nodes[0].operations.Disconnect(ctx, localapi.OperationRequest{})
+		if err != nil || result.Code != "disconnected" {
+			t.Fatal(result.Code, err)
+		}
+		if got := previewRead(t, ctx, devices[1].events); got != "-1" {
+			t.Fatal("missing release", got)
+		}
+		for _, n := range p.nodes {
+			n.operations.mu.Lock()
+			end := n.operations.sessionDone
+			n.operations.mu.Unlock()
+			if end != nil {
+				previewRead(t, ctx, end)
+			}
+			if state := pairState(t, n); state.Outstanding || state.Floor != s.Floor+2 {
+				t.Fatal("button generation not released")
+			}
+		}
+		return
+	}
 	expectedFloor := s.Floor + 2
+	if stalled != nil {
+		if path == "stalled" {
+			stalled.check(t, ctx, p, hooks, devices, expectedFloor)
+			return
+		}
+		stalled.fail(t, ctx, &hooks, devices)
+		expectedFloor++
+	}
 	if path == "fallback" {
 		hooks[0].cross(t, ctx, 0)
 		previewRead(t, ctx, devices[1].armed)

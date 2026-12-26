@@ -39,7 +39,31 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 			return nil, err
 		}
 	}
+	// Only a peer which returned the new bit in both exchanges expects
+	// a third connection. Reuse the reviewed port after the motion handshake.
+	var lane *releaseLane
+	if motion != nil && options&transport.IndependentRelease != 0 {
+		lane = s.tryRelease(ctx, l, r, j, a)
+		if lane == nil {
+			options = 0
+		}
+		options, e = l.NegotiateMotion(s.listener, options, true)
+		if e != nil || options&transport.IndependentRelease == 0 {
+			motion.Close()
+			motion = nil
+			if lane != nil {
+				lane.raw.Close()
+				lane = nil
+			}
+			if e != nil {
+				return nil, e
+			}
+		}
+	}
 	if e = l.check(); e != nil {
+		if lane != nil {
+			lane.raw.Close()
+		}
 		if motion != nil {
 			motion.Close()
 		}
@@ -47,11 +71,15 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 	}
 	conn, e := l.NativeInputV4(s.prepared.edge, s.prepared.overlap, l.doc, *s.q.Group, motion)
 	if e == nil && motion != nil {
+		s.releaseLane = lane
 		send, receive := options.Directions(s.listener)
 		conn.EnableMotionRanges(send, receive, options&transport.ConfirmEveryClick != 0)
 		s.replace = receive
 	}
 	if e != nil && motion != nil {
+		if lane != nil {
+			lane.raw.Close()
+		}
 		motion.Close()
 	}
 	return conn, e
@@ -60,6 +88,18 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 // Optional path failure is resolved on the primary before any input is sent.
 // Never substitute a different peer, address or generation.
 func (s *nativePairSource) tryMotion(parent context.Context, l *pairLink, r PairRun, j *appsettings.PairJournal, a transport.Agreement) *transport.PeerConnection {
+	var motion *transport.PeerConnection
+	if s.extraPath(parent, r, j, func(m *pairLink) error {
+		var err error
+		motion, err = l.JoinMotion(m.WorkspaceChannel, a, s.listener, s.prepared.edge, s.prepared.overlap, m.doc, *s.q.Group)
+		return err
+	}) == nil {
+		return nil
+	}
+	return motion
+}
+
+func (s *nativePairSource) extraPath(parent context.Context, r PairRun, j *appsettings.PairJournal, join func(*pairLink) error) *pairLink {
 	addr, err := netip.ParseAddrPort(s.address)
 	if err != nil {
 		return nil
@@ -72,15 +112,14 @@ func (s *nativePairSource) tryMotion(parent context.Context, l *pairLink, r Pair
 	}
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
 	m, err := s.o.preparePair(ctx, raw, r, j)
-	var motion *transport.PeerConnection
-	if err == nil && m.check() == nil {
-		motion, err = l.JoinMotion(m.WorkspaceChannel, a, s.listener, s.prepared.edge, s.prepared.overlap, m.doc, *s.q.Group)
+	if err == nil && m.check() == nil && m.Peer == s.prepared.peer {
+		err = join(m)
 	} else {
 		err = v1.ErrDenied
 	}
-	if !stop() || err != nil {
+	if !stop() || err != nil || raw.SetDeadline(time.Time{}) != nil {
 		raw.Close()
 		return nil
 	}
-	return motion
+	return m
 }

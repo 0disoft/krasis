@@ -83,18 +83,19 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 }
 
 type nativePairSource struct {
-	replace  bool
-	spent    bool
-	route    *ledgerRoute
-	link     *ledgerLink
-	resume   *wininput.EntryCheckpoint
-	o        *Operations
-	q        localapi.CutoverRequest
-	address  string
-	listener bool
-	prepared productConnection
-	journal  *appsettings.PairJournal
-	term     uint64
+	releaseLane *releaseLane
+	replace     bool
+	spent       bool
+	route       *ledgerRoute
+	link        *ledgerLink
+	resume      *wininput.EntryCheckpoint
+	o           *Operations
+	q           localapi.CutoverRequest
+	address     string
+	listener    bool
+	prepared    productConnection
+	journal     *appsettings.PairJournal
+	term        uint64
 }
 
 // Only v3 groups use the guarded X11 backend. Legacy rehearsals keep
@@ -312,7 +313,11 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 				<-done
 			}
 		}
-		result, e := run(ctx, c, d)
+		session := run
+		if s.releaseLane != nil {
+			session = s.releaseLane.guard(run)
+		}
+		result, e := session(ctx, c, d)
 		if finish != nil {
 			finish()
 		}
@@ -357,6 +362,10 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 
 // Closing a source by itself cannot certify OS key release.
 func (s *nativePairSource) Close() error {
+	if s.releaseLane != nil {
+		s.releaseLane.raw.Close()
+		s.releaseLane = nil
+	}
 	if s.journal == nil {
 		return nil
 	}

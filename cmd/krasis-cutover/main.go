@@ -180,7 +180,7 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 				fmt.Fprintln(out, "On that path, both PCs must support per-click confirmation to check every press. Older v2.1 peers check only the first press after entry.")
 			}
 			if q.MotionPort != 0 {
-				fmt.Fprintf(out, "Optional motion port %d. If unavailable, both PCs use one krasis/4 connection.\n", q.MotionPort)
+				fmt.Fprintf(out, "Optional motion port %d. When both PCs support it, a second connection on this port cancels stalled input and confirms release before reconnecting. If setup fails, both PCs use one krasis/4 connection.\n", q.MotionPort)
 			}
 		} else if q.Intent == "session" {
 			fmt.Fprintf(out, "Start bidirectional strict relative input for group %s, generation %d. Disconnect or safe-stop to end.\n", q.Group.Group, q.Group.Expected+1)
