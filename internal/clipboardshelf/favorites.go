@@ -77,22 +77,7 @@ func SetFavorite(base, id string, favorite bool) error {
 		return err
 	}
 	// Starring an item cancels an active timer even after later unpinning.
-	if favorite || favorites[id] {
-		deadlines, err := readExpiry(dir)
-		if err != nil {
-			return err
-		}
-		if deadlines[id] != 0 {
-			delete(deadlines, id)
-			data, err := json.Marshal(deadlines)
-			if err != nil {
-				return err
-			}
-			if err := writePrivate(dir, expiryFile, data); err != nil {
-				return err
-			}
-		}
-	}
+	cancelExpiry := favorite || favorites[id]
 	favorites[id] = favorite
 	doc := favoritesDocument{Version: 1, IDs: []string{}}
 	// Ignore IDs deleted by either version. This also keeps the sidecar bounded.
@@ -105,5 +90,43 @@ func SetFavorite(base, id string, favorite bool) error {
 	if err != nil {
 		return err
 	}
-	return writePrivate(dir, favoritesFile, data)
+	commit := func() error { return writePrivate(dir, favoritesFile, data) }
+	if !cancelExpiry {
+		return commit()
+	}
+	return cancelExpiryAndCommit(dir, id, commit)
+}
+
+func cancelExpiryAndCommit(dir *securefs.Directory, id string, commit func() error) error {
+	deadlines, err := readExpiry(dir)
+	if err != nil {
+		return err
+	}
+	if deadlines[id] == 0 {
+		return commit()
+	}
+
+	// Reserve the original deadlines before either write, even if the second
+	// write exhausts the available space.
+	prior, err := json.Marshal(deadlines)
+	if err != nil {
+		return err
+	}
+	backup, err := stagePrivate(dir, prior)
+	if err != nil {
+		return err
+	}
+	defer dir.Remove(backup)
+	delete(deadlines, id)
+	data, err := json.Marshal(deadlines)
+	if err != nil {
+		return err
+	}
+	if err := writePrivate(dir, expiryFile, data); err != nil {
+		return err
+	}
+	if err := commit(); err != nil {
+		return errors.Join(err, dir.Replace(backup, expiryFile))
+	}
+	return nil
 }

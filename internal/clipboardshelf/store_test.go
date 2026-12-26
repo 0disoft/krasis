@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/0disoft/krasis/internal/productidentity"
+	"github.com/0disoft/krasis/internal/securefs"
 )
 
 func TestShelfStoresSearchesCopiesAndDeletesTextAndPNG(t *testing.T) {
@@ -140,6 +141,45 @@ func TestTemporaryShelfCleanup(t *testing.T) {
 		result, err := List(base, "")
 		if err != nil || result.Count != 2 || !result.Items[0].Favorite || result.Items[0].Expires != 0 || result.Items[1].ID != items.Items[2].ID {
 			t.Fatal(result, err)
+		}
+	})
+}
+
+func TestFailedFavoritePreservesOriginalExpiry(t *testing.T) {
+	base := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		if err := Add(base, Draft{Text: "temporary"}); err != nil {
+			t.Fatal(err)
+		}
+		list, err := List(base, "")
+		if err != nil || len(list.Items) != 1 {
+			t.Fatal(list, err)
+		}
+		id := list.Items[0].ID
+		if err := SetTemporary(base, id, true); err != nil {
+			t.Fatal(err)
+		}
+		due := time.Now().Add(24 * time.Hour).UnixMilli()
+		time.Sleep(20 * time.Hour)
+		err = withDocument(base, func(dir *securefs.Directory, _ *document) error {
+			return cancelExpiryAndCommit(dir, id, func() error {
+				current, err := readExpiry(dir)
+				if err != nil || current[id] != 0 {
+					t.Fatalf("timer was not cleared before commit: %v, %v", current, err)
+				}
+				return os.ErrPermission
+			})
+		})
+		if !errors.Is(err, os.ErrPermission) {
+			t.Fatal("lost favorite write error", err)
+		}
+		list, err = List(base, "")
+		if err != nil || len(list.Items) != 1 || list.Items[0].Favorite || list.Items[0].Expires != due {
+			t.Fatal("original deadline not restored", list, err)
+		}
+		time.Sleep(4 * time.Hour)
+		if list, err = List(base, ""); err != nil || list.Count != 0 {
+			t.Fatal("temporary item survived its original deadline", list, err)
 		}
 	})
 }
