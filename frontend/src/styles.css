@@ -1,11 +1,11 @@
 :root {
   font-family: 'Geist Variable', 'Noto Sans KR Variable', 'Segoe UI', 'Malgun Gothic', sans-serif;
   color: #eeeef5;
-  background: #181b21;
+  background: #191b23;
   font-synthesis: none;
   color-scheme: dark;
-  --muted: #aaaebb;
-  --line: #353943;
+  --muted: #b1b5c5;
+  --line: #373a48;
   --accent: #ad82fb;
   --panel: #1d2027;
 }
@@ -17,10 +17,10 @@ button, select { font: inherit; color: inherit; }
 input { font-family: inherit; }
 button {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-  border: 1px solid #484d59; border-radius: 7px; background: #292d36;
-  padding: 11px 20px; cursor: pointer; transition: background .15s, border-color .15s;
+  border: 0; border-radius: 8px; background: #333744; font-weight: 500;
+  padding: 9px 16px; cursor: pointer; transition: background .15s, border-color .15s;
 }
-button:hover:not(:disabled) { background: #353843; border-color: #888091; }
+button:hover:not(:disabled) { background: #424756; }
 button:disabled { opacity: .42; cursor: not-allowed; }
 button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 select { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); padding: 9px 12px; max-width: 100%; }
@@ -96,10 +96,10 @@ footer select { border: 0; background: transparent; }
 .setting p { max-width: 630px; font-size: 14px; }
 .fault-banner { display: flex; align-items: center; gap: 10px; background: #3a1f24; color: #f3b8c2; border: 1px solid #7a3a45; padding: 10px 14px; border-radius: 8px; margin-top: 10px; font-size: 13px; }
 .info-line { display: flex; align-items: center; gap: 10px; background: #20232b; color: var(--muted); border: 1px solid var(--line); padding: 10px 14px; border-radius: 8px; margin-top: 10px; font-size: 13px; }
-dialog { max-width: min(560px,calc(100vw - 32px)); max-height: min(86vh, 720px); border: 1px solid #555265; border-radius: 14px; background: #22252e; color: #eeeef5; padding: 0; box-shadow: 0 20px 90px #0007; overflow: hidden; }
+dialog { max-width: min(560px,calc(100vw - 32px)); max-height: min(86vh, 720px); border: 1px solid #414452; border-radius: 16px; background: #21242e; color: #eeeef5; padding: 0; box-shadow: 0 20px 90px #0007; overflow: hidden; }
 dialog::backdrop { background: #0009; }
 dialog h2 { margin: 0; font-size: 19px; }
-.dlg-head { padding: 18px 22px 12px; border-bottom: 1px solid var(--line); }
+.dlg-head { padding: 16px 22px; border-bottom: 1px solid var(--line); }
 .dlg-head p { font-size: 13px; margin: 6px 0 0; }
 .dlg-body { padding: 14px 22px; overflow-y: auto; min-height: 0; max-height: calc(min(86vh, 720px) - 170px); }
 .dlg-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 22px 16px; border-top: 1px solid var(--line); background: #20232b; }
@@ -115,7 +115,19 @@ dialog h2 { margin: 0; font-size: 19px; }
 .upd-job progress { width: 100%; margin-top: 8px; }
 .pair-actions { display: flex; gap: 10px; margin: 14px 0; flex-wrap: wrap; }
 .muted { font-size: 13px; }
-.primary { background: #774abd; }
+.primary { background: #7951ca; color:white; }
+button.primary:hover:not(:disabled) { background:#8960d8; }
+dialog button { font-size:14px; min-height:36px; }
+dialog summary { display:flex; align-items:center; gap:8px; list-style:none; min-height:32px; overflow-wrap:anywhere; }
+dialog summary::-webkit-details-marker { display:none; }
+dialog summary::before { content:''; flex:none; width:14px; height:14px; background:currentColor; mask:url('@phosphor-icons/core/assets/regular/plus.svg') center / contain no-repeat; }
+dialog details[open] > summary::before { mask-image:url('@phosphor-icons/core/assets/regular/minus.svg'); }
+dialog p { overflow-wrap:anywhere; font-size:14px; }
+html:lang(ko) { word-break:keep-all; overflow-wrap:anywhere; }
+@media (forced-colors:active) {
+  button { border:1px solid ButtonText; }
+  dialog summary::before { forced-color-adjust:none; background:ButtonText; }
+}
 @media(max-width:1180px) {
   header { gap: 18px; } nav { gap: 3px; } nav button { padding-inline: 15px; }
   .utility { padding: 8px 12px; gap: 12px; } .utility>.icon { width: 27px; }

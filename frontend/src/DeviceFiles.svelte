@@ -1,8 +1,11 @@
 <script>
+  import { untrack } from 'svelte';
   import VerifiedRate from './VerifiedRate.svelte';
   import PeerOptions from './PeerOptions.svelte';
 
-  let { t, locale, fileBridge, peers, result, busy, run, pickBatchFolder, defaultPeer } = $props();
+  let { t, locale, fileBridge, peers, result, busy, run, pickBatchFolder, defaultPeer, incomingFirst } = $props();
+  // Keep the keyboard order stable if a transfer changes while the dialog is open.
+  const reviewFirst = untrack(() => incomingFirst);
   let target = $state('');
   let choseTarget = $state(false);
   let folder = $state(null);
@@ -123,6 +126,7 @@
 
 <div class="dlg-head"><h2 id="device-files-title">{t('device_files')}</h2></div>
 <div class="dlg-body device-file-body">
+  {#if reviewFirst}{@render incomingSection()}{/if}
   <section aria-labelledby="device-file-send-title">
     <h3 id="device-file-send-title">{t('device_file_send_title')}</h3>
     {#if supported.length}
@@ -235,8 +239,9 @@
       </div>
     {/if}
   </section>
+  {#snippet incomingSection()}
   <section aria-labelledby="device-file-incoming-title">
-    <h3 id="device-file-incoming-title">{t('device_file_incoming')}</h3>
+    <h3 id="device-file-incoming-title" data-waiting-request={reviewFirst || undefined} tabindex="-1">{t('device_file_incoming')}</h3>
     {#if batch}
       <div class="file-batch">
         <div class="file-detail">
@@ -288,6 +293,8 @@
       {/each}
     </ul>
   </section>
+  {/snippet}
+  {#if !reviewFirst}{@render incomingSection()}{/if}
   <section aria-labelledby="received-file-title">
     <h3 id="received-file-title">{t('device_file_history')}</h3>
     {#if result.transfers?.historyUnavailable}
@@ -329,12 +336,12 @@
   select { max-width: min(235px, 45vw); }
   .hint, .file-detail span { color: #b4b8c7; font-size: .88em; }
   ul { list-style: none; padding: 0; margin: 0; }
-  .file-job { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 8px 10px; gap: 8px; margin-top: 8px; border: 1px solid #454a55; border-radius: 8px; }
+  .file-job { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 12px 0; gap: 8px; border-top:1px solid var(--line); }
   .file-detail { flex: 1 1 170px; min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
   progress { width: 100%; height: 8px; accent-color: #a675f2; }
-  .file-batch { display: grid; gap: 9px; padding: 10px; border: 1px solid #625183; border-radius: 8px; }
+  .file-batch { display: grid; gap: 9px; padding: 4px 0; }
   .batch-list { display: grid; gap: 3px; margin: 4px 0; }
-  .batch-list li { display: flex; flex-wrap: wrap; column-gap: 8px; justify-content: space-between; }
+  .batch-list li { overflow-wrap:anywhere; font-size:14px; display: flex; flex-wrap: wrap; column-gap: 8px; justify-content: space-between; }
   .file-directory { user-select: text; }
   .file-error { color: #ffc2cb; margin-top: 12px; }
 </style>

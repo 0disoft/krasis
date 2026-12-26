@@ -321,15 +321,15 @@
 
 <div class="dlg-head"><h2 id="clipboard-shelf-title">{t('shelf_title')}</h2><p>{t('shelf_help')}</p></div>
 <div class="dlg-body shelf-body">
-  {#if shortcut}
-    <label><input type="checkbox" disabled={binding} checked={['ok','portal'].includes(shortcut)}
-      onchange={e => bindShortcut(e.currentTarget.checked)} /> {t('shelf_global')} · Ctrl + Shift + Y</label>
-    {#if ['portal','unavailable'].includes(shortcut)}
-      <p role="status">{t(shortcut === 'portal' ? 'keys_portal' : 'keys_failed')}</p>
-    {/if}
-  {/if}
-  <RecentClipboard {bridge} {t} {busy} {act} {savedRecent} />
   <section aria-label={t('shelf_saved_items')}>
+    {#each offers as o (o.peer + o.id)}
+      <div class="tools incoming">
+        <bdi>{peers.find(p => p.fingerprint === o.peer)?.alias} · {o.peer.slice(0,8)}</bdi>
+        <span>{t(o.kind === 'png' ? 'shelf_image' : 'shelf_text')} · {o.size} B</span>
+        <button disabled={busy} onclick={() => decide(o,true)}>{t('shelf_accept')}</button>
+        <button disabled={busy} onclick={() => decide(o,false)}>{t('shelf_decline')}</button>
+      </div>
+    {/each}
     {#if usage}<small>{usage}</small>{/if}
     {#if used.length}<button aria-pressed={byUse} onclick={() => byUse = !byUse}>{t('shelf_by_use')}</button>{/if}
     <div class="shelf-search-row">
@@ -337,8 +337,6 @@
         <input data-shelf-search type="search" bind:this={searchInput} bind:value={query} oninput={searchChanged} onkeydown={resultKeys} maxlength="128" />
       </label>
       <button type="button" class="shelf-favorites" aria-pressed={favoritesOnly} disabled={favoritesUnavailable} onclick={() => { pendingShare = null; favoritesOnly = !favoritesOnly; }}>{t('shelf_favorites')}</button>
-    </div>
-    <div class="tools">
       <select aria-label={t('shelf_type')} bind:value={category} onchange={() => pendingShare = null}>
         <option value="">{t('shelf_all')}</option>
         <option value="text">{t('shelf_text')}</option><option value="phrase">{t('shelf_phrase')}</option><option value="code">{t('shelf_code')}</option><option value="png">{t('shelf_image')}</option>
@@ -362,14 +360,6 @@
         {#if canDisconnect}<button disabled={!canSwitchInput} onclick={() => quickAction('disconnect')}>{t('shelf_disconnect')}</button>{/if}
       </div>
     {/if}
-    {#each offers as o (o.peer + o.id)}
-      <div class="tools incoming">
-        <bdi>{peers.find(p => p.fingerprint === o.peer)?.alias} · {o.peer.slice(0,8)}</bdi>
-        <span>{t(o.kind === 'png' ? 'shelf_image' : 'shelf_text')} · {o.size} B</span>
-        <button disabled={busy} onclick={() => decide(o,true)}>{t('shelf_accept')}</button>
-        <button disabled={busy} onclick={() => decide(o,false)}>{t('shelf_decline')}</button>
-      </div>
-    {/each}
     {#if labelsUnavailable}<p role="status">{t('shelf_labels_unavailable')}</p>{/if}
     <p class="shelf-hint">{t('shelf_copy_shortcut')}</p>
     {#if favoritesUnavailable}<p role="status">{t('shelf_favorites_unavailable')}</p>{/if}
@@ -412,7 +402,7 @@
               <button type="button" disabled={busy} aria-label={shareLabel + ' · ' + name}
                 onclick={() => review(item)}>{shareLabel}</button>
             {/if}
-            <button type="button" disabled={busy} aria-label={t('shelf_delete') + ' · ' + name} onclick={() => remove(item.id)}>{t('shelf_delete')}</button>
+            <button type="button" class="remove" disabled={busy} aria-label={t('shelf_delete') + ' · ' + name} onclick={() => remove(item.id)}>{t('shelf_delete')}</button>
             {#if editing === item.id}
               <ShelfOrganizer {item} {folders} {t} {busy} save={organize} cancel={() => editing = ''} />
             {/if}
@@ -459,12 +449,27 @@
       </div>
     </form>
   </details>
+  {#if shortcut}
+    <label><input type="checkbox" disabled={binding} checked={['ok','portal'].includes(shortcut)}
+      onchange={e => bindShortcut(e.currentTarget.checked)} /> {t('shelf_global')} · Ctrl + Shift + Y</label>
+    {#if ['portal','unavailable'].includes(shortcut)}
+      <p role="status">{t(shortcut === 'portal' ? 'keys_portal' : 'keys_failed')}</p>
+    {/if}
+  {/if}
+  <RecentClipboard {bridge} {t} {busy} {act} {savedRecent} />
+
 </div>
 
 <style>
   .shelf-body { min-width: 0; }
+  input[type="checkbox"] { width:16px; height:16px; margin:0; flex:none; accent-color:var(--accent); }
+  .shelf-body label.shelf-search { margin:0; }
+  .shelf-search-row select { max-width:100%; min-height:38px; font-size:14px; }
+  .shelf-search-row { margin:0 0 12px; }
+  .shelf-favorites { min-height:38px; }
+  .shelf-body > label { margin:16px 0 0; color:var(--muted); font-size:13px; }
   .shelf-fields label { display: grid; gap: 6px; }
-  input:not([type="file"]), textarea { min-width: 0; width: 100%; box-sizing: border-box; padding: 8px 10px; color: inherit; font: inherit; background: var(--bg, #181b21); border: 1px solid var(--line, #454a55); border-radius: 6px; }
+  input:not([type="file"], [type="checkbox"]), textarea { min-width: 0; width: 100%; box-sizing: border-box; padding: 8px 10px; color: inherit; font: inherit; background: var(--bg, #181b21); border: 1px solid var(--line, #454a55); border-radius: 6px; }
   textarea { resize: vertical; max-height: 12em; }
   input[type="file"] { max-width: 100%; color: inherit; font: inherit; }
   .shelf-actions, .shelf-attachment { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -481,10 +486,14 @@
   .confirm-share { flex-basis:100%; display:flex; flex-wrap:wrap; gap:6px; align-items:center; color:#d1b6ff; font-size:13px; }
   .confirm-share span { flex:1 1 150px; overflow-wrap:anywhere; }
   li button { padding:7px 10px; }
+  li > button:not(:hover):not([data-shelf-copy]):not([aria-pressed="true"]) { background:transparent; color:#c1c5d4; }
+  li > button[data-shelf-copy] { background:#49396b; color:#f4ecff; }
+  li > button[data-shelf-copy]:hover { background:#61458f; }
+  li > button.remove:hover:not(:disabled) { color:#ffbdc2; background:#542b39; }
   li { display: flex; flex-wrap:wrap; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line, #454a55); }
   .tools { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:8px 0; }
-  .tools :is(select,button) { padding:6px 9px; max-width:100%; font-size:.9em; }
-  .incoming { border:1px solid var(--accent,#a997d9); padding:8px; border-radius:8px; overflow-wrap:anywhere; }
+  .tools :is(select,button) { min-height:36px; padding:6px 9px; max-width:100%; font-size:.9em; }
+  .incoming { border-inline-start:3px solid var(--accent); padding-inline-start:12px; overflow-wrap:anywhere; }
   img { max-width:100%; max-height:160px; }
   .thumb,pre { flex-basis:100%; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; min-width:0; }
   .shelf-item-summary { flex: 1 1 120px; min-width: 0; }

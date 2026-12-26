@@ -10,29 +10,34 @@
 <table aria-label={t('upd_title')}>
   <thead><tr><td></td>{#each columns as col}<th scope="col" title={col.name}>{col.name}</th>{/each}</tr></thead>
   <tbody>
+    <tr><th scope="row">{t('overview_status')}</th>{#each columns as col}
+      {@const state = updateState(col.report,col.agent,col.hold)}
+      <td class:attention={['INPUT','FILES','PEER','WAITING','APPROVAL','PERMISSION','UNCONFIRMED','MISMATCH'].includes(state)} class:verified={state==='CURRENT'||state==='RECONNECTED'}><span role="status">{t('overview_'+state)}</span></td>
+    {/each}</tr>
     <tr><th scope="row">{t('overview_installed')}</th>{#each columns as col}<td>{version(col.report?.installed)}</td>{/each}</tr>
+    <tr><th scope="row">{t('overview_candidate')}</th>{#each columns as col}<td>{version(col.report?.candidate)}</td>{/each}</tr>
+    <tr><th scope="row">{t('overview_route')}</th>{#each columns as col}<td>{col.report ? t('overview_'+col.report.channel) : col===columns[1] && current.peerUpdateChannel==='APT' ? 'Ubuntu APT' : '—'}</td>{/each}</tr>
     <tr><th scope="row">{t('upd_app_version')}</th>{#each columns as col}<td>{version(col.app)}</td>{/each}</tr>
     <tr><th scope="row">{t('overview_agent')}</th>{#each columns as col}<td>{version(col.agent)}</td>{/each}</tr>
+    {#if columns.some(col => col.workspace)}
     {#each ['mode','ring'] as field}
       <tr><th scope="row">{t(field === 'mode' ? 'rollout_mode' : 'rollout_support')}</th>
         {#each columns as col}<td>{col.workspace ? t('rollout_'+col.workspace[field]) : '—'}</td>{/each}
       </tr>
     {/each}
-    <tr><th scope="row">{t('overview_candidate')}</th>{#each columns as col}<td>{version(col.report?.candidate)}</td>{/each}</tr>
-    <tr><th scope="row">{t('overview_route')}</th>{#each columns as col}<td>{col.report ? t('overview_'+col.report.channel) : col===columns[1] && current.peerUpdateChannel==='APT' ? 'Ubuntu APT' : '—'}</td>{/each}</tr>
-    <tr><th scope="row">{t('overview_status')}</th>{#each columns as col}
-      {@const state = updateState(col.report,col.agent,col.hold)}
-      <td class:verified={state==='CURRENT'||state==='RECONNECTED'}><span role="status">{t('overview_'+state)}</span></td>
-    {/each}</tr>
+    {/if}
   </tbody>
 </table>
 <p class="hint">{t('overview_hint')}</p>
 <style>
-  table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:13px; text-align:center; background:#1c1f26; }
-  th,td { padding:6px 5px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+  table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:13px; text-align:center; font-variant-numeric:tabular-nums; }
+  th,td { padding:5px 7px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
   th:first-child,thead td { width:29%; }
-  thead th { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:#d6c2ff; }
-  tbody th { font-weight:500; color:var(--muted); text-align:left; padding-left:10px; }
-  .verified { color:#72e2b7; }
+  thead th { color:#d6c2ff; line-height:1.35; }
+  tbody th { font-weight:500; color:var(--muted); text-align:left; padding-left:4px; }
+  thead { background:#191b23; }
+  tbody tr:first-child td { font-weight:600; color:#d6c2ff; }
+  tbody tr:first-child td.attention { color:#ffd096; }
+  tbody tr:first-child td.verified { color:#72e2b7; }
   .hint { font-size:12px; color:var(--muted); margin:8px 0; }
 </style>

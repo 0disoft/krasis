@@ -55,14 +55,16 @@
   {#if !peers.length}<p>{t('device_file_pair')}</p>{/if}
   {#if organize && groupsUnavailable}<p role="status">{t('device_groups_unavailable')}</p>{/if}
   {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
+  <div class="directory-tools">
   <button type="button" aria-pressed={organize} disabled={groupsLoading || saving || profileModel.busy}
     onclick={() => { organize = !organize; editing = ''; status = ''; }}>{t('device_organize')}</button>
   {#if !organize && suggestion}
-    <button disabled={profileModel.busy || !!switching} onclick={() => profileModel.change('select',suggestion)}>
+    <button class="suggestion" disabled={profileModel.busy || !!switching} onclick={() => profileModel.change('select',suggestion)}>
       {t('ws_suggest')} · {workspaceName(profileModel.profiles,suggestion,t)} →
     </button>
     <button onclick={dismiss}>{t("cancel")}</button>
   {/if}
+  </div>
   {#if peers.length >= 2 && previewBridge}
     <SwitchBoard bind:this={switchBoard} {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
       inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
@@ -139,11 +141,17 @@
   section + section { margin-top: 14px; }
   h3 { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li { margin-bottom: 8px; padding: 9px 10px; border: 1px solid #454a55; border-radius: 8px; }
+  .directory-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-bottom:14px; }
+  .directory-tools button { font-size:13px; padding:7px 12px; }
+  .directory-tools button[aria-pressed=true] { background:#49396b; }
+  .directory-tools button.suggestion { background:transparent; color:#d6baff; }
+  .directory-tools button.suggestion:hover:not(:disabled) { background:#372d4c; }
+  li { padding: 14px 0 10px; border-top:1px solid var(--line); }
+  .device-actions:empty { display:none; }
   .device-row, .device-actions, form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .device-row { justify-content: space-between; }
+  .device-row { padding:0; justify-content: space-between; }
   .device-details { min-width: 0; overflow-wrap: anywhere; }
-  .device-state { display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 3px; margin-top: 4px; font-size: .87em; color: var(--muted); }
+  .device-state { display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 3px; margin-top: 4px; font-size: 13px; color: var(--muted); }
   .input-connected { color: #93edb7; }
   form { margin-top: 10px; }
   form label { flex: 1 1 170px; min-width: 0; margin: 0; }

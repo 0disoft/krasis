@@ -29,8 +29,8 @@
 {/if}
 <style>
   section {display:flex; gap:8px; overflow-x:auto; padding:2px; scroll-snap-type:x proximity}
-  article {display:flex; box-sizing:border-box; max-width:100%; flex-wrap:wrap; align-items:center; gap:8px; padding:6px 10px; border:1px solid var(--line);
-    border-radius:12px; background:var(--panel,#22252e); flex:none; scroll-snap-align:start}
+  article {display:flex; box-sizing:border-box; max-width:100%; flex-wrap:wrap; align-items:center; gap:8px; padding:6px 10px; flex:none; scroll-snap-align:start}
+  article + article { border-inline-start:1px solid var(--line); padding-inline-start:16px; }
   div {display:grid; gap:2px; margin-inline-end:6px}
   bdi {max-width:22ch; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:14px; font-weight:600}
   small {color:var(--muted); font-size:12px}

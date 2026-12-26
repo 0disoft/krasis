@@ -116,7 +116,7 @@
 </section>
 
 <style>
-  section { margin-bottom:14px; padding:12px; border:1px solid var(--line); border-radius:10px; overflow-wrap:anywhere; }
+  section { margin-bottom:14px; padding-top:12px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
   h3 { margin:0 0 8px; font-size:15px; }
   .row,label { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   form { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }

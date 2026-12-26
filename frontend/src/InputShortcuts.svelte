@@ -54,7 +54,7 @@
   {#if model.code && model.code!=='ok'}<p role="status">{t(model.code==='portal' ? 'keys_portal' : 'keys_failed')}</p>{/if}
 </details>
 <style>
-  details { margin-bottom:14px; padding:12px; border:1px solid var(--line); border-radius:10px; }
+  details { margin-bottom:14px; padding-top:12px; border-top:1px solid var(--line); }
   summary { cursor:pointer; font-weight:600; }
   p { color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
   div { display:flex; gap:6px; align-items:center; margin-bottom:8px; }

@@ -103,24 +103,24 @@
 
 <div class="dlg-head">
   <h2 id="update-settings-title">{t('upd_title')}</h2>
-</div>
-<div class="dlg-body">
   <label>{t('peer')}
     <select bind:this={peerSelect} bind:value={selected} onchange={choose} disabled={busy || inputBusy}>
       <option value="">{t('choose')}</option>
       {#each peers as peer (peer.fingerprint)}<option value={peer.fingerprint}>{peer.alias}</option>{/each}
     </select>
   </label>
+</div>
+<div class="dlg-body">
   <section class="upd-send" aria-label={t('upd_send')}>
-    <UpdateOverview {current} {selectedName} {t} />
-    {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     {#if ubuntu}
       {#if !current.localDesktop}<p>{t('upd_platform_routes')}</p>{/if}
       <PackageUpdate {locale} {progress} />
     {:else}
-      <div class="upd-send-row">{@render windowsControls?.()}</div>
+      <div class="upd-send-row local-actions">{@render windowsControls?.()}</div>
       {#if progress}<p role="status">{progress}</p>{/if}
     {/if}
+    <UpdateOverview {current} {selectedName} {t} />
+    {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     {#if !ubuntu && peerUsesAPT}
       <p role="status">{t('upd_peer_apt')}</p>
     {:else if !ubuntu}
@@ -142,14 +142,6 @@
     {#if job.state === 'SENDING' && job.total > 0}<div class="upd-job"><progress value={job.bytes} max={job.total} aria-label={t('upd_send')}>{Math.floor(job.bytes*100/job.total)}%</progress></div>{/if}
     {/if}
   </section>
-  <UpdateHistory {locale} {ubuntu} {clipboardAccess} {progress} />
-  <details class="upd-details">
-    <summary bind:this={detailsTrigger}>{t('upd_details')}</summary>
-    <div class="upd-builds">
-      <p><strong>{t('upd_local_version')}</strong> {version(current.localGeneration,current.localBuild)}</p>
-      <p><strong>{t('upd_peer_version')}</strong> {version(current.peerGeneration,current.peerBuild)}</p>
-      {#if job.generation}<p>{t('upd_bundle_version')}: {version(job.generation,job.build)}</p>{/if}
-    </div>
     {#if !ubuntu}<section aria-label={t('upd_permission')}>
     <div class="upd-permission-head"><h3>{t('upd_permission')}</h3><span>{permissionText(current.permission)}</span></div>
     {#if !peerUsesAPT}<p>{t('upd_remote_permission')}: {permissionText(current.remotePermission)}</p>{/if}
@@ -166,12 +158,30 @@
       </section>
     {/if}
   </section>{/if}
-  </details>
   {#if notice || current.code !== 'ok'}<p role="status">{notice ? t(notice) : t('upd_' + current.code)}</p>{/if}
+  <UpdateHistory {locale} {ubuntu} {clipboardAccess} {progress} />
+  <details class="upd-details">
+    <summary bind:this={detailsTrigger}>{t('upd_details')}</summary>
+    <div class="upd-builds">
+      <p><strong>{t('upd_local_version')}</strong> {version(current.localGeneration,current.localBuild)}</p>
+      <p><strong>{t('upd_peer_version')}</strong> {version(current.peerGeneration,current.peerBuild)}</p>
+      {#if job.generation}<p>{t('upd_bundle_version')}: {version(job.generation,job.build)}</p>{/if}
+    </div>
+  </details>
 </div>
 <style>
-  .upd-send { margin-top:16px; }
-  .upd-details { margin-top:20px; border-top:1px solid var(--line); padding-top:14px; }
+  .dlg-head { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  .dlg-head label { min-width:0; display:flex; align-items:center; gap:10px; font-size:13px; color:var(--muted); }
+  .dlg-head select { min-width:0; max-width: min(210px,30vw); color:#f3f3fc; text-overflow:ellipsis; padding:6px 10px; }
+  .dlg-head h2 { flex-shrink:0; }
+  .upd-send { margin-bottom:14px; }
+  .upd-send :global(table) { margin-top:12px; }
+  .upd-send-row { margin-top:0; font-size:13px; }
+  .upd-permission-head { padding-top:16px; border-top:1px solid var(--line); }
+  .upd-send p { font-size:13px; }
+  .local-actions :global(button:first-child) { background:#49396b; }
+  .local-actions :global(button:first-child:hover:not(:disabled)) { background:#594481; }
+  .upd-details { margin-top:6px; }
   .upd-details summary { cursor:pointer; color:var(--muted); font-size:13px; }
   .upd-builds { padding:10px 0; font-size:12px; color:var(--muted); }
   .upd-builds p { margin:6px 0; }

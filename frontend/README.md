@@ -210,13 +210,26 @@ running agent. UI 0.9.1 is a responsive/scrolling modal and numeric rearm-select
 fix; existing g35 receivers can accept this revised UI (same-generation
 different-build stays intentionally blocked). After a remote update, Krasis shows the new window once it is ready. The title includes the bundled generation, such as `Krasis · g39`.
 
-## g621 native workspace layout checks
+## Native workspace layout checks
 
 The shared workspace keeps the connection toolbar, monitor canvas, clipboard
 status and five actions in the same window. Diagnostics, Settings and About
 are under More. A terminal fault also links directly to Diagnostics. The
 update badge uses known release and safe-install states without running an
 extra update check.
+
+The local display is blue. The peer display is violet when connected and
+muted while waiting. Text identifies both roles and the direction of input.
+Updates keeps the peer selector in the header and the local actions above
+the status comparison. Windows receive permissions stay visible. Only
+build identifiers and history require expansion in that dialog.
+
+Open File transfer after the incoming badge appears with `?folder=1`.
+Check that the incoming heading has focus, before the destination and
+decline controls. Opening File transfer from a specific send target keeps
+the sender first. The order stays fixed until the dialog closes. On the
+shelf, incoming offers precede search and results. The global shortcut
+preference is below the list, next to the other shelf controls.
 
 From this directory, build both native variants and run each preview in its
 own terminal. The loopback servers serve only in-memory fixtures and stop

@@ -312,7 +312,11 @@
     deviceFilesOpen = true;
     void pollDeviceFiles(true);
     await tick();
-    if (deviceFilesDlg.open) focusFirstControl(deviceFilesDlg);
+    if (deviceFilesDlg.open) {
+      const request = deviceFilesDlg.querySelector('[data-waiting-request]');
+      if (request) request.focus();
+      else focusFirstControl(deviceFilesDlg);
+    }
   }
   let shelfDlg;
   let shelfBridge = $state.raw();
@@ -875,7 +879,7 @@
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => settingsDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog bind:this={updatesDlg} aria-labelledby="update-settings-title" onclose={() => { if (!updatesDlg?.open) { updatesOpen = false; restoreDialogFocus(); } }}>
+<dialog class="updates-dialog" bind:this={updatesDlg} aria-labelledby="update-settings-title" onclose={() => { if (!updatesDlg?.open) { updatesOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   {#if updatesOpen}<UpdateSettings clipboardAccess={clipboardEnabled ? clipboard.access : "OFF"} windowsControls={windowsSettings?.updateControls()} ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
   <div class="dlg-foot"><button class="primary" onclick={() => updatesDlg.close()}>{t('close')}</button></div>
@@ -913,7 +917,7 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; quickFilePeer = ''; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceFilesOpen}<DeviceFiles {locale} {t} {fileBridge} peers={displayPeers} result={{ ...fileResult, code: files.unavailable ? 'unavailable' : fileResult.code }} busy={files.busy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
+  {#if deviceFilesOpen}<DeviceFiles incomingFirst={incomingFileCount > 0 && !quickFilePeer} {locale} {t} {fileBridge} peers={displayPeers} result={{ ...fileResult, code: files.unavailable ? 'unavailable' : fileResult.code }} busy={files.busy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { if (!shelfDlg?.open) { shelfOpen = false; quickShelfPeer = ''; restoreDialogFocus(); } }}>
@@ -978,7 +982,10 @@
     display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(110px,1fr) auto auto;
     gap:clamp(4px,1vh,10px);
   }
-  .device-files-dialog, .shelf-dialog { width:min(560px, calc(100vw - 32px)); }
+  .updates-dialog { width:min(650px,calc(100vw - 32px)); max-width:none; }
+  .device-files-dialog, .shelf-dialog { width:min(650px, calc(100vw - 32px)); max-width:none; }
+  .shelf-dialog[open] { display:flex; flex-direction:column; max-height:min(760px,calc(100dvh - 76px)); margin-block:auto; top:48px; }
+  .shelf-dialog :global(.dlg-body) { max-height:none; }
   .workspace-settings { width:min(560px,calc(100vw - 32px)); max-height:calc(100dvh - 80px); }
   .settings-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
   .settings-heading span { font-size:12px; color:var(--muted); }

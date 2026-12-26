@@ -28,7 +28,7 @@
 </header>
 
 <style>
-  .window-titlebar { position:fixed; inset:0 0 auto; z-index:10; height:48px; min-height:48px; padding:0; gap:0; background:#20232b; border-bottom:1px solid var(--line); user-select:none; }
+  .window-titlebar { position:fixed; inset:0 0 auto; z-index:10; height:48px; min-height:48px; padding:0; gap:0; background:#191b23; border-bottom:1px solid #ffffff0f; user-select:none; }
   .drag-region { display:flex; align-items:center; align-self:stretch; flex:1; min-width:0; gap:12px; padding-inline-start:20px; --wails-draggable:drag; }
   .window-brand { display:flex; align-items:center; gap:9px; flex-shrink:0; font-size:16px; font-weight:600; letter-spacing:-.3px; color:#eeeef5; }
   .window-brand img { width:23px; height:23px; }

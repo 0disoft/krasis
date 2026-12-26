@@ -55,9 +55,9 @@
 </section>
 
 <style>
-  .workspace-actions { display:grid; grid-template-columns:1.25fr 1.1fr 1fr 1fr .9fr; gap:4px; border-top:1px solid var(--line); padding-top:7px; }
-  button { width:100%; min-width:0; min-height:40px; border-color:transparent; background:transparent; color:#d7dae6; font-size:14px; padding:6px; gap:8px; white-space:nowrap; }
-  button:hover:not(:disabled),button[aria-expanded=true] { background:#292d36; border-color:var(--line); }
+  .workspace-actions { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; border-top:1px solid var(--line); padding-top:7px; }
+  button { width:100%; min-width:0; min-height:40px;  background:transparent; color:#d7dae6; font-size:14px; padding:6px; gap:8px; white-space:nowrap; }
+  button:hover:not(:disabled),button[aria-expanded=true] { background:#30333f; }
   button:focus-visible { outline-offset:-2px; }
   button span:first-of-type:not(.badge,.dots) { overflow:hidden; text-overflow:ellipsis; }
   .dots { letter-spacing:1px; }

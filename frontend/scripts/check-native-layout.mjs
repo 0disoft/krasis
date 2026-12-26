@@ -91,7 +91,15 @@ async function checkDesktopChanges(port) {
   await settings.waitFor({state:'hidden'});
   await page.locator('.workspace-actions>button').nth(3).click();
   const updates = page.locator('dialog[aria-labelledby=update-settings-title]');
-  await updates.getByRole('button',{name:'Check for updates',exact:true}).click();
+  const check = updates.getByRole('button',{name:'Check for updates',exact:true});
+  await check.waitFor();
+  assert.ok(await check.evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    const body = button.closest('.dlg-body').getBoundingClientRect();
+    return bounds.top >= body.top && bounds.bottom <= body.bottom;
+  }), 'Update check should be visible before scrolling');
+  await updates.locator('tbody tr:first-child td [role=status]').first().waitFor();
+  await check.click();
   await updates.getByText(port === 4181 ? /Applies automatically when input/ : /Update available.*g635/).first().waitFor();
   if (port === 4181) {
     await open('state=CONNECTED&clipboard=on&update=1&releaseReady=1');
@@ -101,6 +109,12 @@ async function checkDesktopChanges(port) {
     await updates.getByRole('button',{name:'Disconnect briefly and update now'}).click();
     await updates.getByText('Installing update',{exact:true}).waitFor();
   }
+  await open('state=CONNECTED&folder=1');
+  await page.waitForSelector('.workspace-actions>button:nth-child(2) .badge');
+  await page.locator('.workspace-actions>button').nth(1).click();
+  await page.waitForSelector('.device-file-body > section:first-child #device-file-incoming-title');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'device-file-incoming-title');
+  await page.keyboard.press('Escape');
   await open('state=LOCAL&customSpaces=1');
   await page.locator('.workspace-actions>button').first().click();
   const directory = page.locator('dialog[aria-labelledby=device-directory-title]');
@@ -252,6 +266,8 @@ async function checkDesktopChanges(port) {
   await page.keyboard.press('Control+Shift+y');
   await page.waitForSelector('.shelf-dialog[open]');
   const binding = page.getByRole('checkbox',{name:/Open shelf system-wide/});
+  const box = await binding.boundingBox();
+  assert.ok(box && box.width <= 24, 'Shortcut checkbox must fit its label');
   for (const enabled of [true, false]) {
     await binding.setChecked(enabled);
     await page.keyboard.press('Escape');

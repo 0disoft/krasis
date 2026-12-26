@@ -81,7 +81,7 @@
 </script>
 {#snippet releaseControls()}
   <button type="button" disabled={!bridge || checking || ['CHECKING','DOWNLOADING','APPLYING'].includes(release.state)} onclick={checkRelease}>{t('app_check_updates')}</button>
-  {#if release.state === 'READY' && value.autoUpdate}<button type="button" disabled={checking} onclick={installRelease}>{t('prefs_install')}</button>{/if}
+  {#if release.state === 'READY' && value.autoUpdate}<button type="button" class="primary" disabled={checking} onclick={installRelease}>{t('prefs_install')}</button>{/if}
   {#if release.state !== 'IDLE'}<span role="status">{appReleaseNotice(release.state, busy ? null : value, locale, release.readyGeneration)}</span>{/if}
 {/snippet}
 <div class="app-settings">
