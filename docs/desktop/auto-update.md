@@ -123,3 +123,17 @@ Set AgentGeneration, commit English notes under `docs/releases/wifi-gN.md` and p
 The main-only wifi-preview environment owns KRASIS_RELEASE_PRIVATE_KEY, KRASIS_RELEASE_PUBLIC_KEY and KRASIS_APT_PRIVATE_KEY_B64 (base64-encoded binary GPG export). KRASIS_PREVIEW_BUILD_PUBLIC_KEY is a repository variable matching the environment public key. Build jobs receive only that public value. Keep offline backups. If a secret leaks, stop publication, revoke access and plan a trusted client key transition before resuming.
 
 On APT failure the workflow attempts to restore the Windows manifest after the APT publisher rolls back its own changes. Retry failed jobs to reuse the same immutable packages. Never move a published tag or overwrite a package. For interrupted publication inspect the previous-metadata artifact (14 days), verify signatures and confirm no newer channel exists before restoring affected assets with the entry point last. A restored channel cannot undo an installed update. Ship a higher generation for client corrections.
+
+## 2.x 미리보기 배포 전 확인
+
+설치판 버전과 입력 규격 번호는 서로 독립적이다. `scripts/preview-base.sh`,
+PackageKit 후보 판정과 Ubuntu 자동 설치기는 기존 버전 외에 2.0.0부터
+2.9.0까지 패치 번호가 0인 버전만 추가로 허용한다. 2.x도 g678보다 높은
+배포 세대가 필요하다. 버전이 바뀌면 기존 설치 세대보다 커야 한다.
+Windows 피드는 배포 세대와 서명된 번들을 사용한다.
+
+먼저 이 판정 코드가 포함된 중간판을 두 운영체제에서 설치하고 다음 세대의
+후보를 인식하는지 확인한다. 중간판 설치를 건너뛴 Ubuntu 기기는 구형 설치기가
+2.x 후보를 거부할 수 있으므로 공식 패키지로 수동 설치한다. 원래 배포 세대로
+되돌리지 않는다. 복구판도 더 높은 세대로 발행한다. TEST 입력 실험을
+통과해도 중간판의 실제 설치와 복구를 확인하기 전까지 자동 배포를 보류한다.
