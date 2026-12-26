@@ -120,6 +120,9 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 				fmt.Fprintln(out, "Unsupported capability. No fallback attempted.")
 			}
 			return 1
+		case "motion_sealed":
+			fmt.Fprintln(out, "Input is locked. This device no longer has the original motion release evidence. Keep the journal intact. Do not start another exchange.")
+			return 1
 		case "input_v4_required":
 			fmt.Fprintln(out, "This pair requires session-v4. Review rollback-v4 on both PCs before using an older input mode.")
 			return 1
@@ -252,7 +255,7 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		fmt.Fprintf(out, "Unconfirmed peer %s\n", result.Unconfirmed)
 	}
 	if q.Exchange() {
-		fmt.Fprintln(out, "Inspect group-status on all four devices. Re-review the same transaction to recover. Do not reuse an approval.")
+		fmt.Fprintln(out, "Check group-status on all four devices. Retry only the same transaction with fresh approvals and matching release evidence. Keep the agents running.")
 		return 1
 	}
 	if q.GroupSession() {

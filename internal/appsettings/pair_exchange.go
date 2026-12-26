@@ -56,14 +56,17 @@ func (s PairState) CheckExchange(c v2.Command, a v2.Allocation, abort bool) erro
 }
 
 func (j *PairJournal) PrepareExchange(c v2.Command, a v2.Allocation, abort bool) error {
-	return j.prepareExchange(c, a, abort, "")
+	return j.prepareExchange(c, a, abort, "", "")
 }
 
-func (j *PairJournal) PrepareJoint(c v2.Command, a v2.Allocation, abort bool) error {
-	return j.prepareExchange(c, a, abort, "pending")
+func (j *PairJournal) PrepareJoint(c v2.Command, a v2.Allocation, abort bool, proof string) error {
+	if proof != "" && !v1.ValidHex(proof, 32) {
+		return v1.ErrInvalid
+	}
+	return j.prepareExchange(c, a, abort, "pending", proof)
 }
 
-func (j *PairJournal) prepareExchange(c v2.Command, a v2.Allocation, abort bool, motion string) error {
+func (j *PairJournal) prepareExchange(c v2.Command, a v2.Allocation, abort bool, motion, proof string) error {
 	s := j.State()
 	if e := s.CheckExchange(c, a, abort); e != nil {
 		return e
@@ -83,6 +86,9 @@ func (j *PairJournal) prepareExchange(c v2.Command, a v2.Allocation, abort bool,
 	}
 	s.Floor = c.Expected + 1
 	s.Transition = &Transition{AllocationDigest: motion, Command: c, Intent: "swap", Phase: x.Phase, Used: append(s.Transition.Used, c.ID), Ledger: v2.Ledger{Groups: slices.Clone(x.Before), Swap: &x}}
+	if proof != "" {
+		s.Transition.Used = append(s.Transition.Used, proof)
+	}
 	return j.persist(s)
 }
 

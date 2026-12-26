@@ -47,10 +47,10 @@ func (o *Operations) swapPlan(q localapi.CutoverRequest, s appsettings.PairState
 	}
 	if s.Transition.Command == *q.Group {
 		t := s.Transition
-		if q.JointMotion != t.MotionConfirmed() || t.AllocationDigest == "pending" {
+		if q.JointMotion != (t.AllocationDigest != "") {
 			return nil, v1.ErrStale
 		}
-		if q.JointMotion {
+		if t.MotionConfirmed() {
 			p.agreement.InputBase += t.AllocationDigest
 		}
 	}
@@ -173,6 +173,10 @@ func (o *Operations) exchange(ctx context.Context, q localapi.CutoverRequest) (o
 	}
 	p, e := o.swapPlan(q, s)
 	if e != nil {
+		return
+	}
+	if s.Transition.AllocationDigest == "pending" && !o.motionRelease.Load().matches(s.Transition) {
+		out.Code = "motion_sealed"
 		return
 	}
 	approval := q.Approval

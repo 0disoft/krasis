@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
@@ -64,6 +65,24 @@ func (p *swapRound) collect(ctx context.Context, i int, pair v2.MotionPair) (v2.
 	return msg.Pair, err
 }
 
+// Bind a retry to this device's exact release, never to another session
+// or to a newly reconstructed report after a restart.
+func (m *localMotionRelease) proof(id string) string {
+	if m == nil || m.uncertain {
+		return ""
+	}
+	b, err := json.Marshal(m.end)
+	if err != nil {
+		return ""
+	}
+	return v1.SeedID("joint-local", id+m.command.ID+string(b))
+}
+
+func (m *localMotionRelease) matches(t *appsettings.Transition) bool {
+	proof := m.proof(t.Command.ID)
+	return proof != "" && slices.Contains(t.Used, proof)
+}
+
 func (p *swapRound) prepare(ctx context.Context, j *appsettings.PairJournal, q localapi.CutoverRequest, local *localMotionRelease) error {
 	c, a := *q.Group, *q.Allocation
 	abort := q.Intent == "rollback"
@@ -74,21 +93,28 @@ func (p *swapRound) prepare(ctx context.Context, j *appsettings.PairJournal, q l
 	if s.Outstanding {
 		return v1.ErrDenied
 	}
-	if s.Transition.Command == c {
-		if !s.Transition.MotionConfirmed() {
-			return v1.ErrStale
-		}
-		return nil
-	}
-	if err := j.PrepareJoint(c, a, abort); err != nil {
-		return err
-	}
-	if local == nil || local.uncertain || local.command != s.Transition.Command || local.end.Device != s.Document.Local || local.end.Generation != s.Floor {
-		return v1.ErrStale
-	}
 	g, k, ok := p.proposal.Member(s.Document.Local, false)
 	if !ok {
 		return v1.ErrDenied
+	}
+	if s.Transition.Command == c {
+		if s.Transition.MotionConfirmed() {
+			return nil
+		}
+		if s.Transition.AllocationDigest != "pending" || !local.matches(s.Transition) {
+			return v1.ErrStale
+		}
+	} else {
+		proof := ""
+		if local != nil && local.command == s.Transition.Command && local.end.Device == s.Document.Local && local.end.Generation == g.Generation {
+			proof = local.proof(c.ID)
+		}
+		if err := j.PrepareJoint(c, a, abort, proof); err != nil {
+			return err
+		}
+		if proof == "" {
+			return v1.ErrStale
+		}
 	}
 	mine := 0
 	if g.Target == s.Document.Local {

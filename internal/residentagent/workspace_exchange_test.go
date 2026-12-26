@@ -18,7 +18,7 @@ import (
 
 func jointTest(mode string) bool { return strings.HasPrefix(mode, "joint") }
 func TestWorkspaceExchange(t *testing.T) {
-	for _, mode := range []string{"joint", "joint-tail", "joint-partition", "joint-missing", "joint-abort", "joint-mixed", "exchange", "deny", "abort", "recover", "partition"} {
+	for _, mode := range []string{"joint", "joint-resume", "joint-tail", "joint-partition", "joint-missing", "joint-abort", "joint-mixed", "exchange", "deny", "abort", "recover", "partition"} {
 		t.Run(mode, func(t *testing.T) { testDualWorkspace(t, mode) })
 	}
 }
@@ -109,6 +109,28 @@ func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2
 		}
 		return
 	}
+	if mode == "joint-resume" {
+		// A partition after preparation leaves the same four local releases.
+		for k, q := range req {
+			o := pairs[k/2].nodes[k%2].operations
+			o.Disconnect(ctx, localapi.OperationRequest{})
+			j, e := appsettings.OpenPairJournal(o.localAppData)
+			if e != nil {
+				t.Fatal(e)
+			}
+			m := o.motionRelease.Load()
+			if m == nil {
+				t.Fatal("missing local release")
+			}
+			if e = j.PrepareJoint(*q.Group, plan, false, m.proof(q.Group.ID)); e != nil {
+				t.Fatal(e)
+			}
+			if e = j.Close(); e != nil {
+				t.Fatal(e)
+			}
+		}
+		review()
+	}
 	if mode == "joint-tail" {
 		// Keep real release evidence but model three admitted movements per
 		// source lost in transit after the last observed placement.
@@ -129,9 +151,24 @@ func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2
 				n.operations.Disconnect(ctx, localapi.OperationRequest{})
 			}
 		}
-		pairs[0].nodes[0].operations.motionRelease.Store(nil)
+		saved := pairs[0].nodes[0].operations.motionRelease.Swap(nil)
 		review()
 		all("peer_unconfirmed")
+		for i := range 2 {
+			o := pairs[0].nodes[i].operations
+			if i == 0 {
+				o.motionRelease.Store(saved)
+			} else {
+				altered := *o.motionRelease.Load()
+				altered.end.Sent++
+				o.motionRelease.Store(&altered)
+			}
+			retry := req[i]
+			retry.Approval = ""
+			if got := o.Cutover(ctx, retry); got.Code != "motion_sealed" {
+				t.Fatal("unverified retry", got)
+			}
+		}
 		for _, p := range pairs {
 			for _, n := range p.nodes {
 				state := pairState(t, n)

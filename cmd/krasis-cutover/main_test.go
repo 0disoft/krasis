@@ -121,3 +121,15 @@ func TestInputV4Review(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestSealedMotionDoesNotPromptForRetry(t *testing.T) {
+	var out bytes.Buffer
+	calls := 0
+	code := confirm(t.Context(), func(context.Context, localapi.CutoverRequest) (localapi.CutoverResult, error) {
+		calls++
+		return localapi.CutoverResult{Code: "motion_sealed"}, nil
+	}, localapi.CutoverRequest{Intent: "swap", JointMotion: true}, strings.NewReader("swap\n"), &out)
+	if calls != 1 || code != 1 || !strings.Contains(out.String(), "Keep the journal intact") || strings.Contains(out.String(), "Retry") {
+		t.Fatal(code, calls, out.String())
+	}
+}
