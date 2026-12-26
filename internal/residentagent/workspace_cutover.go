@@ -25,11 +25,30 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 	if !q.Valid() {
 		return result
 	}
+	if q.Intent == "group-status" || q.Intent == "capabilities" {
+		state, e := appsettings.ReadPairState(o.localAppData)
+		if e != nil || !state.Committed || state.Retired || state.Operation != q.Operation || state.Stage != q.Stage || state.Document.Revision != q.Revision || state.CurrentPlan() != q.Review.Plan || state.Document.Devices[state.Document.Other()].Key != q.Review.Peer {
+			return result
+		}
+		return localapi.CutoverResult{Code: "group_status", Group: groupStatus(state)}
+	}
+	if q.Group != nil && q.Intent != "upgrade" && q.Intent != "rollback" && q.Intent != "session" {
+		return localapi.CutoverResult{Code: "unsupported"}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var finishAdmission func(bool)
 	err := o.withWorkspaceDecision(ctx, func(ctx context.Context, j *appsettings.PairJournal) error {
 		state := j.State()
+		if q.Group != nil {
+			if !j.CompletedChange(q.Intent, *q.Group) {
+				if e := state.CheckChange(q.Intent, *q.Group); e != nil {
+					return e
+				}
+			}
+		} else if state.Modern() {
+			return v1.ErrDenied
+		}
 		withdraw := q.Intent == "withdraw"
 		if state.Selection != nil || state.Split.Digest != "" || state.ReviewedPlan != "" {
 			return v1.ErrDenied
@@ -41,7 +60,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		} else if state.Retired && (state.Operation == q.Operation || state.Stage >= q.Stage) {
 			return v1.ErrStale
 		}
-		if q.Intent == "input" && !nativeCommitted(state, q) {
+		if (q.Intent == "input" || q.Intent == "session") && !nativeCommitted(state, q) {
 			return v1.ErrDenied
 		}
 		stage, e := appsettings.ReadStage(o.localAppData)
@@ -94,23 +113,26 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		}
 		if q.Layout != nil {
 			data = append(data, decision.Digest()...)
-		} else if q.Revision > 1 {
+		} else if q.Revision > 1 || q.Group != nil {
 			data = append(data, state.Digest...)
 		}
 		sum := sha256.Sum256(data)
 		digest := hex.EncodeToString(sum[:])
 		if approved == "" {
 			result = localapi.CutoverResult{Overlap: control.EdgeOverlap{Local: route.From.Span, Remote: route.To.Span}, Code: "review", Edge: string(route.From.Edge), Approval: digest}
+			if q.Group != nil {
+				result.Group = groupStatus(state)
+			}
 			return nil
 		}
 		if approved != digest {
 			return v1.ErrDenied
 		}
 		// Never gate bilateral withdrawal on rollout eligibility.
-		if !withdraw && !o.rolloutAllows(q.Review.Peer) {
+		if !withdraw && q.Intent != "rollback" && !o.rolloutAllows(q.Review.Peer) {
 			return v1.ErrDenied
 		}
-		if q.Intent == "input" {
+		if q.Intent == "input" || q.Intent == "session" {
 			// Launch under the decision gate, but wait for its journal lock
 			// to be released before the session opens its own journal.
 			ready := make(chan struct{})
@@ -133,6 +155,9 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		if q.Layout != nil {
 			run.Layout = &decision.Change
 		}
+		if q.Group != nil {
+			run.V3 = &GroupRun{Command: *q.Group}
+		}
 		l, e := o.preparePair(ctx, raw, run, j)
 		if e != nil {
 			return e
@@ -147,6 +172,40 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 		if l.doc.Revision != q.Revision {
 			return v1.ErrStale
 		}
+		if q.Group != nil {
+			a := transport.Agreement{Command: *q.Group, Intent: q.Intent, Phase: "review", Pair: q.Operation, Digest: state.Digest}
+			if e = l.AgreeV3(a, listener); e != nil {
+				return e
+			}
+			if e = l.check(); e != nil {
+				return e
+			}
+			done := j.CompletedChange(q.Intent, *q.Group)
+			if !done {
+				if e = j.PrepareChange(q.Intent, *q.Group); e != nil {
+					return e
+				}
+			}
+			a.Phase = "prepared"
+			if e = l.AgreeV3(a, listener); e != nil {
+				return e
+			}
+			if e = l.check(); e != nil {
+				return e
+			}
+			if !done {
+				if e = j.FinishChange(q.Intent, *q.Group); e != nil {
+					return e
+				}
+			}
+			a.Phase = "done"
+			if e = l.AgreeV3(a, listener); e != nil {
+				return e
+			}
+			result.Code = q.Intent + "_done"
+			result.Group = groupStatus(j.State())
+			return nil
+		}
 		return agreeCutover(l, q, listener, &result)
 	})
 	if finishAdmission != nil {
@@ -155,7 +214,7 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 			return localapi.CutoverResult{Code: "blocked"}
 		}
 	}
-	if err != nil && (result.Code == "activated" || result.Code == "withdrawn" || result.Code == "layout_committed") {
+	if err != nil && (result.Group != nil || result.Code == "activated" || result.Code == "withdrawn" || result.Code == "layout_committed") {
 		return localapi.CutoverResult{Code: "replay"}
 	}
 	return result

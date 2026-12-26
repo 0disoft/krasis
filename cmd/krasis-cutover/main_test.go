@@ -56,3 +56,15 @@ func TestExplicitConfirmationNative(t *testing.T) {
 		}
 	}
 }
+
+func TestPreflightRejectsAmbiguousAlias(t *testing.T) {
+	p := localapi.TrustedPeer{Alias: "target", Fingerprint: strings.Repeat("1", 64), AllowInboundControl: true}
+	trust := localapi.Trust{Peers: []localapi.TrustedPeer{p}}
+	if !uniqueTarget(trust, p.Alias, p.Fingerprint) || uniqueTarget(trust, "other", p.Fingerprint) {
+		t.Fatal("alias")
+	}
+	trust.Peers = append(trust.Peers, p)
+	if uniqueTarget(trust, p.Alias, p.Fingerprint) {
+		t.Fatal("duplicate")
+	}
+}

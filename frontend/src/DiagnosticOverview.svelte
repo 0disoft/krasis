@@ -59,6 +59,13 @@
       {:else}{t('ws_unknown')}{/if}
     </dd>
     {#if view}
+      {#if peer && sample.value.group}
+        {@const group = sample.value.group}
+        <dt>{t('ws_input')} · v2</dt>
+        <dd><bdi>{deviceName(peer,profiles)}</bdi> · {group.phase}<br />
+          <code>{group.id}</code><br />g{group.floor} · r{group.revision}
+        </dd>
+      {/if}
       {#each recoveryEvents(sample.value.progress,now) as event}
         <dt>{t('rc_history')}</dt>
         <dd>{new Date(event.started).toLocaleString()} · {t('rc_attempts').replace('{n}', event.attempts)}<br />

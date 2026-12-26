@@ -16,18 +16,19 @@ import (
 )
 
 type PeerConnection struct {
-	connection      *tls.Conn
-	reader          *Reader
-	writer          *Writer
-	writeGate       chan struct{}
-	peer            AuthenticatedPeerContext
-	layoutExit      control.ScreenEdge
-	overlap         control.EdgeOverlap
-	diagnosticID    string
-	keepAlivePolicy string
-	ackPolicy       string
-	closeOnce       sync.Once
-	closeErr        error
+	strictIn, strictOut *strictCounters
+	connection          *tls.Conn
+	reader              *Reader
+	writer              *Writer
+	writeGate           chan struct{}
+	peer                AuthenticatedPeerContext
+	layoutExit          control.ScreenEdge
+	overlap             control.EdgeOverlap
+	diagnosticID        string
+	keepAlivePolicy     string
+	ackPolicy           string
+	closeOnce           sync.Once
+	closeErr            error
 }
 
 const FrameWriteTimeout = 2 * time.Second
@@ -120,6 +121,12 @@ func (connection *PeerConnection) ReadFrame() (Frame, error) {
 		return Frame{}, errors.New("peer connection is not initialized")
 	}
 	frame, err := connection.reader.ReadFrame()
+	if err == nil && connection.strictIn != nil && frame.Kind == MessageInput {
+		frame.Payload, err = connection.strictIn.decode(frame.Payload)
+		if err != nil {
+			return Frame{}, err
+		}
+	}
 	if err == nil {
 		err = connection.checkControlLayout(frame, false)
 		if err != nil {
@@ -215,6 +222,13 @@ func (connection *PeerConnection) WriteFrameContext(ctx context.Context, frame F
 	defer func() { connection.writeGate <- struct{}{} }()
 	if err := ctx.Err(); err != nil {
 		return failure("admission", err)
+	}
+	if connection.strictOut != nil && frame.Kind == MessageInput {
+		data, e := connection.strictOut.encode(frame.Payload)
+		if e != nil {
+			return failure("admission", e)
+		}
+		frame.Payload = data
 	}
 	admitted = time.Now()
 	deadline, hasDeadline := ctx.Deadline()

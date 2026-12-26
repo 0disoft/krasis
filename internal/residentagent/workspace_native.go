@@ -18,6 +18,9 @@ import (
 // This first native mode needs two reciprocal grants for one display pair.
 // It never authorizes handoff to a third device or a layout under review.
 func nativeCommitted(s appsettings.PairState, q localapi.CutoverRequest) bool {
+	if s.Modern() != (q.Group != nil) || q.Group != nil && (q.Intent != "session" || s.CheckChange("session", *q.Group) != nil) {
+		return false
+	}
 	d, r := s.Document, q.Review
 	remote := d.Other()
 	return s.Committed && !s.Retired && !s.Outstanding && s.Pending == nil && s.Selection == nil && s.Leader == nil && s.Split.Digest == "" && s.ReviewedPlan == "" &&
@@ -109,7 +112,11 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 	if !nativeCommitted(state, q) {
 		return nil, v1.ErrStale
 	}
-	link, e := s.o.preparePair(ctx, raw, PairRun{Review: q.Review, Operation: q.Operation, Stage: q.Stage, decisionOnly: true}, j)
+	run := PairRun{Review: q.Review, Operation: q.Operation, Stage: q.Stage, decisionOnly: true}
+	if q.Group != nil {
+		run.V3 = &GroupRun{Command: *q.Group, Relative: true}
+	}
+	link, e := s.o.preparePair(ctx, raw, run, j)
 	if e != nil {
 		return nil, e
 	}
@@ -123,6 +130,31 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 	source := link.doc.Local
 	if !s.listener {
 		source = link.doc.Other()
+	}
+	if q.Group != nil {
+		a := transport.Agreement{Command: *q.Group, Intent: "native-strict", Phase: "review", Pair: q.Operation, Digest: digest, Source: source, Relative: true}
+		if e = link.AgreeV3(a, s.listener); e != nil {
+			return nil, e
+		}
+		if e = link.check(); e != nil {
+			return nil, e
+		}
+		if e = j.ReserveGroup(*q.Group, s.listener); e != nil {
+			return nil, e
+		}
+		a.Phase = "reserved"
+		if e = link.AgreeV3(a, s.listener); e == nil {
+			e = link.check()
+		}
+		var conn *transport.PeerConnection
+		if e == nil {
+			conn, e = link.NativeStrictInput(s.prepared.edge, s.prepared.overlap)
+		}
+		if e != nil {
+			return nil, errors.Join(e, j.ReleaseGroup(*q.Group))
+		}
+		s.journal, s.term, handed = j, state.Floor+1, true
+		return conn, nil
 	}
 	m := transport.PairDecision{Version: 1, Phase: "native-floor-v1", Operation: q.Operation, Digest: digest, Source: source, Floor: state.Floor}
 	floor, e := link.ExchangePair(m, s.listener)
@@ -166,8 +198,22 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		if errors.Is(e, agent.ErrRecoveryUnverified) || result.FinalState != control.StateLocal || !report.Verified() {
 			return result, errors.Join(e, agent.ErrRecoveryUnverified, s.Close())
 		}
-		if err := errors.Join(s.journal.Released(s.term), s.Close()); err != nil {
+		var release error
+		if s.q.Group != nil {
+			release = s.journal.ReleaseGroup(*s.q.Group)
+		} else {
+			release = s.journal.Released(s.term)
+		}
+		if err := errors.Join(release, s.Close()); err != nil {
 			return result, errors.Join(e, agent.ErrRecoveryUnverified, err)
+		}
+		// Only the live supervisor may continue a verified session. A new
+		// process must review a new command instead of replaying this one.
+		if s.q.Group != nil {
+			next := *s.q.Group
+			next.Expected = s.term
+			next.ID = v1.SeedID("group-resume", next.ID)
+			s.q.Group = &next
 		}
 		return result, e
 	}

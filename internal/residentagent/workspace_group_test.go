@@ -1,0 +1,273 @@
+//go:build workspace_preview && (linux || windows)
+
+package residentagent
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+
+	"net"
+	"testing"
+	"time"
+
+	"github.com/0disoft/krasis/internal/appsettings"
+	"github.com/0disoft/krasis/internal/control"
+	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/productidentity"
+	"github.com/0disoft/krasis/internal/transport"
+	v1 "github.com/0disoft/krasis/internal/workspacev1"
+	v2 "github.com/0disoft/krasis/internal/workspacev2"
+)
+
+type groupPort struct {
+	pairPort
+	x, y           int32
+	reads, driftAt int
+}
+
+func (p *groupPort) SetCursorPosition(_ context.Context, x, y int32) error {
+	p.x, p.y = x, y
+	return nil
+}
+func (p *groupPort) CursorPosition(context.Context) (int32, int32, error) {
+	p.reads++
+	if p.reads == p.driftAt {
+		return p.x + 1, p.y, nil
+	}
+	return p.x, p.y, nil
+}
+
+func TestGroupTransition(t *testing.T) {
+	t.Run("rollback", func(t *testing.T) { testGroupTransition(t, false) })
+	t.Run("cursorDrift", func(t *testing.T) { testGroupTransition(t, true) })
+}
+func testGroupTransition(t *testing.T, drift bool) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	p := newPreviewPair(t, ctx)
+	p.review(t, ctx, "activate")
+	p.both(t, ctx, "activated")
+	a, b := p.nodes[0], p.nodes[1]
+	state := pairState(t, a)
+	q := p.requests[0]
+	q.Intent = "group-status"
+	q.Approval = ""
+	res, e := p.clients[0].Cutover(ctx, q)
+	if e != nil || res.Group == nil || res.Group.ID != state.GroupID() {
+		t.Fatal(res, e)
+	}
+	cmd := v2.Command{Group: state.GroupID(), Revision: 1, Expected: state.Floor, ID: v1.SeedID("op", "upgrade")}
+	for i := range p.requests {
+		c := cmd
+		p.requests[i].Group = &c
+	}
+	p.requests[1].Group.ID = v1.SeedID("op", "other")
+	p.review(t, ctx, "upgrade")
+	p.both(t, ctx, "peer_unconfirmed")
+	if pairState(t, a).Modern() || pairState(t, b).Modern() {
+		t.Fatal("mismatched agreement")
+	}
+	*p.requests[1].Group = cmd
+	j, e := appsettings.OpenPairJournal(a.operations.localAppData)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = j.PrepareChange("upgrade", cmd); e != nil {
+		t.Fatal(e)
+	}
+	if e = j.Close(); e != nil {
+		t.Fatal(e)
+	}
+	p.review(t, ctx, "upgrade")
+	p.both(t, ctx, "upgrade_done")
+	p.both(t, ctx, "upgrade_done")
+	if pairState(t, a).Floor != cmd.Expected+1 || !pairState(t, b).Modern() {
+		t.Fatal("not committed exactly once")
+	}
+	summary, e := p.clients[0].Readiness(ctx, q.Review.Peer)
+	if e != nil || summary.Group == nil || summary.Group.ID != cmd.Group || summary.Group.Phase != "upgrade_done" {
+		t.Fatal("group projection", e, summary.Group)
+	}
+	runPair(t, ctx, a, b, "reject")
+	q.Intent = "input"
+	if r, e := p.clients[0].Cutover(ctx, q); e != nil || r.Code != "blocked" {
+		t.Fatal(r, e)
+	}
+	q.Intent = "swap"
+	q.Group = &cmd
+	if r, e := p.clients[0].Cutover(ctx, q); e != nil || r.Code != "unsupported" {
+		t.Fatal(r, e)
+	}
+	cmd.Expected++
+	cmd.ID = v1.SeedID("op", "input")
+	samples := make(chan transport.Sample, 3)
+	pos := &transport.Target{X: 65535, Y: 0}
+	samples <- transport.Sample{Action: control.InputAction{Kind: control.InputPointerMove}, Target: pos}
+	samples <- transport.Sample{Action: control.InputAction{Kind: control.InputButtonDown, Code: 1}, Target: pos}
+	close(samples)
+	port := &groupPort{pairPort: pairPort{make(chan uint32, 2), make(chan uint32, 2)}}
+	a.run.Sending = true
+	a.run.V3 = &GroupRun{Command: cmd, Samples: samples}
+	b.run.Port = port
+	b.run.V3 = &GroupRun{Command: cmd, Rect: control.MonitorRect{Left: -1920, Top: 10, Width: 1920, Height: 1080}}
+	run := func() (error, error) {
+		left, right := net.Pipe()
+		done := make(chan error, 2)
+		go func() { done <- a.operations.RunWorkspacePair(ctx, left, a.run) }()
+		go func() { done <- b.operations.RunWorkspacePair(ctx, right, b.run) }()
+		return <-done, <-done
+	}
+	if drift {
+		port.driftAt = 2
+		if x, y := run(); x == nil || y == nil || len(port.down) != 0 || len(port.up) != 0 {
+			t.Fatal("clicked after cursor drift", x, y)
+		}
+		s := pairState(t, a)
+		if !s.Outstanding || !s.Modern() || appsettings.LegacyInputAllowed(a.operations.localAppData) {
+			t.Fatal("uncertain release was reused")
+		}
+		return
+	}
+	if x, y := run(); x != nil || y != nil {
+		t.Fatal(x, y)
+	}
+	if port.x != -1 || port.y != 10 || len(port.down) != 1 || len(port.up) != 1 {
+		t.Fatal("wrong placement or release", port)
+	}
+	if x, y := run(); x == nil || y == nil {
+		t.Fatal("replay", x, y)
+	}
+	cmd.Expected++
+	cmd.ID = v1.SeedID("op", "rollback")
+	for i := range p.requests {
+		*p.requests[i].Group = cmd
+	}
+	p.review(t, ctx, "rollback")
+	p.both(t, ctx, "rollback_done")
+	for _, n := range p.nodes {
+		s := pairState(t, n)
+		if s.Floor != cmd.Expected+1 || s.Modern() || s.Outstanding || s.Transition != nil || s.Digest != state.Digest {
+			t.Fatal("rollback")
+		}
+	}
+	a.run.V3 = nil
+	b.run.V3 = nil
+	runPair(t, ctx, a, b, "clean")
+}
+
+func TestNativeStrictGroup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	p := newPreviewPair(t, ctx)
+	p.review(t, ctx, "activate")
+	p.both(t, ctx, "activated")
+	s := pairState(t, p.nodes[0])
+	devices := [2]*previewDesktop{newPreviewDesktop(), newPreviewDesktop()}
+	for i, n := range p.nodes {
+		n.operations.runner = devices[i].runner(n)
+		p.requests[i].Group = &v2.Command{Group: s.GroupID(), Revision: s.Document.Revision, Expected: s.Floor, ID: v1.SeedID("op", "upgrade")}
+	}
+	p.review(t, ctx, "upgrade")
+	p.both(t, ctx, "upgrade_done")
+	for i := range p.nodes {
+		g := p.requests[i].Group
+		g.Expected++
+		g.ID = v1.SeedID("op", "session")
+	}
+	p.review(t, ctx, "session")
+	p.both(t, ctx, "input_starting")
+	hooks := [2]previewHook{previewRead(t, ctx, devices[0].hooks), previewRead(t, ctx, devices[1].hooks)}
+	for i, h := range hooks {
+		h.cross(t, ctx, i)
+		d := devices[1-i]
+		intent := previewRead(t, ctx, d.armed)
+		if !h.session.Offer(control.InputAction{Kind: control.InputPointerMove, DeltaX: 7}) || previewRead(t, ctx, d.events) != "move 7 0" {
+			t.Fatal("move")
+		}
+		if !h.session.Offer(control.InputAction{Kind: control.InputKeyDown, Code: 30}) || previewRead(t, ctx, d.events) != "+30" {
+			t.Fatal("press")
+		}
+		if !h.session.Offer(control.InputAction{Kind: control.InputKeyUp, Code: 30}) || previewRead(t, ctx, d.events) != "-30" {
+			t.Fatal("release")
+		}
+		d.returns <- intent
+		h.wait(t, ctx, false)
+	}
+	stopped := make(chan struct{}, 2)
+	for _, n := range p.nodes {
+		go func() { n.operations.Disconnect(ctx, localapi.OperationRequest{}); stopped <- struct{}{} }()
+	}
+	<-stopped
+	<-stopped
+	for _, n := range p.nodes {
+		n.operations.mu.Lock()
+		done := n.operations.sessionDone
+		n.operations.mu.Unlock()
+		if done != nil {
+			previewRead(t, ctx, done)
+		}
+		if state := pairState(t, n); state.Outstanding || state.Floor != s.Floor+2 {
+			t.Fatal("unreleased group")
+		}
+	}
+}
+
+// Simulate a later writer leaving a prepared exchange in a disposable
+// profile. The 1.0 reader may recover it, but must never launch it.
+func TestFrozenExchangeRestart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	p := newPreviewPair(t, ctx)
+	p.review(t, ctx, "activate")
+	p.both(t, ctx, "activated")
+	n := p.nodes[0]
+	s := pairState(t, n)
+	id := func(x string) string { return v1.SeedID("exchange", x) }
+	c := v2.Command{ID: id("swap"), Group: s.GroupID(), Revision: 1, Expected: s.Floor}
+	before := []v2.Group{{ID: c.Group, Source: s.Document.Local, Target: s.Document.Other(), Revision: 1, Generation: s.Floor}, {ID: id("other"), Source: id("c"), Target: id("d"), Revision: 1, Generation: s.Floor}}
+	after := append([]v2.Group(nil), before...)
+	after[0].Target, after[1].Target = before[1].Target, before[0].Target
+	s.Floor++
+	s.Schema = v2.Schema
+	after[0].Generation = s.Floor
+	after[1].Generation = s.Floor
+	x := &v2.Exchange{ID: c.ID, Phase: "prepared", Before: before, After: after}
+	s.Transition = &appsettings.Transition{Command: c, Intent: "swap", Phase: x.Phase, Used: []string{c.ID}, Ledger: v2.Ledger{Groups: before, Swap: x}}
+	base := n.operations.localAppData
+	paths, err := productidentity.ResolveWindowsPaths(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(paths.Root, "launch", "workspace-v1-pair.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{"released", "committed", "committed"} {
+		j, e := appsettings.OpenPairJournal(base)
+		if e != nil {
+			t.Fatal(e)
+		}
+		votes := map[string]v2.Vote{}
+		for _, g := range before {
+			for _, member := range []string{g.Source, g.Target} {
+				votes[member] = v2.Vote{Digest: x.Digest(), Phase: phase, Released: true}
+			}
+		}
+		if e = j.RecoverExchange(c, phase, votes); e != nil {
+			t.Fatal(e)
+		}
+		if e = j.Close(); e != nil {
+			t.Fatal(e)
+		}
+		state := pairState(t, n)
+		next := v2.Command{ID: id("start"), Group: c.Group, Expected: s.Floor, Revision: 1}
+		if state.Transition.Phase != phase || state.CheckChange("session", next) == nil || appsettings.LegacyInputAllowed(base) {
+			t.Fatal("unsafe replay")
+		}
+	}
+}

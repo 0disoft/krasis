@@ -120,6 +120,10 @@ func (r *WorkspaceReceiver) Deliver(ctx context.Context, b v1.Binding, f transpo
 		return errors.Join(err, r.stop())
 	}
 	r.stream = next
+	return r.apply(ctx, a)
+}
+func (r *WorkspaceReceiver) apply(ctx context.Context, a control.InputAction) error {
+	var err error
 	bounded, cancel := context.WithDeadline(ctx, r.expiry)
 	defer cancel()
 	if token, down, ok := a.PressedToken(); ok {
@@ -163,4 +167,47 @@ func (r *WorkspaceReceiver) stop() error {
 		return errors.Join(v1.ErrDenied, err)
 	}
 	return err
+}
+
+// DeliverV3 checks sequence and target while holding the same lock as expiry
+// and cleanup. A button is never injected after a mismatched readback.
+func (r *WorkspaceReceiver) DeliverV3(ctx context.Context, b v1.Binding, f transport.Frame, stream *transport.CursorStream, rect control.MonitorRect) (transport.Frame, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b != r.active || !b.Valid() {
+		return transport.Frame{}, v1.ErrDenied
+	}
+	p, err := stream.Decode(f)
+	if err != nil || p.Binding != b.Reference() || ctx.Err() != nil || !time.Now().Before(r.expiry) {
+		return transport.Frame{}, errors.Join(v1.ErrDenied, r.stop())
+	}
+	verified := false
+	if p.Target != nil {
+		pos, ok := r.port.(application.CursorPositionPort)
+		if !ok || !rect.Valid() {
+			return p.Receipt(false, false), errors.Join(v1.ErrDenied, r.stop())
+		}
+		x, y := p.Target.Pixels(rect)
+		bounded, cancel := context.WithDeadline(ctx, r.expiry)
+		defer cancel()
+		move := p.Action.Kind == control.InputPointerMove
+		if move {
+			err = pos.SetCursorPosition(bounded, x, y)
+		}
+		if err == nil {
+			ax, ay, e := pos.CursorPosition(bounded)
+			verified = e == nil && ax == x && ay == y && bounded.Err() == nil
+		}
+		if !verified {
+			return p.Receipt(move && err == nil, false), errors.Join(v1.ErrDenied, err, r.stop())
+		}
+		if move {
+			return p.Receipt(true, true), nil
+		}
+	}
+	if !time.Now().Before(r.expiry) || ctx.Err() != nil {
+		return p.Receipt(false, verified), errors.Join(v1.ErrDenied, r.stop())
+	}
+	err = r.apply(ctx, p.Action)
+	return p.Receipt(err == nil, verified), err
 }

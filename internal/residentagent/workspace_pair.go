@@ -22,6 +22,7 @@ import (
 // One direction is selected per connection. Both endpoints must select the
 // same physical source. A closed Actions stream requests confirmed release.
 type PairRun struct {
+	V3           *GroupRun
 	cycle        *recoveryCycle
 	restoredTerm uint64
 	Recovery     *LeaderRecovery
@@ -46,6 +47,7 @@ type PairRun struct {
 }
 
 type pairLink struct {
+	group                      *GroupRun
 	alias                      string
 	desktop                    *peerupdate.Manager
 	validateJob, beforePublish func() error
@@ -74,8 +76,15 @@ func (o *Operations) RunWorkspacePair(ctx context.Context, raw net.Conn, r PairR
 		return v1.ErrInvalid
 	}
 	defer raw.Close()
+	if r.V3 != nil {
+		g := *r.V3
+		r.V3 = &g
+		if !g.Command.Valid() || r.Layout != nil || r.Transfer != nil || r.Split != nil || r.Handoff != nil || r.Recovery != nil || r.Withdraw || r.Actions != nil || r.Sending != (g.Samples != nil) || !r.Sending && !g.Relative && !g.Rect.Valid() {
+			return v1.ErrInvalid
+		}
+	}
 	if r.decisionOnly || ctx == nil || o.localAppData == "" || o.credentials == nil || r.Stage == 0 || !v1.ValidHex(r.Operation, 32) ||
-		r.Layout == nil && !r.Withdraw && r.Transfer == nil && (r.Sending && (r.Actions == nil && r.Handoff == nil || !r.Review.Send.Input) || !r.Sending && (r.Port == nil || !r.Review.Receive.Input)) {
+		r.Layout == nil && !r.Withdraw && r.Transfer == nil && (r.Sending && (r.Actions == nil && r.Handoff == nil && r.V3 == nil || !r.Review.Send.Input) || !r.Sending && (r.Port == nil || !r.Review.Receive.Input)) {
 		return v1.ErrInvalid
 	}
 	if r.Handoff != nil {
@@ -214,6 +223,14 @@ func (o *Operations) preparePair(ctx context.Context, raw net.Conn, r PairRun, j
 // A speculative open uses only a snapshot. The live journal belongs to
 // the session goroutine and cannot be accessed until activation.
 func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *appsettings.PairJournal, state appsettings.PairState, candidate context.Context) (*pairLink, error) {
+	if state.Modern() && r.V3 == nil {
+		return nil, v1.ErrDenied
+	}
+	if r.V3 != nil && !r.decisionOnly {
+		if err := state.CheckChange("session", r.V3.Command); err != nil {
+			return nil, err
+		}
+	}
 	// The identity store takes a nonblocking exclusive lock. Serialize local
 	// lookups, including a cold fallback, but allow overlapping TLS handshakes.
 	var releaseLookup func()
@@ -390,7 +407,11 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 	if err = raw.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		return nil, err
 	}
-	ch, err := transport.OpenPinnedWorkspace(ctx, raw, func() (tls.Certificate, error) { return cert, nil }, anchor, listener, check)
+	open := transport.OpenPinnedWorkspace
+	if r.V3 != nil {
+		open = transport.OpenPinnedWorkspaceV3
+	}
+	ch, err := open(ctx, raw, func() (tls.Certificate, error) { return cert, nil }, anchor, listener, check)
 	if err != nil {
 		return nil, err
 	}
@@ -400,6 +421,21 @@ func (o *Operations) openPair(ctx context.Context, raw net.Conn, r PairRun, j *a
 	base := &pairLink{alias: alias, drain: r.drain, WorkspaceChannel: ch, doc: d, journal: j, check: check, raw: raw}
 	if r.decisionOnly {
 		base.check = validate
+		return base, nil
+	}
+	if r.V3 != nil {
+		src := d.Local
+		if !r.Sending {
+			src = d.Other()
+		}
+		a := transport.Agreement{Command: r.V3.Command, Intent: "session", Phase: "prepare", Pair: r.Operation, Digest: state.Digest, Source: src, Relative: r.V3.Relative}
+		if err = ch.AgreeV3(a, listener); err != nil {
+			return nil, err
+		}
+		if err = validate(); err != nil {
+			return nil, err
+		}
+		base.group = r.V3
 		return base, nil
 	}
 	if r.selection {
@@ -596,7 +632,7 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 		return err
 	}
 	l.hop.mark(LeaseCommitted, time.Time{})
-	if err = l.journal.Reserve(b.Term, true); err != nil {
+	if err = l.reserve(b.Term, true); err != nil {
 		c.Release(true)
 		return err
 	}
@@ -613,7 +649,7 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 			return v1.ErrDenied
 		}
 		if m.Kind == "released" {
-			return errors.Join(v1.ErrDenied, l.journal.Released(b.Term))
+			return errors.Join(v1.ErrDenied, l.releaseGroup(b.Term))
 		}
 		if m.Kind != "entered" {
 			return v1.ErrDenied
@@ -634,11 +670,18 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 	}
 	ticker := time.NewTicker(v1.LeaseTTL / 3)
 	defer ticker.Stop()
+	var samples <-chan transport.Sample
+	var stream *transport.CursorStream
+	if l.group != nil {
+		samples = l.group.Samples
+		stream = l.cursorStream(b)
+	}
 	var seq uint64
 	for {
 		if err = l.deadline(); err != nil {
 			return err
 		}
+		var sample transport.Sample
 		var a control.InputAction
 		var ok bool
 		select {
@@ -673,6 +716,7 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 				l.hop.next = choice.event
 				l.hop.arrival = choice.entered
 			}
+		case sample, ok = <-samples:
 		case a, ok = <-actions:
 		case ev, open := <-events:
 			if open && ev.Candidates != nil {
@@ -702,7 +746,7 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 			if _, err = l.expect("released", b); err != nil {
 				return err
 			}
-			if err = l.journal.Released(b.Term); err != nil {
+			if err = l.releaseGroup(b.Term); err != nil {
 				return err
 			}
 			if l.hop != nil {
@@ -717,6 +761,23 @@ func (l *pairLink) send(ctx context.Context, actions <-chan control.InputAction)
 		seq++
 		if err = c.Accept(b, seq, time.Now()); err != nil {
 			return err
+		}
+		if stream != nil {
+			f, p, e := stream.Encode(sample)
+			if e != nil {
+				return e
+			}
+			if e = l.Writer.WriteFrame(f); e != nil {
+				return e
+			}
+			ack, e := l.Reader.ReadFrame()
+			if e != nil {
+				return e
+			}
+			if e = p.CheckReceipt(ack); e != nil {
+				return e
+			}
+			continue
 		}
 		f, err := codec.Encode(seq, a)
 		if err != nil {
@@ -775,7 +836,7 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 	if err = l.check(); err != nil {
 		return err
 	}
-	if err = l.journal.Reserve(b.Term, false); err != nil {
+	if err = l.reserve(b.Term, false); err != nil {
 		return err
 	}
 	released := false
@@ -789,7 +850,7 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 		if e := rx.Stop(); e != nil {
 			return e
 		}
-		if e := l.journal.Released(b.Term); e != nil {
+		if e := l.releaseGroup(b.Term); e != nil {
 			return e
 		}
 		released = true
@@ -824,6 +885,10 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 	if l.committed != nil {
 		l.committed(b.Term)
 	}
+	var stream *transport.CursorStream
+	if l.group != nil {
+		stream = l.cursorStream(b)
+	}
 	first := l.hop != nil && l.hop.Timing != nil
 	for {
 		if err = l.deadline(); err != nil {
@@ -837,6 +902,16 @@ func (l *pairLink) receive(ctx context.Context, port application.InputPort) (res
 			return err
 		}
 		if f.Kind == transport.MessageInput {
+			if stream != nil {
+				ack, e := rx.DeliverV3(ctx, b, f, stream, l.group.Rect)
+				if len(ack.Payload) > 0 {
+					e = errors.Join(e, l.Writer.WriteFrame(ack))
+				}
+				if e != nil {
+					return e
+				}
+				continue
+			}
 			if err = rx.Deliver(ctx, b, f); err != nil {
 				return err
 			}

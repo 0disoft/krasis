@@ -392,3 +392,11 @@ Both current and reviewed profile digests must still match and the saved
 members must be paired. Restoration cannot restore pairing keys, grants,
 connection addresses or an active input lease. A clipboard choice is a
 per-peer reminder. Enabling sharing always requires an explicit choice.
+
+### 1.0 작업공간 전환 실험
+
+격리된 TEST 프로필에서 승인된 두 기기만 새 입력 규격을 사용한다.
+양쪽의 기존 제어권 해제와 동일한 전환 결정이 필요하다. 구형 연결 명령은
+새 원장의 소유권을 변경할 수 없다. 로컬 비상 정지와 조회는 유지한다.
+[설계와 검증 범위](../adr/0074-workspace-v3-preview.md) 및
+[명령 절차](../cli/command-contract.md#10-전환-실험용-명령)를 따른다.

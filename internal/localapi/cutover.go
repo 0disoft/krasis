@@ -6,6 +6,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/control"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
+	v2 "github.com/0disoft/krasis/internal/workspacev2"
 )
 
 const cutoverPath = "/v2/workspace/cutover"
@@ -20,6 +21,7 @@ type LayoutDraft struct {
 // CutoverRequest is a local decision. Both hosts review the same topology
 // revision, but their staging revisions and import digests are independent.
 type CutoverRequest struct {
+	Group     *v2.Command   `json:"group,omitempty"`
 	Layout    *LayoutDraft  `json:"layout,omitempty"`
 	Intent    string        `json:"intent"`
 	Operation string        `json:"operation"`
@@ -30,7 +32,14 @@ type CutoverRequest struct {
 	Approval  string        `json:"approval,omitempty"`
 }
 
+type GroupStatus struct {
+	ID, Schema, Phase, Source, Target                      string
+	Floor, Revision                                        uint64
+	Outstanding                                            bool
+	EntryConfirmation, SkipPositions, Swap, MultipleGroups bool
+}
 type CutoverResult struct {
+	Group    *GroupStatus        `json:"group,omitempty"`
 	Overlap  control.EdgeOverlap `json:"overlap,omitzero"`
 	Code     string              `json:"code"`
 	Edge     string              `json:"edge,omitempty"`
@@ -38,6 +47,10 @@ type CutoverResult struct {
 }
 
 func (q CutoverRequest) Valid() bool {
+	change := q.Intent == "session" || q.Intent == "upgrade" || q.Intent == "rollback" || q.Intent == "entry-confirm" || q.Intent == "skip-positions" || q.Intent == "swap" || q.Intent == "multi-group"
+	if change != (q.Group != nil) || change && (!q.Group.Valid() || q.Group.Revision != q.Revision || q.Group.ID == q.Operation) {
+		return false
+	}
 	r := q.Review
 	if (q.Intent == "layout") != (q.Layout != nil) {
 		return false
@@ -54,7 +67,7 @@ func (q CutoverRequest) Valid() bool {
 			return false
 		}
 	}
-	return (q.Intent == "activate" || q.Intent == "withdraw" || q.Intent == "input" || q.Intent == "layout") && v1.ValidHex(q.Operation, 32) &&
+	return (change || q.Intent == "group-status" || q.Intent == "capabilities" || q.Intent == "activate" || q.Intent == "withdraw" || q.Intent == "input" || q.Intent == "layout") && v1.ValidHex(q.Operation, 32) &&
 		q.Revision > 0 && (q.Intent != "activate" || q.Revision == 1) && q.Stage > 0 && q.Port >= 1024 && v1.ValidHex(r.Plan, 64) && v1.ValidHex(r.Peer, 64) &&
 		v1.ValidHex(r.LocalDisplay, 32) && v1.ValidHex(r.RemoteDisplay, 32) && r.LocalDisplay != r.RemoteDisplay &&
 		(q.Approval == "" || v1.ValidHex(q.Approval, 64))

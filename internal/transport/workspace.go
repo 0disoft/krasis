@@ -38,6 +38,15 @@ func NewWorkspaceChannel(ctx context.Context, conn *tls.Conn) (WorkspaceChannel,
 // OpenPinnedWorkspace performs a fresh handshake using the product's paired
 // role anchor, including when the live leaf has renewed. The caller owns raw.
 func OpenPinnedWorkspace(ctx context.Context, raw net.Conn, local func() (tls.Certificate, error), anchor *x509.Certificate, listener bool, authorize func() error) (WorkspaceChannel, error) {
+	return openPinned(ctx, raw, local, anchor, listener, authorize, WorkspaceALPN)
+}
+
+const WorkspaceV3ALPN = "krasis/3"
+
+func OpenPinnedWorkspaceV3(ctx context.Context, raw net.Conn, local func() (tls.Certificate, error), anchor *x509.Certificate, listener bool, authorize func() error) (WorkspaceChannel, error) {
+	return openPinned(ctx, raw, local, anchor, listener, authorize, WorkspaceV3ALPN)
+}
+func openPinned(ctx context.Context, raw net.Conn, local func() (tls.Certificate, error), anchor *x509.Certificate, listener bool, authorize func() error, protocol string) (WorkspaceChannel, error) {
 	if ctx == nil || raw == nil {
 		return WorkspaceChannel{}, ErrPeerAuthentication
 	}
@@ -49,7 +58,7 @@ func OpenPinnedWorkspace(ctx context.Context, raw net.Conn, local func() (tls.Ce
 	if err != nil {
 		return WorkspaceChannel{}, err
 	}
-	cfg.NextProtos = []string{WorkspaceALPN}
+	cfg.NextProtos = []string{protocol}
 	wrap := tls.Client
 	if listener {
 		wrap = tls.Server
@@ -59,7 +68,7 @@ func OpenPinnedWorkspace(ctx context.Context, raw net.Conn, local func() (tls.Ce
 		return WorkspaceChannel{}, err
 	}
 	state := conn.ConnectionState()
-	if state.NegotiatedProtocol != WorkspaceALPN {
+	if state.NegotiatedProtocol != protocol {
 		return WorkspaceChannel{}, ErrPeerALPN
 	}
 	peer, err := AuthenticateProductKey(state, pin, time.Now())
@@ -69,7 +78,11 @@ func OpenPinnedWorkspace(ctx context.Context, raw net.Conn, local func() (tls.Ce
 	if err = authorize(); err != nil {
 		return WorkspaceChannel{}, err
 	}
-	return workspaceChannel(conn, peer), nil
+	ch := workspaceChannel(conn, peer)
+	if protocol == WorkspaceV3ALPN {
+		ch.Reader.version, ch.Writer.version = 3, 3
+	}
+	return ch, nil
 }
 func workspaceChannel(conn *tls.Conn, peer AuthenticatedPeerContext) WorkspaceChannel {
 	r, _ := NewReader(conn)

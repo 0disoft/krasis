@@ -32,7 +32,14 @@ type RecoveryProgress struct {
 }
 
 // WorkspaceReadiness is a local diagnostic snapshot, never an input grant.
+type GroupSummary struct {
+	ID       string `json:"id"`
+	Phase    string `json:"phase"`
+	Floor    uint64 `json:"floor,string"`
+	Revision uint64 `json:"revision,string"`
+}
 type WorkspaceReadiness struct {
+	Group          *GroupSummary     `json:"group,omitempty"`
 	Progress       *RecoveryProgress `json:"progress,omitempty"`
 	Edge           string            `json:"edge,omitempty"`
 	ClipboardLocal string            `json:"clipboardLocal,omitempty"`
@@ -55,7 +62,7 @@ func (c *Client) Readiness(ctx context.Context, peer string) (WorkspaceReadiness
 	if peer != "" && !v1.ValidHex(peer, 64) {
 		return result, ErrProtocol
 	}
-	err := c.requestHeaders(ctx, http.MethodPost, readinessPath, readinessQuery{peer}, &result, map[string]string{"X-Krasis-Recovery": "1", "X-Krasis-Feature-Readiness": "1", "X-Krasis-Recovery-Progress": "1"})
+	err := c.requestHeaders(ctx, http.MethodPost, readinessPath, readinessQuery{peer}, &result, map[string]string{"X-Krasis-Group": "1", "X-Krasis-Recovery": "1", "X-Krasis-Feature-Readiness": "1", "X-Krasis-Recovery-Progress": "1"})
 	return result, err
 }
 
@@ -77,6 +84,9 @@ func (h *handler) readiness(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := op.Readiness(r.Context(), q.Peer)
+	if r.Header.Get("X-Krasis-Group") != "1" {
+		result.Group = nil
+	}
 	if r.Header.Get("X-Krasis-Recovery-Progress") != "1" {
 		result.Progress = nil
 	}

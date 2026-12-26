@@ -795,3 +795,34 @@ before continuing. Do not delete the journal or bypass the stop.
 Exit codes are 0 for success, 1 for runtime errors, 2 for invalid arguments
 or draft, and 3 for unsupported discovery. Neither command changes the
 desktop configuration or opens a peer connection.
+
+### 1.0 전환 실험용 명령
+
+두 PC 모두 `workspace_preview` 빌드와 격리된 TEST 프로필을 사용한다.
+기존 짝의 `activate`를 양쪽에서 완료하고 입력을 정지한다. 일반 배포판에는
+전환 기능을 열지 않는다. 아래 명령은 위의 검토 파일과 같은 형식을 사용한다.
+
+1. `intent`를 `group-status`로 바꾸고 `approval`, `layout`, `group`을 제외한다.
+   양쪽에서 `krasis-cutover ABSOLUTE_CONTROL_DIR REVIEW.json`으로 조회한다.
+   `ID`, `Floor`, `Revision`이 일치하고 `Outstanding`이 거짓인지 확인한다.
+   `capabilities`도 같은 정보를 반환한다. 각 PC의 로컬 검토 값은 그대로 둔다.
+2. `intent`를 `upgrade`로 바꾼다. 최상위 `group` 객체의 `group`, `expected`,
+   `revision`은 각각 위 세 값이다. `id`는 양쪽에 동일하게 새로 발급한 소문자
+   32자리 16진수 작업 ID다. 기존 짝 식별자인 `operation`은 바꾸지 않는다.
+   두 PC에서 기기, 방향, 허용 범위를 검토한 뒤 같은 명령을 확인한다.
+3. 상태를 다시 읽고 현재 세대와 새 작업 ID로 `session`을 양쪽에서 확인한다.
+   이는 양방향 키보드와 마우스를 실제로 시작한다. `input_starting`은 시작 요청
+   수락을 뜻한다. 진단 상세 화면의 기기와 조 ID, 상태를 대조한다.
+   `reserved`는 영속 예약으로서 연결 성공이나 현재 포인터 방향을 보장하지 않는다.
+4. 기존 `krasis-cli connect ALIAS` 한 건을 검사하려면 조회용 파일로
+   `krasis-cutover ABSOLUTE_CONTROL_DIR REVIEW.json --check connect ALIAS`를
+   사용한다. 활성 신뢰 대상이 하나이고 검토가 통과한 경우에만 예시를 출력한다.
+   셸 스크립트를 실행하지 않는다. 생성한 작업 ID만 상대편의 로컬 검토에 반영한다.
+5. 복귀 시 양쪽에서 연결을 끊고 해제를 확인한다. 현재 세대와 새 ID로
+   `rollback`을 양쪽에서 확인한다. 성공 후 기존 `input`으로 새 세션을 연다.
+   중단된 전환은 동일 검토 파일로 재확인한다. 미해제 상태에서는 수동으로
+   저널을 지우거나 옛 명령으로 재시도하지 않는다.
+
+`entry-confirm`, `skip-positions`, `multi-group`, `swap`은 유효한 조 명령을
+보내도 `unsupported`를 반환한다. 구형 읽기 응답은 유지한다. 진단용 조 요약은
+`X-Krasis-Group: 1`을 요청한 해당 짝의 조회에만 포함한다.

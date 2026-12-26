@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/localapi"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
+	v2 "github.com/0disoft/krasis/internal/workspacev2"
 )
 
 func main() {
@@ -22,8 +24,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, in io.Reader, out io.Writer) int {
-	if len(args) != 2 || !filepath.IsAbs(args[0]) {
-		fmt.Fprintln(out, "Usage: krasis-cutover ABSOLUTE_CONTROL_DIR REVIEW.json")
+	check := len(args) == 5 && args[2] == "--check" && args[3] == "connect" && args[4] != ""
+	if len(args) != 2 && !check || !filepath.IsAbs(args[0]) {
+		fmt.Fprintln(out, "Usage: krasis-cutover ABSOLUTE_CONTROL_DIR REVIEW.json [--check connect ALIAS]")
 		return 2
 	}
 	file, err := os.Open(args[1])
@@ -45,6 +48,34 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) int {
 		fmt.Fprintln(out, "Preview agent unavailable.")
 		return 1
 	}
+	if check {
+		if q.Intent != "group-status" {
+			return 2
+		}
+		trust, e := client.Trust(ctx)
+		if e != nil || !uniqueTarget(trust, args[4], q.Review.Peer) {
+			fmt.Fprintln(out, "No unique approved peer.")
+			return 1
+		}
+		r, e := client.Cutover(ctx, q)
+		g := r.Group
+		if e != nil || r.Code != "group_status" || g == nil || g.Schema != v2.Schema || g.Outstanding || (g.Phase != "released" && g.Phase != "upgrade_done") {
+			fmt.Fprintln(out, "No idle upgraded group.")
+			return 1
+		}
+		var id [16]byte
+		rand.Read(id[:])
+		q.Intent = "session"
+		q.Group = &v2.Command{Group: g.ID, Expected: g.Floor, Revision: g.Revision, ID: fmt.Sprintf("%x", id)}
+		r, e = client.Cutover(ctx, q)
+		if e != nil || r.Code != "review" || r.Group == nil || r.Group.ID != g.ID {
+			return 1
+		}
+		if json.NewEncoder(out).Encode(q) != nil {
+			return 1
+		}
+		return 0
+	}
 	return confirm(ctx, client.Cutover, q, in, out)
 }
 
@@ -52,6 +83,18 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 	review, err := call(ctx, q)
 	if err == nil {
 		switch review.Code {
+		case "group_status":
+			if review.Group == nil {
+				return 1
+			}
+			returnCode := json.NewEncoder(out).Encode(review.Group)
+			if returnCode != nil {
+				return 1
+			}
+			return 0
+		case "unsupported":
+			fmt.Fprintln(out, "Unsupported capability. No fallback attempted.")
+			return 1
 		case "files_pending":
 			fmt.Fprintln(out, "Finish or cancel pending file jobs before activation.")
 			return 1
@@ -67,7 +110,16 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		fmt.Fprintln(out, "Review unavailable. Check the preview agent, staging revision and pairing.")
 		return 1
 	}
-	if q.Layout != nil {
+	if q.Group != nil {
+		if review.Group == nil || review.Group.ID != q.Group.Group {
+			return 1
+		}
+		if q.Intent == "session" {
+			fmt.Fprintf(out, "Start bidirectional strict relative input for group %s, generation %d. Disconnect or safe-stop to end.\n", q.Group.Group, q.Group.Expected+1)
+		} else {
+			fmt.Fprintf(out, "Group %s / %s / %s / generation %d -> %d. Devices, routes and permissions unchanged. Input stays stopped.\n", q.Group.Group, review.Group.Schema, review.Group.Phase, q.Group.Expected, q.Group.Expected+1)
+		}
+	} else if q.Layout != nil {
 		fmt.Fprintf(out, "Pair layout change %s, revision %d -> %d. Input stays stopped.\n", q.Layout.ID, q.Revision, q.Revision+1)
 		if q.Layout.Restore != 0 {
 			fmt.Fprintf(out, "Restore geometry from revision %d.\n", q.Layout.Restore)
@@ -90,9 +142,9 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 	result, err := call(ctx, q)
 	if err == nil {
 		switch {
-		case q.Intent == "layout" && result.Code == "layout_committed", q.Intent == "activate" && result.Code == "activated",
+		case q.Group != nil && result.Code == q.Intent+"_done", q.Intent == "layout" && result.Code == "layout_committed", q.Intent == "activate" && result.Code == "activated",
 			q.Intent == "withdraw" && result.Code == "withdrawn",
-			q.Intent == "input" && result.Code == "input_starting":
+			(q.Intent == "session" || q.Intent == "input") && result.Code == "input_starting":
 			fmt.Fprintln(out, result.Code)
 			return 0
 		case result.Code == "blocked":
@@ -102,4 +154,19 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 	}
 	fmt.Fprintln(out, "Joint outcome unconfirmed. Inspect pair-status and repeat the same review on both PCs.")
 	return 1
+}
+
+// Only explicitly supplied, already parsed arguments are considered. Never
+// evaluate a shell script or infer a target from the currently selected peer.
+func uniqueTarget(t localapi.Trust, alias, fp string) bool {
+	found := false
+	for _, p := range t.Peers {
+		if p.Alias == alias && !p.Revoked {
+			if found || p.Fingerprint != fp || !p.AllowInboundControl {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
 }

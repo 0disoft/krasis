@@ -20,6 +20,8 @@ func savedDecision(s appsettings.PairState, active bool) string {
 			return "reserved"
 		}
 		return "release"
+	case s.Modern() && s.Transition.Phase == "prepared":
+		return "prepared"
 	case s.Pending != nil:
 		return "layout"
 	case s.Selection != nil:
@@ -73,6 +75,10 @@ func (o *Operations) Readiness(ctx context.Context, peer string) localapi.Worksp
 			}
 		}
 	case e == nil:
+		if s.Modern() && peer != "" && s.Document.Devices[s.Document.Other()].Key == peer {
+			g := groupStatus(s)
+			result.Group = &localapi.GroupSummary{ID: g.ID, Phase: g.Phase, Floor: g.Floor, Revision: g.Revision}
+		}
 		result.Saved = savedDecision(s, active || native)
 		result.Vote = s.Leader != nil
 	}
@@ -154,4 +160,21 @@ func (observer *sessionObserver) prepareFeatures(peer, edge string) {
 	if updates != nil {
 		updates.RefreshFeatures(peer)
 	}
+}
+
+func groupStatus(s appsettings.PairState) *localapi.GroupStatus {
+	g := &localapi.GroupStatus{ID: s.GroupID(), Schema: s.Schema, Phase: "idle", Floor: s.Floor, Revision: s.Document.Revision, Outstanding: s.Outstanding, Source: s.Document.Local, Target: s.Document.Other()}
+	if t := s.Transition; t != nil {
+		g.Phase = t.Intent + "_" + t.Phase
+		if len(t.Ledger.Groups) == 1 {
+			r := t.Ledger.Groups[0]
+			g.Source, g.Target = r.Source, r.Target
+			if r.Released {
+				g.Phase = "released"
+			} else {
+				g.Phase = "reserved"
+			}
+		}
+	}
+	return g
 }
