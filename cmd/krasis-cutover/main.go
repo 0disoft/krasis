@@ -114,7 +114,17 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		if review.Group == nil || review.Group.ID != q.Group.Group {
 			return 1
 		}
-		if q.Intent == "multi-group" {
+		if q.Exchange() {
+			if !review.Group.Swap {
+				return 1
+			}
+			fmt.Fprintf(out, "Four-device %s / transaction %s / current phase %s\n", q.Intent, q.Group.ID, review.Group.Phase)
+			x, _ := q.Allocation.ExchangeFor(*q.Group)
+			for i, g := range x.Before {
+				fmt.Fprintf(out, "Source %s / target %s -> %s\n", g.Source, g.Target, x.After[i].Target)
+			}
+			fmt.Fprintln(out, "All four devices must approve. Rollback cancels an uncommitted exchange only.")
+		} else if q.Intent == "multi-group" {
 			if !review.Group.MultipleGroups {
 				return 1
 			}
@@ -150,7 +160,11 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 	if b := review.Overlap; b.Enabled() {
 		fmt.Fprintf(out, "Local %d–%d%% / remote %d–%d%%\n", b.Local.Start, b.Local.End, b.Remote.Start, b.Remote.End)
 	}
-	fmt.Fprintf(out, "Operation %s / revision %d / stage %d / port %d\nLocal display %s -> %s -> remote display %s\nSend %+v\nReceive %+v\nType %s on both PCs to confirm, or press Enter to cancel.\n", q.Operation, q.Revision, q.Stage, q.Port, q.Review.LocalDisplay, review.Edge, q.Review.RemoteDisplay, q.Review.Send, q.Review.Receive, q.Intent)
+	participants := "both PCs"
+	if q.Exchange() {
+		participants = "all four PCs"
+	}
+	fmt.Fprintf(out, "Operation %s / revision %d / stage %d / port %d\nLocal display %s -> %s -> remote display %s\nSend %+v\nReceive %+v\nType %s on %s to confirm, or press Enter to cancel.\n", q.Operation, q.Revision, q.Stage, q.Port, q.Review.LocalDisplay, review.Edge, q.Review.RemoteDisplay, q.Review.Send, q.Review.Receive, q.Intent, participants)
 	scanner := bufio.NewScanner(in)
 	if !scanner.Scan() || scanner.Text() != q.Intent || ctx.Err() != nil {
 		fmt.Fprintln(out, "Cancelled before preparation.")
@@ -162,13 +176,20 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		switch {
 		case q.Group != nil && result.Code == q.Intent+"_done", q.Intent == "layout" && result.Code == "layout_committed", q.Intent == "activate" && result.Code == "activated",
 			q.Intent == "withdraw" && result.Code == "withdrawn",
-			(q.GroupSession() || q.Intent == "input") && result.Code == "input_starting":
+			(q.GroupSession() || q.Intent == "input" || q.Intent == "swap") && result.Code == "input_starting":
 			fmt.Fprintln(out, result.Code)
 			return 0
 		case result.Code == "blocked":
 			fmt.Fprintln(out, "Blocked. Check the local journal and staged review.")
 			return 1
 		}
+	}
+	if result.Unconfirmed != "" {
+		fmt.Fprintf(out, "Unconfirmed peer %s\n", result.Unconfirmed)
+	}
+	if q.Exchange() {
+		fmt.Fprintln(out, "Inspect group-status on all four devices. Re-review the same transaction to recover. Do not reuse an approval.")
+		return 1
 	}
 	fmt.Fprintln(out, "Joint outcome unconfirmed. Inspect pair-status and repeat the same review on both PCs.")
 	return 1

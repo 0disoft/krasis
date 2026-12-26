@@ -43,6 +43,8 @@ type trustStore interface {
 }
 
 type Operations struct {
+	exchangeNonce      [32]byte // serialized by exchangeBusy; never persisted
+	exchangeBusy       atomic.Bool
 	positions          atomic.Pointer[positionStats]
 	recoveryLoop       *recoveryCycle
 	workspaceJobs      map[string]*workspaceJob

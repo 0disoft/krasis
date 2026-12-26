@@ -21,6 +21,7 @@ import (
 // The diagonals A-D and B-C compare reservations only. Neither channel
 // becomes a PeerConnection or grants desktop or transfer permissions.
 type ledgerRoute struct {
+	peer              transport.AuthenticatedPeerContext
 	local             string
 	address           string
 	listener, primary bool
@@ -47,6 +48,21 @@ func (o *Operations) ledgerRoute(q localapi.CutoverRequest, d v1.Document, liste
 	if listener {
 		want, role = other.Target, transport.AuthenticatedPeerConnector
 	}
+	port := a.Port
+	if primary != listener {
+		port++
+	}
+	route, e := o.pinnedRoute(d.Local, want, role, port, listener)
+	if e != nil {
+		return nil, e
+	}
+	first := a.Groups[0]
+	cmd := v2.Command{Group: first.ID, Revision: first.Revision, Expected: first.Generation - 1, ID: q.Group.ID}
+	route.primary = primary
+	route.agreement = transport.Agreement{Command: cmd, Pair: first.ID, Digest: a.Digest(), Intent: "multi-group", Phase: "reserved"}
+	return route, nil
+}
+func (o *Operations) pinnedRoute(local, want string, role transport.AuthenticatedPeerRole, port uint16, listener bool) (*ledgerRoute, error) {
 	store, ok := o.trust.(*truststore.Store)
 	if !ok {
 		return nil, v1.ErrDenied
@@ -72,10 +88,7 @@ func (o *Operations) ledgerRoute(q localapi.CutoverRequest, d v1.Document, liste
 		if e != nil {
 			return nil, e
 		}
-		port := a.Port
-		if primary != listener {
-			port++
-		}
+
 		if port == addr.Port() || int(port) == int(addr.Port())+1 {
 			return nil, v1.ErrDenied
 		}
@@ -83,13 +96,11 @@ func (o *Operations) ledgerRoute(q localapi.CutoverRequest, d v1.Document, liste
 		if e != nil {
 			return nil, e
 		}
-		first := a.Groups[0]
-		cmd := v2.Command{Group: first.ID, Revision: first.Revision, Expected: first.Generation - 1, ID: q.Group.ID}
+
 		return &ledgerRoute{
-			local: d.Local, address: netip.AddrPortFrom(addr.Addr(), port).String(),
-			listener: listener, primary: primary, anchor: anchor,
-			check:     func() error { return check(time.Now(), nil) },
-			agreement: transport.Agreement{Command: cmd, Pair: first.ID, Digest: a.Digest(), Intent: "multi-group", Phase: "reserved"},
+			local: local, address: netip.AddrPortFrom(addr.Addr(), port).String(),
+			listener: listener, anchor: anchor, peer: peer,
+			check: func() error { return check(time.Now(), nil) },
 		}, nil
 	}
 	return nil, v1.ErrDenied
@@ -102,6 +113,21 @@ type ledgerLink struct {
 
 func (s *nativePairSource) joinLedger(ctx context.Context) (*ledgerLink, error) {
 	r := s.route
+	l, e := s.o.openLedger(ctx, r)
+	if e != nil {
+		return nil, e
+	}
+	if !s.validReservation() {
+		l.Close()
+		return nil, v1.ErrStale
+	}
+	if e = l.channel.AgreeV3(r.agreement, r.listener); e != nil {
+		l.Close()
+		return nil, e
+	}
+	return l, nil
+}
+func (o *Operations) openLedger(ctx context.Context, r *ledgerRoute) (*ledgerLink, error) {
 	raw, e := cutoverSocket(ctx, r.address, r.listener)
 	if e != nil {
 		return nil, e
@@ -121,11 +147,11 @@ func (s *nativePairSource) joinLedger(ctx context.Context) (*ledgerLink, error) 
 	if r.listener {
 		role = transport.AuthenticatedPeerListener
 	}
-	if e = s.o.workspaceIdentity.LockContext(ctx); e != nil {
+	if e = o.workspaceIdentity.LockContext(ctx); e != nil {
 		return nil, e
 	}
-	cert, e := s.o.credentials.OpenTransport(role, time.Now())
-	s.o.workspaceIdentity.Unlock()
+	cert, e := o.credentials.OpenTransport(role, time.Now())
+	o.workspaceIdentity.Unlock()
 	if e != nil {
 		return nil, e
 	}
@@ -137,18 +163,21 @@ func (s *nativePairSource) joinLedger(ctx context.Context) (*ledgerLink, error) 
 	if e != nil {
 		return nil, e
 	}
-	if !s.validReservation() {
-		return nil, v1.ErrStale
-	}
-	if e = ch.AgreeV3(r.agreement, r.listener); e != nil {
-		return nil, e
-	}
+
 	ok = true
 	return &ledgerLink{raw, ch}, nil
 }
 func (s *nativePairSource) validReservation() bool {
 	state, e := appsettings.ReadPairState(s.o.localAppData)
-	return e == nil && state.Outstanding && state.Modern() && state.Transition.Command == *s.q.Group && state.Transition.AllocationDigest == s.route.agreement.Digest
+	if e != nil || !state.Outstanding || !state.Modern() || state.Transition.Command != *s.q.Group {
+		return false
+	}
+	if s.q.Exchange() {
+		x := state.Transition.Ledger.Swap
+		expected, err := s.q.Allocation.ExchangeFor(*s.q.Group)
+		return err == nil && x != nil && x.Phase == "committed" && x.Digest() == expected.Digest()
+	}
+	return state.Transition.AllocationDigest == s.route.agreement.Digest
 }
 
 // Loss of the comparison channel cannot transfer ownership. Keep the

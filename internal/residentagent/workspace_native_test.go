@@ -73,7 +73,7 @@ func (d *previewDesktop) ReturnIntents() <-chan control.ReturnIntent { return d.
 func (d *previewDesktop) runner(n pairNode) SessionRunner {
 	return func(ctx context.Context, alias string, observer agent.SupervisorObserver) error {
 		route := observer.(*sessionObserver)
-		p, err := prepareProductConnectionMode(n.pairing.identities, n.pairing.trust, alias, true, n.run.Review.Peer)
+		p, err := prepareProductConnectionMode(n.pairing.identities, n.pairing.trust, alias, true, localapi.PeerFingerprint(ctx))
 		if err != nil {
 			return err
 		}

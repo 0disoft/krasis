@@ -51,8 +51,11 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 			return nil, v1.ErrDenied
 		}
 		s, e := appsettings.ReadPairState(o.localAppData)
-		if e != nil || !nativeCommitted(s, q) || p.peer.CertificateSHA256 != q.Review.Peer || listener != (p.peer.Role == transport.AuthenticatedPeerConnector) {
+		if e != nil || !q.Exchange() && !nativeCommitted(s, q) || p.peer.CertificateSHA256 != q.Review.Peer || listener != (p.peer.Role == transport.AuthenticatedPeerConnector) {
 			return nil, v1.ErrStale
+		}
+		if q.Exchange() {
+			return &nativePairSource{o: o, q: q, address: address, listener: listener, prepared: *p}, nil
 		}
 		d := s.Document
 		route := d.Spaces[d.Active].Routes[v1.SeedID("route", d.Active+d.Local)]
@@ -106,6 +109,10 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
+	if s.q.Exchange() {
+		s.spent = true // A failed start needs fresh interactive approval.
+		return s.nextExchange(ctx)
+	}
 	raw, e := cutoverSocket(ctx, s.address, s.listener)
 	if e != nil {
 		return nil, e
@@ -314,7 +321,7 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		}
 		// Only the live supervisor may continue a verified session. A new
 		// process must review a new command instead of replaying this one.
-		if s.q.Group != nil && s.route == nil {
+		if s.q.Group != nil && !s.spent {
 			next := *s.q.Group
 			next.Expected = s.term
 			next.ID = v1.SeedID("group-resume", next.ID)

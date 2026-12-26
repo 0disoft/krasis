@@ -166,6 +166,7 @@ func (o *Operations) groupStatus(s appsettings.PairState) *localapi.GroupStatus 
 	g := &localapi.GroupStatus{EntryConfirmation: s.Modern() && s.Transition.Ledger.Swap == nil, ID: s.GroupID(), Schema: s.Schema, Phase: "idle", Floor: s.Floor, Revision: s.Document.Revision, Outstanding: s.Outstanding, Source: s.Document.Local, Target: s.Document.Other()}
 	g.SkipPositions = g.EntryConfirmation
 	g.MultipleGroups = g.EntryConfirmation
+	g.Swap = s.Modern() && (s.Transition.Intent == "multi-group" || s.Transition.Intent == "swap")
 	if st := o.positions.Load(); g.SkipPositions && st != nil && st.group == g.ID && st.revision == g.Revision {
 		g.ObservedRuns, g.Replaceable, g.Replaced = st.observed.Load(), st.eligible.Load(), st.replaced.Load()
 		g.BaselineP99Micros = st.baseline.Load() / 1000
@@ -174,6 +175,11 @@ func (o *Operations) groupStatus(s appsettings.PairState) *localapi.GroupStatus 
 	}
 	if t := s.Transition; t != nil {
 		g.Phase = t.Intent + "_" + t.Phase
+		if x := t.Ledger.Swap; x != nil {
+			if m, _, ok := x.Member(s.Document.Local, x.Phase == "committed"); ok {
+				g.Source, g.Target = m.Source, m.Target
+			}
+		}
 		for _, r := range t.Ledger.Groups {
 			if r.ID != g.ID || t.Ledger.Swap != nil {
 				continue

@@ -36,6 +36,9 @@ func testDualWorkspace(t *testing.T, mode string) {
 	ports.link(t, c, b, "ledger-c", "ledger-b", ports.reserve(t).Addr().String())
 	// Both diagonal channels must work with inbound control denied.
 	for n, alias := range []string{"ledger-d", "ledger-c", "ledger-b", "ledger-a"} {
+		if mode == "partition" || mode == "exchange" || mode == "abort" || mode == "recover" {
+			break
+		}
 		node := []flowNode{a, b, c, d}[n]
 		if _, err := node.pairing.trust.SetInboundControl(deviceFileTestPeer(t, node, alias), false, time.Now()); err != nil {
 			t.Fatal(err)
@@ -161,6 +164,10 @@ func testDualWorkspace(t *testing.T, mode string) {
 				t.Fatal("inconsistent reservations")
 			}
 		}
+	}
+	if mode == "partition" || mode == "exchange" || mode == "deny" || mode == "abort" || mode == "recover" {
+		testExchange(t, ctx, pairs, desktops, hooks, plan, mode)
+		return
 	}
 	stop := func(i int) {
 		done := make(chan struct{}, 2)

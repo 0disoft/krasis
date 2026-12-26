@@ -43,13 +43,17 @@ type GroupStatus struct {
 	EntryConfirmation, SkipPositions, Swap, MultipleGroups bool
 }
 type CutoverResult struct {
-	Group    *GroupStatus        `json:"group,omitempty"`
-	Overlap  control.EdgeOverlap `json:"overlap,omitzero"`
-	Code     string              `json:"code"`
-	Edge     string              `json:"edge,omitempty"`
-	Approval string              `json:"approval,omitempty"`
+	Unconfirmed string              `json:"unconfirmed,omitempty"`
+	Group       *GroupStatus        `json:"group,omitempty"`
+	Overlap     control.EdgeOverlap `json:"overlap,omitzero"`
+	Code        string              `json:"code"`
+	Edge        string              `json:"edge,omitempty"`
+	Approval    string              `json:"approval,omitempty"`
 }
 
+func (q CutoverRequest) Exchange() bool {
+	return q.Allocation != nil && (q.Intent == "swap" || q.Intent == "rollback")
+}
 func (q CutoverRequest) GroupSession() bool {
 	return q.Intent == "multi-group" && q.Allocation != nil || q.Intent == "session" || q.ConfirmedSession()
 }
@@ -63,7 +67,14 @@ func (q CutoverRequest) Valid() bool {
 	if change != (q.Group != nil) || change && (!q.Group.Valid() || q.Group.Revision != q.Revision || q.Group.ID == q.Operation) {
 		return false
 	}
-	if a := q.Allocation; a != nil && (q.Intent != "multi-group" || !a.Valid(*q.Group) || q.Port == a.Port || q.Port == a.Port+1) {
+	if q.Exchange() {
+		if q.Port > 65532 {
+			return false
+		}
+		if _, err := q.Allocation.ExchangeFor(*q.Group); err != nil {
+			return false
+		}
+	} else if a := q.Allocation; a != nil && (q.Intent != "multi-group" || !a.Valid(*q.Group) || q.Port == a.Port || q.Port == a.Port+1) {
 		return false
 	}
 	r := q.Review
