@@ -170,6 +170,14 @@ func (d *previewDesktop) VerifyClickPosition(ctx context.Context) error {
 	return d.VerifyEntryPosition(ctx)
 }
 func (d *previewDesktop) MovePath(ctx context.Context, path control.PointerPath) error {
+	if d.stall != nil && !d.stall.started.Swap(true) {
+		close(d.stall.busy)
+		select {
+		case <-d.stall.release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	if d.load != nil {
 		return d.load.place(ctx, path)
 	}
@@ -245,7 +253,8 @@ func testPaths(t *testing.T, mode, path string) {
 	}
 	stall := repair || path == "stalled" || path == "stalled-fault"
 	address := path == "address-cut" || path == "address" || path == "address-mismatch" || path == "address-unilateral" || path == "address-idle"
-	ranges := address || path == "motion-load" || stall || path == "held-button" || path == "ranges" || path == "fallback"
+	pause := path == "pause-timeout" || path == "pause-full" || path == "pause" || path == "pause-key" || path == "pause-unilateral"
+	ranges := pause || address || path == "motion-load" || stall || path == "held-button" || path == "ranges" || path == "fallback"
 	if path != "single" {
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
@@ -277,6 +286,19 @@ func testPaths(t *testing.T, mode, path string) {
 	}
 	if path == "wayland-pair" {
 		t.Setenv("XDG_SESSION_TYPE", "wayland")
+	}
+	if pause {
+		devices[1].stall = &pauseDisplay{busy: make(chan struct{}), release: make(chan struct{})}
+		devices[0].sent = make(chan control.InputActionKind, 4096)
+		for i, n := range p.nodes {
+			q := &p.requests[i]
+			q.PauseMotion = i == 0 || path != "pause-unilateral"
+			policy := n.operations.positionPolicy(q.Group.Group, q.Revision, control.MonitorRect{Width: 1000, Height: 1000}, true)
+			policy.Replaced()
+			for range 100 {
+				policy.ObserveWait(time.Millisecond)
+			}
+		}
 	}
 	var stalled *motionStall
 	var cutAddress func()
@@ -333,6 +355,12 @@ func testPaths(t *testing.T, mode, path string) {
 		return
 	}
 	expectedFloor := s.Floor + 2
+	if pause {
+		exercisePause(t, ctx, path, p, &hooks, devices)
+		if path == "pause-key" || path == "pause-timeout" {
+			expectedFloor++
+		}
+	}
 	if repair {
 		stalled.replace(t, ctx, path, &hooks, devices)
 		if path == "repair-held" || path == "repair-control" || path == "repair-rejected" {

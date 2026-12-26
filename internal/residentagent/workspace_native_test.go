@@ -24,6 +24,7 @@ type previewHook struct {
 	boundary wininput.BoundaryObserver
 }
 type previewDesktop struct {
+	stall      *pauseDisplay
 	address    chan agent.Connection
 	sent       chan control.InputActionKind
 	load       *motionLoad

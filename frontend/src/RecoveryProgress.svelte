@@ -43,7 +43,7 @@
 </script>
 {#if linkState === 'CONNECTED' && capturePhase}
   <section role="status">
-    <strong><bdi>{peer.alias}</bdi></strong> · {t(capturePhase === 'INPUT_RECOVERY' ? 'rc_input_recovery' : 'rc_delayed')}
+    <strong><bdi>{peer.alias}</bdi></strong> · {t(({ INPUT_RECOVERY: 'rc_input_recovery', MOTION_PAUSED: 'rc_motion_paused', CLICK_CANCELED: 'rc_click_canceled' })[capturePhase] ?? 'rc_delayed')}
   </section>
 {:else if view}
   <section aria-label={t('rc_history')}>

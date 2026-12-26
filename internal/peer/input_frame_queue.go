@@ -18,6 +18,8 @@ type inputQueueObserver interface {
 }
 
 type PositionPolicy struct {
+	Pause *transport.MotionPause
+
 	Recover func(context.Context, control.InputStream) error
 	Settle  func(context.Context, control.PointerPath, bool) error
 	Rect    control.MonitorRect

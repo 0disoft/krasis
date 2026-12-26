@@ -207,3 +207,20 @@ func (a *InputAdapter) MovePath(ctx context.Context, path control.PointerPath) e
 	f.latest = true
 	return nil
 }
+
+func (a *InputAdapter) ReadMotionAnchor(ctx context.Context) (int32, int32, error) {
+	f := a.first
+	if f == nil || f.verified || !f.latest {
+		return 0, 0, ErrCursorEntryState
+	}
+	x, y, err := f.port.CursorPosition(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	if !f.rect.Contains(x, y) {
+		return 0, 0, ErrDisplayGeometryChanged
+	}
+	f.x, f.y = x, y
+	f.savePosition()
+	return x, y, ctx.Err()
+}

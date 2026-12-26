@@ -147,6 +147,9 @@ func RunSession(ctx context.Context, config Config, dependencies Dependencies) (
 			return Result{}, control.ErrInvalidBoundaryConfig
 		}
 		source.PreserveMotionOrder()
+		if config.Positions.Pause != nil {
+			source.SetMotionPause(config.Positions.Pause.Gate())
+		}
 	}
 	var boundaryObserver wininput.BoundaryObserver = emitter
 	var continuation *continuationBoundary

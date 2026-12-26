@@ -89,3 +89,27 @@ func TestInputProgressUsesAdmissionTimeBeforeSlowInjection(t *testing.T) {
 		}
 	})
 }
+
+func TestCanceledMotionDoesNotRenewLease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newTestRuntime(t, &recordingInputPort{})
+		grantInbound(t, r, time.Now())
+		before := r.LeaseWatch()
+		time.Sleep(time.Second)
+		var p control.PointerPath
+		for i := uint64(1); i <= 64; i++ {
+			if !p.Append(control.MonitorRect{Width: 100, Height: 100}, control.InputEnvelope{SessionID: "session-1", Epoch: "epoch-1", Sequence: i}, control.InputAction{Kind: control.InputPointerMove, DeltaX: 1}) {
+				t.Fatal(i)
+			}
+		}
+		result, err := r.CancelPositionPath(t.Context(), p, time.Now, 2*time.Second)
+		if err != nil || result != InputDispositionCanceled || r.Snapshot().InputStream.NextSequence != 65 || r.LeaseWatch() != before {
+			t.Fatal(result, err, r.LeaseWatch())
+		}
+		time.Sleep(time.Second)
+		faulted, err := r.CheckLiveness(t.Context(), time.Now(), 2*time.Second)
+		if !faulted || err != nil {
+			t.Fatal("canceled moves extended lease", err)
+		}
+	})
+}

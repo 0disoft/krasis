@@ -1,4 +1,6 @@
 {
+  "rc_motion_paused": "鼠标移动已暂停，点击将被取消。",
+  "rc_click_canceled": "暂停期间的点击已取消。请确认指针位置后重新点击。",
   "rc_delayed": "输入延迟",
   "rc_input_recovery": "正在恢复输入",
   "rc_history": "最近的连接恢复",

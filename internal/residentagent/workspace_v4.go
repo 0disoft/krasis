@@ -18,6 +18,9 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 	var offer transport.MotionOptions
 	if s.q.MotionPort != 0 {
 		offer = transport.MotionOffer(s.listener, s.q.ReplaceMotion, !wininput.IsWaylandSession())
+		if s.q.PauseMotion && !wininput.IsWaylandSession() && s.o.pauseEligible(s.q.Group.Group, s.q.Revision) {
+			offer |= transport.PauseMotion
+		}
 		if s.q.MotionAddress != "" {
 			offer |= transport.MoveMotionAddress
 		}
@@ -103,6 +106,11 @@ func (s *nativePairSource) openInputV4(ctx context.Context, l *pairLink, r PairR
 			}
 		}
 		conn.EnableMotionRanges(send, receive, options&transport.ConfirmEveryClick != 0, credits)
+		if credits && send && receive && options&transport.ReplaceMotionPath != 0 && options&transport.PauseMotion != 0 {
+			stats := s.o.positions.Load()
+			s.pause = conn.EnableMotionPause(stats.paused.Store)
+			s.pause.Gate().Dropped = func() { stats.droppedUntil.Store(time.Now().Add(3 * time.Second).UnixNano()) }
+		}
 		if credits && receive {
 			s.creditReceiver = conn
 		}

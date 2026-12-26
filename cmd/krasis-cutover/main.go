@@ -175,6 +175,13 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 			fmt.Fprintf(out, "Start group %s, generation %d with first-click position confirmation on both PCs. Disconnect to end.\n", q.Group.Group, q.Group.Expected+1)
 		} else if q.Intent == "session-v4" {
 			fmt.Fprintf(out, "Start real keyboard and mouse sharing over krasis/4 for group %s, generation %d. Disconnect to end.\n", q.Group.Group, q.Group.Expected+1)
+			if q.PauseMotion {
+				if !review.Group.PauseEligible {
+					fmt.Fprintln(out, "Motion pause unavailable. Run a loaded session with motion replacement on this group first. Both PCs need cursor readback and a passing queue latency sample.")
+					return 1
+				}
+				fmt.Fprintln(out, "If both PCs approve motion pause, stalled placement cancels pending moves and clicks. Keyboard input during pause ends sharing. Resume from the verified cursor position.")
+			}
 			if q.ReplaceMotion {
 				if q.MotionAddress != "" {
 					fmt.Fprintf(out, "Approve one alternate motion address %s:%d on both PCs. Keep the original control connection. Save the address separately only after verified placement and release.\n", q.MotionAddress, q.MotionPort)

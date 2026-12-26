@@ -148,6 +148,9 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 			}
 			return nil
 		}
+		if q.PauseMotion && !o.groupStatus(state).PauseEligible {
+			return v1.ErrDenied
+		}
 		if approved != digest {
 			return v1.ErrDenied
 		}

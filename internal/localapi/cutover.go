@@ -23,6 +23,7 @@ type LayoutDraft struct {
 // CutoverRequest is a local decision. Both hosts review the same topology
 // revision, but their staging revisions and import digests are independent.
 type CutoverRequest struct {
+	PauseMotion   bool           `json:"pauseMotion,omitempty"`
 	MotionAddress string         `json:"motionAddress,omitempty"`
 	ReplaceMotion bool           `json:"replaceMotion,omitempty"`
 	MotionPort    uint16         `json:"motionPort,omitempty"`
@@ -39,6 +40,7 @@ type CutoverRequest struct {
 }
 
 type GroupStatus struct {
+	PauseEligible bool `json:",omitempty"`
 	// ID remains the stable command scope. AssignedID is the current input group.
 	AssignedID                                             string `json:",omitempty"`
 	ObservedRuns, Replaceable, Replaced                    uint64
@@ -79,6 +81,9 @@ func (q CutoverRequest) ConfirmedSession() bool {
 }
 
 func (q CutoverRequest) Valid() bool {
+	if q.PauseMotion && !q.ReplaceMotion {
+		return false
+	}
 	if q.MotionAddress != "" {
 		addr, err := netip.ParseAddr(q.MotionAddress)
 		if !q.ReplaceMotion || err != nil || !addr.Is4() || !(addr.IsPrivate() || addr.IsLoopback()) {

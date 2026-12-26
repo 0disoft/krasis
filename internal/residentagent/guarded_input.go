@@ -182,3 +182,14 @@ func (input *guardedProductInput) UseEntryCheckpoint(save, resume *wininput.Entr
 		p.UseEntryCheckpoint(save, resume)
 	}
 }
+
+func (input *guardedProductInput) ReadMotionAnchor(ctx context.Context) (int32, int32, error) {
+	if err := input.ValidateEntry(ctx); err != nil {
+		return 0, 0, err
+	}
+	p, ok := input.InputBoundaryPort.(application.MotionAnchor)
+	if !ok || !input.confirming {
+		return 0, 0, wininput.ErrUnsupportedInput
+	}
+	return p.ReadMotionAnchor(ctx)
+}

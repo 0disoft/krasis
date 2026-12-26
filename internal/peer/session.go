@@ -184,8 +184,26 @@ func runSession(
 		}
 		var observedAt time.Time
 		var heartbeat HeartbeatObservation
-		switch frame.Kind {
-		case transport.MessageMotionLost:
+		var pause *transport.MotionPause
+		if ahead != nil && ahead.queue != nil && ahead.queue.policy != nil {
+			pause = ahead.queue.policy.Pause
+		}
+		switch {
+		case pause.Receiving() && frame.Kind != transport.MessageHeartbeat && frame.Kind != transport.MessageDisconnect && frame.Kind != transport.MessageMotionFence && !(frame.Kind == transport.MessageInput && ahead.path.Count() > 0):
+			err = transport.ErrInvalidFrame
+		case frame.Kind == transport.MessageMotionFence:
+			if !pause.Receiving() {
+				err = transport.ErrInvalidFrame
+				break
+			}
+			err = coordinator.Execute(ctx, func(FrameWriter) error {
+				check, stop := context.WithTimeout(ctx, application.InputInjectionTimeout)
+				defer stop()
+				return pause.Resume(check, frame, func(stream control.InputStream) (int32, int32, error) {
+					return runtime.MotionAnchor(check, stream, now, peerTimeout)
+				})
+			})
+		case frame.Kind == transport.MessageMotionLost:
 			if ahead == nil || ahead.queue == nil || ahead.queue.policy == nil || ahead.queue.policy.Recover == nil {
 				err = transport.ErrInvalidFrame
 				break
@@ -201,26 +219,26 @@ func runSession(
 				}
 				return ahead.queue.policy.Recover(ctx, snap.InputStream)
 			})
-		case transport.MessageEntryProbe:
+		case frame.Kind == transport.MessageEntryProbe:
 			responder, ok := requests.(*LeaseResponder)
 			if !ok {
 				err = transport.ErrInvalidFrame
 			} else {
 				err = responder.confirmEntry(ctx, frame)
 			}
-		case transport.MessageDisconnect:
+		case frame.Kind == transport.MessageDisconnect:
 			if len(frame.Payload) != 0 {
 				err = transport.ErrInvalidFrame
 			} else {
 				err = ErrPeerDisconnectRequested
 			}
-		case transport.MessageControl:
+		case frame.Kind == transport.MessageControl:
 			observedAt = now()
 			err = DispatchControlFrameWithLifecycle(controlCtx, frame, observedAt, runtime, requests, outbound)
 			if err != nil {
 				err = errors.Join(ErrPeerControlDispatch, err)
 			}
-		case transport.MessageInput:
+		case frame.Kind == transport.MessageInput:
 			var envelopes []control.InputEnvelope
 			var move control.InputAction
 			if ahead != nil && ahead.path.Count() == 0 {
@@ -256,7 +274,18 @@ func runSession(
 				handoff.Record(inputCtx, handoff.InputCoordinator, time.Since(queued))
 				if ahead != nil && ahead.path.Count() != 0 {
 					var err error
-					positionResult, err = runtime.HandlePositionPathResult(inputCtx, ahead.path, now, peerTimeout)
+					if pause.Receiving() {
+						positionResult, err = runtime.CancelPositionPath(inputCtx, ahead.path, now, peerTimeout)
+					} else if pause != nil {
+						join := pause.Watch(inputCtx, ahead.path)
+						positionResult, err = runtime.HandlePositionPathResult(inputCtx, ahead.path, now, peerTimeout)
+						err = errors.Join(err, join())
+						if pause.Receiving() && positionResult != application.InputDispositionApplied {
+							err = errors.Join(err, transport.ErrInvalidFrame)
+						}
+					} else {
+						positionResult, err = runtime.HandlePositionPathResult(inputCtx, ahead.path, now, peerTimeout)
+					}
 					if errors.Is(err, application.ErrInputLivenessExpired) {
 						return errors.Join(ErrPeerLivenessExpired, err)
 					}
@@ -286,7 +315,7 @@ func runSession(
 					err = errors.Join(err, context.Cause(ahead.ctx))
 				}
 			}
-		case transport.MessageHeartbeat:
+		case frame.Kind == transport.MessageHeartbeat:
 			if isCheck {
 				heartbeatObserved = true // Never report a transport check as lease progress.
 				err = coordinator.handleLinkCheck(ctx, frame.Payload)

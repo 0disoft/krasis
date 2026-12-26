@@ -9,6 +9,8 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    rc_motion_paused: "마우스 이동 일시 정지 · 지금 클릭하면 취소됩니다.",
+    rc_click_canceled: "일시 정지 중 클릭을 취소했어요. 위치를 확인하고 다시 클릭하세요.",
     rc_delayed: "입력 지연 중",
     rc_input_recovery: "입력 복구 중",
     rc_history: "최근 연결 복구",
@@ -853,6 +855,8 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    rc_motion_paused: "Mouse paused. Clicks will be discarded.",
+    rc_click_canceled: "Click canceled during pause. Check the pointer and click again.",
     rc_delayed: "Input delayed",
     rc_input_recovery: "Restoring input",
     rc_history: "Recent recovery",

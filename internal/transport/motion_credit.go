@@ -58,7 +58,15 @@ func (c *PeerConnection) StartMotionReceipts(parent context.Context) (func(conte
 	// Never make native placement wait for TLS. Count queued receipts in
 	// the same fixed window as sent paths. On failure, retire the entire
 	// generation rather than dropping or retrying an acknowledgement.
-	replies := make(chan InputV4Result, motionSlots)
+	type reply struct {
+		result  InputV4Result
+		settled chan error
+	}
+	var fences <-chan InputV4Result
+	if c.pause != nil {
+		fences = c.pause.fence
+	}
+	replies := make(chan reply, motionSlots)
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	go func() {
@@ -67,10 +75,19 @@ func (c *PeerConnection) StartMotionReceipts(parent context.Context) (func(conte
 			select {
 			case <-ctx.Done():
 				return
-			case result := <-replies:
+			case first := <-fences:
+				if err := c.pause.sendFence(first); err != nil {
+					c.Close()
+					return
+				}
+			case item := <-replies:
+				result := item.result
 				f, err := result.Frame()
 				if err == nil {
 					err = c.writeFrameContext(ctx, f, &result)
+				}
+				if item.settled != nil {
+					item.settled <- err
 				}
 				if err != nil {
 					if ctx.Err() == nil {
@@ -86,13 +103,27 @@ func (c *PeerConnection) StartMotionReceipts(parent context.Context) (func(conte
 		if err != nil {
 			return err
 		}
+		item := reply{result: r}
+		if c.pause.Receiving() {
+			item.settled = make(chan error, 1)
+		}
 		select {
 		case <-call.Done():
 			return call.Err()
 		case <-done:
 			return ErrInvalidFrame
-		case replies <- r:
-			return nil
+		case replies <- item:
+			if item.settled == nil {
+				return nil
+			}
+			select {
+			case <-call.Done():
+				return call.Err()
+			case <-done:
+				return ErrInvalidFrame
+			case err := <-item.settled:
+				return err
+			}
 		default:
 			return ErrInvalidFrame
 		}
@@ -134,6 +165,7 @@ type sentMotion struct {
 }
 
 type motionCredits struct {
+	gate          *control.MotionPause
 	mu            sync.Mutex
 	pending       [motionSlots]sentMotion
 	head, size    int
@@ -189,7 +221,11 @@ func (c *motionCredits) accept(f Frame, now time.Time) error {
 			// A locally retired lease drains already-sent envelopes. Forget
 			// this range without counting a placement or earning credits.
 			// Drain the remaining old tail one packet at a time.
-			c.retired = r.Entry
+			if c.gate.Paused() {
+				c.confirmed = r.Last
+			} else {
+				c.retired = r.Entry
+			}
 		} else if r.Entry <= c.retired || r.settled(true).Check(f) != nil {
 			return ErrInvalidFrame
 		} else {

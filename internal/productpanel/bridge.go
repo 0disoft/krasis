@@ -279,7 +279,7 @@ func (c *bridgeClient) Status(ctx context.Context) (localapi.Status, error) {
 		c.resumeState = v.ResumeState
 	}
 	c.capturePhase = ""
-	if err == nil && v.State == "CONNECTED" && (v.CapturePhase == "DELAYED" || v.CapturePhase == "INPUT_RECOVERY") {
+	if err == nil && v.State == "CONNECTED" && (v.CapturePhase == "DELAYED" || v.CapturePhase == "INPUT_RECOVERY" || v.CapturePhase == "MOTION_PAUSED" || v.CapturePhase == "CLICK_CANCELED") {
 		c.capturePhase = v.CapturePhase
 	}
 	c.boundaryBlocked = ""

@@ -18,7 +18,7 @@ func (runtime *SessionRuntime) HandlePointerMoveBatch(ctx context.Context, envel
 	if len(envelopes) == 0 || len(envelopes) > MaxPointerMoveBatch || move.Kind != control.InputPointerMove || move.Validate() != nil || now == nil || timeout <= 0 {
 		return errors.New("invalid pointer move batch")
 	}
-	return runtime.handleInputActions(ctx, envelopes, move, now, timeout, nil, nil)
+	return runtime.handleInputActions(ctx, envelopes, move, now, timeout, nil, nil, false)
 }
 
 type PositionInput interface {
@@ -39,6 +39,38 @@ func (r *SessionRuntime) HandlePositionPathResult(ctx context.Context, p control
 		return InputDispositionRejected, control.ErrInvalidInputAction
 	}
 	var outcome InputDisposition
-	err := r.handleInputActions(ctx, nil, control.InputAction{}, now, timeout, &p, &outcome)
+	err := r.handleInputActions(ctx, nil, control.InputAction{}, now, timeout, &p, &outcome, false)
 	return outcome, err
+}
+
+// CancelPositionPath consumes only validated, ordered movement envelopes.
+// It neither injects nor renews the inbound lease.
+func (r *SessionRuntime) CancelPositionPath(ctx context.Context, p control.PointerPath, now func() time.Time, timeout time.Duration) (InputDisposition, error) {
+	if p.Count() == 0 || now == nil || timeout <= 0 {
+		return InputDispositionRejected, control.ErrInvalidInputAction
+	}
+	var outcome InputDisposition
+	err := r.handleInputActions(ctx, nil, control.InputAction{}, now, timeout, &p, &outcome, true)
+	return outcome, err
+}
+
+type MotionAnchor interface {
+	ReadMotionAnchor(context.Context) (int32, int32, error)
+}
+
+func (r *SessionRuntime) MotionAnchor(ctx context.Context, stream control.InputStream, now func() time.Time, timeout time.Duration) (int32, int32, error) {
+	if err := r.mu.LockContext(ctx); err != nil {
+		return 0, 0, err
+	}
+	defer r.mu.Unlock()
+	port, ok := r.input.(MotionAnchor)
+	if !ok || r.control.State != control.StateInboundActive || r.stream != stream || r.pressed.Count() != 0 {
+		return 0, 0, ErrRuntimeNotInbound
+	}
+	x, y, err := port.ReadMotionAnchor(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	_, _, err = r.inputLivenessLocked(ctx, now, timeout)
+	return x, y, err
 }

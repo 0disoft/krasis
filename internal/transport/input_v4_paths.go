@@ -25,6 +25,7 @@ const (
 	AppliedMotionCredits
 	ReplaceMotionPath
 	MoveMotionAddress
+	PauseMotion
 )
 
 func MotionOffer(listener, replace, readback bool) MotionOptions {
@@ -178,4 +179,11 @@ func (c *PeerConnection) PrepareMotionAddress(open func(context.Context) *PeerCo
 
 func (c *PeerConnection) MotionAddressVerified() bool {
 	return c.repair != nil && c.repair.address != nil && c.repair.address.installed.Load() && c.repair.address.verified.Load()
+}
+
+func (c *PeerConnection) EnableMotionPause(notify func(bool)) *MotionPause {
+	c.pause = &MotionPause{c: c, binding: *c.inputIn, resumed: make(chan struct{}), fence: make(chan InputV4Result, 1), proof: make(chan []byte, 1), echo: make(chan []byte, 1)}
+	c.pause.gate.Notify = notify
+	c.ranges.credits.gate = &c.pause.gate
+	return c.pause
 }

@@ -48,6 +48,7 @@ const (
 	InputDispositionApplied InputDisposition = iota + 1
 	InputDispositionRetiredDrained
 	InputDispositionRejected
+	InputDispositionCanceled
 )
 
 // Admission can be rejected before acquiring the runtime lock. These observers
@@ -533,7 +534,7 @@ func (runtime *SessionRuntime) handleInputAction(
 	now func() time.Time,
 	timeout time.Duration,
 ) (returnErr error) {
-	return runtime.handleInputActions(ctx, []control.InputEnvelope{envelope}, action, now, timeout, nil, nil)
+	return runtime.handleInputActions(ctx, []control.InputEnvelope{envelope}, action, now, timeout, nil, nil, false)
 }
 
 func (runtime *SessionRuntime) handleInputActions(
@@ -544,6 +545,7 @@ func (runtime *SessionRuntime) handleInputActions(
 	timeout time.Duration,
 	path *control.PointerPath,
 	result *InputDisposition,
+	discard bool,
 ) (returnErr error) {
 	count := len(envelopes)
 	if path != nil {
@@ -631,6 +633,13 @@ func (runtime *SessionRuntime) handleInputActions(
 		return err
 	}
 
+	if discard {
+		if path == nil || runtime.pressed.Count() != 0 {
+			return control.ErrInvalidInputAction
+		}
+		disposition = InputDispositionCanceled
+		return nil // Never credit liveness for a canceled position.
+	}
 	err = runtime.injectAction(injectionCtx, action, path)
 	if expired := injectionCtx.Err(); expired != nil {
 		// A late successful return cannot turn an expired operation into a

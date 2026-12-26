@@ -83,6 +83,7 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 }
 
 type nativePairSource struct {
+	pause          *transport.MotionPause
 	addressSession *transport.PeerConnection
 	creditReceiver *transport.PeerConnection
 	releaseLane    *releaseLane
@@ -320,6 +321,7 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 			session = func(child context.Context, config agent.Config, deps agent.Dependencies) (agent.Result, error) {
 				settle, stop := s.creditReceiver.StartMotionReceipts(child)
 				defer stop()
+				config.Positions.Pause = s.pause
 				config.Positions.Settle = settle
 				config.Positions.Recover = s.creditReceiver.RecoverMotion
 				return run(child, config, deps)
@@ -334,6 +336,7 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		}
 		// A new lease after any interruption starts from a fresh sequential
 		// anchor. Re-enabling ranges requires a new bilateral review.
+		s.q.PauseMotion = false
 		s.q.ReplaceMotion = false
 		report := result.Recovery
 		if errors.Is(e, agent.ErrRecoveryUnverified) || result.FinalState != control.StateLocal || !report.Verified() {
@@ -381,6 +384,10 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 
 // Closing a source by itself cannot certify OS key release.
 func (s *nativePairSource) Close() error {
+	if s.pause != nil {
+		s.pause.Stop()
+		s.pause = nil
+	}
 	s.addressSession = nil
 	s.creditReceiver = nil
 	if s.releaseLane != nil {

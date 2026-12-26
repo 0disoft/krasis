@@ -138,6 +138,13 @@ func (o *Operations) workspaceStatusForPeer(ctx context.Context, version int, se
 	status, input, sessionPeer := o.statusLocked(), o.workspaceInput, o.sessionFingerprint
 	if projection.CapturePhase && status.State == "CONNECTED" {
 		status.CapturePhase = o.heartbeatPressure.Load().phase(time.Now())
+		if st := o.positions.Load(); st != nil {
+			if st.paused.Load() {
+				status.CapturePhase = "MOTION_PAUSED"
+			} else if time.Now().UnixNano() < st.droppedUntil.Load() {
+				status.CapturePhase = "CLICK_CANCELED"
+			}
+		}
 	}
 	var progress inputSwitchProgress
 	if projection.InputSwitch && o.switchProgress != nil {

@@ -194,7 +194,7 @@ func (c *PeerConnection) addressReceipt(f Frame) error {
 	if r := c.repair; r != nil && r.address != nil && InputV4Outcome(f.Payload[2]) != InputCancel {
 		path := binary.BigEndian.Uint64(f.Payload[27:])
 		r.address.applied(path)
-		if path == 1 {
+		if path == 1 && (c.pause == nil || !c.pause.gate.Paused()) {
 			return c.switchAddress(nil)
 		}
 	}

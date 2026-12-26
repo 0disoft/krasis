@@ -13,6 +13,8 @@ import (
 // Keep one in-memory measurement scope. A new route revision never inherits
 // timing data, button state, or positions from an older revision.
 type positionStats struct {
+	paused                       atomic.Bool
+	droppedUntil                 atomic.Int64
 	group                        string
 	revision                     uint64
 	observed, eligible, replaced atomic.Uint64
@@ -71,4 +73,13 @@ func (o *Operations) positionPolicy(group string, revision uint64, rect control.
 		stats.fallback.Store(true)
 		return true
 	}}
+}
+
+func (o *Operations) pauseEligible(group string, revision uint64) bool {
+	st := o.positions.Load()
+	if st == nil || st.group != group || st.revision != revision || st.fallback.Load() || st.replaced.Load() == 0 {
+		return false
+	}
+	p99 := time.Duration(st.current.Load())
+	return p99 > 0 && p99 < 50*time.Millisecond
 }

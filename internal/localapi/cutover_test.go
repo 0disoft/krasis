@@ -59,6 +59,15 @@ func TestInputV4Route(t *testing.T) {
 		Group:  &v2.Command{ID: id("command"), Group: id("group"), Expected: 1, Revision: 1},
 		Review: v1.PairReview{LocalDisplay: id("a"), RemoteDisplay: id("b"), Plan: strings.Repeat("a", 64), Peer: strings.Repeat("b", 64)}}
 	candidate := q
+	candidate.PauseMotion = true
+	if candidate.Valid() {
+		t.Fatal("motion pause requires motion replacement")
+	}
+	candidate.ReplaceMotion = true
+	if !candidate.Valid() {
+		t.Fatal("valid motion pause request")
+	}
+	candidate = q
 	candidate.MotionAddress = "192.168.1.8"
 	if candidate.Valid() {
 		t.Fatal("alternate address without motion replacement")

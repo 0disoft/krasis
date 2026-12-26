@@ -133,6 +133,7 @@ const (
 )
 
 type queuedAction struct {
+	pauseStamp uint64
 	generation uint64
 	action     control.InputAction
 	queuedAt   time.Time
@@ -140,6 +141,9 @@ type queuedAction struct {
 }
 
 type SourceSession struct {
+	pause             *control.MotionPause
+	suppressedButtons uint32 // queueMu
+
 	orderedMotion    bool
 	crossing         entryMotion // physicalMu, current outbound request only
 	sink             SourceSink
@@ -323,6 +327,32 @@ func (session *SourceSession) Offer(action control.InputAction) bool {
 		session.observeWheelQueue(action, SourceQueueRejectedInactive)
 		return false
 	}
+	var stamp uint64
+	if session.pause != nil {
+		stamp = session.pause.Stamp.Load()
+		if action.Kind == control.InputButtonUp && session.suppressedButtons&(1<<action.Code) != 0 {
+			session.suppressedButtons &^= 1 << action.Code
+			session.queueMu.Unlock()
+			return true
+		}
+		if stamp%2 != 0 || session.suppressedButtons != 0 {
+			switch action.Kind {
+			case control.InputPointerMove, control.InputWheel, control.InputButtonDown, control.InputButtonUp:
+				if action.Kind == control.InputButtonDown {
+					session.suppressedButtons |= 1 << action.Code
+					if session.pause.Dropped != nil {
+						session.pause.Dropped()
+					}
+				}
+				session.queueMu.Unlock()
+				return true
+			default:
+				session.queueMu.Unlock()
+				session.abort(ErrSourceSession)
+				return false
+			}
+		}
+	}
 	if !session.orderedMotion && action.Kind == control.InputPointerMove && session.pendingMove != nil && session.pendingMove.generation == generation {
 		pending := session.pendingMove
 		if pending.mergeMove(action.DeltaX, action.DeltaY) {
@@ -346,7 +376,7 @@ func (session *SourceSession) Offer(action control.InputAction) bool {
 				action.DeltaX -= part.DeltaX
 				action.DeltaY -= part.DeltaY
 			}
-			item := &queuedAction{generation: generation, action: part, queuedAt: queuedAt}
+			item := &queuedAction{pauseStamp: stamp, generation: generation, action: part, queuedAt: queuedAt}
 			if part.Kind == control.InputPointerMove {
 				item.move.Store(packQueuedMove(part.DeltaX, part.DeltaY))
 			}
@@ -533,7 +563,21 @@ func (session *SourceSession) runSender(ctx context.Context) error {
 			if action.Kind == control.InputPointerMove && action.DeltaX == 0 && action.DeltaY == 0 {
 				continue
 			}
-			if err := session.sink.SendAction(handoff.Offered(ctx, queued.queuedAt), action, func() bool { return session.current(queued.generation) }); err != nil {
+			if session.pause != nil {
+				session.pause.Sending.Lock()
+			}
+			if session.pause != nil && session.pause.Stamp.Load() != queued.pauseStamp {
+				session.pause.Sending.Unlock()
+				if action.Kind == control.InputPointerMove || action.Kind == control.InputWheel {
+					continue
+				}
+				return ErrSourceSession
+			}
+			err := session.sink.SendAction(handoff.Offered(ctx, queued.queuedAt), action, func() bool { return session.current(queued.generation) })
+			if session.pause != nil {
+				session.pause.Sending.Unlock()
+			}
+			if err != nil {
 				if !session.current(queued.generation) && sourceErrorsOnly(err, control.ErrSourceActionDiscarded) {
 					if session.observer != nil {
 						session.observer.ObserveSourceQueueDiscardedStale()
@@ -646,3 +690,5 @@ func (session *SourceSession) cleanupSession(
 // PreserveMotionOrder is configured before capture starts. Only the receiver
 // knows monitor bounds and button state at the point of OS injection.
 func (s *SourceSession) PreserveMotionOrder() { s.orderedMotion = true }
+
+func (s *SourceSession) SetMotionPause(p *control.MotionPause) { s.pause = p }

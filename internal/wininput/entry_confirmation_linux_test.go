@@ -283,3 +283,39 @@ func TestClickAfterDragRequiresFreshReadback(t *testing.T) {
 		})
 	}
 }
+
+func TestMotionAnchorUsesActualCursor(t *testing.T) {
+	screen := &clickScreen{width: 1000, height: 800}
+	a, err := NewInputAdapterWithInjection(10, 1000, screen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, err := a.BeginEntryConfirmation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	ctx := t.Context()
+	if err = a.PrepareEntry(ctx, control.ScreenEdgeRight); err != nil {
+		t.Fatal(err)
+	}
+	a.CommitEntry()
+	var path control.PointerPath
+	if !path.Append(a.first.rect, control.InputEnvelope{SessionID: "s", Epoch: "e", Sequence: 1}, control.InputAction{Kind: control.InputPointerMove, DeltaX: 5}) {
+		t.Fatal("path")
+	}
+	if err = a.MovePath(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	screen.x, screen.y = 300, 250
+	if x, y, e := a.ReadMotionAnchor(ctx); e != nil || x != 300 || y != 250 {
+		t.Fatal(x, y, e)
+	}
+	if err = a.MovePath(ctx, path); err != nil || screen.x != 305 || screen.y != 250 {
+		t.Fatal(screen.x, screen.y, err)
+	}
+	screen.x = 1000
+	if _, _, e := a.ReadMotionAnchor(ctx); e == nil {
+		t.Fatal("outside display")
+	}
+}

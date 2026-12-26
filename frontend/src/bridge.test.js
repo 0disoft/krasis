@@ -258,6 +258,7 @@ test('listener hints are limited to known stages of a current reconnect', async 
 
 test('capture phase only accompanies a live connection', async () => {
   for (const [state, capturePhase, expected] of [
+    ['CONNECTED','MOTION_PAUSED','MOTION_PAUSED'], ['CONNECTED','CLICK_CANCELED','CLICK_CANCELED'],
     ['CONNECTED','DELAYED','DELAYED'], ['CONNECTED','INPUT_RECOVERY','INPUT_RECOVERY'],
     ['RECONNECTING','INPUT_RECOVERY',''], ['LOCAL','DELAYED',''], ['CONNECTED','unknown','']
   ]) {

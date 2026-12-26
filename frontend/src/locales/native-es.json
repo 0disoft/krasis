@@ -1,4 +1,6 @@
 {
+  "rc_motion_paused": "Ratón en pausa. Se descartarán los clics.",
+  "rc_click_canceled": "Clic cancelado durante la pausa. Comprueba el puntero y vuelve a hacer clic.",
   "rc_delayed": "Entrada con retraso",
   "rc_input_recovery": "Restableciendo la entrada",
   "rc_history": "Recuperación reciente",
