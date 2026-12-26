@@ -383,3 +383,31 @@ func TestReadmeTransferLimitsFollowCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestFileFrameCompatibilityUsesRouteAndCurrentPeerCapabilities(t *testing.T) {
+	m := openFileAgentGeneration(t, t.TempDir(), LargeFileGeneration)
+	peer := strings.Repeat("a", 64)
+	offset := int64(LegacyFileBytes + 1)
+	for _, capable := range []bool{true, false} {
+		if capable {
+			observeLarge(m, peer)
+		} else {
+			observeBatchPeer(m, peer, LargeFileGeneration)
+		}
+		for _, batch := range []bool{false, true} {
+			if !m.supportsFileFrame(peer, batch, fileFrame{Offer: &FileOffer{Bytes: LegacyFileBytes}}) {
+				t.Fatal("legacy limit should not require large-file support")
+			}
+			for name, frame := range map[string]fileFrame{
+				"large":    {Offer: &FileOffer{Bytes: offset}},
+				"folder":   {Offer: &FileOffer{Folder: "docs"}},
+				"receipt":  {Receipt: &fileReceipt{Offset: &offset}},
+				"manifest": {Batch: &fileBatchOffer{fileManifest: fileManifest{Files: make([]FileOffer, LegacyQueuedFiles+1)}}},
+			} {
+				if got := m.supportsFileFrame(peer, batch, frame); got != (batch && capable) {
+					t.Fatalf("%s: batch=%v capable=%v allowed=%v", name, batch, capable, got)
+				}
+			}
+		}
+	}
+}

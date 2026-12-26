@@ -297,7 +297,7 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 			return
 		}
 		frame, err := readFileFrameWire(r.Body, route.resumable, route.batch)
-		if err != nil || !authorized() || frame.extended() && (!route.batch || !m.LargeFiles(peer)) {
+		if err != nil || !authorized() || !m.supportsFileFrame(peer, route.batch, frame) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -320,7 +320,7 @@ func (m *Manager) deviceFileHTTP(w http.ResponseWriter, r *http.Request, peer st
 			batchID = frame.Batch.ID
 		}
 		reply := f.fileFrameWire(peer, route.resumable, route.batch, offeredID, batchID)
-		if reply.extended() && (!route.batch || !m.LargeFiles(peer)) {
+		if !m.supportsFileFrame(peer, route.batch, reply) {
 			w.WriteHeader(http.StatusConflict)
 			return
 		}
@@ -417,7 +417,7 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 	if frame.batchMode {
 		path = fileBatchControlPath
 	}
-	if frame.extended() && (!frame.batchMode || !m.LargeFiles(peer)) {
+	if !m.supportsFileFrame(peer, frame.batchMode, frame) {
 		return pacing.missed()
 	}
 	started := time.Now()
@@ -450,7 +450,7 @@ func (m *Manager) pollDeviceFiles(ctx context.Context, client, chunkClient *http
 	remote, err := readFileFrameWire(response.Body, resumable, frame.batchMode)
 	response.Body.Close()
 	stop()
-	if response.StatusCode != http.StatusOK || err != nil || !authorized() || remote.extended() && (!frame.batchMode || !m.LargeFiles(peer)) {
+	if response.StatusCode != http.StatusOK || err != nil || !authorized() || !m.supportsFileFrame(peer, frame.batchMode, remote) {
 		return pacing.missed()
 	}
 	f.updateFromPeerWire(peer, remote, resumable, frame.batchMode, authorized)

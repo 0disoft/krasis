@@ -57,6 +57,11 @@ func (m fileManifest) extended() bool {
 	return false
 }
 
+// The route determines batch mode; decoded frames do not carry that local flag.
+func (m *Manager) supportsFileFrame(peer string, batch bool, frame fileFrame) bool {
+	return !frame.extended() || (batch && m.LargeFiles(peer))
+}
+
 func (fr fileFrame) extended() bool {
 	return fr.Offer != nil && fr.Offer.extended() || fr.Batch != nil && fr.Batch.extended() ||
 		fr.Receipt != nil && fr.Receipt.Offset != nil && *fr.Receipt.Offset > LegacyFileBytes
