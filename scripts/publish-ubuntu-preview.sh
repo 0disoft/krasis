@@ -6,6 +6,7 @@ publisher=$PWD/scripts/publish-channel.sh
 keyring=$PWD/assets/linux/ubuntu-preview.gpg
 repo=0disoft/krasis
 tag=ubuntu-preview-apt
+preview_base=$(sh scripts/preview-base.sh)
 generation=$(sed -n 's/^const AgentGeneration = //p' internal/localapi/runtime.go)
 revision=${KRASIS_DEB_REVISION:-1}
 case "$revision" in [1-9]|[1-9][0-9]) ;; *) exit 2 ;; esac
@@ -15,7 +16,7 @@ package="dist/linux/krasis-workspace-g${generation}${suffix}_amd64.deb"
 test -f "$package"
 test "$(dpkg-deb -f "$package" Package)" = krasis-workspace
 test "$(dpkg-deb -f "$package" Architecture)" = amd64
-test "$(dpkg-deb -f "$package" Version)" = "0.9.4~preview.g$generation-$revision"
+test "$(dpkg-deb -f "$package" Version)" = "${preview_base}~preview.g$generation-$revision"
 keydir=${KRASIS_APT_GNUPGHOME:-"$HOME/.local/share/krasis-release-signing/ubuntu-preview"}
 exec 9>"$keydir/publish.lock"
 flock 9

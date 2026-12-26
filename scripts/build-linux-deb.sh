@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 arch=$(dpkg --print-architecture)
+preview_base=$(sh scripts/preview-base.sh)
 generation=$(sed -n 's/^const AgentGeneration = //p' internal/localapi/runtime.go)
 revision=${KRASIS_DEB_REVISION:-1}
 case "$revision" in [1-9]|[1-9][0-9]) ;; *) exit 2 ;; esac
@@ -44,7 +45,7 @@ if [ "$arch" = amd64 ]; then
 fi
 cat > "$root/DEBIAN/control" <<END
 Package: krasis-workspace
-Version: 0.9.4~preview.g$generation-$revision
+Version: ${preview_base}~preview.g$generation-$revision
 Architecture: $arch
 Section: utils
 Priority: optional

@@ -9,6 +9,7 @@ unset APT_KEY PRIVATE_KEY
 [[ "$GEN" =~ ^[1-9][0-9]{0,5}$ && "$REV" =~ ^[0-9a-f]{40}$ ]]
 [[ "$PUBLIC_KEY" == "$BUILD_KEY" && "$REV" == "$(git rev-parse HEAD)" ]]
 grep -Fx "const AgentGeneration = $GEN" internal/localapi/runtime.go
+preview_base=$(sh scripts/preview-base.sh)
 tag=wifi-g$GEN
 notes=docs/releases/$tag.md
 test -s "$notes"
@@ -23,7 +24,7 @@ check_head() {
 check_head
 (cd dist/preview && sha256sum "$zip" "$deb" | cmp - SHA256SUMS.txt)
 unzip -p "dist/preview/$zip" BUILD.json | jq -e --arg rev "$REV" --argjson gen "$GEN" '.revision==$rev and .generation==$gen and .platform=="windows/amd64"'
-test "$(dpkg-deb -f "dist/preview/$deb" Version)" = "0.9.4~preview.g$GEN-1"
+test "$(dpkg-deb -f "dist/preview/$deb" Version)" = "${preview_base}~preview.g$GEN-1"
 cp "dist/preview/$deb" dist/linux/
 cp "$stage/old/latest.json" "$stage/previous.json"
 (
@@ -33,7 +34,7 @@ cp "$stage/old/latest.json" "$stage/previous.json"
     grep -Fx " $(sha256sum "$file" | cut -d' ' -f1) $(stat -c %s "$file") $file" ../Release
   done
   gzip -dc Packages.gz | cmp - Packages
-  dpkg --compare-versions "$(sed -n 's/^Version: //p' Packages)" le "0.9.4~preview.g$GEN-1"
+  dpkg --compare-versions "$(sed -n 's/^Version: //p' Packages)" le "${preview_base}~preview.g$GEN-1"
 )
 PRIVATE_KEY="$win_secret" node scripts/preview-manifest.mjs
 unset win_secret

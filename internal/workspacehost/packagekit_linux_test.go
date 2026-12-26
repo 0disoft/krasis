@@ -153,12 +153,20 @@ func TestPreviewPackageVersionContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	prefix := pkg.Version + "~preview.g"
-	if packageGeneration(prefix+"634-1") != 634 || packageGeneration(prefix+"634-0") != 0 || packageGeneration("1.0.0~preview.g634-1") != 0 {
+	if packageGeneration(prefix+"701-1") != 701 || packageGeneration(prefix+"701-0") != 0 || packageGeneration("1.0.0~preview.g634-1") != 0 {
 		t.Fatal("APT parser does not match the reviewed preview series")
 	}
 	for _, file := range []string{"scripts/build-linux-deb.sh", "scripts/publish-ubuntu-preview.sh"} {
-		if !strings.Contains(read(file), prefix+"$generation-$revision") {
+		if !strings.Contains(read(file), "preview_base=$(sh scripts/preview-base.sh)") || !strings.Contains(read(file), "${preview_base}~preview.g$generation-$revision") || !strings.Contains(read("scripts/preview-base.sh"), pkg.Version) {
 			t.Fatal("version drift", file)
+		}
+	}
+}
+
+func TestMajorBridgeVersion(t *testing.T) {
+	for s, want := range map[string]int{"1.0.0~preview.g701-1": 701, "0.9.4~preview.g678-1": 678, "1.0.1~preview.g701-1": 0, "1.0.0~preview.g0701-1": 0, "1.0.0~preview.g701-1x": 0} {
+		if got := packageGeneration(s); got != want {
+			t.Fatal(s, got)
 		}
 	}
 }

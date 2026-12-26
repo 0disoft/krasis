@@ -145,14 +145,14 @@ func runObservedPackageKitTransaction(ctx context.Context, transaction dbus.BusO
 const krasisAPTOrigin = "krasisubuntupreview-ubuntu-preview-"
 
 func packageGeneration(version string) int {
-	version, ok := strings.CutPrefix(version, "0.9.4~preview.g")
-	if !ok {
+	base, version, ok := strings.Cut(version, "~preview.g")
+	if !ok || (base != "0.9.4" && base != "1.0.0") {
 		return 0
 	}
 	g, r, ok := strings.Cut(version, "-")
 	gen, err := strconv.Atoi(g)
 	rev, revErr := strconv.Atoi(r)
-	if !ok || err != nil || revErr != nil || gen < 1 || gen > 1000000 || rev < 1 || rev > 99 || strconv.Itoa(gen) != g || strconv.Itoa(rev) != r {
+	if !ok || err != nil || revErr != nil || gen < 1 || base == "1.0.0" && gen <= 678 || gen > 1000000 || rev < 1 || rev > 99 || strconv.Itoa(gen) != g || strconv.Itoa(rev) != r {
 		return 0
 	}
 	return gen

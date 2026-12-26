@@ -17,6 +17,15 @@ PLAN = f"Inst krasis-workspace [0.9.4~preview.g629-1] {VERSION}\nConf krasis-wor
 
 
 class UpdateTest(unittest.TestCase):
+    def test_major_bridge(self):
+        for base in ("1.0.0", "1.0.1", "1.0.0-rc", "2.0.0"):
+            with patch.object(update, "output", return_value=PLAN.replace("0.9.4~preview.g630", base + "~preview.g701")):
+                if base == "1.0.0":
+                    self.assertEqual(update.plan(), TARGET.replace("0.9.4~preview.g630", base + "~preview.g701"))
+                else:
+                    with self.assertRaises(ValueError):
+                        update.plan()
+
     def test_simulation(self):
         with patch.object(update, "output", return_value=PLAN):
             self.assertEqual(update.plan(), TARGET)
