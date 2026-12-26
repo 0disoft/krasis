@@ -83,7 +83,30 @@ func TestSilentSenderSameStream(t *testing.T) {
 					send(probe)
 				}
 				if mode == "recover" {
-					request("second")
+					grant := request("second")
+					grant.Kind = transport.ControlLeaseCommit
+					payload, err := transport.EncodeControlPayload(grant)
+					if err != nil {
+						t.Fatal(err)
+					}
+					send(transport.Frame{Kind: transport.MessageControl, Payload: payload})
+					// A grant alone does not prove that the new stream accepts input.
+					for i, kind := range []control.InputActionKind{control.InputKeyDown, control.InputKeyUp} {
+						envelope := control.InputEnvelope{SessionID: "second", Epoch: "epoch", Sequence: uint64(i + 1)}
+						data, err := transport.EncodeInputPayload(envelope, control.InputAction{Kind: kind, Code: 65})
+						if err != nil {
+							t.Fatal(err)
+						}
+						send(transport.Frame{Kind: transport.MessageInput, Payload: data})
+						synctest.Wait()
+						input.ownerMu.Lock()
+						owner, held, releases := input.owner, input.held, input.releases
+						closes, premature := input.closes, input.prematureClose
+						input.ownerMu.Unlock()
+						if owner.SessionID != "second" || owner.Epoch != "epoch" || held != (i == 0) || releases != i+1 || closes != 1 || premature {
+							t.Fatalf("%s after recovery: owner=%+v held=%v releases=%d closes=%d premature=%v", kind, owner, held, releases, closes, premature)
+						}
+					}
 					return
 				}
 				err := <-done
