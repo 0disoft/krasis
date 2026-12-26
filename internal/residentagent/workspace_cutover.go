@@ -94,6 +94,11 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 			return v1.ErrInvalid
 		}
 
+		if q.Allocation != nil {
+			if _, e = o.ledgerRoute(q, state.Document, listener); e != nil {
+				return e
+			}
+		}
 		if q.Intent == "activate" && (!state.Committed || state.Retired) {
 			if reason := o.desktopCutoverBlock(q.Review); reason != "" {
 				result.Code = reason

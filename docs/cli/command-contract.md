@@ -823,7 +823,7 @@ desktop configuration or opens a peer connection.
    중단된 전환은 동일 검토 파일로 재확인한다. 미해제 상태에서는 수동으로
    저널을 지우거나 옛 명령으로 재시도하지 않는다.
 
-`multi-group`, `swap`은 유효한 조 명령을
+`swap`은 유효한 조 명령을
 보내도 `unsupported`를 반환한다. 구형 읽기 응답은 유지한다. 진단용 조 요약은
 `X-Krasis-Group: 1`을 요청한 해당 짝의 조회에만 포함한다.
 
@@ -856,3 +856,42 @@ Windows와 Ubuntu X11을 대상으로 한다.
    `PositionFallback`은 해당 PC에서 감지한 복귀 여부다. 통계는 같은 조와 배치
    버전의 에이전트 메모리에만 남는다. 자동 재연결 시에는 `entry-confirm`으로
    돌아간다. 수동 복귀도 양쪽 해제 후 새 작업 ID로 `entry-confirm`을 승인한다.
+
+### 1.3 두 조 동시 입력
+
+격리된 TEST 에이전트 네 개의 `multi-group` 실험이다. A와 B가 첫 조, C와 D가
+둘째 조다. A와 C가 각각 연결을 받는다. 두 조 모두 양방향 입력을 사용한다.
+
+1. 기존에 신뢰한 A–D, C–B 연결 경로도 필요하다. 이 경로는 배정 대조 전용이다.
+   A와 C가 연결을 받고 D와 B가 각각 접속한다. 기존 경로와 겹치지 않는 연속
+   포트 두 개를 고른다. 실험을 위해 다른 조에 입력이나 파일 권한을 부여하지 않는다.
+   경로와 신뢰 설정은 1.0 준비 전에 확정한다.
+2. A–B, C–D를 각각 1.0으로 전환하고 `group-status`에서 `MultipleGroups`,
+   `ID`, `Source`, `Target`, `Floor`, `Revision`을 확인한다. 두 조의 배치 버전은
+   같아야 한다. 세대는 달라도 된다. 각 조의 연결 수신 PC를 Source로 적는다.
+3. 기존 검토 파일에서 `intent`를 `multi-group`으로 설정한다. `group`에는 자기
+   조의 ID와 현재 세대, 배치 버전을 사용한다. `group.id`는 네 대가 공유하는
+   새 작업 ID다. 기존 `operation`과 입력용 `port`는 각 짝의 값을 유지한다.
+   네 파일에 아래와 같은 `allocation`을 동일하게 넣는다. 자리표시자는 실제
+   32자리 식별자로 바꾸고 각 Generation은 해당 조의 Floor에 1을 더한 값으로 바꾼다.
+
+```json
+{
+  "allocation": {
+    "port": 47000,
+    "groups": [
+      {"ID":"AB","Source":"A","Target":"B","Generation":3,"Revision":1,"Released":false},
+      {"ID":"CD","Source":"C","Target":"D","Generation":3,"Revision":1,"Released":false}
+    ]
+  }
+}
+```
+
+4. A와 B에서 먼저 검토하고 `multi-group`을 입력한다. 둘째 조는 C와 D가
+   같은 결정을 승인하고 두 대조 경로가 일치한 뒤에만 시작한다. 예시에서는
+   A–D가 47000, C–B가 47001을 쓴다. `input_starting`은 시작 요청 수락이다.
+   네 대의 연결 상태와 자기 조의 `reserved` 표시를 함께 확인한다.
+5. 한 조로 돌아갈 때는 C와 D를 끊고 둘 다 `released`, `Outstanding=false`인지
+   확인한다. 첫 조는 그대로 사용한다. 종료된 조는 예전 작업 ID로 재개하지 않는다.
+   다시 한 쌍만 연결할 때는 `allocation`을 빼고 최신 세대와 새 ID로 `session`을
+   승인한다. 네 대를 다시 함께 배정하려면 두 조의 해제를 확인하고 2번부터 반복한다.

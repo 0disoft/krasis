@@ -28,6 +28,9 @@ type previewPair struct {
 func newPreviewPair(t *testing.T, ctx context.Context) *previewPair {
 	t.Helper()
 	a, b := pairNodes(t, ctx)
+	return previewNodes(t, a, b)
+}
+func previewNodes(t *testing.T, a, b pairNode) *previewPair {
 	p := &previewPair{nodes: [2]pairNode{a, b}}
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {

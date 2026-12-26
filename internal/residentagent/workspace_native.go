@@ -4,6 +4,8 @@ package residentagent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 
@@ -74,6 +76,9 @@ func (o *Operations) startNativePair(ctx context.Context, q localapi.CutoverRequ
 }
 
 type nativePairSource struct {
+	spent    bool
+	route    *ledgerRoute
+	link     *ledgerLink
 	resume   *wininput.EntryCheckpoint
 	o        *Operations
 	q        localapi.CutoverRequest
@@ -87,6 +92,17 @@ type nativePairSource struct {
 func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error) {
 	if s.journal != nil {
 		return nil, agent.ErrRecoveryUnverified
+	}
+	// Let the supervisor classify the original failure and verify cleanup
+	// before ending its retry loop. A fixed allocation cannot mint a new term.
+	if s.spent {
+		s.o.mu.Lock()
+		stop := s.o.sessionStop
+		s.o.mu.Unlock()
+		if stop != nil {
+			stop(context.Canceled)
+		}
+		return nil, v1.ErrStale
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
@@ -140,18 +156,43 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 		if q.ConfirmedSession() {
 			a.Intent = q.Intent
 		}
+		if q.Allocation != nil {
+			s.route, e = s.o.ledgerRoute(q, state.Document, s.listener)
+			if e != nil {
+				return nil, e
+			}
+			a.Intent = "multi-group"
+			sum := sha256.Sum256([]byte(digest + s.route.agreement.Digest))
+			a.Digest = hex.EncodeToString(sum[:])
+		}
 		if e = link.AgreeV3(a, s.listener); e != nil {
 			return nil, e
 		}
 		if e = link.check(); e != nil {
 			return nil, e
 		}
-		if e = j.ReserveGroup(*q.Group, s.listener); e != nil {
+		if q.Allocation != nil {
+			e = j.ReserveAllocation(*q.Group, s.listener, *q.Allocation)
+		} else {
+			e = j.ReserveGroup(*q.Group, s.listener)
+		}
+		if e != nil {
 			return nil, e
 		}
+		s.spent = s.route != nil
 		a.Phase = "reserved"
 		if e = link.AgreeV3(a, s.listener); e == nil {
 			e = link.check()
+		}
+		if e == nil && s.route != nil && !s.route.primary {
+			s.link, e = s.joinLedger(ctx)
+			if e == nil {
+				a.Phase = "joined"
+				e = link.AgreeV3(a, s.listener)
+			}
+			if e == nil {
+				e = link.check()
+			}
 		}
 		var conn *transport.PeerConnection
 		if e == nil {
@@ -162,6 +203,10 @@ func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error
 			conn, e = open(s.prepared.edge, s.prepared.overlap)
 		}
 		if e != nil {
+			if s.link != nil {
+				s.link.Close()
+				s.link = nil
+			}
 			return nil, errors.Join(e, j.ReleaseGroup(*q.Group))
 		}
 		s.journal, s.term, handed = j, state.Floor+1, true
@@ -228,7 +273,21 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 			}
 			s.resume = nil
 		}
+		var finish func()
+		if s.route != nil {
+			child, cancel := context.WithCancelCause(ctx)
+			ctx = child
+			done := make(chan struct{})
+			go func() { defer close(done); s.watchAllocation(child, cancel) }()
+			finish = func() {
+				cancel(context.Canceled)
+				<-done
+			}
+		}
 		result, e := run(ctx, c, d)
+		if finish != nil {
+			finish()
+		}
 		report := result.Recovery
 		if errors.Is(e, agent.ErrRecoveryUnverified) || result.FinalState != control.StateLocal || !report.Verified() {
 			return result, errors.Join(e, agent.ErrRecoveryUnverified, s.Close())
@@ -255,7 +314,7 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 		}
 		// Only the live supervisor may continue a verified session. A new
 		// process must review a new command instead of replaying this one.
-		if s.q.Group != nil {
+		if s.q.Group != nil && s.route == nil {
 			next := *s.q.Group
 			next.Expected = s.term
 			next.ID = v1.SeedID("group-resume", next.ID)
@@ -269,6 +328,10 @@ func (s *nativePairSource) wrap(run agent.SessionRunner) agent.SessionRunner {
 func (s *nativePairSource) Close() error {
 	if s.journal == nil {
 		return nil
+	}
+	if s.link != nil {
+		s.link.Close()
+		s.link = nil
 	}
 	j := s.journal
 	s.journal = nil

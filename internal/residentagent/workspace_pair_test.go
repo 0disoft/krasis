@@ -37,6 +37,9 @@ func pairNodes(t *testing.T, ctx context.Context) (pairNode, pairNode) {
 	a, b := newFlowNode(t, ctx), newFlowNode(t, ctx)
 	ports := newDeviceFilePorts()
 	ports.link(t, a, b, "host", "target", ports.reserve(t).Addr().String())
+	return stagePairNodes(t, ctx, a, b)
+}
+func stagePairNodes(t *testing.T, ctx context.Context, a, b flowNode) (pairNode, pairNode) {
 	stage := func(n flowNode, local, remote, alias string) pairNode {
 		o := n.operations
 		o.localAppData = t.TempDir()

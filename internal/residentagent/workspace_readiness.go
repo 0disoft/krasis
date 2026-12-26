@@ -165,6 +165,7 @@ func (observer *sessionObserver) prepareFeatures(peer, edge string) {
 func (o *Operations) groupStatus(s appsettings.PairState) *localapi.GroupStatus {
 	g := &localapi.GroupStatus{EntryConfirmation: s.Modern() && s.Transition.Ledger.Swap == nil, ID: s.GroupID(), Schema: s.Schema, Phase: "idle", Floor: s.Floor, Revision: s.Document.Revision, Outstanding: s.Outstanding, Source: s.Document.Local, Target: s.Document.Other()}
 	g.SkipPositions = g.EntryConfirmation
+	g.MultipleGroups = g.EntryConfirmation
 	if st := o.positions.Load(); g.SkipPositions && st != nil && st.group == g.ID && st.revision == g.Revision {
 		g.ObservedRuns, g.Replaceable, g.Replaced = st.observed.Load(), st.eligible.Load(), st.replaced.Load()
 		g.BaselineP99Micros = st.baseline.Load() / 1000
@@ -173,8 +174,10 @@ func (o *Operations) groupStatus(s appsettings.PairState) *localapi.GroupStatus 
 	}
 	if t := s.Transition; t != nil {
 		g.Phase = t.Intent + "_" + t.Phase
-		if len(t.Ledger.Groups) == 1 {
-			r := t.Ledger.Groups[0]
+		for _, r := range t.Ledger.Groups {
+			if r.ID != g.ID || t.Ledger.Swap != nil {
+				continue
+			}
 			g.Source, g.Target = r.Source, r.Target
 			if r.Released {
 				g.Phase = "released"

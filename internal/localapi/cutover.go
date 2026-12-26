@@ -21,15 +21,16 @@ type LayoutDraft struct {
 // CutoverRequest is a local decision. Both hosts review the same topology
 // revision, but their staging revisions and import digests are independent.
 type CutoverRequest struct {
-	Group     *v2.Command   `json:"group,omitempty"`
-	Layout    *LayoutDraft  `json:"layout,omitempty"`
-	Intent    string        `json:"intent"`
-	Operation string        `json:"operation"`
-	Revision  uint64        `json:"revision"`
-	Stage     uint64        `json:"stage"`
-	Port      uint16        `json:"port"`
-	Review    v1.PairReview `json:"review"`
-	Approval  string        `json:"approval,omitempty"`
+	Allocation *v2.Allocation `json:"allocation,omitempty"`
+	Group      *v2.Command    `json:"group,omitempty"`
+	Layout     *LayoutDraft   `json:"layout,omitempty"`
+	Intent     string         `json:"intent"`
+	Operation  string         `json:"operation"`
+	Revision   uint64         `json:"revision"`
+	Stage      uint64         `json:"stage"`
+	Port       uint16         `json:"port"`
+	Review     v1.PairReview  `json:"review"`
+	Approval   string         `json:"approval,omitempty"`
 }
 
 type GroupStatus struct {
@@ -50,7 +51,7 @@ type CutoverResult struct {
 }
 
 func (q CutoverRequest) GroupSession() bool {
-	return q.Intent == "session" || q.ConfirmedSession()
+	return q.Intent == "multi-group" && q.Allocation != nil || q.Intent == "session" || q.ConfirmedSession()
 }
 
 func (q CutoverRequest) ConfirmedSession() bool {
@@ -60,6 +61,9 @@ func (q CutoverRequest) ConfirmedSession() bool {
 func (q CutoverRequest) Valid() bool {
 	change := q.GroupSession() || q.Intent == "upgrade" || q.Intent == "rollback" || q.Intent == "swap" || q.Intent == "multi-group"
 	if change != (q.Group != nil) || change && (!q.Group.Valid() || q.Group.Revision != q.Revision || q.Group.ID == q.Operation) {
+		return false
+	}
+	if a := q.Allocation; a != nil && (q.Intent != "multi-group" || !a.Valid(*q.Group) || q.Port == a.Port || q.Port == a.Port+1) {
 		return false
 	}
 	r := q.Review

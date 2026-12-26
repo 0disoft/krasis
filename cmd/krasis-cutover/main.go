@@ -114,7 +114,15 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		if review.Group == nil || review.Group.ID != q.Group.Group {
 			return 1
 		}
-		if q.Intent == "skip-positions" {
+		if q.Intent == "multi-group" {
+			if !review.Group.MultipleGroups {
+				return 1
+			}
+			fmt.Fprintf(out, "Two independent input pairs on coordination port %d. No cross-pair grants.\n", q.Allocation.Port)
+			for _, g := range q.Allocation.Groups {
+				fmt.Fprintf(out, "Group %s generation %d / %s -> %s\n", g.ID, g.Generation, g.Source, g.Target)
+			}
+		} else if q.Intent == "skip-positions" {
 			if !review.Group.SkipPositions || !review.Group.EntryConfirmation {
 				return 1
 			}
