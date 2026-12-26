@@ -92,6 +92,10 @@ type nativePairSource struct {
 	term     uint64
 }
 
+// Only v3 groups use the guarded X11 backend. Legacy rehearsals keep
+// their original platform restrictions.
+func (s *nativePairSource) allowsX11() bool { return s.q.Group != nil }
+
 func (s *nativePairSource) Next(parent context.Context) (agent.Connection, error) {
 	if s.journal != nil {
 		return nil, agent.ErrRecoveryUnverified

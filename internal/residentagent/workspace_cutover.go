@@ -15,6 +15,7 @@ import (
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/transport"
+	"github.com/0disoft/krasis/internal/wininput"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
@@ -24,6 +25,9 @@ func (o *Operations) Cutover(ctx context.Context, q localapi.CutoverRequest) loc
 	result := localapi.CutoverResult{Code: "blocked"}
 	if !q.Valid() {
 		return result
+	}
+	if q.ConfirmedSession() && wininput.IsWaylandSession() {
+		return localapi.CutoverResult{Code: "unsupported"}
 	}
 	if q.Exchange() {
 		return o.exchange(ctx, q)

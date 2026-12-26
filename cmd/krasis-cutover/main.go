@@ -59,7 +59,7 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) int {
 		}
 		r, e := client.Cutover(ctx, q)
 		g := r.Group
-		if e != nil || r.Code != "group_status" || g == nil || g.Schema != v2.Schema || g.Outstanding || (g.Phase != "released" && g.Phase != "upgrade_done") {
+		if e != nil || r.Code != "group_status" || !canReviewOriginal(g) {
 			fmt.Fprintln(out, "No idle upgraded group.")
 			return 1
 		}
@@ -69,6 +69,7 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) int {
 		q.Group = &v2.Command{Group: g.ID, Expected: g.Floor, Revision: g.Revision, ID: fmt.Sprintf("%x", id)}
 		r, e = client.Cutover(ctx, q)
 		if e != nil || r.Code != "review" || r.Group == nil || r.Group.ID != g.ID {
+			fmt.Fprintln(out, "Original pair not approved. Check the current assignment, grants and generation.")
 			return 1
 		}
 		if json.NewEncoder(out).Encode(q) != nil {
@@ -77,6 +78,19 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) int {
 		return 0
 	}
 	return confirm(ctx, client.Cutover, q, in, out)
+}
+
+func canReviewOriginal(g *localapi.GroupStatus) bool {
+	if g == nil || g.Schema != v2.Schema || g.Outstanding {
+		return false
+	}
+	switch g.Phase {
+	case "released", "upgrade_done":
+		return true
+	case "swap_aborted", "swap_committed":
+		return g.AssignedID == g.ID && g.MultipleGroups
+	}
+	return false
 }
 
 func confirm(ctx context.Context, call func(context.Context, localapi.CutoverRequest) (localapi.CutoverResult, error), q localapi.CutoverRequest, in io.Reader, out io.Writer) int {
@@ -93,7 +107,11 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 			}
 			return 0
 		case "unsupported":
-			fmt.Fprintln(out, "Unsupported capability. No fallback attempted.")
+			if q.ConfirmedSession() {
+				fmt.Fprintln(out, "Cursor readback requires installed Windows input or Ubuntu X11. On Wayland, review session on both PCs for sequential input. No fallback attempted.")
+			} else {
+				fmt.Fprintln(out, "Unsupported capability. No fallback attempted.")
+			}
 			return 1
 		case "files_pending":
 			fmt.Fprintln(out, "Finish or cancel pending file jobs before activation.")
@@ -135,6 +153,9 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 		} else if q.Intent == "skip-positions" {
 			if !review.Group.SkipPositions || !review.Group.EntryConfirmation {
 				return 1
+			}
+			if review.Group.BaselineP99Micros == 0 {
+				fmt.Fprintln(out, "No p99 baseline. Automatic latency regression detection is unavailable. Collect 100 move runs in entry-confirm first.")
 			}
 			fmt.Fprintf(out, "Group %s, generation %d. Replace pending moves only. Observed %d runs, %d replaceable moves. Reconnect returns to sequential confirmation.\n", q.Group.Group, q.Group.Expected+1, review.Group.ObservedRuns, review.Group.Replaceable)
 		} else if q.Intent == "entry-confirm" {
@@ -178,6 +199,9 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 			q.Intent == "withdraw" && result.Code == "withdrawn",
 			(q.GroupSession() || q.Intent == "input" || q.Intent == "swap") && result.Code == "input_starting":
 			fmt.Fprintln(out, result.Code)
+			if result.Code == "input_starting" && q.Group != nil {
+				fmt.Fprintln(out, "Start accepted. Check the connection and group-status on each device before using input.")
+			}
 			return 0
 		case result.Code == "blocked":
 			fmt.Fprintln(out, "Blocked. Check the local journal and staged review.")
@@ -189,6 +213,10 @@ func confirm(ctx context.Context, call func(context.Context, localapi.CutoverReq
 	}
 	if q.Exchange() {
 		fmt.Fprintln(out, "Inspect group-status on all four devices. Re-review the same transaction to recover. Do not reuse an approval.")
+		return 1
+	}
+	if q.GroupSession() {
+		fmt.Fprintln(out, "Start unconfirmed. Check group-status and release on every participating device before approving a new session.")
 		return 1
 	}
 	fmt.Fprintln(out, "Joint outcome unconfirmed. Inspect pair-status and repeat the same review on both PCs.")

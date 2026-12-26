@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/0disoft/krasis/internal/localapi"
+	v2 "github.com/0disoft/krasis/internal/workspacev2"
 )
 
 func TestExplicitConfirmation(t *testing.T) {
@@ -66,5 +67,28 @@ func TestPreflightRejectsAmbiguousAlias(t *testing.T) {
 	trust.Peers = append(trust.Peers, p)
 	if uniqueTarget(trust, p.Alias, p.Fingerprint) {
 		t.Fatal("duplicate")
+	}
+}
+
+func TestOriginalPairReviewAfterSwap(t *testing.T) {
+	for _, phase := range []string{"swap_aborted", "swap_committed"} {
+		g := &localapi.GroupStatus{Phase: phase, Schema: v2.Schema, ID: "a", AssignedID: "a", MultipleGroups: true}
+		if !canReviewOriginal(g) {
+			t.Fatal(phase)
+		}
+		g.Outstanding = true
+		if canReviewOriginal(g) {
+			t.Fatal("release unknown")
+		}
+		g.Outstanding = false
+		g.MultipleGroups = false
+		if canReviewOriginal(g) {
+			t.Fatal("different target")
+		}
+		g.MultipleGroups = true
+		g.AssignedID = "c"
+		if canReviewOriginal(g) {
+			t.Fatal("different group")
+		}
 	}
 }

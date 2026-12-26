@@ -11,6 +11,7 @@ import (
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/transport"
 	"github.com/0disoft/krasis/internal/truststore"
+	"github.com/0disoft/krasis/internal/wininput"
 	v1 "github.com/0disoft/krasis/internal/workspacev1"
 )
 
@@ -172,9 +173,11 @@ func (observer *sessionObserver) prepareFeatures(peer, edge string) {
 }
 
 func (o *Operations) groupStatus(s appsettings.PairState) *localapi.GroupStatus {
-	g := &localapi.GroupStatus{EntryConfirmation: s.Modern() && s.Transition.Ledger.Swap == nil, ID: s.GroupID(), Schema: s.Schema, Phase: "idle", Floor: s.Floor, Revision: s.Document.Revision, Outstanding: s.Outstanding, Source: s.Document.Local, Target: s.Document.Other()}
+	g := &localapi.GroupStatus{ID: s.GroupID(), Schema: s.Schema, Phase: "idle", Floor: s.Floor, Revision: s.Document.Revision, Outstanding: s.Outstanding, Source: s.Document.Local, Target: s.Document.Other()}
+	g.MultipleGroups = s.Modern() && s.OriginalPairAssigned()
+	// Wayland reports commanded coordinates, not the compositor cursor.
+	g.EntryConfirmation = g.MultipleGroups && !wininput.IsWaylandSession()
 	g.SkipPositions = g.EntryConfirmation
-	g.MultipleGroups = g.EntryConfirmation
 	g.Swap = s.Modern() && (s.Transition.Intent == "multi-group" || s.Transition.Intent == "swap")
 	if st := o.positions.Load(); g.SkipPositions && st != nil && st.group == g.ID && st.revision == g.Revision {
 		g.ObservedRuns, g.Replaceable, g.Replaced = st.observed.Load(), st.eligible.Load(), st.replaced.Load()

@@ -184,7 +184,10 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 			return err
 		}
 		if native != nil && runtime.GOOS == "linux" && pointer == nil {
-			return wininput.ErrUnsupportedInput
+			x11, ok := native.(interface{ allowsX11() bool })
+			if !ok || !x11.allowsX11() || wininput.IsWaylandSession() {
+				return wininput.ErrUnsupportedInput
+			}
 		}
 		if pointer != nil && len(targets) > 0 && !pointer.HasAlternate() {
 			log.Event("alternate_boundary_unavailable")

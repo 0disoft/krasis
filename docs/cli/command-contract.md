@@ -832,7 +832,10 @@ desktop configuration or opens a peer connection.
 1.0의 전환을 완료한 격리된 TEST 프로필에서만 사용한다. 양쪽의
 `capabilities`에서 `EntryConfirmation`이 참이어야 한다. 이 값은 해당 에이전트의
 규격 지원을 나타낸다. 화면 위치를 읽고 지정할 수 있는 입력 장치도 필요하다.
-Windows와 Ubuntu X11을 대상으로 한다.
+설치형 Windows 입력과 Ubuntu X11의 단일 화면을 대상으로 한다.
+Wayland에서는 명령한 좌표와 실제 커서 위치를 독립적으로 대조할 수 없어
+`EntryConfirmation`과 `SkipPositions`가 거짓이다. 이 경우 두 PC에서
+`session`을 선택해 순차 입력을 검토한다. 자동 전환은 하지 않는다.
 
 - 두 PC에서 위의 `session` 절차를 따르되 `intent`를 `entry-confirm`으로 설정한다.
   조 ID, 현재 세대, 배치 버전과 새 작업 ID를 일치시킨다. 양쪽에서 확인할 때에도
@@ -924,6 +927,8 @@ Windows와 Ubuntu X11을 대상으로 한다.
 5. 확정 전 취소는 같은 파일에서 `allocation`을 유지한 채 `intent`만
    `rollback`으로 바꿔 네 곳에서 승인한다. 일반 스키마 복귀와 구분한다.
    `swap_aborted` 확인 후 원래 짝을 쓰려면 현재 세대와 새 ID로 승인한다.
+   원래 배정으로 돌아오고 해제까지 확인되면 `--check connect`로 새 검토 파일을
+   만들 수 있다. 교환된 상대를 원래 짝의 별칭으로 시작할 수는 없다.
    확정 후 원상 복귀는 별도 `swap`이다. 직전 교환 결과로 `allocation.groups`의
    Target 두 개를 바꾸고 두 Generation을 직전 expected+1로 맞춘다. 새 ID와
    새 expected, 복귀할 상대의 지문과 화면 ID를 사용한다.

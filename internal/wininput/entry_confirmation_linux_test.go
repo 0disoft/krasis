@@ -3,6 +3,7 @@ package wininput
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/0disoft/krasis/internal/control"
@@ -151,5 +152,43 @@ func TestLatestPositionRollback(t *testing.T) {
 	a.CommitEntry()
 	if e = a.PrepareEntry(ctx, control.ScreenEdgeRight); e != nil || screen.x != 1 {
 		t.Fatal("reused checkpoint", e)
+	}
+}
+
+func TestFirstClickX11Readback(t *testing.T) {
+	if os.Getenv("KRASIS_X11_TEST") != "1" {
+		t.Skip("requires isolated Xvfb")
+	}
+	ctx := t.Context()
+	g := CurrentDisplayGeometry()
+	if !g.Valid() {
+		t.Fatal(g)
+	}
+	a, closeInput, err := OpenLinuxInput(ctx, 10, g.Width)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeInput()
+	stop, err := a.BeginEntryConfirmation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	if err := a.PrepareEntry(ctx, control.ScreenEdgeRight); err != nil {
+		t.Fatal(err)
+	}
+	a.CommitEntry()
+	if err := a.Move(ctx, 35, 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.VerifyEntryPosition(ctx); err != nil {
+		t.Fatal(err)
+	}
+	button := control.PressedToken{Kind: control.PressedMouseButton, Code: 1}
+	if err := a.Press(ctx, button); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Release(ctx, button); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -160,6 +160,9 @@ func testExchange(t *testing.T, ctx context.Context, pairs []*previewPair, ds [2
 					if s := pairState(t, n); s.Outstanding || s.Transition.Phase != "aborted" {
 						t.Fatal("abort", s.Transition)
 					} else {
+						if !n.operations.groupStatus(s).MultipleGroups {
+							t.Fatal("original assignment unavailable after abort")
+						}
 						next := s.Transition.Command
 						next.Expected = s.Floor
 						next.ID = v1.SeedID("swap", "fresh")

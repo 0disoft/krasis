@@ -80,25 +80,30 @@ func (s PairState) validTransition() bool {
 	g := t.Ledger.Groups[0]
 	return g.ID == c.Group && g.Generation == s.Floor && g.Released != s.Outstanding && s.Document.Live(g.Source) && s.Document.Live(g.Target) && s.Document.Permissions(g.Source, g.Target).Input && (!s.Outstanding || s.Sending == (g.Source == s.Document.Local))
 }
+
+// OriginalPairAssigned checks the recorded assignment only. Actual admission
+// still requires release, fresh generation, live grants and bilateral review.
+func (s PairState) OriginalPairAssigned() bool {
+	t := s.Transition
+	if t == nil || t.Ledger.Swap == nil {
+		return true
+	}
+	x := t.Ledger.Swap
+	committed := x.Phase == "committed" && slices.Contains(t.Used, consumed(x.ID))
+	if x.Phase != "aborted" && !committed {
+		return false
+	}
+	m, _, ok := x.Member(s.Document.Local, committed)
+	return ok && m.ID == s.GroupID() && s.Document.Live(m.Source) && s.Document.Live(m.Target)
+}
+
 func (s PairState) CheckChange(intent string, c v2.Command) error {
 	if !s.Committed || s.Retired || s.Outstanding || s.Selection != nil || s.Leader != nil || s.Pending != nil || s.Split.Digest != "" || s.ReviewedPlan != "" || !c.Valid() || c.Group != s.GroupID() || c.Revision != s.Document.Revision {
 		return v1.ErrDenied
 	}
 	if t := s.Transition; t != nil {
-		if x := t.Ledger.Swap; x != nil {
-			// Only a verified return to the original pair can use its old
-			// document again. Even then require a fresh command and generation.
-			original := x.Phase == "aborted"
-			if x.Phase == "committed" && slices.Contains(t.Used, consumed(x.ID)) {
-				original = true
-			}
-			if !original {
-				return v1.ErrDenied
-			}
-			m, _, ok := x.Member(s.Document.Local, x.Phase == "committed")
-			if !ok || m.ID != c.Group || !s.Document.Live(m.Source) || !s.Document.Live(m.Target) {
-				return v1.ErrDenied
-			}
+		if !s.OriginalPairAssigned() {
+			return v1.ErrDenied
 		}
 		if t.Phase == "prepared" && t.Command == c && t.Intent == intent {
 			return nil

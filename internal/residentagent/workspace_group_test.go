@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"net"
 	"testing"
@@ -191,6 +192,20 @@ func testNativeGroup(t *testing.T, mode string) {
 		g.Expected++
 		g.ID = v1.SeedID("op", "session")
 	}
+	if runtime.GOOS == "linux" && mode != "session" {
+		t.Setenv("XDG_SESSION_TYPE", "wayland")
+		q := p.requests[0]
+		q.Intent, q.Approval = mode, ""
+		if result, err := p.clients[0].Cutover(ctx, q); err != nil || result.Code != "unsupported" {
+			t.Fatal("Wayland review", result.Code, err)
+		}
+		status := p.nodes[0].operations.groupStatus(pairState(t, p.nodes[0]))
+		if status.EntryConfirmation || status.SkipPositions || !status.MultipleGroups || status.Outstanding {
+			t.Fatal("Wayland capabilities", status)
+		}
+	}
+	t.Setenv("XDG_SESSION_TYPE", "x11")
+	t.Setenv("WAYLAND_DISPLAY", "")
 	p.review(t, ctx, mode)
 	p.both(t, ctx, "input_starting")
 	hooks := [2]previewHook{previewRead(t, ctx, devices[0].hooks), previewRead(t, ctx, devices[1].hooks)}
