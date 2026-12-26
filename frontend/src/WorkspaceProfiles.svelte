@@ -11,6 +11,9 @@
   const name = id => workspaceName(profiles,id,t);
   const available = $derived(peers.filter(p => draft && draft.members[p.fingerprint] !== undefined));
 
+  // Match validGroupName's Unicode code point limit without truncating pasted labels.
+  const tooLong = value => Array.from(value.trim()).length > 48;
+  const invalidLength = $derived(draft && (tooLong(draft.name) || Object.values(draft.members).some(tooLong)));
   const invalidName = $derived.by(() => {
     if (!draft) return false;
     const label = draft.name.trim().toLowerCase();
@@ -33,7 +36,7 @@
   }
   async function save(event) {
     event.preventDefault();
-    if (invalidName || busy) return;
+    if (invalidName || invalidLength || busy) return;
     const {id,name,members,targets} = $state.snapshot(draft);
     for (const key of Object.keys(members)) members[key] = members[key].trim();
     if (await change('save',id,{name:name.trim(),members,targets})) draft = null;
@@ -82,15 +85,15 @@
       {/if}
     {:else}
       <form onsubmit={save}>
-        <label>{t('ws_name')}<input bind:value={draft.name} maxlength="48" required={!['HOME','STUDY'].includes(draft.id)} placeholder={name(draft.id)} disabled={busy}/></label>
-        {#if invalidName && draft.name.trim()}<p role="status">{t('workspace_profile_invalid')}</p>{/if}
+        <label>{t('ws_name')}<input bind:value={draft.name} required={!['HOME','STUDY'].includes(draft.id)} placeholder={name(draft.id)} disabled={busy}/></label>
+        {#if invalidLength || (invalidName && draft.name.trim())}<p role="status">{t('workspace_profile_invalid')}</p>{/if}
         <p>{t('ws_members')}</p>
         {#each peers as peer (peer.fingerprint)}
           {@const id = peer.fingerprint}
           {@const checked = draft.members[id] !== undefined}
           <div class="row">
             <label><input type="checkbox" {checked} disabled={busy} onchange={e => toggle(id,e.currentTarget.checked)}/>{peer.alias}</label>
-            {#if checked}<input aria-label={t('ws_alias')+' · '+peer.alias} placeholder={t('ws_alias')} maxlength="48" bind:value={draft.members[id]} disabled={busy}/>{/if}
+            {#if checked}<input aria-label={t('ws_alias')+' · '+peer.alias} placeholder={t('ws_alias')} bind:value={draft.members[id]} disabled={busy}/>{/if}
           </div>
         {/each}
         {#each Object.keys(draft.members).filter(id => !peers.some(p => p.fingerprint===id)) as id}
@@ -106,7 +109,7 @@
           </label>
         {/each}
         <div class="row">
-          <button class="primary" disabled={busy || invalidName}>{t('device_group_save')}</button>
+          <button class="primary" disabled={busy || invalidName || invalidLength}>{t('device_group_save')}</button>
           <button type="button" disabled={busy} onclick={() => draft=null}>{t('cancel')}</button>
         </div>
       </form>

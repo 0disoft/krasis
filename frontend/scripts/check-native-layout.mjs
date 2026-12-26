@@ -153,6 +153,22 @@ async function checkDesktopChanges(port) {
   await directory.getByRole('button',{name:'Restore this backup'}).click();
   await page.waitForFunction(() => document.querySelector('section[aria-labelledby=workspace-profile-title] select')?.value==='ALL');
   const panel = directory.locator('section[aria-labelledby=workspace-profile-title]');
+  await panel.getByRole('button',{name:/Add workspace/}).click();
+  const profileForm = panel.locator('form');
+  await profileForm.locator('input[type=checkbox]').first().check();
+  const profileSave = profileForm.locator('button.primary');
+  for (const field of [profileForm.locator('input').first(), profileForm.locator('input[aria-label]').first()]) {
+    const label = '😀'.repeat(48);
+    await field.focus();
+    await page.keyboard.insertText(label);
+    assert.equal(await field.inputValue(), label);
+    assert.equal(await profileSave.isEnabled(), true);
+    await page.keyboard.insertText('가');
+    assert.equal(await field.inputValue(), label + '가');
+    assert.equal(await profileSave.isDisabled(), true);
+    await field.fill(label);
+  }
+  await profileForm.getByRole('button',{name:'Cancel'}).click();
   const remove = panel.getByRole('button',{name:'Delete',exact:true});
   const selectSpace = async id => {
     await selector.selectOption(id);
