@@ -276,6 +276,34 @@ async function checkDesktopChanges(port) {
     await binding.waitFor();
     assert.equal(await binding.isChecked(), enabled, 'shelf shortcut changed after reopening');
   }
+  const add = page.locator('.shelf-add');
+  await add.locator('summary').click();
+  const title = '😀'.repeat(80);
+  await add.locator('input:not([type])').focus();
+  await page.keyboard.insertText(title);
+  assert.equal(await add.locator('input:not([type])').inputValue(), title);
+  const body = add.locator('textarea');
+  for (const value of ['a'.repeat(65537), '한'.repeat(21846)]) {
+    await body.fill('');
+    await body.focus();
+    await page.keyboard.insertText(value);
+    await add.locator('button.primary').click();
+    await page.locator('.shelf-notice').filter({hasText:'64 KiB'}).waitFor();
+    assert.equal(await body.inputValue(), value, 'Oversized draft must remain intact');
+  }
+  await add.locator('summary').click();
+  await page.getByRole('button',{name:'Organize',exact:true}).first().click();
+  const editor = page.locator('.shelf-items form');
+  const tags = Array.from({length:8}, (_, i) => i + '😀'.repeat(31)).join(', ');
+  for (const [i, value] of [title, '😀'.repeat(48), tags].entries()) {
+    const field = editor.locator('input').nth(i);
+    await field.fill('');
+    await field.focus();
+    await page.keyboard.insertText(value);
+    assert.equal(await field.inputValue(), value);
+  }
+  await editor.locator('button.primary').click();
+  await page.locator('.shelf-item-summary').getByText(title, {exact:true}).waitFor();
   await page.getByRole('button',{name:'Select items',exact:true}).click();
   await page.getByRole('button',{name:'Delete on shelf visit after 24 hours'}).first().click();
   await page.getByRole('button',{name:'Cancel auto-delete'}).click();

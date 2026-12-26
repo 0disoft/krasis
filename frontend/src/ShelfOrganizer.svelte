@@ -11,10 +11,10 @@
   }
 </script>
 <form onsubmit={submit}>
-  <label>{t('shelf_name')}<input maxlength="80" bind:value={name} /></label>
-  <label>{t('shelf_folder')}<input list="shelf-folders" maxlength="48" bind:value={folder} /></label>
+  <label>{t('shelf_name')}<input bind:value={name} /></label>
+  <label>{t('shelf_folder')}<input list="shelf-folders" bind:value={folder} /></label>
   <datalist id="shelf-folders">{#each folders as f}<option value={f}>{f}</option>{/each}</datalist>
-  <label>{t('shelf_tags')}<input maxlength="270" bind:value={tags} /></label>
+  <label>{t('shelf_tags')}<input bind:value={tags} /></label>
   {#if item.kind === 'text'}
     <label>{t('shelf_type')}<select bind:value={category}>
       <option value="">{t('shelf_text')}</option><option value="phrase">{t('shelf_phrase')}</option><option value="code">{t('shelf_code')}</option>

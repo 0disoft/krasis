@@ -244,8 +244,25 @@
     void loadPNG(image.getAsFile());
   }
 
+  function textTooLong(value) {
+    return value.length > 65536 || new TextEncoder().encode(value).length > 65536;
+  }
+
+  function copyPlain() {
+    if (textTooLong(text)) {
+      notice = 'shelf_error_invalid';
+      return;
+    }
+    void act(() => bridge.copyPlain(text), 'shelf_copied');
+  }
+
   async function save(event) {
     event.preventDefault();
+    // Native maxlength counts UTF-16 units and silently truncates pasted content.
+    if (Array.from(title.trim()).length > 80 || (!png && textTooLong(text))) {
+      notice = 'shelf_error_invalid';
+      return;
+    }
     const draft = { title, text: png ? '' : text, png: png || null };
     if (duplicate?.text !== draft.text || duplicate?.png !== draft.png) {
       if (busy) return;
@@ -425,14 +442,14 @@
     <summary>{t('shelf_add_item')}</summary>
     <form onsubmit={save}>
       <div class="shelf-fields">
-        <label>{t('shelf_name')}<input bind:value={title} maxlength="80" disabled={busy} /></label>
+        <label>{t('shelf_name')}<input bind:value={title} disabled={busy} /></label>
         {#if png}
           <div class="shelf-attachment">
             <img src={'data:image/png;base64,' + png} alt={filename || t('shelf_image')} /><span>{filename || t('shelf_image')}</span>
             <button type="button" disabled={busy} onclick={() => { png = ''; filename = ''; }}>{t('shelf_remove_image')}</button>
           </div>
         {:else}
-          <label>{t('shelf_content')}<textarea bind:value={text} onpaste={paste} rows="3" maxlength="65536" disabled={busy} placeholder={t('shelf_paste')}></textarea></label>
+          <label>{t('shelf_content')}<textarea bind:value={text} onpaste={paste} rows="3" disabled={busy} placeholder={t('shelf_paste')}></textarea></label>
           <label class="shelf-file">{t('shelf_choose_png')}
             <input type="file" accept="image/png" disabled={busy} onchange={event => {
               const input = event.currentTarget;
@@ -445,7 +462,7 @@
       <div class="shelf-actions">
         {#if duplicate && duplicate.text === (png ? '' : text) && duplicate.png === (png || null)}<p role="status">{t('shelf_duplicate')}</p>{/if}
         <button class="primary" disabled={busy || (!png && !text.trim())}>{t('shelf_save')}</button>
-        {#if !png}<button type="button" disabled={busy || !text.trim()} onclick={() => act(() => bridge.copyPlain(text), 'shelf_copied')}>{t('shelf_copy_plain')}</button>{/if}
+        {#if !png}<button type="button" disabled={busy || !text.trim()} onclick={copyPlain}>{t('shelf_copy_plain')}</button>{/if}
       </div>
     </form>
   </details>
