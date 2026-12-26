@@ -157,26 +157,32 @@ func deleteManyWithLabels(dir *securefs.Directory, ids map[string]bool, commit f
 		return commit()
 	}
 
-	// Reserve rollback data before changing either file. A failed content
-	// write may leave no space to create a replacement labels file.
 	doc := labelDocument{Version: 1, Entries: labels}
-	data, err := json.Marshal(doc)
+	prior, err := json.Marshal(doc)
 	if err != nil {
 		return err
 	}
-	backup, err := stagePrivate(dir, data)
+	return commitWithSidecar(dir, labelsFile, prior, func() error {
+		for id := range ids {
+			delete(labels, id)
+		}
+		return writeLabels(dir, doc)
+	}, commit)
+}
+
+// The caller holds gate. Reserve the backup before changing either file:
+// a failed primary write may leave no space to recreate the sidecar.
+func commitWithSidecar(dir *securefs.Directory, name string, prior []byte, updateSidecar, commit func() error) error {
+	backup, err := stagePrivate(dir, prior)
 	if err != nil {
 		return err
 	}
 	defer dir.Remove(backup)
-	for id := range ids {
-		delete(labels, id)
-	}
-	if err := writeLabels(dir, doc); err != nil {
+	if err := updateSidecar(); err != nil {
 		return err
 	}
 	if err := commit(); err != nil {
-		return errors.Join(err, dir.Replace(backup, labelsFile))
+		return errors.Join(err, dir.Replace(backup, name))
 	}
 	return nil
 }

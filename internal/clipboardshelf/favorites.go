@@ -106,27 +106,16 @@ func cancelExpiryAndCommit(dir *securefs.Directory, id string, commit func() err
 		return commit()
 	}
 
-	// Reserve the original deadlines before either write, even if the second
-	// write exhausts the available space.
 	prior, err := json.Marshal(deadlines)
 	if err != nil {
 		return err
 	}
-	backup, err := stagePrivate(dir, prior)
-	if err != nil {
-		return err
-	}
-	defer dir.Remove(backup)
-	delete(deadlines, id)
-	data, err := json.Marshal(deadlines)
-	if err != nil {
-		return err
-	}
-	if err := writePrivate(dir, expiryFile, data); err != nil {
-		return err
-	}
-	if err := commit(); err != nil {
-		return errors.Join(err, dir.Replace(backup, expiryFile))
-	}
-	return nil
+	return commitWithSidecar(dir, expiryFile, prior, func() error {
+		delete(deadlines, id)
+		data, err := json.Marshal(deadlines)
+		if err != nil {
+			return err
+		}
+		return writePrivate(dir, expiryFile, data)
+	}, commit)
 }
