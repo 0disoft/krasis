@@ -183,6 +183,7 @@ func (c *PeerConnection) motionReceipt(p control.PointerPath, applied bool) (Inp
 }
 
 type sentMotion struct {
+	start  bool // first movement after a primary control or input barrier
 	data   []byte
 	result InputV4Result
 	at     time.Time
@@ -204,13 +205,13 @@ func newMotionCredits() *motionCredits {
 	return &motionCredits{wake: make(chan struct{}, 1), target: steadySlots}
 }
 
-func (c *motionCredits) record(data []byte, now time.Time) error {
+func (c *motionCredits) record(data []byte, now time.Time, start bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.size >= motionSlots {
 		return ErrInvalidFrame
 	}
-	c.pending[(c.head+c.size)%motionSlots] = sentMotion{data: data, result: motionResult(data), at: now}
+	c.pending[(c.head+c.size)%motionSlots] = sentMotion{start: start, data: data, result: motionResult(data), at: now}
 	c.size++
 	return nil
 }

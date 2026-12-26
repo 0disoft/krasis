@@ -42,7 +42,7 @@ func TestMotionRepairGeneration(t *testing.T) {
 
 		c := newMotionCredits()
 		now := time.Now()
-		if err := c.record(fresh, now); err != nil {
+		if err := c.record(fresh, now, false); err != nil {
 			t.Fatal(err)
 		}
 		if c.accept(creditFrame(t, motionResult(old), true), now) == nil || c.confirmed != 0 || c.size != 1 {
@@ -115,6 +115,63 @@ func TestMotionRepairOnlyOnDisconnect(t *testing.T) {
 	for _, err := range []error{ErrInvalidFrame, ErrPeerAuthentication, errors.New("invalid record"), &net.OpError{Op: "read", Err: context.DeadlineExceeded}} {
 		if motionDisconnected(err) {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestMotionRepairCumulativeSuffix(t *testing.T) {
+	for _, barrier := range []bool{true, false} {
+		tx, rx := rangeStream(), rangeStream()
+		first := motionSample(t, &tx, 1, delta(1, 2))
+		if _, _, e := rx.unpackMotion(first.data); e != nil {
+			t.Fatal(e)
+		}
+		c := newMotionCredits()
+		now := time.Now()
+		c.head = motionSlots - 1
+		var moves []motionPacket
+		for i, dx := range []int32{1000, -5, 7, -2000, 4, -2} {
+			moves = append(moves, motionSample(t, &tx, i+2, delta(dx, 1)))
+		}
+		for i, batch := range [][]motionPacket{moves[:2], moves[2:3], moves[3:]} {
+			if err := c.record(packMotion(batch), now, i == 0 || i == 1 && barrier); err != nil {
+				t.Fatal(err)
+			}
+		}
+		old := c.pending[c.head]
+		if e := c.repack(rx, 2, now); e != nil {
+			t.Fatal(e)
+		}
+		want := 1
+		if barrier {
+			want = 2
+		}
+		if c.size != want {
+			t.Fatal(c.size)
+		}
+		rx.path = 2
+		if _, _, err := rx.unpackMotion(old.data); err == nil {
+			t.Fatal("old path applied")
+		}
+		if c.accept(creditFrame(t, old.result, true), now) == nil {
+			t.Fatal("old credit")
+		}
+		for c.size > 0 {
+			m := c.pending[c.head]
+			expected := packMotion(moves[m.result.First-2 : m.result.Last-1])
+			binary.BigEndian.PutUint64(expected[25:], 2)
+			if !bytes.Equal(m.data, expected) {
+				t.Fatal("lost reversal or wrong header")
+			}
+			if _, _, err := rx.unpackMotion(m.data); err != nil {
+				t.Fatal(err)
+			}
+			if e := c.accept(creditFrame(t, m.result, true), now); e != nil {
+				t.Fatal(e)
+			}
+		}
+		if rx.position != 7 || c.confirmed != 7 {
+			t.Fatal(rx.position, c.confirmed)
 		}
 	}
 }

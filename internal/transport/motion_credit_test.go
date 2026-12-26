@@ -25,7 +25,7 @@ func TestMotionCreditsExactOnce(t *testing.T) {
 	one := motionSample(t, &tx, 1, delta(1, 1)).data
 	group := packMotion([]motionPacket{motionSample(t, &tx, 2, delta(3, 1)), motionSample(t, &tx, 3, delta(-1, 1))})
 	for _, data := range [][]byte{one, group} {
-		if err := c.record(data, now); err != nil {
+		if err := c.record(data, now, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -54,7 +54,7 @@ func TestMotionCreditsExactOnce(t *testing.T) {
 	}
 	for i := 4; i <= 5; i++ {
 		data := motionSample(t, &tx, i, delta(1, 0)).data
-		if c.record(data, now) != nil {
+		if c.record(data, now, false) != nil {
 			t.Fatal("record")
 		}
 		r := motionResult(data)
@@ -134,7 +134,7 @@ func TestMotionCreditQuietRecovery(t *testing.T) {
 	now := time.Now()
 	for i := 1; i <= shadowReceipts+1; i++ {
 		data := motionSample(t, &tx, i, delta(1, 1)).data
-		if err := c.record(data, now); err != nil {
+		if err := c.record(data, now, false); err != nil {
 			t.Fatal(err)
 		}
 		if i == 1 {
@@ -155,7 +155,7 @@ func TestMotionCreditQuietRecovery(t *testing.T) {
 		t.Fatal("missing shadow sample")
 	}
 	data := motionSample(t, &tx, shadowReceipts+2, delta(1, 1)).data
-	if err := c.record(data, now); err != nil {
+	if err := c.record(data, now, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.accept(creditFrame(t, motionResult(data), true), now); err != nil || c.target != steadySlots {

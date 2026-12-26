@@ -244,31 +244,74 @@ func (c *PeerConnection) replacePath(parent context.Context, stream *control.Inp
 	c.inputIn.path, c.inputOut.path = next, next
 	old.Close()
 	if stream == nil {
-		return c.ranges.credits.resend(candidate, base, next, deadline)
+		return c.ranges.credits.resend(candidate, base, next, deadline, c.entry)
 	}
 	return nil
 }
 
 // Only complete, still outstanding button-free records from the mutually
 // agreed prefix are eligible. No event, click, drag or prior TLS frame is replayed.
-func (c *motionCredits) resend(dst *PeerConnection, base inputV4Stream, next uint64, deadline time.Time) error {
+func (c *motionCredits) resend(dst *PeerConnection, base inputV4Stream, next uint64, deadline time.Time, entry *entryConfirmation) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := dst.connection.SetWriteDeadline(deadline); err != nil {
 		return err
 	}
+	if err := c.repack(base, next, time.Now()); err != nil {
+		return err
+	}
 	for i := 0; i < c.size; i++ {
-		m := &c.pending[(c.head+i)%motionSlots]
-		r := &m.result
-		if r.Binding != base.reference || r.Entry != base.entry || r.Event != base.event || r.First != base.position+1 || r.Path != next-1 || time.Since(m.at) >= FrameWriteTimeout {
-			return ErrInvalidFrame
-		}
-		r.Path = next
-		binary.BigEndian.PutUint64(m.data[25:], next)
-		if err := dst.writer.WriteFrame(Frame{Kind: MessageInput, Payload: m.data}); err != nil {
+		data := c.pending[i].data
+		if err := dst.writer.WriteFrame(Frame{Kind: MessageInput, Payload: data}); err != nil {
 			return err
 		}
-		base.position = r.Last
 	}
+	if c.size > 0 {
+		entry.mu.Lock()
+		entry.sentRange = extentOf(c.pending[c.size-1].data)
+		entry.mu.Unlock()
+	}
+	return nil
+}
+
+// Rebuild the unconfirmed suffix under the credit lock. Never merge across
+// a primary marker barrier. Keep the oldest deadline and one receipt per
+// replacement, so neither the old path nor a partial reply earns credit.
+func (c *motionCredits) repack(base inputV4Stream, next uint64, now time.Time) error {
+	var out [motionSlots]sentMotion
+	n := 0
+	for i := 0; i < c.size; i++ {
+		m := c.pending[(c.head+i)%motionSlots]
+		r := m.result
+		if r.Binding != base.reference || r.Entry != base.entry || r.Event != base.event || r.First != base.position+1 || r.Path != next-1 || now.Sub(m.at) >= FrameWriteTimeout {
+			return ErrInvalidFrame
+		}
+		base.position = r.Last
+		r.Path = next
+		if n > 0 && !m.start && r.Last-out[n-1].result.First < motionWindow {
+			prev := &out[n-1]
+			if !prev.result.extend(r) {
+				return ErrInvalidFrame
+			}
+			// Each wire record ends in its earlier deltas, oldest first.
+			// Retain the final envelope and prepend the previous path to its tail.
+			a, b := prev.data, m.data
+			aEnd := len(a) - 8*int(r.First-prev.result.First-1)
+			bEnd := len(b) - 8*int(r.Last-r.First)
+			joined := make([]byte, 0, len(b)+len(a)-aEnd+8)
+			joined = append(joined, b[:bEnd]...)
+			copy(joined[49:73], a[49:73])
+			joined = append(joined, a[aEnd:]...)
+			joined = append(joined, a[inputV4Header+16:inputV4Header+24]...)
+			prev.data = append(joined, b[bEnd:]...)
+		} else {
+			m.result = r
+			m.data = bytes.Clone(m.data)
+			out[n] = m
+			n++
+		}
+		binary.BigEndian.PutUint64(out[n-1].data[25:], next)
+	}
+	c.pending, c.head, c.size = out, 0, n
 	return nil
 }

@@ -101,13 +101,13 @@ func (w *motionWriter) run(send func([]byte) error) {
 			}
 		}
 		data := packMotion(batch[:n])
-		if w.sendBatch(data, send) != nil {
+		if w.sendBatch(data, batch[0].start, send) != nil {
 			return
 		}
 	}
 }
 
-func (w *motionWriter) sendBatch(data []byte, send func([]byte) error) error {
+func (w *motionWriter) sendBatch(data []byte, start bool, send func([]byte) error) error {
 	if w.repair != nil {
 		w.repair.mu.Lock()
 		defer w.repair.mu.Unlock()
@@ -116,7 +116,7 @@ func (w *motionWriter) sendBatch(data []byte, send func([]byte) error) error {
 		}
 		binary.BigEndian.PutUint64(data[25:], w.repair.generation)
 	}
-	if w.credits != nil && w.credits.record(data, time.Now()) != nil {
+	if w.credits != nil && w.credits.record(data, time.Now(), start) != nil {
 		w.interrupt()
 		return ErrInvalidFrame
 	}
