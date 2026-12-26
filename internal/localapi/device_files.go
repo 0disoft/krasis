@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"unicode/utf8"
 
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
@@ -82,6 +83,20 @@ func (r DeviceFilesRequest) valid() bool {
 }
 
 func (c *Client) DeviceFiles(ctx context.Context, request DeviceFilesRequest) (DeviceFilesResult, error) {
+	// JSON replaces malformed UTF-8 with U+FFFD, which can name a different file.
+	if !utf8.ValidString(request.Path) {
+		switch request.Action {
+		case "ACCEPT", "BATCH_ACCEPT", "BATCH_COPY":
+			return DeviceFilesResult{Code: "unsafe_folder"}, nil
+		default:
+			return DeviceFilesResult{Code: "invalid_file"}, nil
+		}
+	}
+	for _, path := range request.Paths {
+		if !utf8.ValidString(path) {
+			return DeviceFilesResult{Code: "invalid_file"}, nil
+		}
+	}
 	var result DeviceFilesResult
 	if request.Action == "QUEUE_MULTI" || request.Action == "QUEUE_FOLDER" || request.Action == "QUEUE_ADD" {
 		data, err := json.Marshal(request)

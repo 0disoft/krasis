@@ -567,3 +567,12 @@ func TestFileQueueRetriesBeforePublishingOffer(t *testing.T) {
 		})
 	}
 }
+
+func TestQueuedPathPreservesParentDirectoryAcrossJSON(t *testing.T) {
+	base := t.TempDir()
+	bad := filepath.Join(base, "dir\xff", "file.txt")
+	good := filepath.Join(base, "dir�", "file.txt")
+	if ValidQueuedFilePath(bad) || !ValidQueuedFilePath(good) {
+		t.Fatal("queued paths must distinguish malformed UTF-8 from a literal replacement character")
+	}
+}

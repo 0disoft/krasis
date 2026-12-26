@@ -107,3 +107,33 @@ func TestMultiRecipientLegacyView(t *testing.T) {
 		}
 	}
 }
+
+func TestDeviceFilesRejectsLossyPathsBeforeSending(t *testing.T) {
+	base := t.TempDir()
+	bad := filepath.Join(base, "parent\xff", "file.txt")
+	good := filepath.Join(base, "parent�", "file.txt")
+	peer, id := strings.Repeat("a", 64), strings.Repeat("b", 32)
+	// An unconnected client returns ErrUnavailable if a request reaches transport.
+	client := &Client{}
+	for _, test := range []struct {
+		request DeviceFilesRequest
+		want    string
+	}{
+		{DeviceFilesRequest{Action: "SEND", Peer: peer, Path: bad}, "invalid_file"},
+		{DeviceFilesRequest{Action: "QUEUE_RETRY", Peer: peer, ID: id, Path: bad}, "invalid_file"},
+		{DeviceFilesRequest{Action: "QUEUE_ADD", Peer: peer, Paths: []string{good, bad}}, "invalid_file"},
+		{DeviceFilesRequest{Action: "QUEUE_MULTI", Recipients: []string{peer, strings.Repeat("c", 64)}, Paths: []string{bad}}, "invalid_file"},
+		{DeviceFilesRequest{Action: "QUEUE_FOLDER", Peer: peer, Path: filepath.Dir(bad), Paths: []string{bad}}, "invalid_file"},
+		{DeviceFilesRequest{Action: "ACCEPT", Peer: peer, ID: id, Path: filepath.Dir(bad)}, "unsafe_folder"},
+		{DeviceFilesRequest{Action: "BATCH_ACCEPT", Peer: peer, ID: id, Path: filepath.Dir(bad)}, "unsafe_folder"},
+		{DeviceFilesRequest{Action: "BATCH_COPY", Peer: peer, ID: id, Path: filepath.Dir(bad)}, "unsafe_folder"},
+	} {
+		got, err := client.DeviceFiles(context.Background(), test.request)
+		if err != nil || got.Code != test.want {
+			t.Errorf("%s: got %q, %v; want %q", test.request.Action, got.Code, err, test.want)
+		}
+	}
+	if _, err := client.DeviceFiles(context.Background(), DeviceFilesRequest{Action: "SEND", Peer: peer, Path: good}); err != ErrUnavailable {
+		t.Fatalf("literal replacement character must reach transport: %v", err)
+	}
+}

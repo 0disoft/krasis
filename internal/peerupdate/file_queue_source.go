@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/0disoft/krasis/internal/securefs"
 )
@@ -20,7 +21,7 @@ type queuedFileSource struct {
 }
 
 func ValidQueuedFilePath(path string) bool {
-	return len(path) <= MaxQueuedFilePath && filepath.IsAbs(path) && filepath.Clean(path) == path &&
+	return len(path) <= MaxQueuedFilePath && utf8.ValidString(path) && filepath.IsAbs(path) && filepath.Clean(path) == path &&
 		strings.IndexFunc(path, unicode.IsControl) < 0 && validDeviceFileName(filepath.Base(path))
 }
 
