@@ -116,3 +116,42 @@ test('only hidden stable views defer secondary reads, never a pending switch or 
   assert.equal(moving.connection,250);
   assert.equal(auxiliaryCadence({...moving,hidden:true}).clipboard,1500);
 });
+
+for (const outcome of ['success', 'unavailable', 'rejection']) {
+  test('late file summary cannot undo acceptance before history arrives: ' + outcome, async () => {
+    const summary = Promise.withResolvers();
+    const history = Promise.withResolvers();
+    const requests = [];
+    const offer = {peer:'a'.repeat(64), id:'b'.repeat(32), state:'WAITING'};
+    const accepted = {...offer, state:'ACCEPTED'};
+    const prior = [{...offer, id:'c'.repeat(32), state:'COMPLETED'}];
+    const view = {busy:'', unavailable:false, result:{code:'ok', transfers:{incoming:[offer], history:prior}}};
+    let open = false;
+    const bridge = {
+      status(detailed) {
+        requests.push(detailed);
+        return detailed ? history.promise : summary.promise;
+      },
+      accept: async (peer, id) => ({code:'ok', transfers:{incoming:[{peer, id, state:'ACCEPTED'}]}}),
+    };
+    const files = createFileController({bridge:()=>bridge, active:()=>true, detailed:()=>open, hasPeers:()=>true, view});
+    const pending = files.refresh();
+    open = true;
+    await files.refresh(true);
+    assert.equal(await files.run('accept', offer.peer, offer.id), 'ok');
+    if (outcome === 'rejection') summary.reject(new Error('old request failed'));
+    else if (outcome === 'unavailable') summary.resolve({code:'unavailable'});
+    else summary.resolve({code:'ok', transfers:{incoming:[offer]}});
+    await drain();
+    assert.deepEqual(requests, [false, true]);
+    assert.equal(view.unavailable, false);
+    assert.deepEqual(view.result.transfers.incoming, [accepted]);
+    assert.deepEqual(view.result.transfers.history, prior);
+
+    const completed = {...offer, state:'COMPLETED'};
+    history.resolve({code:'ok', transfers:{incoming:[], history:[completed, ...prior]}});
+    await pending;
+    assert.deepEqual(view.result.transfers, {incoming:[], history:[completed, ...prior]});
+    assert.deepEqual(requests, [false, true]);
+  });
+}
