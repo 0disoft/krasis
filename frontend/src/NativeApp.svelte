@@ -995,7 +995,8 @@
     gap:clamp(4px,1vh,10px);
   }
   .updates-dialog { width:min(716px,calc(100vw - 32px)); max-width:none; }
-  .device-files-dialog, .shelf-dialog { width:min(650px, calc(100vw - 32px)); max-width:none; }
+  .shelf-dialog { width:min(900px,calc(100vw - 32px)); max-width:none; }
+  .device-files-dialog { width:min(650px, calc(100vw - 32px)); max-width:none; }
   .shelf-dialog[open], .workspace-settings[open], .device-files-dialog[open], .updates-dialog[open] { display:flex; flex-direction:column; max-height:min(760px,calc(100dvh - 76px)); margin-block:auto; top:48px; }
   :is(.shelf-dialog, .workspace-settings, .device-files-dialog, .updates-dialog)[open] :global(.dlg-body) { max-height:none; }
   .workspace-settings { width:min(560px,calc(100vw - 32px)); }

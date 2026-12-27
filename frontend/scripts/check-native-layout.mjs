@@ -311,6 +311,14 @@ async function checkDesktopChanges(port) {
     await binding.waitFor();
     assert.equal(await binding.isChecked(), enabled, 'shelf shortcut changed after reopening');
   }
+  const results = page.locator('.shelf-item-summary');
+  await results.nth(1).waitFor();
+  await page.locator('[data-shelf-search]').press('ArrowDown');
+  await results.first().press('ArrowDown');
+  assert.equal(await results.nth(1).getAttribute('aria-current'), 'true');
+  assert.equal(await page.locator('#shelf-detail h3').innerText(), await results.nth(1).locator('bdi').innerText());
+  assert.equal(await page.locator('.item-actions .primary').count(), 1);
+  await results.first().click();
   const add = page.locator('.shelf-add');
   await add.locator('summary').click();
   const title = '😀'.repeat(80);
