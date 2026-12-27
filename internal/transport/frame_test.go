@@ -322,3 +322,27 @@ func TestFrameIntoReusesOnlySufficientStorage(t *testing.T) {
 		t.Fatal(first, last, err)
 	}
 }
+
+func BenchmarkInputFrameRead(b *testing.B) {
+	var wire bytes.Buffer
+	writer, err := NewWriter(&wire)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := writer.WriteFrame(Frame{Kind: MessageInput, Payload: make([]byte, 96)}); err != nil {
+		b.Fatal(err)
+	}
+	var src bytes.Reader
+	reader, err := NewReader(&src)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		src.Reset(wire.Bytes())
+		frame, err := reader.ReadFrame()
+		if err != nil || frame.Kind != MessageInput || len(frame.Payload) != 96 {
+			b.Fatal(frame.Kind, len(frame.Payload), err)
+		}
+	}
+}

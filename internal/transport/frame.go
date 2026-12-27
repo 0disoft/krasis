@@ -36,6 +36,7 @@ type Frame struct {
 }
 
 type Reader struct {
+	header     [headerSize]byte
 	version    uint8
 	source     io.Reader
 	maxPayload uint32
@@ -89,7 +90,7 @@ func (reader *Reader) ReadFrame() (Frame, error) {
 // ReadFrameInto borrows buf for the payload if it fits. Consume the returned
 // frame before reusing buf. Larger frames get their own allocation.
 func (reader *Reader) ReadFrameInto(buf []byte) (Frame, error) {
-	var header [headerSize]byte
+	header := &reader.header
 	if _, err := io.ReadFull(reader, header[:]); errors.Is(err, io.EOF) {
 		return Frame{}, io.EOF
 	} else if err != nil {
