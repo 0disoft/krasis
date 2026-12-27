@@ -1,4 +1,5 @@
-export const oppositeEdge = Object.freeze({ LEFT:'RIGHT', RIGHT:'LEFT', TOP:'BOTTOM', BOTTOM:'TOP' });
+import { oppositeEdge } from './screen-edges.js';
+export { oppositeEdge };
 
 export function validEdgeSpan(span) {
   return !!span && Number.isInteger(span.start) && Number.isInteger(span.end) &&

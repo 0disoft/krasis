@@ -1,8 +1,8 @@
+import { oppositeEdge as opposite } from './screen-edges.js';
 import { workspaceUpdateNotice, workspaceUpdatePhase } from './update-progress.js';
 import { inputSwitchNotice } from './input-switch-status.js';
 
 const readyStates = new Set(['SEND_ONLY', 'SEND_RECEIVE']);
-const opposite = { LEFT: 'RIGHT', RIGHT: 'LEFT', TOP: 'BOTTOM', BOTTOM: 'TOP' };
 const indicators = { LEFT:'left', RIGHT:'right', TOP:'up', BOTTOM:'down' };
 const platformNames = { ubuntu: 'Ubuntu', linux: 'Linux', windows: 'Windows' };
 

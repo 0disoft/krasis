@@ -1,4 +1,5 @@
 <script>
+  import { edgeLabels as choices, oppositeEdge as opposite } from './screen-edges.js';
   import BoundaryHint from './BoundaryHint.svelte';
   import { getContext } from 'svelte';
   import { statusContext } from './status-hub.js';
@@ -8,8 +9,6 @@
   let slot = $state('disabled');
   let busy = $state(false);
   let failed = $state(false);
-  const choices = { LEFT:'left', RIGHT:'right', TOP:'above', BOTTOM:'below' };
-  const opposite = { LEFT:'RIGHT', RIGHT:'LEFT', TOP:'BOTTOM', BOTTOM:'TOP' };
 
   let tiles = $state.raw([]);
   const bounds = $derived.by(() => {

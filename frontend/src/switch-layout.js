@@ -1,5 +1,6 @@
-import {oppositeEdge, validOverlap} from './edge-overlap.js';
-export const edges = { LEFT:'left', RIGHT:'right', TOP:'above', BOTTOM:'below' };
+import { edgeLabels as edges, oppositeEdge } from './screen-edges.js';
+import { validOverlap } from './edge-overlap.js';
+export { edges };
 
 export function canMove(layout, other, edge) {
   return layout?.code === 'ok' && Object.hasOwn(edges,edge) &&

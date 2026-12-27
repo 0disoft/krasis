@@ -1,6 +1,7 @@
+import { edgeLabels } from './screen-edges.js';
 import { clipboardAccessLabel } from './clipboard-bridge.js';
 
-const edges = new Map([['LEFT','left'],['RIGHT','right'],['TOP','above'],['BOTTOM','below']]);
+const edges = new Map(Object.entries(edgeLabels));
 const transfers = new Set(['WAITING_LINK','RESUMING','EXPIRED','SENDING','ACCEPTED','RECEIVING']);
 
 // Match peerupdate.peerDirectory.workspace. Expire displayed evidence even

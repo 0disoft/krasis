@@ -1,8 +1,9 @@
+import { edgeLabels } from './screen-edges.js';
 import { readBoundary } from './boundary-check.js';
 import { validOverlap } from './edge-overlap.js';
 
 const fp = /^[a-f0-9]{64}$/i;
-const edges = new Set(['LEFT', 'RIGHT', 'TOP', 'BOTTOM']);
+const edges = new Set(Object.keys(edgeLabels));
 const rearms = new Set([32, 64, 128]);
 const codes = new Set(['ok', 'unavailable', 'unconfigured', 'invalid_peer', 'not_local', 'rejected', 'vertical_layout_unavailable', 'overlap_unavailable']);
 

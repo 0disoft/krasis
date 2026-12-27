@@ -1,11 +1,11 @@
 <script>
+  import { edgeLabels as directionLabels } from './screen-edges.js';
   import BoundaryPreview from './BoundaryPreview.svelte';
   import { statusContext } from './status-hub.js';
   import { getContext, onDestroy, untrack } from 'svelte';
   import { peerOverlapSuggestion, validOverlap } from './edge-overlap.js';
 
   let { settingsOpen, monitorBridge, edge, peer, saved, disabled, available, t, save, setEdge } = $props();
-  const directionLabels = {LEFT:'left', RIGHT:'right', TOP:'above', BOTTOM:'below'};
   const initial = untrack(() => validOverlap(saved) ? saved : { local:{start:15, end:85}, remote:{start:20, end:90} });
   let localStart = $state(initial.local.start);
   let localEnd = $state(initial.local.end);
