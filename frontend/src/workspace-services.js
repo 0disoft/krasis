@@ -76,8 +76,10 @@ export function shelfBridge(Call, name, fileBridge) {
     recentThumbnail: id => Call.ByName(name+"RecentThumbnail",id),
     get shortcutStatus() { return shortcutStatus; },
     shortcut(enabled) {
-      shortcutStatus = Call.ByName(name+'SetShelfShortcut',enabled).catch(() => 'unavailable');
-      return shortcutStatus;
+      const previous = shortcutStatus;
+      const result = Call.ByName(name+'SetShelfShortcut',enabled).catch(() => 'unavailable');
+      shortcutStatus = result.then(code => code === 'unavailable' ? previous : code);
+      return result;
     },
     labels: (id, labels) => Call.ByName(name+'ClipboardShelfLabels', id, labels),
     thumbnail: id => Call.ByName(name+'ClipboardShelfThumbnail', id),

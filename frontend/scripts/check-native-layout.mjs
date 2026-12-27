@@ -366,6 +366,23 @@ async function checkDesktopChanges(port) {
     await page.keyboard.press('Control+Shift+y');
     await binding.waitFor();
     assert.equal(await binding.isChecked(), enabled, 'shelf shortcut changed after reopening');
+    await page.evaluate(async () => {
+      const {Call} = await import('/wails/runtime.js');
+      const original = Call.ByName;
+      Call.ByName = async (name,...args) => {
+        if (!name.endsWith('.SetShelfShortcut')) return original(name,...args);
+        Call.ByName = original;
+        return 'unavailable';
+      };
+    });
+    await binding.click();
+    await page.getByText(/Shortcut registration unconfirmed/).waitFor();
+    assert.equal(await binding.isChecked(), enabled, 'Failed shortcut change must restore the checkbox');
+    await page.keyboard.press('Escape');
+    await page.locator('.shelf-dialog .shelf-body').waitFor({state:'detached'});
+    await page.keyboard.press('Control+Shift+y');
+    await binding.waitFor();
+    assert.equal(await binding.isChecked(), enabled, 'Failed shortcut change must preserve saved state');
   }
   const results = page.locator('.shelf-item-summary');
   await results.nth(1).waitFor();

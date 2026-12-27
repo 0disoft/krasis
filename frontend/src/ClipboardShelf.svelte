@@ -190,11 +190,19 @@
   }
 
   let shortcut = $state(''), binding = $state(false);
-  async function bindShortcut(enabled) {
+  let shortcutFailed = $state(false);
+  const shortcutEnabled = $derived(['ok','portal'].includes(shortcut));
+  async function bindShortcut(input) {
     binding = true;
-    try { shortcut = await bridge.shortcut(enabled); }
-    catch { shortcut = 'unavailable'; }
-    finally { binding = false; }
+    try {
+      const code = await bridge.shortcut(input.checked);
+      shortcutFailed = code === 'unavailable';
+      if (!shortcutFailed) shortcut = code;
+    } catch { shortcutFailed = true; }
+    finally {
+      input.checked = shortcutEnabled;
+      binding = false;
+    }
   }
   onMount(() => {
     bridge.shortcutStatus.then(code => { if (active) shortcut = code; });
@@ -520,10 +528,10 @@
   </section>
   {#if notice}<p class="shelf-notice" role="status" use:reveal>{t(notice)}</p>{/if}
   {#if shortcut}
-    <label><input type="checkbox" disabled={binding} checked={['ok','portal'].includes(shortcut)}
-      onchange={e => bindShortcut(e.currentTarget.checked)} /> {t('shelf_global')} · Ctrl + Shift + Y</label>
-    {#if ['portal','unavailable'].includes(shortcut)}
-      <p role="status">{t(shortcut === 'portal' ? 'keys_portal' : 'keys_failed')}</p>
+    <label><input type="checkbox" disabled={binding} checked={shortcutEnabled}
+      onchange={e => bindShortcut(e.currentTarget)} /> {t('shelf_global')} · Ctrl + Shift + Y</label>
+    {#if shortcutFailed || ['portal','unavailable'].includes(shortcut)}
+      <p role="status">{t(!shortcutFailed && shortcut === 'portal' ? 'keys_portal' : 'keys_failed')}</p>
     {/if}
   {/if}
   <RecentClipboard {bridge} {t} {busy} {act} {savedRecent} />
