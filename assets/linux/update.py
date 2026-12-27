@@ -6,6 +6,35 @@ import struct
 import subprocess
 import time
 
+# BEGIN generated preview policy
+PREVIEW_MAX = 1000000
+PREVIEW_MIN = {
+    "0.9.4": 1,
+    "1.0.0": 679,
+    "1.1.0": 679,
+    "1.2.0": 679,
+    "1.3.0": 679,
+    "1.4.0": 679,
+    "2.0.0": 679,
+    "2.1.0": 679,
+    "2.2.0": 679,
+    "2.3.0": 679,
+    "2.4.0": 679,
+    "2.5.0": 679,
+    "2.6.0": 679,
+    "2.7.0": 679,
+    "2.8.0": 679,
+    "2.9.0": 679,
+    "0.10.0": 680,
+    "0.11.0": 680,
+    "0.12.0": 680,
+    "0.13.0": 680,
+    "0.14.0": 680,
+    "0.15.0": 680,
+    "0.16.0": 680,
+}
+# END generated preview policy
+
 PACKAGE = "krasis-workspace"
 CONFIG = "/usr/lib/krasis/update.conf"
 SOCKET = "/run/krasis-update/idle"
@@ -59,7 +88,7 @@ def plan():
         return None
     if len(actions) != 2:
         raise ValueError("Unexpected APT changes")
-    match = re.fullmatch(r"Inst krasis-workspace \[([^ ]+)\] \(((?:0\.9\.4|1\.[0-4]\.0|2\.[0-9]\.0)~preview\.g(?:[1-9][0-9]{0,5}|1000000)-[1-9][0-9]?) KrasisUbuntuPreview:ubuntu-preview \[amd64\]\)", actions[0])
+    match = re.fullmatch(r"Inst krasis-workspace \[([^ ]+)\] \(([0-9]+\.[0-9]+\.[0-9]+~preview\.g[1-9][0-9]{0,9}-[1-9][0-9]?) KrasisUbuntuPreview:ubuntu-preview \[amd64\]\)", actions[0])
     if not match or actions[1] != "Conf krasis-workspace (" + actions[0].split(" (", 1)[1]:
         raise ValueError("Unexpected package, origin or version")
     old, new = match.groups()
@@ -68,8 +97,8 @@ def plan():
     previous = re.fullmatch(r"([0-9]+[.][0-9]+[.][0-9]+)~preview[.]g([0-9]+)-[0-9]+", old)
     if not previous or generation < int(previous[2]) or (base != previous[1] and generation == int(previous[2])):
         raise ValueError("Preview generation did not advance")
-    if base != "0.9.4" and generation <= 678:
-        raise ValueError("Generation predates the new preview series")
+    if base not in PREVIEW_MIN or not PREVIEW_MIN[base] <= generation <= PREVIEW_MAX:
+        raise ValueError("Unsupported preview version or generation")
     subprocess.run(["dpkg", "--compare-versions", new, "gt", old], check=True)
     return PACKAGE + "=" + new
 

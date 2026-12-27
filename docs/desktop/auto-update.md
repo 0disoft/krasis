@@ -137,3 +137,18 @@ Windows 피드는 배포 세대와 서명된 번들을 사용한다.
 2.x 후보를 거부할 수 있으므로 공식 패키지로 수동 설치한다. 원래 배포 세대로
 되돌리지 않는다. 복구판도 더 높은 세대로 발행한다. TEST 입력 실험을
 통과해도 중간판의 실제 설치와 복구를 확인하기 전까지 자동 배포를 보류한다.
+
+## 일반판 0.10.0 전환
+
+버전 정책은 `scripts/preview-versions.json`에서 관리한다. 변경 후
+`python3 scripts/generate-preview-versions.py`로 빌드·PackageKit·APT 판정을 동기화하고
+`python3 scripts/generate-preview-versions.py --check`와
+`python3 -B scripts/test-ubuntu-update.py`, `go test ./internal/workspacehost`로 검사한다.
+공통 버전 사례는 `scripts/preview-cases.json`에 둔다.
+
+먼저 0.9.4 g679 중간판을 두 채널에 배포하고 기존 설치판이 새 판정을 갖췄는지 확인한다.
+그 뒤 0.10.0 g680 이상을 발행한다. 두 세대를 한꺼번에 최신으로 교체하면
+중간판을 건너뛴 Ubuntu 자동 설치기가 새 후보를 거부한다. 그 경우 공식 릴리스의
+서명 검증된 패키지를 수동 설치한다. 최초 0.10.0 배포 전 두 채널의 실제 세대와
+APT 버전 순서를 다시 확인한다. 이미 설치된 판의 복구는 버전 역행 없이 더 높은
+세대의 수정판으로 진행한다. 0.10.0부터 0.16.0까지 패치 0만 추가로 허용한다.

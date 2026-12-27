@@ -149,16 +149,11 @@ func packageGeneration(version string) int {
 	if !ok {
 		return 0
 	}
-	switch base {
-	case "0.9.4", "1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0",
-		"2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0", "2.7.0", "2.8.0", "2.9.0":
-	default:
-		return 0
-	}
+	floor := previewMinimum(base)
 	g, r, ok := strings.Cut(version, "-")
 	gen, err := strconv.Atoi(g)
 	rev, revErr := strconv.Atoi(r)
-	if !ok || err != nil || revErr != nil || gen < 1 || base != "0.9.4" && gen <= 678 || gen > 1000000 || rev < 1 || rev > 99 || strconv.Itoa(gen) != g || strconv.Itoa(rev) != r {
+	if !ok || err != nil || revErr != nil || floor == 0 || gen < floor || gen > previewMaxGeneration || rev < 1 || rev > 99 || strconv.Itoa(gen) != g || strconv.Itoa(rev) != r {
 		return 0
 	}
 	return gen

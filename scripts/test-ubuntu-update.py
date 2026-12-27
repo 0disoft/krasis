@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import socket
@@ -17,6 +18,17 @@ PLAN = f"Inst krasis-workspace [0.9.4~preview.g629-1] {VERSION}\nConf krasis-wor
 
 
 class UpdateTest(unittest.TestCase):
+    def test_shared_policy(self):
+        cases = json.loads(Path(__file__).with_name("preview-cases.json").read_text())
+        for version, generation in cases.items():
+            plan = PLAN.replace("0.9.4~preview.g630-1", version)
+            with self.subTest(version=version), patch.object(update, "output", return_value=plan):
+                if generation:
+                    self.assertEqual(update.plan(), "krasis-workspace=" + version)
+                else:
+                    with self.assertRaises(ValueError):
+                        update.plan()
+
     def test_major_bridge(self):
         for base in ("1.0.0", "1.0.1", "1.0.0-rc", "2.0.0", "2.0.1", "2.10.0", "2.0.0-rc", "3.0.0"):
             with patch.object(update, "output", return_value=PLAN.replace("0.9.4~preview.g630", base + "~preview.g701")):

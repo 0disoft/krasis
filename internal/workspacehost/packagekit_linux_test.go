@@ -179,3 +179,19 @@ func TestMajorBridgeVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewPolicy(t *testing.T) {
+	data, err := os.ReadFile("../../scripts/preview-cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases map[string]int
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for version, want := range cases {
+		if got := packageGeneration(version); got != want {
+			t.Errorf("%s: got %d, want %d", version, got, want)
+		}
+	}
+}
