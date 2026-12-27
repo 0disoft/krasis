@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peerupdate"
 )
 
@@ -43,5 +44,35 @@ func TestOpenReceivedFileFolder(t *testing.T) {
 				t.Fatalf("got %q and %d opens, want %q and %d", code, calls, tc.want, tc.calls)
 			}
 		})
+	}
+}
+
+func TestFolderChecksPreserveUnavailableService(t *testing.T) {
+	s := &WorkspaceService{}
+	if got := s.DeviceFileBatchFolder("peer", "batch", "en"); got.Code != "unavailable" || got.Path != "" {
+		t.Errorf("receive folder: %+v", got)
+	}
+	for _, retry := range []string{"", "queue"} {
+		if got := s.DeviceFolderPreview("peer", retry, "en"); got.Code != "unavailable" || got.ID != "" {
+			t.Errorf("folder preview retry=%q: %+v", retry, got)
+		}
+	}
+}
+
+func TestRetryQueueStatusDistinguishesFailedReadsFromMissingQueue(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		queue  *peerupdate.FileQueueView
+		want   string
+	}{
+		{"unavailable", nil, "unavailable"},
+		{"ok", &peerupdate.FileQueueView{Unavailable: true}, "queue_unavailable"},
+		{"ok", nil, "stale_offer"},
+		{"ok", &peerupdate.FileQueueView{}, "ok"},
+	} {
+		result := localapi.DeviceFilesResult{Code: tc.status, Transfers: peerupdate.FileTransfers{Queue: tc.queue}}
+		if got := retryQueueStatus(result); got != tc.want {
+			t.Errorf("status %q, queue %+v: got %q, want %q", tc.status, tc.queue, got, tc.want)
+		}
 	}
 }

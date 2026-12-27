@@ -81,12 +81,26 @@ func openReceivedFileFolder(history []peerupdate.ReceivedFile, peer, id string, 
 	return "folder_unavailable"
 }
 
+func retryQueueStatus(status localapi.DeviceFilesResult) string {
+	if status.Code != "ok" {
+		return status.Code
+	}
+	if status.Transfers.Queue == nil {
+		return "stale_offer"
+	}
+	if status.Transfers.Queue.Unavailable {
+		return "queue_unavailable"
+	}
+	return "ok"
+}
+
 func (s *WorkspaceService) DeviceFileRetrySelected(targets []peerupdate.FileRetryTarget, locale string) localapi.DeviceFilesResult {
 	status := s.DeviceFilesStatus()
-	if status.Code != "ok" {
+	if code := retryQueueStatus(status); code != "ok" {
+		status.Code = code
 		return status
 	}
-	if q := status.Transfers.Queue; q == nil || q.Unavailable || len(q.Others) == 0 || len(targets) == 0 || len(targets) > peerupdate.MaxQueuedFiles*peerupdate.MaxFileRecipients {
+	if len(status.Transfers.Queue.Others) == 0 || len(targets) == 0 || len(targets) > peerupdate.MaxQueuedFiles*peerupdate.MaxFileRecipients {
 		return localapi.DeviceFilesResult{Code: "stale_offer", Transfers: status.Transfers}
 	}
 	return s.pickQueuedFiles(localapi.DeviceFilesRequest{Action: "QUEUE_RETRY_SELECTED", Retries: targets}, locale, status.Transfers)
@@ -220,7 +234,11 @@ type BatchFolderResult struct {
 
 // Keep the native picker result scoped to the reviewed peer and batch.
 func (s *WorkspaceService) DeviceFileBatchFolder(peer, id, locale string) BatchFolderResult {
-	batch := s.DeviceFilesStatus().Transfers.Batch
+	status := s.DeviceFilesStatus()
+	if status.Code != "ok" {
+		return BatchFolderResult{Code: status.Code}
+	}
+	batch := status.Transfers.Batch
 	if batch == nil || batch.Peer != peer || batch.ID != id || batch.State != "WAITING" {
 		return BatchFolderResult{Code: "stale_offer"}
 	}
@@ -296,17 +314,28 @@ func (s *WorkspaceService) deviceFiles(request localapi.DeviceFilesRequest) loca
 }
 
 func (s *WorkspaceService) DeviceFileLimits(peer string) bool {
-	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "LIMITS", Peer: peer}).Code == "extended"
+	return s.deviceFileLimits(peer) == "extended"
+}
+
+func (s *WorkspaceService) deviceFileLimits(peer string) string {
+	return s.deviceFiles(localapi.DeviceFilesRequest{Action: "LIMITS", Peer: peer}).Code
 }
 
 func (s *WorkspaceService) DeviceFolderPreview(peer, retryID, locale string) peerupdate.FolderSelection {
-	if !s.DeviceFileLimits(peer) {
-		return peerupdate.FolderSelection{Code: "large_required"}
+	if code := s.deviceFileLimits(peer); code != "extended" {
+		if code == "legacy" {
+			return peerupdate.FolderSelection{Code: "large_required"}
+		}
+		return peerupdate.FolderSelection{Code: "unavailable"}
 	}
 	var retry *peerupdate.FileQueueView
 	if retryID != "" {
-		retry = s.DeviceFilesStatus().Transfers.Queue
-		if retry == nil || retry.ID != retryID || retry.Peer != peer {
+		status := s.DeviceFilesStatus()
+		if code := retryQueueStatus(status); code != "ok" {
+			return peerupdate.FolderSelection{Code: code}
+		}
+		retry = status.Transfers.Queue
+		if retry.ID != retryID || retry.Peer != peer {
 			return peerupdate.FolderSelection{Code: "stale_offer"}
 		}
 	}
