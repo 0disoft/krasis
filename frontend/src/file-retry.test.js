@@ -63,3 +63,40 @@ test('same-name originals within a single destination require the individual pic
   assert.equal(groups[0].items[0].ambiguous,true);
   assert.deepEqual(selectedRetries(groups,[groups[0].items[0].key]),[]);
 });
+
+for (const partial of [true, false]) {
+  test('selected retry preserves file-specific reasons when ' + (partial ? 'one file is requeued' : 'all files are skipped'), async () => {
+    const queue = queueFixture();
+    const groups = retryGroups(queue, peers);
+    const targets = selectedRetries(groups, groups.flatMap(group => group.items.map(item => item.key)));
+    const [first, second] = targets;
+    const after = structuredClone(queue);
+    if (partial) {
+      after.id = 'e'.repeat(32);
+      Object.assign(after.items[2], {id:'f'.repeat(32), state:'QUEUED'});
+    }
+    const code = partial ? 'ok' : 'retry_skipped';
+    const skipped = {[second.id]:'source_changed'};
+    if (!partial) skipped[first.id] = 'peer_unavailable';
+    const history = Promise.withResolvers();
+    const calls = [];
+    const bridge = fileBridge({ByName:(method, ...args) => {
+      calls.push([method, ...args]);
+      if (method === 'DeviceFilesHistory') return history.promise;
+      return structuredClone({code, skipped, transfers:{queue:after}});
+    }}, '', () => 'ko');
+    const view = {busy:'', result:{code:'ok', transfers:{queue}}};
+    const files = createFileController({active:()=>true, detailed:()=>true, hasPeers:()=>true, bridge:()=>bridge, view});
+
+    const result = await files.run('retrySelected', targets);
+    assert.deepEqual(result, {code, skipped});
+    assert.deepEqual(view.result.transfers.queue, after);
+    const remaining = retryGroups(view.result.transfers.queue, peers).flatMap(group => group.items.map(item => item.target));
+    assert.deepEqual(remaining, partial ? [second] : [first, second]);
+    history.resolve({code:'ok', transfers:{queue:after}});
+    await history.promise;
+    assert.deepEqual(calls, [['DeviceFileRetrySelected', targets, 'ko'], ['DeviceFilesHistory']]);
+    assert.equal(view.result.code, code);
+    assert.equal(view.busy, '');
+  });
+}
