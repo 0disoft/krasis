@@ -1,9 +1,10 @@
 <script>
+  import BoundaryHint from './BoundaryHint.svelte';
   import { getContext } from 'svelte';
   import { statusContext } from './status-hub.js';
   const statuses = getContext(statusContext);
   import { onMount } from 'svelte';
-  let { bridge, edge, disabled, t } = $props();
+  let { bridge, edge, disabled, t, layout, peer, shortcutOnly } = $props();
   let slot = $state('disabled');
   let busy = $state(false);
   let failed = $state(false);
@@ -62,6 +63,7 @@
     finally { busy = false; }
   }
 </script>
+{#if layout}<BoundaryHint {layout} {peer} {shortcutOnly} name {t} />{/if}
 {#if slot !== 'disabled'}
   <div class="monitor-slot">
     {#if slot !== 'unavailable'}

@@ -208,26 +208,48 @@ func (o *Operations) boundarySwitchTargetCurrent(trigger *boundarySwitch) bool {
 
 // The management cache is advisory. Trust, exact layout, the old session's
 // release, and native admission are still checked on the actual switch path.
-func preparedBoundaryTarget(observation peerupdate.WorkspaceInspection, target layoutPeer) bool {
-	hints := observation.Capabilities
-	remote := target.edge.Opposite()
-	return observation.Online && observation.Platform == "windows" && observation.State == "" && hints.InputSwitchReady &&
-		remote.Valid() && hints.InputEdge == remote &&
-		hints.EdgeProfile == target.overlap.Reversed().Profile(remote)
+func preparedBoundaryTarget(v peerupdate.WorkspaceInspection, target layoutPeer) bool {
+	return boundaryReason(v, target) == "prepared"
 }
 
-// A boundary is an implicit request. Keep the current session if the target
-// is stale, busy or advertises an incompatible return path. Older peers may
-// lack edge hints, so retain their explicit second push after connection.
 func boundaryAvailable(v peerupdate.WorkspaceInspection, target layoutPeer) bool {
-	if !v.Online || v.State != "" {
-		return false
+	switch boundaryReason(v, target) {
+	case "prepared", "second_push", "legacy":
+		return true
 	}
-	hints := v.Capabilities
+	return false
+}
+
+// Keep legacy peers eligible for a second push without claiming their entry
+// direction was verified. Only a prepared Windows peer can continue a gesture.
+func boundaryReason(v peerupdate.WorkspaceInspection, target layoutPeer) string {
+	if !v.Online {
+		return "offline"
+	}
+	switch v.State {
+	case peerupdate.InputWaitingPermission, peerupdate.InputPermissionExpired:
+		return "permission"
+	case "":
+	default:
+		return "busy"
+	}
+	hints, remote := v.Capabilities, target.edge.Opposite()
 	if hints.InputEdge.Valid() {
-		if hints.InputEdge != target.edge.Opposite() || (v.Platform == "windows" && !hints.InputSwitchReady) {
-			return false
+		if hints.InputEdge != remote {
+			return "direction"
+		}
+		if v.Platform == "windows" && !hints.InputSwitchReady {
+			return "windows_wait"
 		}
 	}
-	return hints.EdgeProfile == target.overlap.Reversed().Profile(target.edge.Opposite())
+	if hints.EdgeProfile != target.overlap.Reversed().Profile(remote) {
+		return "overlap"
+	}
+	if !hints.InputEdge.Valid() {
+		return "legacy"
+	}
+	if v.Platform == "windows" {
+		return "prepared"
+	}
+	return "second_push"
 }

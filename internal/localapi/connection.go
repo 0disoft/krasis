@@ -21,7 +21,14 @@ type ConnectionRequest struct {
 	Overlap       *control.EdgeOverlap `json:"overlap,omitempty"`
 }
 
+// BoundaryCheck describes a cached peer observation, never a grant to send input.
+type BoundaryCheck struct {
+	Reason  string `json:"reason"`
+	Expires int64  `json:"expires,omitempty"`
+}
+
 type ConnectionResult struct {
+	Boundary          *BoundaryCheck                `json:"boundary,omitempty"`
 	SchemaVersion     string                        `json:"schemaVersion"`
 	Status            string                        `json:"status"`
 	Code              string                        `json:"code"`
@@ -47,7 +54,7 @@ func (request ConnectionRequest) Valid() bool {
 		return false
 	}
 	switch request.Action {
-	case "RETRY_NETWORK", "CONFIRM_NETWORK", "SHOW_WORKSPACE_OVERLAP":
+	case "RETRY_NETWORK", "CONFIRM_NETWORK", "SHOW_WORKSPACE_BOUNDARY", "SHOW_WORKSPACE_OVERLAP":
 		return request.Address == "" && request.Edge == "" && validFingerprint(request.Fingerprint)
 	case "SET_WORKSPACE_OVERLAP":
 		return request.Address == "" && request.Edge == "" && validFingerprint(request.Fingerprint) && request.Overlap.Valid()
@@ -101,6 +108,9 @@ func (client *Client) Connection(ctx context.Context, request ConnectionRequest)
 	if err == nil && result.SchemaVersion != ConnectionSchemaVersion {
 		err = ErrProtocol
 	}
+	if err == nil && result.Boundary != nil && (request.Action != "SHOW_WORKSPACE_BOUNDARY" || result.Status != "COMPLETED") {
+		return ConnectionResult{}, ErrProtocol
+	}
 	if err == nil && (result.VerticalAvailable || result.WorkspaceEdge != "") {
 		if (!request.workspaceOverlap() && request.Action != "SHOW_WORKSPACE_LAYOUT" && request.Action != "SET_WORKSPACE_EDGE") ||
 			(result.WorkspaceEdge != "" && (!result.VerticalAvailable || !truststore.ValidVerticalEdge(result.WorkspaceEdge))) ||
@@ -130,5 +140,5 @@ func (client *Client) Connection(ctx context.Context, request ConnectionRequest)
 }
 
 func (request ConnectionRequest) workspaceOverlap() bool {
-	return request.Action == "SET_WORKSPACE_OVERLAP" || request.Action == "SHOW_WORKSPACE_OVERLAP"
+	return request.Action == "SHOW_WORKSPACE_BOUNDARY" || request.Action == "SET_WORKSPACE_OVERLAP" || request.Action == "SHOW_WORKSPACE_OVERLAP"
 }

@@ -98,3 +98,36 @@ func TestRearmRequestPreservesOtherSettings(t *testing.T) {
 		}
 	}
 }
+
+type boundaryLayoutClient struct {
+	*layoutClient
+	legacy  bool
+	actions []string
+}
+
+func (c *boundaryLayoutClient) Connection(ctx context.Context, r localapi.ConnectionRequest) (localapi.ConnectionResult, error) {
+	c.actions = append(c.actions, r.Action)
+	if r.Action == "SHOW_WORKSPACE_BOUNDARY" && c.legacy {
+		return localapi.ConnectionResult{}, localapi.ErrProtocol
+	}
+	result, err := c.layoutClient.Connection(ctx, r)
+	if r.Action == "SHOW_WORKSPACE_BOUNDARY" {
+		result.Boundary = &localapi.BoundaryCheck{Reason: "direction", Expires: 12345}
+	}
+	return result, err
+}
+
+func TestLayoutBoundaryChecksFallBackWithoutInventingReadiness(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	c := &boundaryLayoutClient{layoutClient: &layoutClient{fakeClient: fakeClient{state: "LOCAL", peers: []localapi.TrustedPeer{{Alias: "peer", Fingerprint: id}}}, profile: truststore.ConnectionProfile{Fingerprint: id, ConnectionSettings: truststore.ConnectionSettings{Edge: "RIGHT"}}}}
+	open := func() (Client, error) { return c, nil }
+	current := LayoutStatus(t.Context(), open, id)
+	if current.Code != "ok" || current.Boundary == nil || current.Boundary.Reason != "direction" || current.Boundary.Expires != 12345 || len(c.actions) != 1 {
+		t.Fatal(current, c.actions)
+	}
+	c.legacy, c.actions = true, nil
+	old := LayoutStatus(t.Context(), open, id)
+	if old.Code != "ok" || old.Boundary != nil || strings.Join(c.actions, ",") != "SHOW_WORKSPACE_BOUNDARY,SHOW_WORKSPACE_OVERLAP" {
+		t.Fatal(old, c.actions)
+	}
+}

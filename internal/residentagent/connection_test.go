@@ -11,6 +11,7 @@ import (
 	"github.com/0disoft/krasis/internal/agent"
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/productcli"
 	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/transport"
@@ -39,6 +40,7 @@ func TestConnectionCLIThroughAuthenticatedResidentAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	operations.updates = &peerupdate.Manager{}
 	server, err := localapi.Listen(paths.Control, operations)
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +86,19 @@ func TestConnectionCLIThroughAuthenticatedResidentAPI(t *testing.T) {
 	edited, err := client.Connection(ctx, edgeRequest)
 	if err != nil || edited.Code != "connection_saved" || edited.Profile == nil || edited.Profile.Edge != "LEFT" || edited.Profile.Address != "192.168.1.2:4567" {
 		t.Fatalf("edge API: %+v %v", edited, err)
+	}
+	boundaryRead := localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_BOUNDARY", PeerAlias: "peer", Fingerprint: edgeRequest.Fingerprint}
+	checked, err := client.Connection(ctx, boundaryRead)
+	if err != nil || checked.Boundary == nil || checked.Boundary.Reason != "offline" || checked.Code != "connection_loaded" || *checked.Profile != *edited.Profile {
+		t.Fatal(checked, err)
+	}
+	boundaryRead.Fingerprint = strings.Repeat("b", 64)
+	if wrong, err := client.Connection(ctx, boundaryRead); err != nil || wrong.Status != "REJECTED" || wrong.Boundary != nil {
+		t.Fatal(wrong, err)
+	}
+	boundaryRead.Action, boundaryRead.Fingerprint = "SHOW_WORKSPACE_OVERLAP", edgeRequest.Fingerprint
+	if old, err := client.Connection(ctx, boundaryRead); err != nil || old.Boundary != nil || *old.Profile != *edited.Profile {
+		t.Fatal(old, err)
 	}
 	t.Setenv("KRASIS_EXPERIMENTAL_VERTICAL", "")
 	vertical := localapi.ConnectionRequest{Action: "SET_WORKSPACE_EDGE", PeerAlias: "peer", Fingerprint: edgeRequest.Fingerprint, Edge: "BOTTOM"}

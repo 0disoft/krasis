@@ -2,8 +2,9 @@
   import { onMount, tick } from 'svelte';
   import { edges, canMove, validPair, routePreview, samePlacement } from './switch-layout.js';
 
+  import BoundaryHint from './BoundaryHint.svelte';
   import MonitorBoundary from './MonitorBoundary.svelte';
-  let { monitors, bindings, peers, canEdit, read, save, inspect, move, t } = $props();
+  let { monitors, shortcutOnly, bindings, peers, canEdit, read, save, inspect, move, t } = $props();
   let loaded = $state(false), saving = $state(false), open = $state(false);
   let status = $state(''), saved = $state({}), layouts = $state.raw({});
   let first = $state(''), second = $state(''), third = $state(''), moving = $state('');
@@ -33,9 +34,10 @@
   }
   async function unchanged() {
     const selected = ids.filter(Boolean);
+    const before = layouts;
     const fresh = await Promise.all(selected.map(id => inspect(id)));
     return open && canEdit && selected.length === ids.filter(Boolean).length &&
-      selected.every((id,i) => byId(id) && samePlacement(layouts[id],fresh[i]));
+      selected.every((id,i) => byId(id) && samePlacement(before[id],fresh[i]) && samePlacement(layouts[id],fresh[i]));
   }
   const codes = ['preview_unsupported','preview_upgrade','preview_missing_layout','preview_same_edge','preview_disconnect_first','unavailable','preview_enabled','preview_disabled','edge_saved','preview_changed'];
 
@@ -66,11 +68,24 @@
     moving = '';
     proposal = undefined;
     layouts = {};
-    let current = true;
-    Promise.all(selected.map(async id => [id,await inspect(id)])).then(rows => {
-      if (current) layouts = Object.fromEntries(rows);
-    }).catch(() => { if (current) status = 'unavailable'; });
-    return () => { current = false; };
+    let current = true, timer;
+    async function inspectRoutes() {
+      if (!document.hidden) {
+        const rows = await Promise.all(selected.map(async id => {
+          try { return [id, await inspect(id)]; }
+          catch { return [id, {code:'unavailable'}]; }
+        }));
+        if (!current) return;
+        if (proposal && rows.some(([id,next]) => !samePlacement(layouts[id], next))) {
+          proposal = undefined;
+          status = 'preview_changed';
+        }
+        layouts = Object.fromEntries(rows);
+      }
+      if (current) timer = setTimeout(inspectRoutes, 3000);
+    }
+    if (selected.length) void inspectRoutes();
+    return () => { current = false; clearTimeout(timer); };
   });
 
   function preview(edge) {
@@ -173,6 +188,9 @@
               <div class:conflict={route.conflict} class:planned={proposal?.id === route.id}>
                 {t('local')} · {t(edges[route.edge])} {route.exitSpan}
                 → <bdi>{byId(route.id)?.alias ?? '—'}</bdi> · {t(edges[route.entry])} {route.entrySpan}
+                {#if !route.conflict}
+                  <BoundaryHint layout={layouts[route.id]} peer={byId(route.id)} planned={!enabled} changed={proposal?.id === route.id} {shortcutOnly} {t} />
+                {/if}
               </div>
             {/each}
           </div>
@@ -182,7 +200,7 @@
           <button onclick={place}>{t('apply_edge')}</button>
           <button onclick={() => proposal = undefined}>{t('cancel')}</button>
         {:else if open && moving && layouts[moving]?.edge && monitors}
-          {#key moving}<MonitorBoundary bridge={monitors} edge={layouts[moving].edge} disabled={!editable} {t} />{/key}
+          {#key moving + ':' + layouts[moving].edge}<MonitorBoundary bridge={monitors} edge={layouts[moving].edge} disabled={!editable} {t} />{/key}
         {/if}
         {#if ids.some(id=>id && (!byId(id) || layouts[id] && layouts[id].code!=='ok'))}<p>{t('preview_missing_layout')}</p>
         {:else if routes.some(r=>r.conflict)}<p>{t('preview_same_edge')}</p>{/if}

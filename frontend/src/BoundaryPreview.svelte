@@ -1,5 +1,5 @@
 <script>
-  import { boundaryPoint, oppositeEdge } from './edge-overlap.js';
+  import { screenBoundaryPoint, oppositeEdge } from './edge-overlap.js';
   let { edge, draft, screen, change, t } = $props();
   let progress = $state(50);
   const stacked = $derived(edge === 'TOP' || edge === 'BOTTOM');
@@ -17,7 +17,7 @@
   {#each ['local','remote'] as side}
     {@const local = side === 'local'}
     {@const span = draft[side]}
-    {@const point = boundaryPoint(span,progress,local ? (stacked ? screen?.width : screen?.height) : undefined)}
+    {@const point = screenBoundaryPoint(edge,span,progress,local ? screen : undefined)}
     <div class="tile">
       <strong>{t(local ? 'local' : 'peer')}</strong>
       {#if local && screen?.review}

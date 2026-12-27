@@ -81,12 +81,13 @@ func layoutPeerAlias(view View, fingerprint string) string {
 
 type LayoutSnapshot struct {
 	workspaceProtocol bool
-	OverlapAvailable  bool                 `json:"overlapAvailable,omitempty"`
-	Overlap           *control.EdgeOverlap `json:"overlap,omitempty"`
-	VerticalAvailable bool                 `json:"verticalAvailable,omitempty"`
-	Edge              string               `json:"edge"`
-	Rearm             int32                `json:"rearm"`
-	Code              string               `json:"code"`
+	Boundary          *localapi.BoundaryCheck `json:"boundary,omitempty"`
+	OverlapAvailable  bool                    `json:"overlapAvailable,omitempty"`
+	Overlap           *control.EdgeOverlap    `json:"overlap,omitempty"`
+	VerticalAvailable bool                    `json:"verticalAvailable,omitempty"`
+	Edge              string                  `json:"edge"`
+	Rearm             int32                   `json:"rearm"`
+	Code              string                  `json:"code"`
 }
 
 func layoutFailure(code string) LayoutSnapshot {
@@ -112,7 +113,10 @@ func LayoutStatus(ctx context.Context, open func() (Client, error), fingerprint 
 	if !ok {
 		return layoutFailure("unavailable")
 	}
-	got, err := editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_OVERLAP", PeerAlias: alias, Fingerprint: fingerprint})
+	got, err := editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_BOUNDARY", PeerAlias: alias, Fingerprint: fingerprint})
+	if errors.Is(err, localapi.ErrProtocol) {
+		got, err = editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_OVERLAP", PeerAlias: alias, Fingerprint: fingerprint})
+	}
 	if errors.Is(err, localapi.ErrProtocol) {
 		got, err = editor.Connection(ctx, localapi.ConnectionRequest{Action: "SHOW_WORKSPACE_LAYOUT", PeerAlias: alias, Fingerprint: fingerprint})
 	}
@@ -215,5 +219,5 @@ func layoutSnapshot(got localapi.ConnectionResult) LayoutSnapshot {
 	if got.VerticalAvailable && truststore.ValidVerticalEdge(got.WorkspaceEdge) {
 		edge = got.WorkspaceEdge
 	}
-	return LayoutSnapshot{Edge: edge, Rearm: got.Profile.Rearm(), Code: "ok", VerticalAvailable: got.VerticalAvailable, OverlapAvailable: got.OverlapAvailable, Overlap: got.Overlap}
+	return LayoutSnapshot{Boundary: got.Boundary, Edge: edge, Rearm: got.Profile.Rearm(), Code: "ok", VerticalAvailable: got.VerticalAvailable, OverlapAvailable: got.OverlapAvailable, Overlap: got.Overlap}
 }

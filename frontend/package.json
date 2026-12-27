@@ -1,7 +1,7 @@
 {
   "name": "krasis-control-ui",
   "private": true,
-  "version": "0.13.0",
+  "version": "0.14.0",
   "type": "module",
   "scripts": { "dev": "vite", "build": "vite build", "pretest": "node ../scripts/generate-app-settings-contract.mjs --check", "test": "node --test src/*.test.js" },
   "devDependencies": { "@sveltejs/vite-plugin-svelte": "7", "@phosphor-icons/core": "2", "@fontsource-variable/geist": "5", "@fontsource-variable/noto-sans-kr": "5", "svelte": "5", "vite": "8" }

@@ -267,3 +267,38 @@ func TestFourDeviceLayoutRequiresSupportedHostAndUniqueEdges(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestBoundaryPreviewMatchesBothSwitchDecisions(t *testing.T) {
+	for _, edge := range []control.ScreenEdge{"LEFT", "RIGHT", "TOP", "BOTTOM"} {
+		target := layoutPeer{edge: edge, overlap: control.EdgeOverlap{Local: control.EdgeSpan{Start: 5, End: 65}, Remote: control.EdgeSpan{Start: 20, End: 90}}}
+		good := peerupdate.WorkspaceInspection{Online: true, Platform: "windows", Capabilities: peerupdate.PeerCapabilities{InputEdge: edge.Opposite(), InputSwitchReady: true, EdgeProfile: target.overlap.Reversed().Profile(edge.Opposite())}}
+		check := func(v peerupdate.WorkspaceInspection, reason string, available, prepared bool) {
+			t.Helper()
+			if boundaryReason(v, target) != reason || boundaryAvailable(v, target) != available || preparedBoundaryTarget(v, target) != prepared {
+				t.Fatal(edge, reason, v)
+			}
+		}
+		check(good, "prepared", true, true)
+		v := good
+		v.Online = false
+		check(v, "offline", false, false)
+		v = good
+		v.Capabilities.InputEdge = edge
+		check(v, "direction", false, false)
+		v = good
+		v.Capabilities.EdgeProfile = target.overlap.Profile(edge.Opposite())
+		check(v, "overlap", false, false)
+		v = good
+		v.State = peerupdate.InputWaitingPermission
+		check(v, "permission", false, false)
+		v.State = peerupdate.InputSendReceive
+		check(v, "busy", false, false)
+		v = good
+		v.Capabilities.InputSwitchReady = false
+		check(v, "windows_wait", false, false)
+		v.Platform = "ubuntu"
+		check(v, "second_push", true, false)
+		v.Capabilities.InputEdge = ""
+		check(v, "legacy", true, false)
+	}
+}

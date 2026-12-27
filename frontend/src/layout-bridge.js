@@ -1,3 +1,4 @@
+import { readBoundary } from './boundary-check.js';
 import { validOverlap } from './edge-overlap.js';
 
 const fp = /^[a-f0-9]{64}$/i;
@@ -20,7 +21,8 @@ export function createLayoutBridge(binding) {
       if (value.code === 'unconfigured') return {edge:'RIGHT', rearm:32, code:'unconfigured'};
       if (value.code !== 'ok') return empty(value.code);
       if (!edges.has(value.edge) || !rearms.has(value.rearm) || (['TOP','BOTTOM'].includes(value.edge) && value.verticalAvailable !== true)) return empty('unavailable');
-      return {edge:value.edge, rearm:value.rearm, code:'ok', ...(value.verticalAvailable === true ? {verticalAvailable:true} : {}),
+      const boundary = method === 'LayoutStatus' && readBoundary(value.boundary);
+      return { ...(boundary ? {boundary} : {}), edge:value.edge, rearm:value.rearm, code:'ok', ...(value.verticalAvailable === true ? {verticalAvailable:true} : {}),
         ...(value.overlapAvailable === true && typeof binding.LayoutOverlap === 'function' ? {overlapAvailable:true} : {}),
         ...(validOverlap(value.overlap) ? {overlap:value.overlap} : {})};
     } catch {

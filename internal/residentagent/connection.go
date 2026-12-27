@@ -7,6 +7,7 @@ import (
 
 	"github.com/0disoft/krasis/internal/control"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/truststore"
 )
 
@@ -16,6 +17,24 @@ type connectionStore interface {
 }
 
 func (operations *Operations) Connection(ctx context.Context, request localapi.ConnectionRequest) (localapi.ConnectionResult, error) {
+	result, err := operations.connectionProfile(ctx, request)
+	if err != nil || request.Action != "SHOW_WORKSPACE_BOUNDARY" || result.Profile == nil || result.Overlap == nil || operations.updates == nil {
+		return result, err
+	}
+	// Read the management cache after releasing the settings lock.
+	edge := control.ScreenEdge(result.Profile.Edge)
+	if result.WorkspaceEdge != "" {
+		edge = control.ScreenEdge(result.WorkspaceEdge)
+	}
+	observed := operations.updates.InspectWorkspace(request.Fingerprint, time.Now())
+	result.Boundary = &localapi.BoundaryCheck{Reason: boundaryReason(observed, layoutPeer{edge: edge, overlap: *result.Overlap})}
+	if observed.Online {
+		result.Boundary.Expires = observed.LastSeen.Add(peerupdate.WorkspaceFreshness).UnixMilli()
+	}
+	return result, nil
+}
+
+func (operations *Operations) connectionProfile(ctx context.Context, request localapi.ConnectionRequest) (localapi.ConnectionResult, error) {
 	result := localapi.ConnectionResult{SchemaVersion: localapi.ConnectionSchemaVersion, Status: "REJECTED", Code: "invalid_request"}
 	if !request.Valid() {
 		return result, nil
@@ -47,14 +66,14 @@ func (operations *Operations) Connection(ctx context.Context, request localapi.C
 	if request.Action == "CONFIRM_NETWORK" {
 		return operations.confirmNetwork(request, result), nil
 	}
-	readOnly := request.Action == "SHOW" || request.Action == "SHOW_WORKSPACE_LAYOUT" || request.Action == "SHOW_WORKSPACE_OVERLAP"
+	readOnly := request.Action == "SHOW" || request.Action == "SHOW_WORKSPACE_LAYOUT" || request.Action == "SHOW_WORKSPACE_BOUNDARY" || request.Action == "SHOW_WORKSPACE_OVERLAP"
 	if !readOnly && operations.sessionDone != nil {
 		result.Code = "active_session_requires_disconnect"
 		return result, nil
 	}
 	var profile truststore.ConnectionProfile
 	var err error
-	extended := request.Action == "SHOW_WORKSPACE_OVERLAP" || request.Action == "SET_WORKSPACE_OVERLAP"
+	extended := request.Action == "SHOW_WORKSPACE_BOUNDARY" || request.Action == "SHOW_WORKSPACE_OVERLAP" || request.Action == "SET_WORKSPACE_OVERLAP"
 	workspace := extended || request.Action == "SHOW_WORKSPACE_LAYOUT" || request.Action == "SET_WORKSPACE_EDGE"
 	supported := workspace && verticalLayoutSupported()
 	var workspaceEdge string

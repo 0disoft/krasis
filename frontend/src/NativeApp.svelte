@@ -871,7 +871,7 @@
       </div>
       {#if settingsOpen && monitorBridge && shownEdge}
         {#key shownEdge}
-          <MonitorBoundary bridge={monitorBridge} edge={shownEdge} disabled={!canPlace} {t} />
+          <MonitorBoundary {layout} peer={snapshot.code === 'ok' ? selectedPeer : undefined} shortcutOnly={shortcuts.only} bridge={monitorBridge} edge={shownEdge} disabled={!canPlace} {t} />
         {/key}
       {/if}
       {#if layoutPeer === selected && shownEdge && (layout.overlapAvailable || savedOverlap)}

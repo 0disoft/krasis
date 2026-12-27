@@ -64,6 +64,9 @@
   <p>{t(vertical ? 'overlap_from_left' : 'overlap_from_top')}</p>
   {#if available}
     {#if validOverlap(draft)}
+      {#if stale || !validOverlap(saved) || ['local','remote'].some(side => draft[side].start !== saved[side].start || draft[side].end !== saved[side].end)}
+        <p>{t('boundary_draft')}</p>
+      {/if}
       <BoundaryPreview {edge} {draft} {screen} {change} {t} />
     {/if}
     {#if screen?.review === '' || (stale && !screen)}

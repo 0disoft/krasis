@@ -148,6 +148,8 @@ func (m *Manager) InspectWorkspace(peer string, now time.Time) (v WorkspaceInspe
 	return m.peers.workspace(peer, now)
 }
 
+const WorkspaceFreshness = 6 * time.Second
+
 func (directory peerDirectory) workspace(peer string, now time.Time) (v WorkspaceInspection) {
 	observation, ok := directory[peer]
 	age := now.Sub(observation.at)
@@ -155,7 +157,7 @@ func (directory peerDirectory) workspace(peer string, now time.Time) (v Workspac
 		return v
 	}
 	v.LastSeen = observation.at
-	if age > 6*time.Second {
+	if age > WorkspaceFreshness {
 		return v
 	}
 	v.Online = true

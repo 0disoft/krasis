@@ -39,6 +39,12 @@ export function overlapNotice(edge, saved, peer) {
   return '';
 }
 
+export function screenBoundaryPoint(edge, span, progress, screen) {
+  if (!Object.hasOwn(oppositeEdge, edge)) return null;
+  const extent = edge === 'TOP' || edge === 'BOTTOM' ? screen?.width : screen?.height;
+  return boundaryPoint(span, progress, extent);
+}
+
 // Use post-rotation desktop units, as in EdgeSpan.PixelBounds.
 export function boundaryPoint(span, progress, extent) {
   if (!validEdgeSpan(span) || !Number.isFinite(progress) || progress < 0 || progress > 100) return null;

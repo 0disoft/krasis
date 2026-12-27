@@ -172,6 +172,21 @@ from partial failures are not performed.
 
 ## Connection settings
 
+From g684 the desktop can request `SHOW_WORKSPACE_BOUNDARY` on the authenticated
+`POST /v1/connection` endpoint with the existing connection schema, peer alias
+and fingerprint. Like `SHOW_WORKSPACE_OVERLAP`, it reads the saved arrangement
+without changing the profile. Only this action can return optional `boundary`
+metadata. An older agent can still serve the previous layout actions.
+
+- `reason` is one of `offline`, `busy`, `permission`, `direction`, `windows_wait`,
+  `overlap`, `legacy`, `second_push`, or `prepared`. The last three pass the
+  target observation check. Only `prepared` supports Windows continuation.
+- For an online observation, `expires` is the local observation time plus six
+  seconds in Unix milliseconds. A new read of the same observation does not
+  extend its lifetime. Missing or expired evidence cannot establish readiness.
+- This check sends no input or probe. It cannot confirm cursor coordinates,
+  authorize a session or replace the checks performed during a live switch.
+
 Product CLI provides `krasis connection set ALIAS IP:PORT LEFT|RIGHT` and `krasis connection show ALIAS`.
 Both commands use the authenticated API of the running agent. `--json` outputs the results of
 `krasis.agent.connection/v1` as is.
