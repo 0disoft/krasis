@@ -65,3 +65,60 @@ func TestShortcutActivationAndRollback(t *testing.T) {
 		t.Fatal("late activation")
 	}
 }
+
+type secondConflictRegistry struct {
+	testRegistry
+	attempts int
+}
+
+func (r *secondConflictRegistry) Register(key string, f func()) error {
+	r.attempts++
+	if r.attempts == 2 {
+		return errors.New("second registration failed")
+	}
+	return r.testRegistry.Register(key, f)
+}
+
+func TestShortcutPartialRegistrationRollback(t *testing.T) {
+	var s inputShortcuts
+	keys := testRegistry{}
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	var got string
+	emit := func(id string) { got = id }
+	if !s.install(keys, appsettings.InputShortcuts{"1": a}, func() error { return nil }, emit) {
+		t.Fatal("initial registration failed")
+	}
+	next := appsettings.InputShortcuts{"2": a, "3": b}
+	reg := &secondConflictRegistry{testRegistry: keys}
+	if s.install(reg, next, func() error {
+		t.Fatal("persisted incomplete registration")
+		return nil
+	}, emit) || reg.attempts != 2 {
+		t.Fatalf("expected conflict after one new binding, attempts=%d", reg.attempts)
+	}
+	if len(keys) != 2 || keys["Ctrl+Alt+1"] == nil || keys["Ctrl+Alt+Home"] == nil {
+		t.Fatal("rollback changed the original key set")
+	}
+	keys["Ctrl+Alt+1"]()
+	if got != a {
+		t.Fatal("original shortcut no longer switches to its peer")
+	}
+	keys["Ctrl+Alt+Home"]()
+	if got != "LOCAL" {
+		t.Fatal("local return shortcut lost after rollback")
+	}
+	if !s.install(reg, next, func() error { return nil }, emit) {
+		t.Fatal("retry failed")
+	}
+	for key, want := range next {
+		fire := keys["Ctrl+Alt+"+key]
+		if fire == nil {
+			t.Fatalf("retry skipped key %s", key)
+		}
+		got = ""
+		fire()
+		if got != want {
+			t.Fatalf("wrong target on retry for key %s", key)
+		}
+	}
+}
