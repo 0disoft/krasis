@@ -3,6 +3,7 @@
 package workspacehost
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -36,5 +37,25 @@ func TestRecentClipboardIsLocalUntilExplicitSave(t *testing.T) {
 	}
 	if len(s.RecentClipboard(true).Items) != 0 {
 		t.Fatal("saved item still in history")
+	}
+}
+
+func TestPreparedSelectionCannotCrossRecentConsentIntervals(t *testing.T) {
+	s := &WorkspaceService{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	old, err := clipboardshelf.PrepareRecent(clipboardshelf.Draft{Text: "previous"}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	current, err := clipboardshelf.PrepareRecent(clipboardshelf.Draft{Text: "current"}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.recent.publish(t.Context(), current)
+	s.recent.publish(ctx, old)
+	if got := s.RecentClipboard(true).Items; len(got) != 1 || got[0].Preview != "current" {
+		t.Fatalf("unexpected history after late publication: %+v", got)
 	}
 }

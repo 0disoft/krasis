@@ -75,11 +75,14 @@ func (s *WorkspaceService) SetRecentClipboard(enabled, images bool, hours int) s
 			case <-ctx.Done():
 				return
 			case d := <-stream:
-				r.mu.Lock()
-				if ctx.Err() == nil && (images || len(d.PNG) == 0) {
-					_ = r.data.Record(d, time.Now(), hours)
+				if ctx.Err() != nil || !images && len(d.PNG) != 0 {
+					continue
 				}
-				r.mu.Unlock()
+				// PNG validation decodes the entire image. Keep reads and settings
+				// available until the selection is ready to publish.
+				if prepared, err := clipboardshelf.PrepareRecent(d, hours); err == nil {
+					r.publish(ctx, prepared)
+				}
 			case now := <-timer.C:
 				r.mu.Lock()
 				r.data.Expire(now)
@@ -88,6 +91,14 @@ func (s *WorkspaceService) SetRecentClipboard(enabled, images bool, hours int) s
 		}
 	}()
 	return "ok"
+}
+
+func (r *recentClipboard) publish(ctx context.Context, prepared clipboardshelf.PreparedRecent) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ctx.Err() == nil {
+		_ = r.data.RecordPrepared(prepared, time.Now())
+	}
 }
 
 func (s *WorkspaceService) RecentClipboardAction(id, action string) string {

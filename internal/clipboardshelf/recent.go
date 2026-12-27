@@ -32,8 +32,31 @@ func (r *Recent) Remove(id string) {
 	r.entries = slices.DeleteFunc(r.entries, func(v recentEntry) bool { return v.ID == id })
 }
 
-func (r *Recent) Record(d Draft, now time.Time, hours int) error {
+// PreparedRecent holds a validated clipboard selection. The producer transfers
+// ownership of the PNG buffer and must not modify it after preparation.
+type PreparedRecent struct {
+	draft Draft
+	hours int
+}
+
+func PrepareRecent(d Draft, hours int) (PreparedRecent, error) {
 	if hours != 0 && hours != 1 && hours != 24 || d.Title != "" || validate(d, payload.ValidPNG) != nil {
+		return PreparedRecent{}, ErrInvalid
+	}
+	return PreparedRecent{draft: d, hours: hours}, nil
+}
+
+func (r *Recent) Record(d Draft, now time.Time, hours int) error {
+	prepared, err := PrepareRecent(d, hours)
+	if err != nil {
+		return err
+	}
+	return r.RecordPrepared(prepared, now)
+}
+
+func (r *Recent) RecordPrepared(prepared PreparedRecent, now time.Time) error {
+	d, hours := prepared.draft, prepared.hours
+	if d.Text == "" && len(d.PNG) == 0 {
 		return ErrInvalid
 	}
 	var id [16]byte
