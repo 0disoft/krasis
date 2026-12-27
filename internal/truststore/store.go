@@ -611,6 +611,14 @@ func ensureJSONEOF(decoder *json.Decoder) error {
 	return nil
 }
 
+func acquireFileLock(file *os.File, shared bool) (func() error, error) {
+	unlock, err := securefs.TryLockFile(file, shared)
+	if errors.Is(err, securefs.ErrLockBusy) {
+		return nil, ErrStoreBusy
+	}
+	return unlock, err
+}
+
 func openLockFile(directory *securefs.Directory) (*os.File, bool, error) {
 	return openLockFileMode(directory, false)
 }

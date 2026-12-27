@@ -1,6 +1,6 @@
 //go:build windows
 
-package truststore
+package securefs
 
 import (
 	"errors"
@@ -16,12 +16,14 @@ const (
 )
 
 var (
-	trustKernel32    = syscall.NewLazyDLL("kernel32.dll")
-	procLockFileEx   = trustKernel32.NewProc("LockFileEx")
-	procUnlockFileEx = trustKernel32.NewProc("UnlockFileEx")
+	lockKernel32     = syscall.NewLazyDLL("kernel32.dll")
+	procLockFileEx   = lockKernel32.NewProc("LockFileEx")
+	procUnlockFileEx = lockKernel32.NewProc("UnlockFileEx")
 )
 
-func acquireFileLock(file *os.File, shared bool) (func() error, error) {
+// TryLockFile takes a nonblocking shared or exclusive lock on an open file.
+// The caller must unlock before closing the file.
+func TryLockFile(file *os.File, shared bool) (func() error, error) {
 	var overlapped syscall.Overlapped
 	flags := uintptr(lockfileFailImmediately)
 	if !shared {
@@ -33,7 +35,7 @@ func acquireFileLock(file *os.File, shared bool) (func() error, error) {
 	)
 	if result == 0 {
 		if errors.Is(callErr, errorLockViolation) {
-			return nil, ErrStoreBusy
+			return nil, ErrLockBusy
 		}
 		return nil, callErr
 	}

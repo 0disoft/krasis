@@ -224,6 +224,22 @@ func (store *Store) openLocked(create bool) (*securefs.Directory, func(), error)
 	}, nil
 }
 
+func acquireFileLock(file *os.File) (func() error, error) {
+	return acquireIdentityLock(file, false)
+}
+
+func acquireSharedFileLock(file *os.File) (func() error, error) {
+	return acquireIdentityLock(file, true)
+}
+
+func acquireIdentityLock(file *os.File, shared bool) (func() error, error) {
+	unlock, err := securefs.TryLockFile(file, shared)
+	if errors.Is(err, securefs.ErrLockBusy) {
+		return nil, ErrStoreBusy
+	}
+	return unlock, err
+}
+
 func openLockFile(directory *securefs.Directory) (*os.File, bool, error) {
 	file, err := directory.CreateLock(lockFile, 0o600)
 	if err == nil {

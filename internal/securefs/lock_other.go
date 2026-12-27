@@ -1,6 +1,6 @@
 //go:build !windows
 
-package truststore
+package securefs
 
 import (
 	"errors"
@@ -8,14 +8,16 @@ import (
 	"syscall"
 )
 
-func acquireFileLock(file *os.File, shared bool) (func() error, error) {
+// TryLockFile takes a nonblocking shared or exclusive lock on an open file.
+// The caller must unlock before closing the file.
+func TryLockFile(file *os.File, shared bool) (func() error, error) {
 	mode := syscall.LOCK_EX
 	if shared {
 		mode = syscall.LOCK_SH
 	}
 	if err := syscall.Flock(int(file.Fd()), mode|syscall.LOCK_NB); err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, ErrStoreBusy
+			return nil, ErrLockBusy
 		}
 		return nil, err
 	}

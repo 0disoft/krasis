@@ -10,6 +10,7 @@ import (
 )
 
 var (
+	ErrLockBusy            = errors.New("file lock is busy")
 	ErrUnsafePath          = errors.New("secure file path is unsafe")
 	ErrHardLink            = errors.New("secure file has multiple hard links")
 	ErrUnsupportedPlatform = errors.New("secure filesystem requires Windows or Linux with openat2 support")
