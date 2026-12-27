@@ -3,6 +3,7 @@ package peerdiscovery
 import (
 	"context"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/0disoft/krasis/internal/lanbroadcast"
@@ -33,12 +34,13 @@ func localCandidates(address string, nets []*net.IPNet, ips []net.IP) []string {
 		return nil
 	}
 	var found string
-	for _, n := range nets {
-		if !n.Contains(prev) {
+	for _, ip := range ips {
+		if ip.To4() == nil || !ip.IsPrivate() || ip.Equal(prev) ||
+			slices.ContainsFunc(nets, func(n *net.IPNet) bool { return ip.Equal(n.IP) }) {
 			continue
 		}
-		for _, ip := range ips {
-			if ip.To4() == nil || !ip.IsPrivate() || !n.Contains(ip) || ip.Equal(prev) || ip.Equal(n.IP) || ip.Equal(lanbroadcast.Directed(n)) || ip.Equal(n.IP.Mask(n.Mask)) {
+		for _, n := range nets {
+			if !n.Contains(prev) || !n.Contains(ip) || ip.Equal(lanbroadcast.Directed(n)) || ip.Equal(n.IP.Mask(n.Mask)) {
 				continue
 			}
 			next := net.JoinHostPort(ip.String(), port)
@@ -46,6 +48,7 @@ func localCandidates(address string, nets []*net.IPNet, ips []net.IP) []string {
 				return nil
 			}
 			found = next
+			break
 		}
 	}
 	if found != "" {
