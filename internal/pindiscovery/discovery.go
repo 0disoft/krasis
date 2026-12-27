@@ -10,9 +10,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/0disoft/krasis/internal/lanbroadcast"
 )
 
 const port = 45873
@@ -79,7 +82,10 @@ func Discover(ctx context.Context) ([]Candidate, error) {
 		return nil, err
 	}
 	defer conn.Close()
-	if err = enableBroadcast(conn); err != nil {
+	if runtime.GOOS != "windows" {
+		return nil, errors.New("PIN discovery is Windows-only")
+	}
+	if err = lanbroadcast.Enable(conn); err != nil {
 		return nil, err
 	}
 	var random [16]byte
@@ -111,16 +117,10 @@ func broadcastProbe(ctx context.Context, request []byte, addresses []net.Addr, s
 	var sent bool
 	var failures error
 	for _, address := range addresses {
-		network, ok := address.(*net.IPNet)
-		if !ok || network.IP.To4() == nil || !network.IP.IsPrivate() {
+		_, broadcast := lanbroadcast.PrivateTarget(address)
+		if broadcast == nil {
 			continue
 		}
-		ip := network.IP.To4()
-		mask := network.Mask
-		if len(mask) != 4 {
-			continue
-		}
-		broadcast := net.IPv4(ip[0]|^mask[0], ip[1]|^mask[1], ip[2]|^mask[2], ip[3]|^mask[3])
 		if err := ctx.Err(); err != nil {
 			return err
 		}

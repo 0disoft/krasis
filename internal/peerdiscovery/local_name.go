@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"strings"
+
+	"github.com/0disoft/krasis/internal/lanbroadcast"
 )
 
 // ResolveLocal uses the OS resolver on a fully qualified .local name only.
@@ -36,7 +38,7 @@ func localCandidates(address string, nets []*net.IPNet, ips []net.IP) []string {
 			continue
 		}
 		for _, ip := range ips {
-			if ip.To4() == nil || !ip.IsPrivate() || !n.Contains(ip) || ip.Equal(prev) || ip.Equal(n.IP) || ip.Equal(directedBroadcast(n)) || ip.Equal(n.IP.Mask(n.Mask)) {
+			if ip.To4() == nil || !ip.IsPrivate() || !n.Contains(ip) || ip.Equal(prev) || ip.Equal(n.IP) || ip.Equal(lanbroadcast.Directed(n)) || ip.Equal(n.IP.Mask(n.Mask)) {
 				continue
 			}
 			next := net.JoinHostPort(ip.String(), port)

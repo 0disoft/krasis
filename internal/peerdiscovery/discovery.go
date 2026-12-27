@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/0disoft/krasis/internal/lanbroadcast"
 )
 
 const Port = 45874
@@ -100,16 +102,11 @@ func advertiseBroadcast(ctx context.Context, inputPort int, reply *net.UDPConn, 
 	if bits != 32 || ones < 1 || ones > 30 || n.IP.To4() == nil {
 		return nil, errors.New("no directed broadcast")
 	}
-	ip := directedBroadcast(n)
+	ip := lanbroadcast.Directed(n)
 	if !localDiscoveryIP(ip) {
 		return nil, errors.New("non-local broadcast")
 	}
 	return serveAdvertisement(ctx, inputPort, &net.UDPAddr{IP: ip, Port: reply.LocalAddr().(*net.UDPAddr).Port}, reply, n)
-}
-
-func directedBroadcast(n *net.IPNet) net.IP {
-	ip, mask := n.IP.To4(), n.Mask
-	return net.IPv4(ip[0]|^mask[0], ip[1]|^mask[1], ip[2]|^mask[2], ip[3]|^mask[3])
 }
 
 func advertiseAt(ctx context.Context, inputPort int, address *net.UDPAddr) (*advertisement, error) {
@@ -160,11 +157,11 @@ func broadcastTargets(port int) ([]*net.UDPAddr, []*net.IPNet, error) {
 	var targets []*net.UDPAddr
 	var networks []*net.IPNet
 	for _, address := range addresses {
-		network, ok := address.(*net.IPNet)
-		if !ok || network.IP.To4() == nil || !network.IP.IsPrivate() || len(network.Mask) != 4 {
+		network, ip := lanbroadcast.PrivateTarget(address)
+		if network == nil {
 			continue
 		}
-		targets = append(targets, &net.UDPAddr{IP: directedBroadcast(network), Port: port})
+		targets = append(targets, &net.UDPAddr{IP: ip, Port: port})
 		networks = append(networks, network)
 		if len(targets) == 16 {
 			break
@@ -197,7 +194,7 @@ func discoverWithPrefix(ctx context.Context, targets []*net.UDPAddr, prefix stri
 		return nil, err
 	}
 	defer conn.Close()
-	if err = enableBroadcast(conn); err != nil {
+	if err = lanbroadcast.Enable(conn); err != nil {
 		return nil, err
 	}
 	var nonceBytes [16]byte

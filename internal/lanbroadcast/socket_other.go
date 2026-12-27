@@ -1,13 +1,13 @@
 //go:build !windows
 
-package peerdiscovery
+package lanbroadcast
 
 import (
 	"net"
 	"syscall"
 )
 
-func enableBroadcast(conn *net.UDPConn) error {
+func Enable(conn *net.UDPConn) error {
 	raw, err := conn.SyscallConn()
 	if err != nil {
 		return err
