@@ -108,7 +108,7 @@
             {#if organize && editing === peer.fingerprint}
               <form onsubmit={submit}>
                 <label>{t('device_group_name')}
-                  <input list="device-group-names" maxlength="96" bind:value={draft} disabled={saving} dir="auto" />
+                  <input list="device-group-names" bind:value={draft} disabled={saving} dir="auto" />
                 </label>
                 <button type="submit" class="primary" disabled={saving}>{t('device_group_save')}</button>
                 <button type="button" disabled={saving} onclick={() => { editing = ''; status = ''; }}>{t('cancel')}</button>

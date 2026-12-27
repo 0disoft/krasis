@@ -38,3 +38,19 @@ func TestDeviceGroupsHaveSeparatePersistenceAndCanBeCleared(t *testing.T) {
 		t.Fatal("group modification changed resume preferences", got, err)
 	}
 }
+
+func TestDeviceGroupUnicodeBoundary(t *testing.T) {
+	base := t.TempDir()
+	peer := strings.Repeat("a", 64)
+	label := strings.Repeat("😀", 48)
+	if _, err := SetDeviceGroup(base, peer, " "+label); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetDeviceGroup(base, peer, label+"x"); !errors.Is(err, ErrInvalidDeviceGroup) {
+		t.Fatal("expected oversized group to be rejected", err)
+	}
+	groups, err := LoadDeviceGroups(base)
+	if err != nil || groups[peer] != label {
+		t.Fatal("expected the complete 48-character label", groups, err)
+	}
+}

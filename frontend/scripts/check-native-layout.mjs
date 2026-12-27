@@ -177,6 +177,15 @@ async function checkDesktopChanges(port) {
   await recovery.press('Enter');
   await directory.getByText('Saved.', {exact:true}).first().waitFor();
   await directory.getByRole('button',{name:'Organize devices'}).click();
+  await directory.getByRole('button',{name:'Change group'}).first().click();
+  const groupField = directory.locator('input[list="device-group-names"]');
+  for (const label of [' ' + '😀'.repeat(48), '😀'.repeat(48) + 'x', ' '.repeat(96) + 'Desk']) {
+    await groupField.fill('');
+    await groupField.focus();
+    await page.keyboard.insertText(label);
+    assert.equal(await groupField.inputValue(), label, 'Group validation must receive the entire pasted value');
+  }
+  await directory.locator('form:has(input[list="device-group-names"])').getByRole('button',{name:'Cancel'}).click();
   const keySection = directory.getByRole('region', {name:'Input shortcuts', exact:true});
   await keySection.getByRole('checkbox').waitFor({state:'visible'});
   await keySection.getByRole('button',{name:'Edit',exact:true}).click();
