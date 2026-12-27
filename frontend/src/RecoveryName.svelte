@@ -43,18 +43,35 @@
     } catch { gestureFailed = true; }
     finally { gestureBusy = false; }
   }
+  let active = true;
+  let loadFailed = $state(false);
+  async function loadName() {
+    if (busy || status) return;
+    busy = true;
+    try {
+      const value = await bridge.load(fp);
+      if (!active) return;
+      if (value?.code === 'ok' && typeof value.host === 'string') {
+        host = original = value.host;
+        status = 'ready';
+      } else if (value?.code === 'listener') {
+        status = 'listener';
+      }
+    } catch {
+      // A rejected bridge call and an unavailable result both leave the role unknown.
+    } finally {
+      if (active) {
+        loadFailed = !status;
+        busy = false;
+      }
+    }
+  }
   onMount(() => {
-    let active = true;
     bridge.speed(fp).then(value => { if (active) speed = value; }).catch(() => {});
     bridge.gesture(fp).then(value => {
       if (active && ['','double','hold'].includes(value)) gesture = value;
     }).catch(() => {});
-    bridge.load(fp).then(v => {
-      if (active && v?.code === 'ok' && typeof v.host === 'string') {
-        host = original = v.host;
-        status = 'ready';
-      } else if (active && v?.code === 'listener') status = 'listener';
-    }).catch(() => {});
+    void loadName();
     return () => { active = false; };
   });
   async function save(event) {
@@ -75,7 +92,10 @@
     finally { busy = false; }
   }
 </script>
-{#if status === 'listener'}
+{#if loadFailed}
+  <p role="alert">{t('recovery_name')} · {t('prefs_unavailable')}</p>
+  <button type="button" disabled={busy} onclick={loadName}>{t('refresh')}</button>
+{:else if status === 'listener'}
   <p>{t('recovery_listener')}</p>
   <button disabled={busy} onclick={() => inspect('offer')}>{t('name_offer')}</button>
 {:else if status}

@@ -173,8 +173,29 @@ async function checkDesktopChanges(port) {
   await open('state=LOCAL&customSpaces=1');
   await page.locator('.workspace-actions>button').first().click();
   const directory = page.locator('dialog[aria-labelledby=device-directory-title]');
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    let attempts = 0;
+    Call.ByName = async (name,...args) => {
+      if (name.endsWith('.RecoveryName')) {
+        if (++attempts === 1) return {code:'unavailable'};
+        if (attempts === 2) throw new Error('bridge disconnected');
+      }
+      return original(name,...args);
+    };
+  });
   await directory.locator('.device-row + details > summary').first().click();
   const recovery = directory.getByPlaceholder('laptop.local').first();
+  const details = directory.locator('.device-row + details').first();
+  const loadError = details.getByRole('alert').filter({hasText:'Preferences unavailable'});
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await loadError.waitFor();
+    assert.equal(await recovery.count(),0);
+    await details.getByRole('button',{name:'Refresh',exact:true}).click();
+  }
+  await recovery.waitFor();
+  assert.equal(await loadError.count(),0);
   const longestHost = 'a'.repeat(63) + '.local';
   await recovery.focus();
   await page.keyboard.insertText(longestHost + ':45872');
