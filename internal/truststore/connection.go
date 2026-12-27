@@ -172,25 +172,9 @@ func (store *Store) setConnection(alias, fingerprint string, settings Connection
 }
 
 func writeConnectionFile(directory *securefs.Directory, destination string, data []byte) error {
-	file, name, err := directory.CreateTemporary(".connection-", 0o600)
-	if err != nil {
-		return err
-	}
-	defer directory.Remove(name)
-	defer file.Close()
-	if err := peercredentials.ProtectSecurityFileHandle(file); err != nil {
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return directory.Replace(name, destination)
+	return peercredentials.WriteProtectedTemporary(directory, ".connection-", data, func(temp string) error {
+		return directory.Replace(temp, destination)
+	})
 }
 
 func (store *Store) Connection(alias string) (ConnectionProfile, error) {

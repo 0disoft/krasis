@@ -23,3 +23,29 @@ func OpenProtectedDirectory(path string, readOnly bool) (*securefs.Directory, er
 	}
 	return directory, nil
 }
+
+// WriteProtectedTemporary calls promote only after protecting, writing, syncing
+// and closing the file. The caller chooses replacement or no-clobber promotion.
+func WriteProtectedTemporary(directory *securefs.Directory, prefix string, data []byte, promote func(string) error) error {
+	temporary, name, err := directory.CreateTemporary(prefix, 0o600)
+	if err != nil {
+		return err
+	}
+	defer directory.Remove(name)
+	if err := ProtectSecurityFileHandle(temporary); err != nil {
+		_ = temporary.Close()
+		return err
+	}
+	if _, err := temporary.Write(data); err != nil {
+		_ = temporary.Close()
+		return err
+	}
+	if err := temporary.Sync(); err != nil {
+		_ = temporary.Close()
+		return err
+	}
+	if err := temporary.Close(); err != nil {
+		return err
+	}
+	return promote(name)
+}

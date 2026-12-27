@@ -258,26 +258,10 @@ func writeTransport(directory *securefs.Directory, name string, document transpo
 	if err != nil {
 		return err
 	}
-	file, temporary, err := directory.CreateTemporary(".transport-", 0o600)
-	if err != nil {
-		return err
-	}
-	defer directory.Remove(temporary)
-	defer file.Close()
-	if err := peercredentials.ProtectSecurityFileHandle(file); err != nil {
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if replace {
-		return directory.Replace(temporary, name)
-	}
-	return directory.PromoteNoReplace(temporary, name)
+	return peercredentials.WriteProtectedTemporary(directory, ".transport-", data, func(temp string) error {
+		if replace {
+			return directory.Replace(temp, name)
+		}
+		return directory.PromoteNoReplace(temp, name)
+	})
 }

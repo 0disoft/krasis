@@ -280,35 +280,18 @@ func writeDocument(directory *securefs.Directory, document identityDocument, rep
 		return err
 	}
 	data = append(data, '\n')
-	temporary, name, err := directory.CreateTemporary(".identity-", 0o600)
-	if err != nil {
-		return err
-	}
-	defer directory.Remove(name)
-	if err := peercredentials.ProtectSecurityFileHandle(temporary); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if _, err := temporary.Write(data); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	if replace {
-		err = directory.Replace(name, identityFile)
-	} else {
-		err = directory.PromoteNoReplace(name, identityFile)
-	}
-	if err != nil {
-		return fmt.Errorf("promote product identity: %w", err)
-	}
-	return nil
+	return peercredentials.WriteProtectedTemporary(directory, ".identity-", data, func(temp string) error {
+		var promoteErr error
+		if replace {
+			promoteErr = directory.Replace(temp, identityFile)
+		} else {
+			promoteErr = directory.PromoteNoReplace(temp, identityFile)
+		}
+		if promoteErr != nil {
+			return fmt.Errorf("promote product identity: %w", promoteErr)
+		}
+		return nil
+	})
 }
 
 func generateDocument(generation uint64, now time.Time) (identityDocument, error) {

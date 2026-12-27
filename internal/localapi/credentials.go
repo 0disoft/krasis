@@ -181,27 +181,9 @@ func prepareControlDirectory(path string) (*securefs.Directory, error) {
 }
 
 func replaceProtectedFile(directory *securefs.Directory, destination string, data []byte) error {
-	temporary, name, err := directory.CreateTemporary(".control-", 0o600)
-	if err != nil {
-		return err
-	}
-	defer directory.Remove(name)
-	if err := peercredentials.ProtectSecurityFileHandle(temporary); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if _, err := temporary.Write(data); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	return directory.Replace(name, destination)
+	return peercredentials.WriteProtectedTemporary(directory, ".control-", data, func(temp string) error {
+		return directory.Replace(temp, destination)
+	})
 }
 
 func readProtectedFile(directory *securefs.Directory, name string, limit int64) ([]byte, error) {

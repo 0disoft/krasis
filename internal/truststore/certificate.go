@@ -286,23 +286,7 @@ func persistPeerCertificate(directory *securefs.Directory, fingerprint string, d
 	if !errors.Is(err, ErrPeerCertificateUnavailable) {
 		return err
 	}
-	file, name, err := directory.CreateTemporary(".certificate-", 0o600)
-	if err != nil {
-		return err
-	}
-	defer directory.Remove(name)
-	defer file.Close()
-	if err := peercredentials.ProtectSecurityFileHandle(file); err != nil {
-		return err
-	}
-	if _, err := file.Write(der); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return directory.PromoteNoReplace(name, peerCertificateFilename(fingerprint))
+	return peercredentials.WriteProtectedTemporary(directory, ".certificate-", der, func(temp string) error {
+		return directory.PromoteNoReplace(temp, peerCertificateFilename(fingerprint))
+	})
 }
