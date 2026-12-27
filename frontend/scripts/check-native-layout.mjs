@@ -83,6 +83,26 @@ async function checkDesktopChanges(port) {
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
   const open = params => page.goto('http://127.0.0.1:' + port + '/?' + params);
+  await open('state=CONNECTED&folder=1');
+  await page.locator('.workspace-actions>button').nth(1).click();
+  const chooseFolder = page.getByRole('button',{name:'Choose save location'});
+  await chooseFolder.click();
+  await page.getByRole('button',{name:'Accept all'}).click();
+  const copyFolder = page.getByRole('button',{name:'Save a separate copy'});
+  await copyFolder.waitFor();
+  await page.evaluate(async()=>{
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    Call.ByName = (name,...args) => name.endsWith('.DeviceFileBatchFolder')
+      ? Promise.resolve({code:'cancelled'}) : original(name,...args);
+  });
+  await chooseFolder.click();
+  await page.waitForFunction(() => !document.querySelector('.file-batch button:disabled'));
+  assert.match(await page.locator('.file-batch .file-directory').textContent(), /Downloads\/Krasis Received/);
+  assert.ok(await copyFolder.isVisible(), 'Cancelling reselection must preserve the separate-copy action');
+  await copyFolder.click();
+  await page.getByText('Accepted · Files are received one at a time.').waitFor();
+
   await open('state=CONNECTED');
   await page.locator('.more>button').click();
   await page.locator('#more-actions button').nth(1).click();

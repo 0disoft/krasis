@@ -86,9 +86,9 @@
   }
 
   async function chooseFolder(offer) {
-    folderError = null;
     const selection = await pickBatchFolder(offer.peer, offer.id);
     if (selection?.code === 'ok') {
+      folderError = null;
       folder = {id:offer.id, peer:offer.peer, path:selection.path};
     } else if (selection?.code !== 'cancelled') {
       folderError = {id:offer.id, peer:offer.peer, code:selection?.code ?? 'unavailable'};
