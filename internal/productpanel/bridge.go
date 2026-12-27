@@ -16,31 +16,32 @@ const BridgeSchema = "krasis.desktop/v1"
 // Notice is legacy localized panel copy; native integration must map it to catalog
 // codes before advertising complete localization of agent failures.
 type BridgeSnapshot struct {
-	ListenerStage    string                     `json:"listenerStage,omitempty"`
-	LinkDown         bool                       `json:"linkDown,omitempty"`
-	pendingResume    resumeTarget               // Process-local proof, never part of renderer JSON.
-	agentPrepared    bool                       // Native lifecycle proof, never renderer input/output.
-	InputRefreshCode string                     `json:"inputRefreshCode,omitempty"`
-	InputAttemptCode string                     `json:"inputAttemptCode,omitempty"`
-	ReconnectCode    string                     `json:"reconnectCode,omitempty"`
-	ResumeState      string                     `json:"resumeState,omitempty"`
-	CapturePhase     string                     `json:"capturePhase,omitempty"`
-	BoundaryBlocked  string                     `json:"boundaryBlocked,omitempty"`
-	UpdateOutcome    string                     `json:"updateOutcome,omitempty"`
-	UpdateStage      string                     `json:"updateStage,omitempty"`
-	UpdatePhase      string                     `json:"updatePhase,omitempty"`
-	InputSwitch      localapi.InputSwitchStatus `json:"inputSwitch,omitzero"`
-	InputState       string                     `json:"inputState,omitempty"`
-	InputSetup       string                     `json:"inputSetup,omitempty"`
-	InputBackend     string                     `json:"inputBackend"`
-	Revision         uint64                     `json:"revision,omitempty"`
-	Schema           string                     `json:"schema"`
-	State            string                     `json:"state"`
-	PeerAlias        string                     `json:"peerAlias"`
-	StopReason       string                     `json:"stopReason,omitempty"`
-	Peers            []BridgePeer               `json:"peers"`
-	Code             string                     `json:"code"`
-	Notice           string                     `json:"notice"`
+	ListenerStage     string                     `json:"listenerStage,omitempty"`
+	LinkDown          bool                       `json:"linkDown,omitempty"`
+	pendingResume     resumeTarget               // Process-local proof, never part of renderer JSON.
+	agentPrepared     bool                       // Native lifecycle proof, never renderer input/output.
+	InputRefreshCode  string                     `json:"inputRefreshCode,omitempty"`
+	InputAttemptCode  string                     `json:"inputAttemptCode,omitempty"`
+	ReconnectCode     string                     `json:"reconnectCode,omitempty"`
+	ResumeState       string                     `json:"resumeState,omitempty"`
+	ActiveFingerprint string                     `json:"activeFingerprint,omitempty"`
+	CapturePhase      string                     `json:"capturePhase,omitempty"`
+	BoundaryBlocked   string                     `json:"boundaryBlocked,omitempty"`
+	UpdateOutcome     string                     `json:"updateOutcome,omitempty"`
+	UpdateStage       string                     `json:"updateStage,omitempty"`
+	UpdatePhase       string                     `json:"updatePhase,omitempty"`
+	InputSwitch       localapi.InputSwitchStatus `json:"inputSwitch,omitzero"`
+	InputState        string                     `json:"inputState,omitempty"`
+	InputSetup        string                     `json:"inputSetup,omitempty"`
+	InputBackend      string                     `json:"inputBackend"`
+	Revision          uint64                     `json:"revision,omitempty"`
+	Schema            string                     `json:"schema"`
+	State             string                     `json:"state"`
+	PeerAlias         string                     `json:"peerAlias"`
+	StopReason        string                     `json:"stopReason,omitempty"`
+	Peers             []BridgePeer               `json:"peers"`
+	Code              string                     `json:"code"`
+	Notice            string                     `json:"notice"`
 }
 
 type BridgePeer struct {
@@ -149,7 +150,7 @@ func (b *DesktopBridge) executeContext(lifetime context.Context, action, alias, 
 	if guard.stale {
 		return bridgeFailure("stale_peer")
 	}
-	result := BridgeSnapshot{Schema: BridgeSchema, State: view.State, PeerAlias: view.PeerAlias, StopReason: view.StopReason,
+	result := BridgeSnapshot{Schema: BridgeSchema, State: view.State, PeerAlias: view.PeerAlias, ActiveFingerprint: guard.activeFingerprint, StopReason: view.StopReason,
 		ResumeState:  guard.resumeState,
 		InputBackend: guard.inputBackend, BoundaryBlocked: guard.boundaryBlocked, CapturePhase: guard.capturePhase,
 		Peers: []BridgePeer{}, Code: "ok", Notice: view.Notice}
@@ -240,6 +241,7 @@ type bridgeClient struct {
 	switchCode                                          string
 	inputBackend                                        string
 	boundaryBlocked, capturePhase                       string
+	activeFingerprint                                   string
 	workspaceInput                                      *localapi.WorkspaceInput
 	inputSwitch                                         *localapi.InputSwitchStatus
 	fingerprint                                         string
@@ -265,7 +267,9 @@ func (c *bridgeClient) Trust(ctx context.Context) (localapi.Trust, error) {
 func (c *bridgeClient) Status(ctx context.Context) (localapi.Status, error) {
 	v, err := localapi.ReadWorkspaceStatus(ctx, c.Client)
 	c.workspaceInput, c.inputSwitch = nil, nil
+	c.activeFingerprint = ""
 	if err == nil {
+		c.activeFingerprint = v.ActiveFingerprint
 		c.workspaceInput, c.inputSwitch = v.WorkspaceInput, v.InputSwitch
 	}
 	// A successful command followed by an unreadable status is not a safe

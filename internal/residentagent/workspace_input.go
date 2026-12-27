@@ -136,6 +136,7 @@ func (o *Operations) workspaceStatusForPeer(ctx context.Context, version int, se
 	trust, err := o.Trust(ctx)
 	o.mu.Lock()
 	status, input, sessionPeer := o.statusLocked(), o.workspaceInput, o.sessionFingerprint
+	hasSession := o.sessionDone != nil
 	if projection.CapturePhase && status.State == "CONNECTED" {
 		status.CapturePhase = o.heartbeatPressure.Load().phase(time.Now())
 		if st := o.positions.Load(); st != nil {
@@ -161,6 +162,11 @@ func (o *Operations) workspaceStatusForPeer(ctx context.Context, version int, se
 	}
 	if sessionPeer == "" {
 		sessionPeer = input.peer // The runner resolves alias-only legacy requests.
+	}
+	// A stopped session retains its fingerprint. Only an expired prompt
+	// still identifies a peer after returning to LOCAL.
+	if projection.ActiveFingerprint && (hasSession || status.StopReason == localapi.StopReasonInputPermissionExpired) {
+		status.ActiveFingerprint = sessionPeer
 	}
 	if err != nil {
 		// Optional display metadata must not make the connection or its stop action unavailable.

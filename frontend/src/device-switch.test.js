@@ -60,3 +60,8 @@ test('destination cards follow actual ownership even when the toolbar still sele
   assert.deepEqual(destinationCards([from,to],from.fingerprint,''),[to]);
   assert.deepEqual(peers,connected(to).peers);
 });
+
+test('a conflicting session identity cannot arm or confirm a return',()=>{
+  assert.equal(beginReturn({...connected(from),activeFingerprint:third.fingerprint},to.fingerprint),null);
+  assert.deepEqual(observeReturn(plan,{...connected(to),activeFingerprint:third.fingerprint}),{});
+});

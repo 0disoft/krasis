@@ -33,6 +33,8 @@ export function createBridge(binding) {
       const value = await binding[method](...args);
       if (!value || value.schema !== 'krasis.desktop/v1' || !states.has(value.state) ||
           !Array.isArray(value.peers) || typeof value.code !== 'string' ||
+          (value.activeFingerprint !== undefined && (typeof value.activeFingerprint !== 'string' ||
+            !/^[a-f0-9]{64}$/i.test(value.activeFingerprint))) ||
           typeof value.peerAlias !== 'string' || typeof value.notice !== 'string' ||
           (value.revision !== undefined && (!Number.isSafeInteger(value.revision) || value.revision < 0)) ||
           value.peers.some(p => !p || typeof p.alias !== 'string' || !p.alias ||
@@ -42,6 +44,7 @@ export function createBridge(binding) {
       if (latest && value.revision > 0 && value.revision < latest.revision) return copy(latest);
       const inputSwitch = readInputSwitchStatus(value.inputSwitch);
       const result = { schema: value.schema, state: value.state, peerAlias: value.peerAlias,
+        ...(value.activeFingerprint ? {activeFingerprint:value.activeFingerprint} : {}),
         ...(value.state === 'RECONNECTING' && value.linkDown === true ? {linkDown:true} : {}),
         ...(value.state === 'RECONNECTING' && ['address_listener_bind_failed','address_listener_rebound','address_advertisement_unavailable','address_save_failed','address_discovery_unavailable','address_discovery_exhausted'].includes(value.listenerStage) ? {listenerStage:value.listenerStage} : {}),
         code: value.code, notice: value.notice,

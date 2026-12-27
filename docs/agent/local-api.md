@@ -247,7 +247,16 @@ V1 reports workspace input. V2 adds capabilities, V3 placement, V4 overlap,
 V5 presence and V6 input-switch progress. V7 adds optional `capturePhase`
 while connected. `INPUT_RECOVERY` takes precedence over `DELAYED`. Omission
 means no current indication or no support. These values confer no control
-authority. Standard status and V1 through V6 retain their previous shapes.
+authority. V8 adds optional `activeFingerprint` (64 hexadecimal characters)
+from the session or its prepared input runner. In LOCAL it identifies only
+an expired input permission prompt, never a connected device. Standard
+status and V1 through V7 retain their previous shapes.
+
+The desktop snapshot forwards this field independently of the trust list.
+A missing registration or conflicting owner blocks target changes until a
+fresh observation resolves the conflict. Without the field only a unique
+alias can identify a session. Connect and switch still require the selected
+alias and fingerprint and retain their existing authorization checks.
 
 For a recognized query the response header `X-Krasis-Workspace-Input`
 acknowledges the selected version even if optional metadata is unavailable.

@@ -139,6 +139,12 @@ func (o *workspaceStatusOperations) WorkspaceStatusV5(ctx context.Context) (Stat
 	return value, err
 }
 
+func (o *workspaceStatusOperations) WorkspaceStatusV8(ctx context.Context) (Status, error) {
+	v, err := o.WorkspaceStatusV7(ctx)
+	v.ActiveFingerprint = strings.Repeat("a", 64)
+	return v, err
+}
+
 func (o *workspaceStatusOperations) WorkspaceStatusV7(ctx context.Context) (Status, error) {
 	v, err := o.WorkspaceStatusV6(ctx)
 	v.CapturePhase = "DELAYED"

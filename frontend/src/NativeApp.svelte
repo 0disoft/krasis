@@ -49,7 +49,7 @@
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
   import { createPairingController } from './pairing-controller.js';
-  import { createWorkspacePoll, createPollLanes, auxiliaryCadence, workspaceCadence, workspacePeerSelection } from './workspace-poll.js';
+  import { createWorkspacePoll, createPollLanes, auxiliaryCadence, workspaceCadence, workspaceIdentity, workspacePeerSelection } from './workspace-poll.js';
   import { inputSwitchInProgress, inputSwitchNotice, readInputSwitchStatus } from './input-switch-status.js';
   import { createTrayLocaleSync } from './tray-locale.js';
   import { workspaceConnectionBadge, workspaceConnectionNotice, workspaceDisplaySnapshot, workspaceInputDisplay, workspacePlacementNotice } from './workspace-input.js';
@@ -60,7 +60,10 @@
   let syncTrayLocale = $state.raw();
   let trayLocaleFailed = $state(false);
   let snapshot = $state({state:'UNKNOWN', peerAlias:'', peers:[], code:'preparing', inputSetup:'UNKNOWN'});
-  let selected = $state('');
+  let localChoice = $state('');
+  const identity = $derived(workspaceIdentity(snapshot));
+  const activePeer = $derived(identity.active);
+  const selected = $derived(workspacePeerSelection(snapshot, localChoice, identity));
   let busy = $state(false);
   let linuxRecovering = $state(false);
   let linuxRecoveryError = $state('');
@@ -151,7 +154,7 @@
     noticeTimer = setTimeout(() => shortcutNotice = '',4500);
   }
   function activateShortcut(target) {
-    if (disposed || !inputActionsReady || (switchBusy && target !== 'LOCAL')) return;
+    if (disposed || !inputActionsReady || ((identity.blocked || switchBusy) && target !== 'LOCAL')) return;
     const peer = shortcutTarget(target,snapshot.peers,shortcuts.keys);
     if (peer === 'LOCAL') {
       if (canDisconnect) void run('disconnect');
@@ -174,7 +177,7 @@
     if (!pendingInputDefault || busy || inputBusy || switchBusy || pairing.job) return;
     const preferred = workspaceInputDefault(value, profiles);
     if (preferred === undefined) return;
-    if (preferred) selected = preferred;
+    if (preferred) localChoice = preferred;
     pendingInputDefault = false;
   }
 
@@ -241,6 +244,7 @@
   let quickShelfPeer = $state('');
   function observeSwitch(value) {
     if (back && value.state === 'LOCAL') back = '';
+    if (identity.blocked) { returnPlan = undefined; return; }
     if (!returnPlan) return;
     const next = observeReturn(returnPlan,value);
     returnPlan = next.pending;
@@ -428,6 +432,7 @@
     if (!disposed) {
       if (value) workspacePoll.invalidate();
       busy = value;
+      if (!busy && identity.blocked) void workspacePoll.refresh(true);
     }
   });
   const clipboardOperation = createOperationGate(value => { if (!disposed) clipBusy = value; });
@@ -468,7 +473,7 @@
   const switchBusy = $derived(inputSwitchInProgress(snapshot.inputSwitch));
   const switchNotice = $derived(inputSwitchNotice(displaySnapshot.inputSwitch));
   const switchTarget = $derived(snapshot.peers.find(p => p.fingerprint === snapshot.inputSwitch?.target)?.alias);
-  const canRetryPermission = $derived(linux && snapshot.inputPermissionExpired && !!selectedPeer && selectedPeer.alias === snapshot.peerAlias);
+  const canRetryPermission = $derived(linux && !!identity.permission && identity.permission.fingerprint === selected);
   const progressNotice = $derived(workspaceConnectionNotice(displaySnapshot, inputDisplay, canRetryPermission, !!selectedPeer));
   const updatePhase = $derived(workspaceUpdatePhase(snapshot));
   const updateNotice = $derived(workspaceUpdateNotice(snapshot));
@@ -479,13 +484,12 @@
   const connectionNotice = $derived(snapshot.state !== 'CONNECTED' && placementNotice &&
     (!progressNotice || progressNotice === 'workspace_peer_waiting') ? placementNotice : progressNotice);
   const localPlatform = linux ? 'Ubuntu' : 'Windows';
-  const peerName = $derived(snapshot.peerAlias || selectedPeer?.alias || '—');
+  const peerName = $derived(activePeer?.alias || selectedPeer?.alias || '—');
   const canPlace = $derived(snapshot.state === 'LOCAL' && hasSavedLayout(layout, layoutPeer, selectedPeer?.fingerprint) && !pairing.job && !busy && !switchBusy);
   const inputActionsReady = $derived(!!bridge && !busy && !inputBusy && !pairBusy && !pairing.job &&
     ['LOCAL', 'CONNECTING', 'CONNECTED', 'RECONNECTING'].includes(snapshot.state) &&
     !['INSTALLING', 'RESTARTING'].includes(updatePhase));
-  const canSwitchInput = $derived(inputActionsReady && !switchBusy);
-  const activeDirectoryPeer = $derived(snapshot.state !== 'LOCAL' ? snapshot.peerAlias : '');
+  const canSwitchInput = $derived(inputActionsReady && !switchBusy && !identity.blocked);
   const canPair = $derived(snapshot.state === 'LOCAL' && !switchBusy && !pairing.job && !busy && !pairBusy);
   async function setClipboard(peer,enable) {
     if (!clipboardBridge || clipBusy || disposed) return;
@@ -557,7 +561,7 @@
   }
   async function run(action, background = false) {
     if (action === 'refresh' && background) return workspacePoll.refresh();
-    if (busy || !bridge || disposed || (action === 'connect' && placementNotice)) return;
+    if (busy || !bridge || disposed || (action === 'connect' && (!selectedPeer || placementNotice || identity.blocked))) return;
     if (action !== 'refresh' && action !== 'recheck') returnPlan = undefined;
     const peer = selectedPeer;
     const result = await workspaceOperation(async () => {
@@ -590,8 +594,15 @@
     // Native lifecycle contention is not a new device observation.
     // Keep the selection and show the refusal without replaying the action.
     if (value.code === 'busy') { error = 'busy'; return; }
+    const wasBlocked = identity.blocked;
     snapshot = value;
-    selected = workspacePeerSelection(value, selected);
+    if (identity.blocked) {
+      returnPlan = undefined;
+      error = value.code === 'ok' ? 'stale_peer' : value.code;
+      if (!wasBlocked && !busy) void workspacePoll.refresh(true);
+      return;
+    }
+    if (value.state === 'LOCAL') localChoice = selected;
     applyProfileInput(value);
     if (action === 'refresh') observeSwitch(value);
     if (linux && action === 'restart' && value.code !== 'ok') linuxRecoveryError = value.code;
@@ -797,18 +808,18 @@
 <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
 <main class="workspace">
   <h1 class="sr-only">{t('workspace')}</h1>
-  <ConnectionToolbar {displayPeers} {t} {locale} {linux} {snapshot} {busy} {switchBusy} bind:selected {selectedPeer} {appOpenBridge}
-    onSelection={() => { pendingInputDefault = false; }} addDevice={() => openDialog(pairingDlg)} {connectionBadge} available={!!bridge}
+  <ConnectionToolbar {displayPeers} {t} {locale} {linux} {snapshot} {busy} {switchBusy} {selected} {selectedPeer} {appOpenBridge}
+    onSelection={id => { localChoice = id; pendingInputDefault = false; }} addDevice={() => openDialog(pairingDlg)} {connectionBadge} available={!!bridge}
     {run} pairingBusy={!!pairing.job} {placementNotice} {canRetryPermission} {canDisconnect} />
   {#snippet networkNotice()}
-  {#if selectedPeer && selectedPeer.alias === snapshot.peerAlias && ['RECONNECTING','CONNECTED'].includes(snapshot.state)}
-    {#key selectedPeer.fingerprint}
-      <RecoveryProgress {t} capturePhase={snapshot.capturePhase} state={snapshot.state} peer={selectedPeer} read={readiness} retry={retryNetwork}
+  {#if activePeer && ['RECONNECTING','CONNECTED'].includes(snapshot.state)}
+    {#key activePeer.fingerprint}
+      <RecoveryProgress {t} capturePhase={snapshot.capturePhase} state={snapshot.state} peer={activePeer} read={readiness} retry={retryNetwork}
         busy={busy || switchBusy} linkDown={snapshot.linkDown} diagnose={() => openDialog(diagnosticsDlg)} />
     {/key}
   {/if}
-  {#if snapshot.listenerStage === "address_listener_bind_failed" && selectedPeer && selectedPeer.alias === snapshot.peerAlias && confirmNetwork}
-    {#key selectedPeer.fingerprint}<NetworkRecovery peer={selectedPeer} {t} confirm={confirmNetwork} {busy} />{/key}
+  {#if snapshot.listenerStage === "address_listener_bind_failed" && activePeer && confirmNetwork}
+    {#key activePeer.fingerprint}<NetworkRecovery peer={activePeer} {t} confirm={confirmNetwork} {busy} />{/key}
   {/if}
   {/snippet}
   <RecoveryBanner {networkNotice} {shortcutNotice} layoutError={selectedPeer && layoutPeer === selected && !['ok','unconfigured'].includes(layout.code) ? layout.code : ''} {t} {locale} {linux} {linuxRecovering} {linuxRecoveryError} {error} {snapshot}
@@ -905,7 +916,7 @@
   <div class="dlg-head"><h2 id="diagnostics-title">{t('diag_title')}</h2><p>{t('diag_help')}</p></div>
   <div class="dlg-body">
     {#if diagnosticsOpen}
-      <DiagnosticOverview visible={diagnosticsOpen} {readiness} peer={selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
+      <DiagnosticOverview visible={diagnosticsOpen} {readiness} peer={activePeer ?? selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
       queue={fileResult.transfers?.queue} networkNotice={snapshot.listenerStage === 'address_listener_bind_failed' ? t('address_listener_bind_failed') : ''} {recoveryNames} />
     {/if}
     <div class="pair-actions diagnostic-actions">
@@ -913,8 +924,8 @@
       <button disabled={diag.busy || !diagnosticsBridge} onclick={() => runDiagnostics('open')}>{t('diag_open')}</button>
     </div>
     {#if diagnosticsOpen}
-      {#key snapshot.peerAlias}
-        <InputCheck {t} {recoveryNames} connected={snapshot.state === 'CONNECTED'} />
+      {#key activePeer?.fingerprint}
+        <InputCheck {t} {recoveryNames} connected={!!activePeer && snapshot.state === 'CONNECTED'} />
       {/key}
     {/if}
     <p role="status">{#if !diag.acting && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnosticNoticeCode(diagnostics))}{t('diag_local_saved')} {/if}{diag.acting ? t('diag_busy') : diag.notice ? t(diag.notice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>
@@ -927,7 +938,7 @@
 <dialog class="device-files-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { if (!deviceDirectoryDlg?.open) { deviceDirectoryOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   {#if deviceDirectoryOpen}<DeviceDirectory {recoveryNames} {displayPeers} shortcutModel={{...shortcuts,save:shortcutSave,setOnly:shortcutMode}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} groupsLoading={deviceGroupsLoading} save={saveDeviceGroup}
-    switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activeDirectoryPeer}
+    switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activePeer?.fingerprint}
     switching={switchingInput} {requestReleasing} switchNotice={directorySwitchNotice} {previewBridge}
     profileModel={{ profiles, digest:profileDigest, preview:() => profileBridge.preview(), change: changeProfile, busy: profileBusy, status: profileStatus }}
     previewCanEdit={snapshot.state === 'LOCAL' && canSwitchInput} {t} {locale} />{/if}

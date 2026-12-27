@@ -2,12 +2,12 @@
   import Icon from './Icon.svelte';
   import PeerOptions from './PeerOptions.svelte';
   import PeerAppButton from './PeerAppButton.svelte';
-  let { t, locale, linux, displayPeers, snapshot, busy, switchBusy, selected = $bindable(), selectedPeer, appOpenBridge, onSelection, addDevice, connectionBadge, available, run, pairingBusy, placementNotice, canRetryPermission, canDisconnect } = $props();
+  let { t, locale, linux, displayPeers, snapshot, busy, switchBusy, selected, selectedPeer, appOpenBridge, onSelection, addDevice, connectionBadge, available, run, pairingBusy, placementNotice, canRetryPermission, canDisconnect } = $props();
 </script>
 
 <section class="workspace-toolbar" aria-label={t('devices')}>
     <div class="device-controls">
-      <label class="device-select">{t('peer')}<select title={displayPeers.find(p => p.fingerprint === selected)?.alias} bind:value={selected} onchange={() => { onSelection(); }} disabled={busy || switchBusy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option><PeerOptions peers={displayPeers} /></select></label>
+      <label class="device-select">{t('peer')}<select title={displayPeers.find(p => p.fingerprint === selected)?.alias} bind:value={() => selected, onSelection} disabled={busy || switchBusy || snapshot.state !== 'LOCAL'}><option value="">{t('choose')}</option><PeerOptions peers={displayPeers} /></select></label>
       <span class="connection" class:fault={connectionBadge !== 'CONNECTED'} role="status" aria-atomic="true"><span class="status-dot"></span>{t(connectionBadge)}</span>
 {#if !linux}      {#key selectedPeer?.fingerprint}<PeerAppButton bridge={appOpenBridge} peer={selectedPeer} {locale} compact />{/key}{/if}
     </div>

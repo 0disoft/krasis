@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { workspaceCadence, createWorkspacePoll, createPollLanes, pollStatus, workspacePeerSelection } from './workspace-poll.js';
+import { workspaceCadence, createWorkspacePoll, createPollLanes, pollStatus, workspaceIdentity, workspacePeerSelection } from './workspace-poll.js';
 import { createOperationGate } from './operation-gate.js';
 import { createBridge } from './bridge.js';
 
@@ -131,4 +131,50 @@ test('coalesced native invalidations discard an in-flight stale read and fetch o
   assert.deepEqual(applied,[2]);
   assert.equal(reads,2);
   assert.equal(workspaceCadence('LOCAL',false,false,true).connection,10000);
+});
+
+test('session identity survives rename and keeps the local choice separate during recovery', () => {
+  const renamed = {alias:'New', fingerprint:'a'.repeat(64)};
+  const chosen = {alias:'Laptop', fingerprint:'b'.repeat(64)};
+  const live = {...snapshot('RECONNECTING', 1), peerAlias:'Old', activeFingerprint:renamed.fingerprint, peers:[chosen,renamed]};
+  assert.equal(workspaceIdentity(live).active, renamed);
+  assert.equal(workspacePeerSelection(live, chosen.fingerprint), renamed.fingerprint);
+  const expired = {...live, state:'LOCAL', inputPermissionExpired:true};
+  assert.equal(workspaceIdentity(expired).active, undefined);
+  assert.equal(workspaceIdentity(expired).permission, renamed);
+  assert.equal(workspacePeerSelection(expired, chosen.fingerprint), chosen.fingerprint);
+  assert.equal(workspacePeerSelection(expired, ''), renamed.fingerprint);
+  assert.equal(workspaceIdentity({...expired, inputPermissionExpired:false}).permission, undefined);
+});
+
+test('revocation, alias reuse, conflicting ownership and ambiguous legacy names block targeting', () => {
+  const a = {alias:'A', fingerprint:'a'.repeat(64)};
+  const b = {alias:'B', fingerprint:'b'.repeat(64)};
+  const legacy = {...snapshot('CONNECTED', 1), peerAlias:'A', peers:[a,b]};
+  assert.equal(workspaceIdentity(legacy).active, a);
+  for (const data of [
+    {peers:[a,{...b,alias:'A'}]}, {peers:[b]}, {activeFingerprint:b.fingerprint},
+    {activeFingerprint:b.fingerprint, peers:[a]}, {peers:[a,{...b,inputConnected:true}]},
+    {activeFingerprint:a.fingerprint, peers:[a,{...a,alias:'Duplicate'}]},
+    {state:'LOCAL', inputPermissionExpired:true, activeFingerprint:b.fingerprint, peers:[a]},
+  ]) {
+    const current = {...legacy,...data};
+    assert.deepEqual(workspaceIdentity(current), {blocked:true});
+    assert.equal(workspacePeerSelection(current,b.fingerprint), '');
+  }
+});
+
+test('bridge validates optional session identity and ignores late older identities', async () => {
+  const a = {alias:'A', fingerprint:'a'.repeat(64)};
+  const b = {alias:'B', fingerprint:'b'.repeat(64)};
+  const current = {...snapshot('CONNECTED',2), peerAlias:'B', peers:[a,b], activeFingerprint:b.fingerprint};
+  let value = current;
+  const bridge = createBridge({Refresh:async()=>value,Connect(){},Disconnect(){}});
+  assert.equal(workspaceIdentity(await bridge.refresh()).active.fingerprint,b.fingerprint);
+  value = {...current, revision:1, peerAlias:'A', activeFingerprint:a.fingerprint};
+  assert.equal(workspaceIdentity(await bridge.refresh()).active.fingerprint,b.fingerprint);
+  for (const activeFingerprint of [null, '', 1, 'x'.repeat(64), a.fingerprint.slice(1)]) {
+    value = {...current, revision:3, activeFingerprint};
+    await assert.rejects(bridge.refresh(), /bridge_protocol/);
+  }
 });

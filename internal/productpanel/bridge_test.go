@@ -269,3 +269,33 @@ func TestWorkspaceRefreshOnlyProbesLinkOnReconnect(t *testing.T) {
 		t.Fatal("failed query retained down link")
 	}
 }
+
+type identityClient struct {
+	*fakeClient
+	id string
+}
+
+func (c *identityClient) WorkspaceStatusV8(ctx context.Context) (localapi.Status, error) {
+	v, err := c.Status(ctx)
+	v.PeerAlias = "B"
+	v.ActiveFingerprint = c.id
+	return v, err
+}
+
+func TestSessionIdentityIsNotRebuiltFromReusedAlias(t *testing.T) {
+	c := &identityClient{&fakeClient{state: "RECONNECTING", peers: []localapi.TrustedPeer{{Alias: "B", Fingerprint: strings.Repeat("b", 64)}}}, strings.Repeat("a", 64)}
+	b := NewDesktopBridge(t.Context(), func() (Client, error) { return c, nil })
+	v := b.Refresh()
+	if v.ActiveFingerprint != c.id || len(v.Peers) != 1 || v.Peers[0].Fingerprint == v.ActiveFingerprint {
+		t.Fatal(v)
+	}
+	data, err := json.Marshal(v)
+	if err != nil || !strings.Contains(string(data), `"activeFingerprint":"`+c.id+`"`) {
+		t.Fatal(string(data), err)
+	}
+	c.id = ""
+	legacy := b.Refresh()
+	if legacy.ActiveFingerprint != "" || !projectionChanged(v, legacy) {
+		t.Fatal(legacy)
+	}
+}

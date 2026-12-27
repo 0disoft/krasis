@@ -65,12 +65,13 @@
       {#if organize}<h3><bdi>{name === null ? t('ws_here') : name || t('device_ungrouped')}</bdi></h3>{/if}
       <ul>
         {#each items as peer (peer.fingerprint)}
-          <li class:current={peer.inputConnected}>
+          {@const current = peer.fingerprint === activePeer}
+          <li class:current={current}>
             <div class="device-row">
               <div class="device-details">
                 <div class="device-heading">
                   <strong><bdi>{deviceName(peer,profileModel.profiles)}</bdi></strong>
-                  {#if peer.inputConnected}<span class="input-connected">{t('device_input_connected')}</span>{/if}
+                  {#if current && peer.inputConnected}<span class="input-connected">{t('device_input_connected')}</span>{/if}
                   {#if peer.online}
                     <span>{t('device_online')}</span>
                   {:else if peer.lastSeenMillis}<span>{t('ws_offline')}</span>
@@ -86,7 +87,7 @@
                 </div>
               </div>
               <div class="device-actions">
-                {#if peer.alias !== activePeer && !peer.inputConnected}
+                {#if !current}
                   <button type="button" class="primary" disabled={!switchAllowed || saving || !!switching}
                     aria-label={t('input_switch_to').replace('{device}', () => peer.alias)}
                     onclick={() => switchTo(peer)}>{t(switching === peer.fingerprint ? (requestReleasing ? 'switch_progress_releasing_short' : 'switch_progress_requested') : 'input_switch')}</button>

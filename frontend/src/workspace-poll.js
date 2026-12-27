@@ -1,9 +1,25 @@
-export function workspacePeerSelection(snapshot, selected) {
-  const { state, peers, peerAlias } = snapshot;
-  const sessionPeer = peers.find(peer => peer.alias === peerAlias);
-  if (state !== 'LOCAL' && peerAlias) return sessionPeer?.fingerprint ?? '';
-  if (peers.some(peer => peer.fingerprint === selected)) return selected;
-  return (sessionPeer ?? peers[0])?.fingerprint ?? '';
+// Resolve against one observation. Never reassign an unknown fingerprint
+// to a new registration that happens to have the same name.
+export function workspaceIdentity(snapshot) {
+  const {state, peers, peerAlias, activeFingerprint} = snapshot;
+  const permission = state === 'LOCAL' && snapshot.inputPermissionExpired;
+  const session = ['CONNECTING','CONNECTED','RECONNECTING','DISCONNECTING'].includes(state);
+  if (!session && !permission) return {blocked:false};
+  const matches = peers.filter(p => activeFingerprint
+    ? p.fingerprint.toLowerCase() === activeFingerprint.toLowerCase()
+    : peerAlias && p.alias === peerAlias);
+  const peer = matches[0];
+  if (matches.length !== 1 || peers.some(p => p !== peer &&
+      (p.inputConnected || (peerAlias && p.alias === peerAlias) ||
+       p.fingerprint.toLowerCase() === peer.fingerprint.toLowerCase()))) return {blocked:true};
+  return permission ? {permission:peer, blocked:false} : {active:peer, blocked:false};
+}
+
+export function workspacePeerSelection(snapshot, selected, identity = workspaceIdentity(snapshot)) {
+  if (identity.blocked) return '';
+  if (identity.active) return identity.active.fingerprint;
+  if (snapshot.peers.some(peer => peer.fingerprint === selected)) return selected;
+  return (identity.permission ?? snapshot.peers[0])?.fingerprint ?? '';
 }
 
 // Cached workspace reads never occupy the mutation queue. An action invalidates

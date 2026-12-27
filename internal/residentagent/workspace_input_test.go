@@ -135,3 +135,29 @@ func TestWorkspaceCapturePhaseAndPressureExpiry(t *testing.T) {
 		t.Fatal("stale delay")
 	}
 }
+
+func TestWorkspaceIdentityTracksSessionAndExpiredPromptOnly(t *testing.T) {
+	o, err := New(t.Context(), productidentity.PublicIdentity{Fingerprint: "self", Generation: 1}, nil, nil, &stubTrustStore{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.stopAgent(nil)
+	o.sessionDone, o.sessionState, o.peerAlias, o.sessionFingerprint = make(chan struct{}), "RECONNECTING", "B", "session"
+	check := func(version int, want string) {
+		t.Helper()
+		v, err := o.WorkspaceStatusFor(t.Context(), version)
+		if err != nil || v.ActiveFingerprint != want {
+			t.Fatal(version, v, err)
+		}
+	}
+	check(7, "")
+	check(8, "session")
+	o.sessionFingerprint = ""
+	o.workspaceInput.peer = "runner"
+	check(8, "runner")
+	o.sessionDone = nil
+	o.sessionState = ""
+	check(8, "")
+	o.lastStopReason = "input_permission_expired"
+	check(8, "runner")
+}

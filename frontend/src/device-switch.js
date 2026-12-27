@@ -1,7 +1,9 @@
+import { workspaceIdentity } from './workspace-poll.js';
+
 // Only an acknowledged desktop switch can arm a single return attempt.
 export function beginReturn(snapshot, target) {
-  const owner = snapshot.peers.find(p => p.inputConnected);
-  if (snapshot.state !== 'CONNECTED' || !owner || owner.alias !== snapshot.peerAlias ||
+  const owner = workspaceIdentity(snapshot).active;
+  if (snapshot.state !== 'CONNECTED' || !owner?.inputConnected ||
       owner.fingerprint === target || !target) return null;
   return {from:owner.fingerprint, alias:owner.alias, target};
 }
@@ -13,7 +15,8 @@ export function observeReturn(plan, snapshot) {
   const status = snapshot.inputSwitch;
   if (status && status.target !== plan.target) return {};
   if (snapshot.state === 'CONNECTED') {
-    return snapshot.peers.some(p => p.fingerprint === plan.target && p.inputConnected)
+    const owner = workspaceIdentity(snapshot).active;
+    return owner?.inputConnected && owner.fingerprint === plan.target
       ? {back:plan.from} : {};
   }
   if (snapshot.state === 'LOCAL') {
