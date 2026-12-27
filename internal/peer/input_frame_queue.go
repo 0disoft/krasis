@@ -41,15 +41,15 @@ type queuedInputFrame struct {
 	count     int
 }
 
-// At pressure a movement slot can also retain the next two discrete
-// frames. They still dispatch separately in wire order. A packed edge ends
+// At pressure a movement slot can also retain a click pair and a key
+// pair. They still dispatch separately in wire order. A packed edge ends
 // motion coalescing even when the net movement is zero.
 const pressureDepth = 16
 
 type inputTail struct {
-	frames [2]transport.Frame
-	at     [2]time.Time
-	count  int
+	frames      [4]transport.Frame
+	at          [4]time.Time
+	head, count int
 }
 
 // Short memory-only ownership: the wire reader appends; dispatch pops.
@@ -80,7 +80,12 @@ func newPositionQueue(policy *PositionPolicy) *inputFrameQueue {
 		// bound even for a drag, where no movement may be discarded.
 		size = 1024
 	}
-	return &inputFrameQueue{policy: policy, entries: make([]queuedInputFrame, size), tails: make([]inputTail, size), ready: make(chan struct{}, 1), space: make(chan struct{}, 1)}
+	// Position and shadow queues never pack discrete frames.
+	var tails []inputTail
+	if policy == nil {
+		tails = make([]inputTail, size)
+	}
+	return &inputFrameQueue{policy: policy, entries: make([]queuedInputFrame, size), tails: tails, ready: make(chan struct{}, 1), space: make(chan struct{}, 1)}
 }
 
 // The reader prepares one zero-valued item on its stack. Only a new
@@ -145,14 +150,17 @@ func (q *inputFrameQueue) appendLast(item *queuedInputFrame) bool {
 		return false
 	}
 	i := (q.head + q.size - 1) % len(q.entries)
-	last, tail := &q.entries[i], &q.tails[i]
-	offset := uint64(last.count + tail.count)
+	last := &q.entries[i]
+	offset := uint64(last.count)
+	if q.policy == nil {
+		offset += uint64(q.tails[i].count)
+	}
 	if last.count == 0 || last.first.SessionID != item.first.SessionID || last.first.Epoch != item.first.Epoch ||
 		last.first.Sequence > ^uint64(0)-offset || item.first.Sequence != last.first.Sequence+offset {
 		return false
 	}
 	if q.policy != nil && q.policy.Enabled {
-		if item.drag || last.drag || tail.count != 0 {
+		if item.drag || last.drag {
 			return false
 		}
 		if q.policy.Settle != nil {
@@ -176,6 +184,7 @@ func (q *inputFrameQueue) appendLast(item *queuedInputFrame) bool {
 		}
 		return false
 	}
+	tail := &q.tails[i]
 	if item.count == 0 {
 		if q.size < pressureDepth || tail.count == len(tail.frames) {
 			return false
@@ -248,11 +257,17 @@ func (q *inputFrameQueue) pop() (queuedInputFrame, bool) {
 			}
 		}
 	}
-	if tail := &q.tails[q.head]; tail.count > 0 {
-		q.entries[q.head] = queuedInputFrame{queuedAt: tail.at[0], queuedSessionFrame: queuedSessionFrame{frame: tail.frames[0]}}
-		tail.frames[0], tail.frames[1] = tail.frames[1], transport.Frame{}
-		tail.at[0], tail.at[1] = tail.at[1], time.Time{}
+	if q.policy == nil && q.tails[q.head].count > 0 {
+		tail := &q.tails[q.head]
+		// Once the movement leaves, this slot cannot accept more edges.
+		j := tail.head
+		q.entries[q.head] = queuedInputFrame{queuedAt: tail.at[j], queuedSessionFrame: queuedSessionFrame{frame: tail.frames[j]}}
+		tail.frames[j], tail.at[j] = transport.Frame{}, time.Time{}
+		tail.head++
 		tail.count--
+		if tail.count == 0 {
+			tail.head = 0
+		}
 		return item, true
 	}
 	q.entries[q.head] = queuedInputFrame{}

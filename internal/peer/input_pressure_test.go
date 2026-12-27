@@ -182,3 +182,66 @@ func TestPackedMotionPreservesZeroSumAndDiscreteBarriers(t *testing.T) {
 		t.Fatal("leftover frames")
 	}
 }
+
+func TestStalledQueueKeepsClickAndKeyPairsInOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q := newInputFrameQueue()
+		// The second pass reuses the same ring slot after draining its tail.
+		for range 2 {
+			checkPackedPairs(t, q)
+		}
+	})
+}
+
+func checkPackedPairs(t *testing.T, q *inputFrameQueue) {
+	t.Helper()
+	probe := &inputDelayProbe{}
+	q.observer = probe
+	// A blocked receiver may accumulate a click and a key pair after
+	// the same mouse run. Keep the final slot bounded and lossless.
+	for range len(q.entries) - 1 {
+		if !q.push(&queuedInputFrame{}) {
+			t.Fatal("setup")
+		}
+	}
+	actions := []control.InputAction{
+		{Kind: control.InputPointerMove, DeltaX: 1},
+		{Kind: control.InputButtonDown, Code: 1},
+		{Kind: control.InputButtonUp, Code: 1},
+		{Kind: control.InputKeyDown, Code: 30},
+		{Kind: control.InputKeyUp, Code: 30},
+		{Kind: control.InputWheel, DeltaY: 120},
+	}
+	for i, a := range actions {
+		data, err := transport.EncodeInputPayload(control.InputEnvelope{SessionID: "s", Epoch: "e", Sequence: uint64(i + 1)}, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok := q.tryEnqueue(queuedSessionFrame{frame: transport.Frame{Kind: transport.MessageInput, Payload: data}})
+		time.Sleep(time.Millisecond)
+		if ok != (i < 5) {
+			t.Fatalf("frame %d accepted=%t", i+1, ok)
+		}
+	}
+	for range len(q.entries) - 1 {
+		q.pop()
+	}
+	for i, want := range actions[:5] {
+		item, ok := q.pop()
+		env, got, err := transport.DecodeInputPayload(item.frame.Payload)
+		if !ok || err != nil || got != want || env.Sequence != uint64(i+1) {
+			t.Fatal(i, ok, env, got, err)
+		}
+	}
+	if len(probe.delays) != 5 {
+		t.Fatal(probe.delays)
+	}
+	for i, delay := range probe.delays {
+		if delay != time.Duration(6-i)*time.Millisecond {
+			t.Fatal(i, delay)
+		}
+	}
+	if q.size != 0 {
+		t.Fatal(q.size)
+	}
+}
