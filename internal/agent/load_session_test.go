@@ -47,6 +47,7 @@ type loadEndpoint struct {
 }
 
 type loadMeter struct {
+	pacing         *loadPacing
 	peak           int
 	sent, received atomic.Int64
 	// The single pulse worker writes these until RunSession joins it.
@@ -55,9 +56,17 @@ type loadMeter struct {
 	start, work        time.Time
 }
 
-func (m *loadMeter) ObserveInputQueueDepth(depth int) { m.peak = max(m.peak, depth) }
+func (m *loadMeter) ObserveInputQueueDepth(depth int) {
+	m.peak = max(m.peak, depth)
+	if depth >= 16 && m.pacing != nil {
+		m.pacing.observe(time.Now(), true)
+	}
+}
 func (m *loadMeter) ObserveInputQueueWait(d time.Duration) {
 	m.waits = append(m.waits, d.Microseconds())
+	if m.pacing != nil && d >= 8*time.Millisecond {
+		m.pacing.observe(time.Now(), d >= 30*time.Millisecond)
+	}
 }
 
 func (m *loadMeter) ObserveHeartbeatSent(string, time.Time)     { m.sent.Add(1) }
@@ -233,7 +242,7 @@ func runLoadEndpoint(t *testing.T, ctx context.Context, c *tls.Conn, role string
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds*2+5)*time.Second)
 	defer cancel()
 	capacity := 4 * (seconds*2 + 6)
-	meter := &loadMeter{ticks: make([]int64, 0, capacity), gate: make([]int64, 0, capacity), write: make([]int64, 0, capacity)}
+	meter := &loadMeter{pacing: work.pacing, ticks: make([]int64, 0, capacity), gate: make([]int64, 0, capacity), write: make([]int64, 0, capacity)}
 	cfg := DefaultConfig(control.BoundaryConfig{Edge: control.ScreenEdgeRight, ScreenWidth: 100, RearmDistance: 10})
 	cfg.Liveness = &LivenessPolicy{HeartbeatInterval: 250 * time.Millisecond, PeerTimeout: 2 * time.Second}
 	cfg.LivenessObserver = meter

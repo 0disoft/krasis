@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ type loadJob struct {
 	err   error
 }
 type loadWork struct {
+	pacing *loadPacing
 	begin  chan struct{}
 	cancel context.CancelFunc
 	jobs   []*loadJob
@@ -56,23 +58,29 @@ func newLoadWork(t *testing.T, role string) *loadWork {
 	add := func(name string, pause time.Duration, task func(int) error) {
 		w.jobs = append(w.jobs, &loadJob{name: name, pause: pause, cycle: task})
 	}
-	if profile == "build" || profile == "mixed" {
+	probe := profile == "paced" || profile == "stepped"
+	mixed := profile == "mixed" || profile == "mixed-no-transfer" || probe
+	if probe {
+		w.pacing = &loadPacing{stepped: profile == "stepped"}
+		add("transfer", 100*time.Millisecond, transferLoad(t, w.pacing))
+	}
+	if profile == "build" || mixed {
 		add("build", 0, buildLoad(t))
 		for i := range 2 {
 			add(fmt.Sprintf("cpu%d", i), 0, cpuLoad)
 		}
 	}
-	if profile == "memory" || profile == "mixed" || profile == "combined" {
+	if profile == "memory" || mixed || profile == "combined" {
 		add("memory", 25*time.Millisecond, memoryLoad())
 	}
-	if profile == "files" || profile == "mixed" || profile == "combined" {
+	if profile == "files" || mixed || profile == "combined" {
 		add("files", 50*time.Millisecond, filesLoad(t.TempDir()))
 	}
 	if profile == "background" {
 		add("clipboard", 100*time.Millisecond, largeClipboardLoad(t))
 	}
 	if profile == "combined" || profile == "transfer" || profile == "mixed" || profile == "background" {
-		add("transfer", 100*time.Millisecond, transferLoad(t))
+		add("transfer", 100*time.Millisecond, transferLoad(t, nil))
 	}
 	if len(w.jobs) == 0 {
 		t.Fatal("invalid load profile")
@@ -114,7 +122,61 @@ func (w *loadWork) stop(t *testing.T) map[string]int {
 		}
 		counts[j.name] = j.runs
 	}
+	if w.pacing != nil {
+		counts["paced_slices"] = w.pacing.delayed
+	}
 	return counts
+}
+
+// Trial only. Queue callbacks run under the FIFO lock. The transfer worker
+// reads the deadline between 128 KiB slices and owns its slice counters.
+type loadPacing struct {
+	stepped         bool
+	until           atomic.Int64
+	first, last     time.Time
+	slices, delayed int
+}
+
+func (p *loadPacing) observe(now time.Time, severe bool) {
+	gap := now.Sub(p.last)
+	if gap > 300*time.Millisecond {
+		p.first = now
+	}
+	if severe {
+		p.until.Store(now.Add(2 * time.Second).UnixNano())
+	}
+	if gap < 50*time.Millisecond {
+		return
+	}
+	p.last = now
+	if !p.stepped || p.first.Equal(now) {
+		return
+	}
+	hold := 600 * time.Millisecond
+	if now.Sub(p.first) >= 300*time.Millisecond {
+		hold = time.Second
+	}
+	if next := now.Add(hold).UnixNano(); next > p.until.Load() {
+		p.until.Store(next)
+	}
+}
+func (p *loadPacing) yield() bool {
+	remaining := time.Duration(p.until.Load() - time.Now().UnixNano())
+	if remaining <= 0 {
+		return false
+	}
+	p.slices++
+	if p.stepped && remaining <= 600*time.Millisecond {
+		stride := 2
+		if remaining <= 300*time.Millisecond {
+			stride = 4
+		}
+		if p.slices%stride != 0 {
+			return false
+		}
+	}
+	p.delayed++
+	return true
 }
 
 func cpuLoad(int) error {
@@ -208,7 +270,7 @@ func filesLoad(dir string) func(int) error {
 
 // Exercise clipboard file validation and a concurrent TLS file copy. No
 // access to the OS clipboard, pairing database or product download folder.
-func transferLoad(t *testing.T) func(int) error {
+func transferLoad(t testing.TB, pacing *loadPacing) func(int) error {
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	file, err := z.CreateHeader(&zip.FileHeader{Name: "generated.bin", Method: zip.Store})
@@ -232,7 +294,18 @@ func transferLoad(t *testing.T) func(int) error {
 			return err
 		}
 		defer res.Body.Close()
-		data, err := io.ReadAll(io.LimitReader(res.Body, int64(buf.Len()+1)))
+		var reader io.Reader = res.Body
+		if pacing != nil {
+			manager := &peerupdate.Manager{YieldFileTraffic: pacing.yield}
+			api, ok := any(manager).(interface {
+				PacedClipboardReader(context.Context, io.Reader, int) io.Reader
+			})
+			if !ok {
+				return fmt.Errorf("baseline has no paced reader")
+			}
+			reader = api.PacedClipboardReader(t.Context(), reader, buf.Len())
+		}
+		data, err := io.ReadAll(io.LimitReader(reader, int64(buf.Len()+1)))
 		if err != nil {
 			return err
 		}
@@ -276,5 +349,16 @@ func largeClipboardLoad(t *testing.T) func(int) error {
 			return fmt.Errorf("invalid large clipboard copy")
 		}
 		return nil
+	}
+}
+
+// No concurrent input or artificial inter-copy sleep. Count verified payload only.
+func BenchmarkIdleTransfer(b *testing.B) {
+	copyFile := transferLoad(b, &loadPacing{})
+	b.SetBytes(2 << 20)
+	for b.Loop() {
+		if err := copyFile(0); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

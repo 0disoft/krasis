@@ -14,6 +14,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BASES = {
+    "g680": "a42da60a91c3da19c7eba28db9c5af9ce94cefe1",
     "g678": "e9c36ee79571dda5fe462d1f772bfd575bc8542d",
     "g668": "90e02b30451bcc8223dee8b3db2cfb05bfdb8793",
     "g665": "bce5250c28a4072326ab07268803261d9a947029",
@@ -187,11 +188,18 @@ def main():
                         help="also build the pinned baseline (default g665)")
     parser.add_argument("--seconds", type=int, choices=range(1, 61), default=3, metavar="1..60")
     parser.add_argument("--repeat", type=int, choices=range(1, 21), default=2, metavar="1..20")
-    parser.add_argument("--case", action="append", choices=CASES + ["receiver-stall", "receiver-stall-clicks", "sender-background", "receiver-background"], dest="cases")
+    parser.add_argument("--case", action="append", choices=CASES + [
+        "receiver-paced", "receiver-stepped", "sender-mixed-no-transfer", "receiver-mixed-no-transfer",
+        "receiver-stall", "receiver-stall-clicks", "sender-background", "receiver-background",
+    ], dest="cases")
+    parser.add_argument("--pacing-trial", action="store_true",
+                        help="alternate mixed load without transfer, with fixed and with stepped pacing")
     parser.add_argument("--stability", action="store_true",
                         help="run fixed CPU saturation and fault regression gates")
     parser.add_argument("--minor", action="store_true", help="paired g678 release matrix, at least five trials")
     args = parser.parse_args()
+    if args.pacing_trial and (args.minor or args.compare or args.cases or args.seconds < 2):
+        parser.error("--pacing-trial fixes workloads on one build and requires at least 2 seconds")
     if args.minor:
         if args.cases or args.compare or args.seconds < 2:
             parser.error("--minor requires at least 2 seconds and fixes the baseline and cases")
@@ -207,6 +215,18 @@ def main():
     with tempfile.TemporaryDirectory(prefix="krasis-load-") as directory:
         tmp = Path(directory)
         builds = [build(ROOT, tmp)]
+        if args.pacing_trial:
+            cases = ["receiver-mixed-no-transfer", "receiver-paced", "receiver-stepped"]
+            for i in range(max(args.repeat, 5)):
+                offset = i % len(cases)
+                for case in cases[offset:] + cases[:offset]:
+                    row = measure(*builds[0], case, i + 1, args.seconds)
+                    results.append(row)
+                    print(json.dumps(row, sort_keys=True), flush=True)
+            for case in cases:
+                summary = summarize([r for r in results if r["case"] == case])
+                print(json.dumps(summary, sort_keys=True), file=sys.stderr)
+            return int(any(r["disconnects"] for r in results))
         if args.stability:
             return stability(*builds[0])
         if args.compare:
