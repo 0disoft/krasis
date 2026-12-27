@@ -122,3 +122,47 @@ func TestShortcutPartialRegistrationRollback(t *testing.T) {
 		}
 	}
 }
+
+type releaseFailureRegistry struct {
+	testRegistry
+	failed bool
+}
+
+func (r *releaseFailureRegistry) Unregister(key string) error {
+	// Wails drops the callback before the OS reports the release failure.
+	delete(r.testRegistry, key)
+	r.failed = true
+	return errors.New("OS release failed")
+}
+
+func TestShortcutRebindAfterReleaseFailure(t *testing.T) {
+	var s inputShortcuts
+	reg := &releaseFailureRegistry{testRegistry: testRegistry{}}
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	var got string
+	emit := func(id string) { got = id }
+	persist := func() error { return nil }
+	const key = "Ctrl+Alt+1"
+	if !s.install(reg, appsettings.InputShortcuts{"1": a, "2": b}, persist, emit) {
+		t.Fatal("initial registration failed")
+	}
+	late := reg.testRegistry[key]
+	if !s.install(reg, appsettings.InputShortcuts{"2": b}, persist, emit) || !reg.failed || reg.testRegistry[key] != nil {
+		t.Fatal("expected committed removal despite OS release error")
+	}
+	late()
+	if got != "" {
+		t.Fatal("removed shortcut still emits a target")
+	}
+	if !s.install(reg, appsettings.InputShortcuts{"1": b, "2": a}, persist, emit) {
+		t.Fatal("could not reassign removed key")
+	}
+	fire := reg.testRegistry[key]
+	if fire == nil {
+		t.Fatal("failed release left a stale registration without a callback")
+	}
+	fire()
+	if got != b {
+		t.Fatal("reassigned shortcut did not reach the new peer")
+	}
+}
