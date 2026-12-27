@@ -119,3 +119,32 @@ func TestLeaseAdmissionCancellationCannotChangeAuthorityOrSequence(t *testing.T)
 		}
 	}
 }
+
+func TestInjectionBudgetReusesOnlyBoundedDispatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, budget := range []time.Duration{0, time.Millisecond, InputInjectionTimeout, 2 * InputInjectionTimeout} {
+			ctx := context.Background()
+			if budget > 0 {
+				bounded, cancel := context.WithTimeout(ctx, budget)
+				defer cancel()
+				ctx = bounded
+			}
+			injection, stop := injectionBudget(ctx)
+			deadline, ok := injection.Deadline()
+			want := InputInjectionTimeout
+			if budget > 0 && budget <= InputInjectionTimeout {
+				want = budget
+				if injection != ctx {
+					t.Fatalf("redundant child for %v dispatch", budget)
+				}
+			}
+			if !ok || time.Until(deadline) != want {
+				t.Fatalf("dispatch %v: deadline %v, want %v", budget, deadline, want)
+			}
+			stop()
+			if ctx.Err() != nil || (injection != ctx && injection.Err() != context.Canceled) {
+				t.Fatalf("dispatch %v: parent=%v injection=%v", budget, ctx.Err(), injection.Err())
+			}
+		}
+	})
+}

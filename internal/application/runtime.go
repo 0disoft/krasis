@@ -537,6 +537,16 @@ func (runtime *SessionRuntime) handleInputAction(
 	return runtime.handleInputActions(ctx, []control.InputEnvelope{envelope}, action, now, timeout, nil, nil, false)
 }
 
+// The session already bounds each dispatch and cancels it on return.
+// Avoid registering another child for every move when that limit suffices.
+func injectionBudget(ctx context.Context) (context.Context, context.CancelFunc) {
+	limit := time.Now().Add(InputInjectionTimeout)
+	if deadline, ok := ctx.Deadline(); ok && !deadline.After(limit) {
+		return ctx, func() {}
+	}
+	return context.WithDeadline(ctx, limit)
+}
+
 func (runtime *SessionRuntime) handleInputActions(
 	ctx context.Context,
 	envelopes []control.InputEnvelope,
@@ -563,7 +573,7 @@ func (runtime *SessionRuntime) handleInputActions(
 	}
 	// Admission and adapter work share one budget. A canceled lock waiter
 	// cannot consume a stream sequence or call an input adapter later.
-	injectionCtx, stopInjection := context.WithTimeout(ctx, InputInjectionTimeout)
+	injectionCtx, stopInjection := injectionBudget(ctx)
 	defer stopInjection()
 	if err := runtime.mu.LockContext(injectionCtx); err != nil {
 		return err
