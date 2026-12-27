@@ -298,6 +298,7 @@
       observeSwitch(snapshot);
     }
     else directorySwitchNotice = value ?? 'busy';
+    return value;
   }
   let deviceFilesDlg;
   let deviceFilesOpen = $state(false);
@@ -348,7 +349,12 @@
       await openDeviceFiles();
     } else if (action === 'disconnect' && canDisconnect && canSwitchInput) {
       await run('disconnect');
-    } else if (action === 'connect' && target?.online) await switchInput(target);
+    } else if (action === 'connect' && target?.online) {
+      const code = await switchInput(target);
+      if (!disposed && (code === 'outcome_unknown' || code === 'unavailable') && error !== code) {
+        shortcutMessage(code);
+      }
+    }
   }
   async function openShelf() {
     if (!shelfBridge || !shelfDlg) return;

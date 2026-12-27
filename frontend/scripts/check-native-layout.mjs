@@ -83,6 +83,28 @@ async function checkDesktopChanges(port) {
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
   const open = params => page.goto('http://127.0.0.1:' + port + '/?' + params);
+  await open('state=LOCAL');
+  await page.locator('.workspace-actions>button').nth(2).click();
+  const shelfDialog = page.locator('.shelf-dialog[open]');
+  await shelfDialog.getByRole('combobox',{name:'Choose device'}).selectOption('a'.repeat(64));
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    window.switchCalls = 0;
+    Call.ByName = async (name,...args) => {
+      if (name.endsWith('.SwitchInput')) {
+        window.switchCalls++;
+        throw new Error('response lost');
+      }
+      return original(name,...args);
+    };
+  });
+  await shelfDialog.getByRole('button',{name:'Connect input',exact:true}).click();
+  await shelfDialog.waitFor({state:'hidden'});
+  await page.waitForFunction(() => window.switchCalls === 1);
+  await page.getByText('The outcome is unknown. Refresh before trying again.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => window.switchCalls), 1);
+
   await open('state=CONNECTED&folder=1');
   await page.locator('.workspace-actions>button').nth(1).click();
   const chooseFolder = page.getByRole('button',{name:'Choose save location'});
