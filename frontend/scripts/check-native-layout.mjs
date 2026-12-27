@@ -505,6 +505,31 @@ async function checkDesktopChanges(port) {
   assert.equal(await shown.count(), 1, 'Late failure must not close the current thumbnail');
   await images.nth(2).click();
   assert.equal(await images.nth(2).getAttribute('aria-expanded'), 'false', 'Empty thumbnail must allow an immediate retry');
+  await open('state=LOCAL&three=1&recommendations=1');
+  await page.locator('.workspace-actions>button').first().click();
+  await directory.getByRole('button',{name:'Organize devices'}).click();
+  const suggested = directory.locator('.suggest');
+  const changeOnlinePeer = async index => {
+    await page.evaluate(async i => {
+      const {Call} = await import('/wails/runtime.js');
+      const original = Call.ByName;
+      Call.ByName = async (name,...args) => {
+        const result = await original(name,...args);
+        if (/\.Refresh(Now)?$/.test(name)) result.peers.forEach((p,j) => p.online = i === j);
+        return result;
+      };
+      window.dispatchEvent(new Event('focus'));
+    },index);
+    await directory.locator('.device-heading').nth(index).getByText('Online',{exact:true}).waitFor();
+  };
+  for (const index of [0,1]) {
+    await changeOnlinePeer(index);
+    await suggested.filter({hasText:'Workspace '+(index+1)}).waitFor();
+    await directory.locator('.suggest + button').click();
+    await suggested.waitFor({state:'detached'});
+  }
+  await changeOnlinePeer(0);
+  assert.equal(await suggested.count(),0,'Dismissing another workspace must keep the first one hidden');
   await page.close();
 }
 

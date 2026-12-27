@@ -16,17 +16,17 @@
     return result;
   }
   let organize = $state(false);
-  let dismissed = $state('');
   let display = $state(displayContext());
-  const history = $derived.by(() => {
+  let history = $derived.by(() => {
     void profileModel.digest;
     return recommendationMemory(display);
   });
-  const candidate = $derived(contextualWorkspace(profileModel.profiles, peers, history));
-  const suggestion = $derived(candidate && dismissed !== profileModel.digest + candidate ? candidate : '');
+  const suggestion = $derived(contextualWorkspace(profileModel.profiles, peers, history));
   function dismiss() {
-    dismissed = profileModel.digest + candidate;
-    rememberWorkspace(display,candidate,true);
+    const id = suggestion;
+    const at = Date.now();
+    rememberWorkspace(display,id,true,at);
+    history = [{id, display, dismissed:true, at}, ...history.filter(entry => entry.id !== id)];
   }
   const members = $derived(profileModel.profiles?.spaces?.[profileModel.profiles.active]?.members);
   const local = $derived(peers.filter(p => members && Object.hasOwn(members,p.fingerprint)));

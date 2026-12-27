@@ -37,6 +37,7 @@ const profiles={schema:2,active:'ALL',spaces:{
  HOME:{name:'',members:{[peer]:'Primary'},targets:{inputPeer:peer,filePeer:peer}},
  STUDY:{name:'',members:{},targets:{inputPeer:'',filePeer:''}}
 }};
+if(params.has('recommendations')) profiles.spaces.STUDY.members[second]='Desk';
 if(params.has('customSpaces')){
  for(const id of ['c','d']) profiles.spaces[id.repeat(32)]={name:'Desk '+id,members:{},targets:{inputPeer:'',filePeer:''}};
 }
