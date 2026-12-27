@@ -41,6 +41,10 @@ async function checkActions(page, state) {
   await page.setViewportSize({ width: 720, height: 480 });
   const more = page.locator('.more>button');
   await more.click();
+  await more.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('#more-actions button')), true);
+  await page.keyboard.press('End');
+  assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('#more-actions button:last-child')), true);
   await page.keyboard.press('Escape');
   assert.equal(await more.getAttribute('aria-expanded'), 'false');
   for (const [index, title] of ['diagnostics-title', 'workspace-settings-title', 'about-title'].entries()) {
@@ -105,12 +109,12 @@ async function checkDesktopChanges(port) {
   await updates.getByText(port === 4181 ? /Applies automatically when input/ : /Update available.*g635/).first().waitFor();
   if (port === 4181) {
     await open('state=CONNECTED&clipboard=on&update=1');
-    await page.locator('.view-update').click();
+    await page.locator('.notice-action').click();
     await updates.locator('td.newer').getByText('g635').waitFor();
     await updates.locator('.update-progress').waitFor();
     assert.equal(await updates.locator('.local-actions .upd-send-row [role=status]').count(), 0);
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.activeElement === document.querySelector('.view-update'));
+    await page.waitForFunction(() => document.activeElement === document.querySelector('.notice-action'));
     await open('state=CONNECTED&clipboard=on&update=1&releaseReady=1');
     await page.waitForSelector('.both-ready');
     await page.locator('.workspace-actions>button').nth(3).click();

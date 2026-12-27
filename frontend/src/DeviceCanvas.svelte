@@ -1,7 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import { oppositeEdge } from './edge-overlap.js';
-  let { t, snapshot, connectionNotice, updateNotice, openUpdates, inputDisplay, canRetryPermission, switchNotice, switchTarget, peerName, localPlatform, savedOverlap, shownEdge, addDevice } = $props();
+  let { t, snapshot, connectionNotice, placementNotice, openPlacement, updateNotice, openUpdates, inputDisplay, canRetryPermission, switchNotice, switchTarget, peerName, localPlatform, savedOverlap, shownEdge, addDevice } = $props();
   const verticalPlacement = $derived(shownEdge === 'TOP' || shownEdge === 'BOTTOM');
   const peerFirst = $derived(shownEdge === 'LEFT' || shownEdge === 'TOP');
   const firstPosition = $derived(verticalPlacement ? 'above' : 'left');
@@ -10,7 +10,8 @@
 </script>
 
 {#snippet deviceScreen(name, isLocal, side, alias)}
-  <div class="screen" class:peer={!isLocal} title={alias || undefined}>
+  <div class="screen" class:peer={!isLocal}
+    class:approval={isLocal ? inputDisplay.permission === 'local' || canRetryPermission : ['peer','peer-expired'].includes(inputDisplay.permission)} title={alias || undefined}>
     <div class="display-panel" aria-hidden="true"></div>
     {#if savedOverlap}
       {@const range = isLocal ? savedOverlap.local : savedOverlap.remote}
@@ -32,7 +33,9 @@
         <Icon name="info" size={19} />
         <span>{t(connectionNotice).replace('{device}', () => switchNotice ? switchTarget || t('switch_progress_selected_device') : inputDisplay.platform || peerName)}</span>
         {#if connectionNotice === updateNotice && !inputDisplay.permission && !canRetryPermission}
-          <button class="view-update" aria-haspopup="dialog" onclick={openUpdates}>{t('update_short')}</button>
+          <button class="notice-action" aria-haspopup="dialog" onclick={openUpdates}>{t('update_short')}</button>
+        {:else if connectionNotice === placementNotice && snapshot.state === 'LOCAL'}
+          <button class="notice-action" aria-haspopup="dialog" onclick={openPlacement}>{t('placement_settings')}</button>
         {/if}
       </div>
     {/if}
@@ -80,6 +83,8 @@
   .screen:last-child .display-panel { transform:scaleX(-1); }
   .screen:not(.peer) .display-panel { filter:hue-rotate(-47deg); }
   .screens:not(.connected) .peer .display-panel { filter:grayscale(.88) brightness(.68); }
+  .screen.approval .display-panel { outline:2px solid #f4bd70; outline-offset:2px; }
+  .screen.approval .screen-content span { color:#ffe3b5; }
   .screen::before,.screen::after { content:""; position:absolute; left:50%; transform:translateX(-50%); }
   .screen::before { width:14%; bottom:4%; height:14%; background:linear-gradient(#141524,#6e7289 85%,#989cb3); clip-path:polygon(15% 0,85% 0,100% 100%,0 100%); }
   .screen::after { width:31%; height:2%; bottom:2%; background:linear-gradient(#acb0c6,#64687b); box-shadow:0 4px 10px #0009; border-radius:5px 5px 2px 2px; }
@@ -112,10 +117,10 @@
   .monitor-overlap [data-edge=BOTTOM] { bottom:0; }
   .screen-content strong { font-size:clamp(14px,8.7cqw,36px); letter-spacing:-.035em; font-weight:600; }
   .screen-content span { font-size:clamp(10px,5cqw,14px); color:#e0def5; font-weight:500; }
-  .input-permission { display:flex; align-items:center; gap:10px; margin:0; padding:8px 12px; background:#382e21; border-inline-start:3px solid #f4bd70; color:#ffe3b5; border-radius:3px; font-size:14px; }
+  .input-permission { display:flex; align-items:center; gap:10px; margin:0; padding:12px 14px; background:#382e21; border-inline-start:3px solid #f4bd70; color:#ffe3b5; border-radius:7px; font-size:14px; line-height:1.55; }
   .connection-progress { background:transparent; border:0; padding:0; color:#d1d4e5; }
   .input-permission span { flex:1; text-wrap:pretty; }
-  .view-update { flex:none; background:#352c50; color:#e0d1ff; font-size:13px; padding:6px 13px; min-height:32px; }
+  .notice-action { flex:none; background:#352c50; color:#e0d1ff; font-size:13px; padding:6px 13px; min-height:32px; }
   .input-permission :global(.icon) { flex-shrink:0; }
   .input-indicator { flex:0 0 90px; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; text-align:center; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
   .input-indicator.active { color:#dbcbff; font-weight:550; font-size:13px; }

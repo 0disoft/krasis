@@ -815,7 +815,7 @@
     diagnose={() => openDialog(diagnosticsDlg)} settings={() => openDialog(settingsDlg)} {maintenanceNotice}
     uiReplacement={replacement.value} uiReplacementBusy={replacement.busy} {retryUIReplacement} {setupNotice} {busy} available={!!bridge} {refreshInput}
     {appSettingsCode} {releaseState} {updatePhase} {releasePreferences} {readyReleaseGeneration} />
-  <DeviceCanvas {t} {snapshot} {connectionNotice} {updateNotice} {openUpdates} {inputDisplay} {canRetryPermission} {switchNotice} {switchTarget}
+  <DeviceCanvas {t} {snapshot} {connectionNotice} {placementNotice} openPlacement={() => openDialog(settingsDlg)} {updateNotice} {openUpdates} {inputDisplay} {canRetryPermission} {switchNotice} {switchTarget}
     {peerName} {localPlatform} {savedOverlap} {shownEdge} addDevice={() => openDialog(pairingDlg)} />
   {#if displayPeers.length > 1}
     <DeviceCards peers={displayPeers} {selected} {back} bindings={shortcuts.keys} {locale} {t}
@@ -830,7 +830,11 @@
 </main>
 <dialog bind:this={aboutDlg} aria-labelledby="about-title" onclose={restoreDialogFocus}>
   <div class="dlg-head"><h2 id="about-title">{t('about_app')}</h2></div>
-  <div class="dlg-body"><strong>Krasis {windowVersion}</strong> · {localPlatform}<p>{t('about_description')}</p></div>
+  <div class="dlg-body about-body">
+    <strong>Krasis <span>{windowVersion}</span></strong>
+    <div>{localPlatform}</div>
+    <p>{t('about_description')}</p>
+  </div>
   <div class="dlg-foot"><button class="primary" onclick={() => aboutDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="workspace-settings" bind:this={settingsDlg} aria-labelledby="workspace-settings-title" onclose={() => { if (!settingsDlg?.open) { settingsOpen = false; restoreDialogFocus(); } }}>
@@ -1012,6 +1016,10 @@
   dialog[open] :global(.dlg-body) { max-height:none; overscroll-behavior:contain; scrollbar-width:thin; scroll-padding:10px; }
   .dlg-foot { padding-block:10px; }
   .dlg-foot button { min-width:74px; }
+  .about-body { padding-block:28px; text-align:center; color:var(--muted); }
+  .about-body strong { display:block; font-size:30px; letter-spacing:-.04em; color:#f4f3ff; user-select:text; }
+  .about-body span { color:#cfb9ff; font-variant-numeric:tabular-nums; }
+  .about-body p { max-width:37ch; margin:14px auto 0; line-height:1.65; text-wrap:balance; }
   .diagnostics,.workspace-settings { width:min(630px,calc(100vw - 32px)); max-width:none; }
   .diagnostic-actions { border-top:1px solid var(--line); padding-top:14px; }
   .diagnostics [role=status]:empty { margin:0; }

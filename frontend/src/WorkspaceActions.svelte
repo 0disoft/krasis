@@ -11,6 +11,19 @@
     expanded = false;
     trigger.focus();
   }
+  function navigate(event) {
+    if (!expanded || !group.contains(event.target) || event.altKey || event.metaKey || event.ctrlKey) return;
+    const keys = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'];
+    if (!keys.includes(event.key)) return;
+    const buttons = [...group.querySelectorAll('#more-actions button')];
+    const current = buttons.indexOf(event.target);
+    const step = ['ArrowLeft','ArrowUp'].includes(event.key) ? -1 : 1;
+    let next = (current + step + buttons.length) % buttons.length;
+    if (event.key === 'Home' || (current === -1 && step > 0)) next = 0;
+    if (event.key === 'End' || (current === -1 && step < 0)) next = buttons.length - 1;
+    event.preventDefault();
+    buttons[next].focus();
+  }
   function choose(action) {
     close();
     action();
@@ -25,6 +38,7 @@
     expanded = false;
     openShelf();
   }
+  navigate(event);
   if (expanded && event.key === 'Escape') { event.preventDefault(); close(); }
 }} />
 <section class="workspace-actions" aria-label={t('workspace_actions')}>
@@ -46,7 +60,7 @@
     <button bind:this={trigger} aria-expanded={expanded} aria-controls="more-actions" onclick={() => expanded = !expanded}>
       <span class="dots" aria-hidden="true">•••</span>{t('more_actions')}
     </button>
-    <div id="more-actions" hidden={!expanded}>
+    <div id="more-actions" role="group" aria-label={t('more_actions')} hidden={!expanded}>
       <button aria-haspopup="dialog" onclick={() => choose(diagnose)}><Icon name="warning-circle" size={18} />{t('diag_title')}</button>
       <button aria-haspopup="dialog" onclick={() => choose(settings)}><Icon name="gear-six" size={18} />{t('settings')}</button>
       <button aria-haspopup="dialog" onclick={() => choose(about)}><Icon name="info" size={18} />{t('about_app')}</button>
@@ -64,7 +78,13 @@
   .badge { min-width:18px; padding:1px 4px; border-radius:12px; color:#26143d; background:#d1b6ff; font-size:12px; font-weight:700; }
   .more { position:relative; }
   #more-actions { position:absolute; bottom:calc(100% + 6px); right:0; z-index:3; min-width:182px; border:1px solid #494d5b; background:#242731; border-radius:12px; padding:5px; box-shadow:0 8px 28px #0006; }
-  #more-actions button { justify-content:flex-start; padding-inline:12px; }
+  #more-actions:not([hidden]) { display:flex; width:max-content; max-width:calc(100vw - 48px); }
+  #more-actions button { width:auto; padding-inline:14px; white-space:normal; }
+  #more-actions button:last-child { color:var(--muted); }
+  @media(max-width:640px) {
+    #more-actions:not([hidden]) { flex-direction:column; }
+    #more-actions button { justify-content:flex-start; }
+  }
   @media(max-width:820px) { button { font-size:13px; gap:5px; padding-inline:2px; } }
   @media(max-width:620px) { .workspace-actions > button :global(.icon),.dots { display:none; } }
 </style>
