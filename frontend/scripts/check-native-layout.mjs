@@ -526,6 +526,50 @@ async function checkDesktopChanges(port) {
   assert.equal(await shown.count(), 1, 'Late failure must not close the current thumbnail');
   await images.nth(2).click();
   assert.equal(await images.nth(2).getAttribute('aria-expanded'), 'false', 'Empty thumbnail must allow an immediate retry');
+  await open('state=LOCAL&boundary=1');
+  const start = settings.locator('.ranges input').first();
+  await page.locator('.overlap-fields .ranges').waitFor({state:'attached'});
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    window.screenReads = 0;
+    Call.ByName = async (name,...args) => {
+      if (name.endsWith('.BoundaryScreen')) {
+        window.screenReads++;
+        return {width:1920,height:1080,rotation:0,scale:1000,review:window.screenReview ?? 'first'};
+      }
+      return original(name,...args);
+    };
+  });
+  const wakeAndCount = () => page.evaluate(async () => {
+    window.dispatchEvent(new Event('focus'));
+    await new Promise(requestAnimationFrame);
+    return window.screenReads;
+  });
+  const openPlacement = async () => {
+    await page.locator('.more>button').click();
+    await page.locator('#more-actions button').nth(1).click();
+    await settings.locator('.overlap-fields .tile small').waitFor();
+  };
+  assert.equal(await wakeAndCount(),0);
+  await openPlacement();
+  const initialReads = await page.evaluate(() => window.screenReads);
+  assert.ok(initialReads > 0);
+  assert.ok(await wakeAndCount() > initialReads);
+  await start.fill('25');
+  await settings.evaluate(dialog => new Promise(resolve => {
+    dialog.addEventListener('close', () => requestAnimationFrame(resolve), {once:true});
+    dialog.close();
+  }));
+  const closedReads = await page.evaluate(() => {
+    window.screenReview = 'changed';
+    return window.screenReads;
+  });
+  assert.equal(await wakeAndCount(),closedReads);
+  await openPlacement();
+  await settings.getByText('Placement changed. Review it again.',{exact:true}).waitFor();
+  assert.equal(await start.inputValue(),'25');
+  assert.equal(await settings.getByRole('button',{name:'Save segment'}).isDisabled(),true);
   await open('state=LOCAL&three=1&shortcutFailure=1');
   await page.locator('.workspace-actions>button').first().click();
   for (let attempt = 0; attempt < 2; attempt++) {

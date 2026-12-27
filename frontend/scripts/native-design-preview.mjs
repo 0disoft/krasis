@@ -134,7 +134,7 @@ export const Call={ByName:async(name,...args)=>{
   return {peer:clipboardPeer,code:'ok',access:'READY',peerAccess:'READY'};
  case 'PairStatus':return {schema:'krasis.pairing/v1',code:'ok',pin:'',job:'',alias:'',candidates:[]};
  case 'LayoutSet':edges[args[0]]=args[1];
- case 'LayoutStatus':return {edge:edges[args[0]],rearm:32,verticalAvailable:true,code:'ok',overlap:params.has('three')?{local:{start:15,end:85},remote:{start:20,end:90}}:null};
+ case 'LayoutStatus':return {edge:edges[args[0]],overlapAvailable:params.has('boundary'),rearm:32,verticalAvailable:true,code:'ok',overlap:params.has('three')?{local:{start:15,end:85},remote:{start:20,end:90}}:null};
  case 'DiagnosticsStatus':return {schema:'krasis.diagnostics/v1',code:'ok',saved:true,received:false,transfer:'NONE'};
  case 'UpdateSettings':return {schema:'krasis.update-settings/v1',code:'ok',peer,permission:'ALLOWED',remotePermission:'ALLOWED',peerState:'ONLINE',
    appGeneration:634,localGeneration:634,localBuild:build,peerGeneration:634,peerBuild:build,comparison:'SAME_BUILD',peerUpdateChannel:linux?'':'APT',

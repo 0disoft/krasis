@@ -1,10 +1,10 @@
 <script>
   import BoundaryPreview from './BoundaryPreview.svelte';
   import { statusContext } from './status-hub.js';
-  import { getContext, onMount, untrack } from 'svelte';
+  import { getContext, onDestroy, untrack } from 'svelte';
   import { peerOverlapSuggestion, validOverlap } from './edge-overlap.js';
 
-  let { monitorBridge, edge, peer, saved, disabled, available, t, save, setEdge } = $props();
+  let { settingsOpen, monitorBridge, edge, peer, saved, disabled, available, t, save, setEdge } = $props();
   const directionLabels = {LEFT:'left', RIGHT:'right', TOP:'above', BOTTOM:'below'};
   const initial = untrack(() => validOverlap(saved) ? saved : { local:{start:15, end:85}, remote:{start:20, end:90} });
   let localStart = $state(initial.local.start);
@@ -32,12 +32,13 @@
     } catch { screen = { review:'' }; }
     finally { pending = false; }
   }
-  onMount(() => {
-    const stop = statuses.subscribe('boundary-screen', {
+  onDestroy(() => { active = false; });
+  $effect(() => {
+    if (!settingsOpen || !available) return;
+    return statuses.subscribe('boundary-screen', {
       interval: () => 2000,
-      read: () => available && !document.hidden && refresh(),
+      read: () => !document.hidden && refresh(),
     });
-    return () => { active = false; stop(); };
   });
   async function commit() {
     const before = draft;
