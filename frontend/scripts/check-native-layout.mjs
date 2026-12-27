@@ -323,6 +323,21 @@ async function checkDesktopChanges(port) {
   assert.equal(await results.nth(1).getAttribute('aria-current'), 'true');
   assert.equal(await page.locator('#shelf-detail h3').innerText(), await results.nth(1).locator('bdi').innerText());
   assert.equal(await page.locator('.item-actions .primary').count(), 1);
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    window.copiedIDs = [];
+    Call.ByName = (name,...args) => {
+      if (name.endsWith('ClipboardShelfCopy')) window.copiedIDs.push(args[0]);
+      return original(name,...args);
+    };
+  });
+  await results.nth(1).press('Enter');
+  await page.locator('[data-shelf-search]').press('Enter');
+  assert.deepEqual(await page.evaluate(() => window.copiedIDs), [
+    await results.nth(1).getAttribute('data-shelf-copy'),
+    await results.first().getAttribute('data-shelf-copy')
+  ], 'Enter copies the focused row from results and the first match from search');
   await results.nth(1).press('ArrowUp');
   await results.first().press('ArrowUp');
   assert.ok(await page.locator('[data-shelf-search]').evaluate(el => document.activeElement === el));

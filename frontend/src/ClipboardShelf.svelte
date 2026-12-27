@@ -333,7 +333,7 @@
     if (event.key === 'Enter') {
       event.preventDefault();
       if (event.repeat) return;
-      const id = event.currentTarget === searchInput ? focused?.id : event.currentTarget.dataset.shelfCopy;
+      const id = event.currentTarget === searchInput ? visibleItems[0]?.id : event.currentTarget.dataset.shelfCopy;
       if (id) void copyResult(id);
       return;
     }
