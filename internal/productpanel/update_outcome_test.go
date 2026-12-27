@@ -241,6 +241,18 @@ func TestUpdateProofBoundToAgentAndActivePeer(t *testing.T) {
 	if v := refresh(); v.RecoveredInstance != c.info.Instance {
 		t.Fatal(v.UpdateOutcome, v.ActiveFingerprint)
 	}
+	for _, other := range []string{"", strings.Repeat("d", 64)} {
+		client.pin = other
+		if v := refresh(); v.UpdateOutcome != "" || v.RecoveredInstance != "" {
+			t.Fatal("cached success leaked to unknown or different peer", v.UpdateOutcome)
+		}
+	}
+	client.pin = pin
+	c.state = "RECONNECTING"
+	if v := refresh(); v.UpdateOutcome != "" || v.RecoveredInstance != "" {
+		t.Fatal("stale success during reconnect")
+	}
+	c.state = "CONNECTED"
 	now = now.Add(outcomeDisplayWindow)
 	if v := refresh(); v.RecoveredInstance != c.info.Instance || v.UpdateOutcome != "" {
 		t.Fatal("proof lost with banner")

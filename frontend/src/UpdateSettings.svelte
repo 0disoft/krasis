@@ -10,7 +10,7 @@
   import { emptyUpdateSettings, emptyUpdateTransfer, transferActive } from './update-settings-bridge.js';
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
-  let { activeFingerprint = '', clipboardAccess, windowsControls, ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale, progress = '' } = $props();
+  let { sessionFingerprint = '', connected = false, clipboardAccess, windowsControls, ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale, progress = '' } = $props();
   let selected = $state('');
   let value = $state(emptyUpdateSettings());
   let busy = $state(false);
@@ -33,7 +33,7 @@
   const t = key => nativeText(locale, key);
   const current = $derived(value.peer === selected ? value : emptyUpdateSettings(selected));
   let now = $state(Date.now());
-  const overview = $derived(updateOverview(current, activeFingerprint, now));
+  const overview = $derived(updateOverview(current, connected ? sessionFingerprint : '', now, sessionFingerprint));
   // Fresh capability hints can identify the distribution route before the
   // legacy version poll. Send authority still comes from update inspection.
   const selectedPeer = $derived(peers.find(peer => peer.fingerprint === selected));

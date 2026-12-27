@@ -107,3 +107,26 @@ test('both targets require fresh replacement agents and the selected connection'
   assert.equal(result.peer.action,'windows');
  }
 });
+
+test('missing channel candidates and approval prompts cannot imply completion',()=>{
+ for(const channel of ['APT','PREVIEW','RELEASE','MANUAL']){
+  assert.equal(updateState({...current,channel,candidate:0},623),'UNKNOWN');
+ }
+ for(const remote of [true,false]){
+  for(const [phase,permission,other] of [
+    ['WAITING_PERMISSION_LOCAL','allow',false],['WAITING_PERMISSION_PEER','allow',true],
+    ['PERMISSION_EXPIRED','expired',false],['PERMISSION_EXPIRED_PEER','expired',true],
+  ]){
+   const result=updateOverview({peer,peerState:'ONLINE',code:'ok',
+     [remote?'peerDesktop':'localDesktop']:{...current,phase}},peer,100);
+   assert.equal(result[remote!==other?'peer':'local'].permission,permission);
+   assert.equal(result[remote!==other?'local':'peer'].permission,undefined);
+   assert.equal(result.complete,false);
+  }
+ }
+ const waiting={peer,peerState:'ONLINE',code:'ok',localDesktop:{...current,phase:'WAITING_PERMISSION_PEER'}};
+ assert.equal(updateOverview(waiting,'',100,peer).peer.permission,'allow');
+ for(const other of ['', 'b'.repeat(64)]){
+  assert.equal(updateOverview(waiting,'',100,other).peer.permission,undefined);
+ }
+});

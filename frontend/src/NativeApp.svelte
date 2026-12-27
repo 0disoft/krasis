@@ -475,9 +475,11 @@
   const switchTarget = $derived(snapshot.peers.find(p => p.fingerprint === snapshot.inputSwitch?.target)?.alias);
   const canRetryPermission = $derived(linux && !!identity.permission && identity.permission.fingerprint === selected);
   const progressNotice = $derived(workspaceConnectionNotice(displaySnapshot, inputDisplay, canRetryPermission, !!selectedPeer));
+  const updateTarget = $derived(snapshot.code === 'ok' && snapshot.activeFingerprint
+    ? activePeer ?? identity.permission : undefined);
   const updatePhase = $derived(workspaceUpdatePhase(snapshot));
   const updateNotice = $derived(workspaceUpdateNotice(snapshot));
-  const localizedUpdateNotice = $derived(updateNotice ? t(updateNotice).replace('{device}', () => inputDisplay.platform || peerName) : '');
+  const localizedUpdateNotice = $derived(updateNotice ? t(updateNotice).replace('{device}', () => updateTarget?.alias || activePeer?.alias || t('peer')) : '');
   const connectionBadge = $derived(workspaceConnectionBadge(displaySnapshot, inputDisplay, canRetryPermission));
   const savedOverlap = $derived(shownEdge && validOverlap(layout.overlap) ? layout.overlap : null);
   const placementNotice = $derived(overlapNotice(shownEdge, savedOverlap, selectedPeer) || workspacePlacementNotice(shownEdge, selectedPeer));
@@ -908,7 +910,7 @@
 </dialog>
 <dialog class="updates-dialog" bind:this={updatesDlg} aria-labelledby="update-settings-title" onclose={() => { if (!updatesDlg?.open) { updatesOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if updatesOpen}<UpdateSettings activeFingerprint={snapshot.state === 'CONNECTED' && snapshot.code === 'ok' ? snapshot.activeFingerprint : ''} clipboardAccess={clipboardEnabled ? clipboard.access : "OFF"} windowsControls={windowsSettings?.updateControls()} ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
+  {#if updatesOpen}<UpdateSettings sessionFingerprint={updateTarget?.fingerprint} connected={snapshot.state === 'CONNECTED'} clipboardAccess={clipboardEnabled ? clipboard.access : "OFF"} windowsControls={windowsSettings?.updateControls()} ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
   <div class="dlg-foot"><button class="primary" onclick={() => updatesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="diagnostics" bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { diagnosticsOpen = false; migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>

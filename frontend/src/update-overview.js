@@ -21,15 +21,13 @@ export function updateState(d, agent, hold) {
   if (d.installed && d.app !== d.installed || agent && agent !== d.app) return 'MISMATCH';
   if (d.phase === 'READY') return 'READY';
   if (d.candidate > d.app) return 'AVAILABLE';
-  if (!agent || !d.installed || (d.channel === 'APT' && !d.candidate)) return 'UNKNOWN';
-  if (d.candidate && d.app > d.candidate) return 'AHEAD';
-  if (d.candidate === agent || d.phase === 'CURRENT') return 'CURRENT';
-  return 'UNKNOWN';
+  if (!agent || !d.installed || !d.candidate) return 'UNKNOWN';
+  return d.app > d.candidate ? 'AHEAD' : 'CURRENT';
 }
 
 // Compare each machine with its own channel. The agent timestamps both
 // observations on this machine, so no clock synchronization is required.
-export function updateOverview(current, activeFingerprint, now) {
+export function updateOverview(current, activeFingerprint, now, sessionFingerprint = activeFingerprint) {
   const e = current.evidence;
   const connected = current.code === 'ok' && current.peerState === 'ONLINE' &&
     !!activeFingerprint && activeFingerprint === current.peer;
@@ -52,9 +50,21 @@ export function updateOverview(current, activeFingerprint, now) {
     else if (state === 'FILES') action = 'files';
     else if (state === 'INPUT') action = 'idle';
     else if (['WAITING','PEER'].includes(state)) action = 'wait';
-    else if (['UNKNOWN','UNCONFIRMED','AVAILABLE'].includes(state) || (state === 'CURRENT' && !report.candidate)) action = 'check';
+    else if (['UNKNOWN','UNCONFIRMED','AVAILABLE'].includes(state)) action = 'check';
     return { report, agent, state, complete, action, at:fresh && report ? at : 0 };
   }
   const local = device(false), peer = device(true);
+  // Permission phases are relative to the reporting PC. Translate them
+  // once so the instruction is shown under the PC that needs approval.
+  for (const [source, other] of [[local,peer],[peer,local]]) {
+    const phase = source.report?.phase;
+    if (source.state !== 'PERMISSION' || phase === 'WAITING_DESKTOP') continue;
+    // A report may refer to a third computer. Never name the selected
+    // device as the other end of an unrelated session.
+    if (phase.endsWith('_PEER') && (!sessionFingerprint || sessionFingerprint !== current.peer)) continue;
+    const target = phase.endsWith('_PEER') ? other : source;
+    const expired = phase.startsWith('PERMISSION_EXPIRED');
+    if (!target.permission || expired) target.permission = expired ? 'expired' : 'allow';
+  }
   return {local, peer, complete:local.complete && peer.complete};
 }

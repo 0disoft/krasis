@@ -49,7 +49,7 @@
 <section aria-labelledby="diagnostic-peer">
   <h3 id="diagnostic-peer">{t('ws_details')} · <bdi>{peer ? deviceName(peer,profiles) : t('local')}</bdi></h3>
   <dl>
-    <dt>{t('overview_agent')}</dt><dd>{windowVersion || t('ws_unknown')}</dd>
+    <dt>{t('upd_app_version')}</dt><dd>{windowVersion || t('ws_unknown')}</dd>
     <dt>{t('workspace_profile_active')}</dt><dd>{profiles ? workspaceName(profiles,profiles.active,t) : t('ws_unknown')}</dd>
     <dt>{t('keys_title')}</dt><dd>{shortcuts.only ? t('shortcut_mode') : Object.keys(shortcuts.keys ?? {}).length}</dd>
     <dt>{t('grant_timing')}</dt><dd>

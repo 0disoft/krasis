@@ -90,7 +90,12 @@ func (o *UpdateObservation) Project(ctx context.Context, open func() (Client, er
 	}
 	if o.final != "" {
 		o.remember(o.final, now)
-		if o.recoveredInstance != "" && view.Code == "ok" && view.State == "CONNECTED" && view.ActiveFingerprint == o.target.fingerprint {
+		// The history remains final. A live success belongs only to the
+		// connection that was verified, even during the short banner window.
+		if o.final == "RECONNECTED" {
+			if !o.matchesConnection(view) || o.recoveredInstance != "" && view.ActiveFingerprint == "" {
+				return view
+			}
 			view.RecoveredInstance = o.recoveredInstance
 		}
 		if now.Before(o.showUntil) {
@@ -114,16 +119,24 @@ func (o *UpdateObservation) Project(ctx context.Context, open func() (Client, er
 	return o.record(view, view, now, false)
 }
 
+func (o *UpdateObservation) matchesConnection(v BridgeSnapshot) bool {
+	if v.Code != "ok" || v.State != "CONNECTED" || v.PeerAlias != o.target.alias ||
+		v.ActiveFingerprint != "" && v.ActiveFingerprint != o.target.fingerprint {
+		return false
+	}
+	_, pinned := o.target.resolve(v.Peers)
+	return pinned
+}
+
 func (o *UpdateObservation) record(result, evidence BridgeSnapshot, now time.Time, proven bool) BridgeSnapshot {
 	var state, final string
 	state, final = o.classify(evidence, now, proven)
-	if state == "RECONNECTED" && (result.State != "CONNECTED" || result.PeerAlias != evidence.PeerAlias ||
-		evidence.ActiveFingerprint != "" && evidence.ActiveFingerprint != o.target.fingerprint ||
-		result.ActiveFingerprint != "" && result.ActiveFingerprint != o.target.fingerprint) {
+	if state == "RECONNECTED" && (!o.matchesConnection(result) || !o.matchesConnection(evidence) ||
+		result.ActiveFingerprint != evidence.ActiveFingerprint) {
 		result.UpdateOutcome = "RECONNECTING" // Do not contradict the current UI snapshot.
 		return result
 	}
-	if state == "RECONNECTED" && evidence.ActiveFingerprint != "" && evidence.ActiveFingerprint == result.ActiveFingerprint && result.Code == "ok" {
+	if state == "RECONNECTED" && evidence.ActiveFingerprint != "" {
 		o.recoveredInstance = evidence.RecoveredInstance
 		result.RecoveredInstance = o.recoveredInstance
 	}

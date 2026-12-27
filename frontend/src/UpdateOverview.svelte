@@ -17,12 +17,19 @@
       {@const state = col.state}
       <td class:attention={['INPUT','FILES','PEER','WAITING','APPROVAL','PERMISSION','UNCONFIRMED','MISMATCH'].includes(state)} class:verified={state==='CURRENT'||state==='RECONNECTED'}><span role="status">{t('overview_'+state)}</span></td>
     {/each}</tr>
-    {#if current.peer && columns.some(col => col.action)}
+    {#if current.peer && columns.some(col => col.action || col.permission)}
       <tr>
         <th scope="row">{t('proof_next')}</th>
         {#each columns as col}
           <td>
-            {#if col.action}
+            {#if col.permission}
+              {@const expired = col.permission === 'expired'}
+              {#if col === columns[1]}
+                {t(expired ? 'input_permission_peer_retry_help' : 'input_permission_peer').replace('{device}', () => col.name)}
+              {:else}
+                {t(expired ? 'input_permission_retry_help' : 'input_permission_local')}
+              {/if}
+            {:else if col.action}
               {#if col === columns[1] && selectedName}<strong>{selectedName}</strong><br />{/if}
               {t('proof_'+col.action)}
             {:else}—{/if}
