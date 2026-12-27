@@ -108,6 +108,38 @@ test('both targets require fresh replacement agents and the selected connection'
  }
 });
 
+test('completion expires independently and requires renewed reconnect evidence from that PC', async () => {
+ const now = 1700000000000;
+ for (const [side, other, ttl] of [['local','peer',15000], ['peer','local',6000]]) {
+  const evidence = {localAt:now, peerAt:now, localReconnected:true, peerReconnected:true};
+  const desktop = {app:686, installed:686, candidate:686, channel:'APT', phase:'CURRENT'};
+  const bridge = createUpdateSettingsBridge({UpdateSettings:async () => ({
+   ...emptyUpdateSettings(peer), code:'ok', appGeneration:686, localGeneration:686,
+   peerGeneration:686, peerState:'ONLINE', localDesktop:desktop,
+   peerDesktop:{...desktop, channel:'PREVIEW'}, evidence
+  })});
+  evidence[side+'At'] = now - ttl;
+  const snapshot = await bridge.status(peer);
+  const boundary = updateOverview(snapshot, peer, now);
+  assert.equal(boundary.complete, true, side);
+  const expired = updateOverview(snapshot, peer, now+1);
+  assert.equal(expired.complete, false, side);
+  assert.equal(expired[side].complete, false);
+  assert.equal(expired[side].report, null);
+  assert.equal(expired[side].at, 0);
+  assert.equal(expired[side].state, 'UNKNOWN');
+  assert.deepEqual(expired[other], boundary[other]);
+
+  evidence[side+'At'] = now+1;
+  evidence[side+'Reconnected'] = false;
+  const pending = updateOverview(await bridge.status(peer), peer, now+1);
+  assert.equal(pending[side].state, 'CURRENT');
+  assert.equal(pending.complete, false);
+  evidence[side+'Reconnected'] = true;
+  assert.equal(updateOverview(await bridge.status(peer), peer, now+1).complete, true);
+ }
+});
+
 test('missing channel candidates and approval prompts cannot imply completion',()=>{
  for(const channel of ['APT','PREVIEW','RELEASE','MANUAL']){
   assert.equal(updateState({...current,channel,candidate:0},623),'UNKNOWN');
