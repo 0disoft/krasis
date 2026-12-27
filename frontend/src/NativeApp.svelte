@@ -946,7 +946,7 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; quickFilePeer = ''; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceFilesOpen}<DeviceFiles incomingFirst={incomingFileCount > 0 && !quickFilePeer} {locale} {t} {fileBridge} peers={displayPeers} result={{ ...fileResult, code: files.unavailable ? 'unavailable' : fileResult.code }} busy={files.busy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
+  {#if deviceFilesOpen}<DeviceFiles unavailable={files.unavailable} incomingFirst={incomingFileCount > 0 && !quickFilePeer} {locale} {t} {fileBridge} peers={displayPeers} result={{ ...fileResult, code: files.unavailable ? 'unavailable' : fileResult.code }} busy={files.busy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { if (!shelfDlg?.open) { shelfOpen = false; quickShelfPeer = ''; restoreDialogFocus(); } }}>

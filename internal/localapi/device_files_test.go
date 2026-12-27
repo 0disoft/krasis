@@ -15,10 +15,16 @@ func TestDeviceFilesQueueActionsKeepPathsSeparateFromExistingActions(t *testing.
 	base := t.TempDir()
 	path := filepath.Join(base, "send.txt")
 	peer, id := strings.Repeat("a", 64), strings.Repeat("b", 32)
+	target := peerupdate.FileRetryTarget{Queue: strings.Repeat("c", 32), Peer: peer, ID: id}
 	for _, test := range []struct {
 		request DeviceFilesRequest
 		valid   bool
 	}{
+		{DeviceFilesRequest{Action: "QUEUE_RETRY_SELECTED", Retries: []peerupdate.FileRetryTarget{target}, Paths: []string{path}}, true},
+		{DeviceFilesRequest{Action: "QUEUE_RETRY_SELECTED", Retries: []peerupdate.FileRetryTarget{target, target}, Paths: []string{path}}, false},
+		{DeviceFilesRequest{Action: "QUEUE_RETRY_SELECTED", Retries: []peerupdate.FileRetryTarget{target}, Paths: []string{"relative"}}, false},
+		{DeviceFilesRequest{Action: "QUEUE_RETRY_SELECTED", Retries: []peerupdate.FileRetryTarget{{Peer: peer, ID: id}}, Paths: []string{path}}, false},
+		{DeviceFilesRequest{Action: "QUEUE_ADD", Retries: []peerupdate.FileRetryTarget{target}, Peer: peer, Paths: []string{path}}, false},
 		{DeviceFilesRequest{Action: "LIMITS", Peer: peer}, true},
 		{DeviceFilesRequest{Action: "LIMITS", Peer: peer, Path: path}, false},
 		{DeviceFilesRequest{Action: "QUEUE_FOLDER", Peer: peer, Path: base, Paths: []string{path}}, true},

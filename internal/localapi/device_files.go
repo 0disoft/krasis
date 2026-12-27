@@ -15,20 +15,28 @@ const resumeWindowHeader = "X-Krasis-Resume-Window"
 const deviceFilesPath = "/v1/device-files"
 
 type DeviceFilesRequest struct {
-	Recipients []string `json:"recipients,omitempty"`
-	Action     string   `json:"action"`
-	Peer       string   `json:"peer,omitempty"`
-	ID         string   `json:"id,omitempty"`
-	Path       string   `json:"path,omitempty"`
-	Paths      []string `json:"paths,omitempty"`
+	Retries    []peerupdate.FileRetryTarget `json:"retries,omitempty"`
+	Recipients []string                     `json:"recipients,omitempty"`
+	Action     string                       `json:"action"`
+	Peer       string                       `json:"peer,omitempty"`
+	ID         string                       `json:"id,omitempty"`
+	Path       string                       `json:"path,omitempty"`
+	Paths      []string                     `json:"paths,omitempty"`
 }
 
 type DeviceFilesResult struct {
+	Skipped   map[string]string        `json:"skipped,omitempty"`
 	Code      string                   `json:"code"`
 	Transfers peerupdate.FileTransfers `json:"transfers"`
 }
 
 func (r DeviceFilesRequest) valid() bool {
+	if r.Action == "QUEUE_RETRY_SELECTED" {
+		return r.Recipients == nil && r.Peer == "" && r.ID == "" && r.Path == "" && peerupdate.ValidFileRetries(r.Retries, r.Paths)
+	}
+	if r.Retries != nil {
+		return false
+	}
 	if r.Action == "QUEUE_MULTI" {
 		if len(r.Recipients) < 2 || len(r.Recipients) > peerupdate.MaxFileRecipients || r.Peer != "" {
 			return false
@@ -98,7 +106,7 @@ func (c *Client) DeviceFiles(ctx context.Context, request DeviceFilesRequest) (D
 		}
 	}
 	var result DeviceFilesResult
-	if request.Action == "QUEUE_MULTI" || request.Action == "QUEUE_FOLDER" || request.Action == "QUEUE_ADD" {
+	if request.Action == "QUEUE_RETRY_SELECTED" || request.Action == "QUEUE_MULTI" || request.Action == "QUEUE_FOLDER" || request.Action == "QUEUE_ADD" {
 		data, err := json.Marshal(request)
 		if err != nil || len(data) > maxRequestBytes {
 			return DeviceFilesResult{Code: "queue_full"}, nil

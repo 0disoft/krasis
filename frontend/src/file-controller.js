@@ -36,6 +36,7 @@ export function createFileController({ bridge, active, detailed, hasPeers, view 
       view.result = {code:result?.code ?? 'unavailable', transfers:next ? merge({
         ...next, batch:next.batch ?? old.batch, queue:next.queue ?? old.queue,
       }, false) : old};
+      if (action === 'retrySelected') return {code:result?.code, skipped:result?.skipped};
       return result?.code;
     } catch {
       if (folder) return {code:'unavailable'};

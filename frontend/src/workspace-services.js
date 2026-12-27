@@ -33,6 +33,7 @@ export function fileBridge(Call, name, locale) {
     openFolder: (peer, id) => Call.ByName(name+'DeviceFileOpenFolder', peer, id),
     queuePause: (_peer, id) => Call.ByName(name+'DeviceFileQueuePause', id),
     queueResume: (_peer, id) => Call.ByName(name+'DeviceFileQueueResume', id),
+    retrySelected: targets => Call.ByName(name+'DeviceFileRetrySelected',targets,locale()),
     queueRetry: (peer,id) => Call.ByName(name+'DeviceFileRetry',peer,id,locale()),
     queueNext: (_peer, id) => Call.ByName(name+'DeviceFileQueueNext', id),
     queueRemove: (_peer, id) => Call.ByName(name+'DeviceFileQueueRemove', id),

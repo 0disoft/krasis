@@ -29,6 +29,11 @@ func (o *Operations) DeviceFiles(ctx context.Context, request localapi.DeviceFil
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithBatch(request.Action == "STATUS_BATCH_PROGRESS")}
 	case "STATUS_QUEUE", "STATUS_QUEUE_PROGRESS":
 		return localapi.DeviceFilesResult{Code: "ok", Transfers: o.updates.FileTransfersWithQueue(request.Action == "STATUS_QUEUE_PROGRESS")}
+	case "QUEUE_RETRY_SELECTED":
+		code, skipped := o.updates.RetrySelectedFiles(ctx, request.Retries, request.Paths, func(fp string) func() bool {
+			return o.updates.DataAuthorization(fp, "device-files", true, func() bool { return o.updateAuthorized(ctx, "", fp) })
+		})
+		return localapi.DeviceFilesResult{Code: code, Skipped: skipped, Transfers: o.updates.FileTransfersWithQueue(false)}
 	case "QUEUE_MULTI":
 		code := o.updates.QueueRecipients(ctx, request.Recipients, request.Paths, func(fp string) bool {
 			return o.updates.DataAuthorization(fp, "device-files", true, func() bool { return o.updateAuthorized(ctx, "", fp) })()

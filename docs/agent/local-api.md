@@ -323,3 +323,27 @@ The workspace checks the agent instance again after inspection. A local report e
 POST /v1/device-files adds three opt-in actions. LIMITS takes a trusted peer fingerprint and reports extended or legacy. QUEUE_FOLDER takes that fingerprint, an absolute path to the selected folder and a bounded list of absolute file paths under it. BATCH_COPY takes the same arguments as BATCH_ACCEPT and requests a new folder with a generated name. The native picker binds its review to the selected peer and a one-use local token. Retry starts a new review of failed or expired paths.
 
 The management feature deviceFileLarge requires generation 626 or later and both resume and batch support. Extended offers use the existing batch control route. A folder member carries a validated slash-separated relative folder alongside its base name. Its ID, folder, name, size and digest must match the reviewed manifest before acceptance. Absolute source paths stay local. File contents continue to use the separate chunk lane.
+
+## Selected recipient retries (g685)
+
+The authenticated `POST /v1/device-files` action `QUEUE_RETRY_SELECTED` takes
+`retries` (unique item IDs, each pinned to a destination queue ID and peer
+fingerprint via `{queue, peer, id}`) and `paths` from the native picker.
+The renderer supplies only the targets and locale. The existing request
+size limit applies. Up to 50 originals and four recipients are supported.
+
+Only failed or expired non-folder items in an idle multi-recipient queue
+are eligible. The agent checks peer authorization again, matches basenames
+and known sizes using the single-item retry rules, and writes one replacement
+queue before waking the sequential sender. A repeated basename within a
+destination requires individual review. New item IDs and changed destination
+IDs invalidate previous selections. Existing queue storage and wire offers
+are unchanged.
+
+The response may include `skipped`, keyed by original item ID. `ok` means
+at least one retry was queued, not that the recipient has accepted it.
+`retry_skipped` means no selection matched an eligible original or peer,
+`stale_offer` indicates stale targets, and `queue_unavailable` indicates
+that the edit could not be saved. Clients refresh the queue after an action
+and never replay the request automatically. Existing `QUEUE_RETRY` and folder
+review remain available independently.

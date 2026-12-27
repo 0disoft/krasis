@@ -1,9 +1,10 @@
 <script>
   import { untrack } from 'svelte';
+  import FileRetryReview from './FileRetryReview.svelte';
   import VerifiedRate from './VerifiedRate.svelte';
   import PeerOptions from './PeerOptions.svelte';
 
-  let { t, locale, fileBridge, peers, result, busy, run, pickBatchFolder, defaultPeer, incomingFirst } = $props();
+  let { t, locale, fileBridge, peers, result, unavailable, busy, run, pickBatchFolder, defaultPeer, incomingFirst } = $props();
   // Keep the keyboard order stable if a transfer changes while the dialog is open.
   const reviewFirst = untrack(() => incomingFirst);
   let target = $state('');
@@ -200,6 +201,10 @@
           </button>
         {/if}
       </div>
+      {#if grouped}
+        <FileRetryReview {queue} {peers} {run} {size} {t}
+          disabled={!!busy || reviewing || !!preview || queueActive || outgoingActive || !canQueue || unavailable} />
+      {/if}
       {#if pending && queue.paused}<p class="hint" role="status">{t('device_file_queue_paused')}</p>{/if}
       <ul>
         {#each queued as item (item.id)}

@@ -77,14 +77,9 @@ func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths [
 		if ctx.Err() != nil {
 			return "unavailable"
 		}
-		source, size, code := inspectQueuedSource(path)
-		if size > LegacyFileBytes && !large && len(others) == 0 {
-			source, size, code = nil, 0, "file_too_large"
-		}
-		item := queuedFile{QueuedFile: QueuedFile{Folder: folder, ID: randomID(), Name: filepath.Base(path), Bytes: size, State: fileQueued}, Source: source}
-		if code != "ok" {
-			item.State, item.Code = fileFailed, code
-		}
+		item := inspectQueueItem(path)
+		item.ID, item.Folder = randomID(), folder
+		item.checkSize(large || len(others) > 0)
 		q.Items = append(q.Items, item)
 	}
 	for _, target := range others {
@@ -131,20 +126,14 @@ func (m *Manager) queueSelection(ctx context.Context, peer, root string, paths [
 			return "large_required"
 		}
 		index := slices.IndexFunc(previous.Items, func(item queuedFile) bool {
-			return item.ID == retry && item.Folder == "" && (item.State == fileFailed || item.State == fileExpired)
+			return item.ID == retry && item.retryable()
 		})
 		if index < 0 {
 			return "stale_offer"
 		}
 		old, next := previous.Items[index], q.Items[0]
-		if next.Code != "" {
-			return next.Code
-		}
-		// Only initial inspection failures can leave the size unknown.
-		// Older queues use the same codes for some later failures.
-		unknownSize := old.Bytes == 0 && (old.Code == "invalid_file" || old.Code == "file_too_large")
-		if old.Name != next.Name || !unknownSize && old.Bytes != next.Bytes {
-			return "source_changed"
+		if code := retrySourceCode(old, next); code != "ok" {
+			return code
 		}
 		q.Others = previous.Others
 		q.Items = slices.Clone(previous.Items)
@@ -430,4 +419,30 @@ func (f *deviceFiles) flushQueueWriteLocked() bool {
 		f.clearSendCheckpoint(f.out.ID)
 	}
 	return true
+}
+
+func (item queuedFile) retryable() bool {
+	return item.Folder == "" && (item.State == fileFailed || item.State == fileExpired)
+}
+
+func retrySourceCode(old, next queuedFile) string {
+	if next.Code != "" {
+		return next.Code
+	}
+	// Only initial inspection failures can leave the size unknown.
+	// Older queues use the same codes for some later failures.
+	unknownSize := old.Bytes == 0 && (old.Code == "invalid_file" || old.Code == "file_too_large")
+	if old.Name != next.Name || !unknownSize && old.Bytes != next.Bytes {
+		return "source_changed"
+	}
+	return "ok"
+}
+
+func inspectQueueItem(path string) queuedFile {
+	source, size, code := inspectQueuedSource(path)
+	item := queuedFile{QueuedFile: QueuedFile{Name: filepath.Base(path), Bytes: size, State: fileQueued}, Source: source}
+	if code != "ok" {
+		item.State, item.Code = fileFailed, code
+	}
+	return item
 }
