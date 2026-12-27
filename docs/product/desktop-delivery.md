@@ -79,7 +79,7 @@ On the listening PC, open the paired device details and explicitly offer this PC
 
 ### Verification scope for the consolidated branch
 
-Authenticated GET `/v1/handoff-timings` returns count and nearest-rank p50, p95 and p99 in microseconds for the last 128 valid completed source exchanges across all peers, from request write to grant read. Restarting the agent clears the window. No peer or input details are recorded in this window. A missing endpoint or empty sample displays unknown.
+Authenticated GET `/v1/handoff-timings` returns count and nearest-rank p50, p95 and p99 in microseconds for the last 128 valid completed source exchanges across all peers, from request write to grant read. Restarting the agent clears the window. No peer or input details are recorded in this window. A missing endpoint displays unknown. An empty sample is labeled separately. On opening Diagnostics the desktop also queries `GET /v1/input-wait` for local incoming queue ceilings since agent start. These exclude transport and OS injection time.
 
 One Linux run of the 10,000-event framed in-memory delivery test measured p50 4.799 µs, p95 10.279 µs and p99 18.214 µs. This separate test uses simulated input. Local file chunk benchmarks measured approximately 1718 MB/s serving, 284 MB/s receiving and 1664 MB/s uploading. Neither benchmark predicts Wi-Fi performance.
 

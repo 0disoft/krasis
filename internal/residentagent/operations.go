@@ -58,6 +58,7 @@ type Operations struct {
 	workspaceDrain         chan struct{}
 	workspacePair          bool
 	appliedInputs          atomic.Uint64
+	inputWait              latencyHistogram
 	heartbeatPressure      atomic.Pointer[heartbeatPressure]
 	consentMu              sync.Mutex
 	localAppData           string

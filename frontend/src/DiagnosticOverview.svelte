@@ -1,14 +1,16 @@
 <script>
+  import { waitLabel } from './input-wait.js';
   import { workspaceName,deviceName } from './workspace-profiles.js';
   import { recoveryEvents } from './recovery-progress.js';
   import { readinessView } from './readiness.js';
   let { visible, readiness, peer, clipboard, profiles, shortcuts, windowVersion, queue, networkNotice, recoveryNames, t } = $props();
   let report = $state.raw();
-  let timing = $state.raw();
+  let timing = $state.raw(), wait = $state.raw();
   $effect(() => {
     if (!visible || !recoveryNames) return;
     let active = true;
-    timing = undefined;
+    timing = wait = undefined;
+    recoveryNames.inputWait?.().then(v => { if (active) wait = v; }).catch(() => {});
     recoveryNames.timings().then(v => { if (active) timing = v; }).catch(() => {});
     return () => { active = false; };
   });
@@ -56,7 +58,14 @@
         {#each [50,95,99] as p}
           <span>p{p} · {(timing['p'+p+'Micros']/1000).toFixed(2)} ms</span>
         {/each}
-      {:else}{t('ws_unknown')}{/if}
+      {:else}{t(timing?.count === 0 ? 'no_samples' : 'ws_unknown')}{/if}
+    </dd>
+    <dt>{t('input_wait')}</dt><dd>
+      {#if wait?.count}
+        n = {wait.count}
+        <span>p95 {waitLabel(wait.p95CapMicros)}</span>
+        <span>p99 {waitLabel(wait.p99CapMicros)}</span>
+      {:else}{t(wait?.count === 0 ? 'no_samples' : 'ws_unknown')}{/if}
     </dd>
     {#if view}
       {#if peer && view.group}

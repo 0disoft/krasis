@@ -29,6 +29,20 @@ func TestDesktopPolicyThroughLocalAPI(t *testing.T) {
 	peer := deviceFileTestPeer(t, a, "right")
 	c := deviceFileTestClient(t, a)
 	d := &runtimeDiagnostics{applied: &a.operations.appliedInputs}
+	d.inputWait = &a.operations.inputWait
+	d.ObserveInputQueueWait(time.Second) // Control traffic is excluded.
+	if report, err := c.InputWait(ctx); err != nil || report != (localapi.InputWait{}) {
+		t.Fatal(report, err)
+	}
+	for range 19 {
+		d.ObserveQueuedInputDelay(250 * time.Microsecond)
+	}
+	d.ObserveQueuedInputDelay(100*time.Millisecond + time.Nanosecond)
+	for range 2 {
+		if report, err := c.InputWait(ctx); err != nil || report != (localapi.InputWait{Count: 20, P95: 250, P99: -1}) {
+			t.Fatal(report, err)
+		}
+	}
 	d.ObserveDestinationInputDisposition(application.InputDispositionRetiredDrained)
 	d.ObserveDestinationInputDisposition(application.InputDispositionRejected)
 	d.ObserveDestinationInputDisposition(application.InputDispositionApplied)

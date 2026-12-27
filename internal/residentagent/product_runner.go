@@ -549,6 +549,7 @@ func productRunnerWithTrace(identities *productidentity.Store, trust *truststore
 		progress := newRuntimeDiagnostics()
 		if route != nil && route.operations != nil {
 			progress.applied = &route.operations.appliedInputs
+			progress.inputWait = &route.operations.inputWait
 			pressure := &route.operations.heartbeatPressure
 			pressure.Store(&progress.pressure)
 			defer pressure.CompareAndSwap(&progress.pressure, nil)

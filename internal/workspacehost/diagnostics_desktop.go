@@ -56,3 +56,20 @@ func (s *WorkspaceService) HandoffStages() *handoff.StageReport {
 	}
 	return &value
 }
+
+func (s *WorkspaceService) InputWait() *localapi.InputWait {
+	if !s.live() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
+	defer cancel()
+	client, err := localapi.OpenClient(s.control)
+	if err != nil {
+		return nil
+	}
+	value, err := client.InputWait(ctx)
+	if err != nil {
+		return nil
+	}
+	return &value
+}

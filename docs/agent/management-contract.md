@@ -288,3 +288,14 @@ cannot start a second stream. Success requires the new peer to acknowledge
 entry. On an uncertain response refresh status before making a new choice.
 The operation does not change the stored workspace default or approve
 membership. Outside this mode the ordinary switch contract still applies.
+
+### Local receive queue timing
+
+Authenticated `GET /v1/input-wait` accepts no query parameters. It returns
+`count`, `p95CapMicros` and `p99CapMicros` for input dequeues observed on
+this agent since process start across peers. The read is non-destructive.
+Control traffic is excluded. Atomic bucket snapshots are approximate during
+concurrent updates. Positive values are inclusive upper bounds in microseconds
+(250, 1000, 4000, 8000, 15000, 30000, 100000). Zero means no observations,
+-1 means over 100 ms. No per-event data is retained. Older agents can lack
+this optional read. Protocol 1 and the existing handoff responses are unchanged.

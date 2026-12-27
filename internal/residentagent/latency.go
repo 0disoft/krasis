@@ -1,6 +1,10 @@
 package residentagent
 
-import "sync/atomic"
+import (
+	"sync/atomic"
+
+	"github.com/0disoft/krasis/internal/localapi"
+)
 
 // Inclusive upper bounds in microseconds. The last counter is overflow.
 // No timestamps, coordinates, key identifiers or clipboard values are retained.
@@ -47,4 +51,16 @@ func (h *latencyHistogram) drain() (v [8]uint64) {
 		v[i] = h[i].Swap(0)
 	}
 	return v
+}
+
+// Read without draining the diagnostic sampler or retaining a session.
+func (o *Operations) InputWait() localapi.InputWait {
+	var counts [8]uint64
+	var total uint64
+	for i := range counts {
+		counts[i] = o.inputWait[i].Load()
+		total += counts[i]
+	}
+	caps := percentileCaps(counts)
+	return localapi.InputWait{Count: total, P95: caps[0], P99: caps[1]}
 }

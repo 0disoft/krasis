@@ -51,6 +51,7 @@ export function monitorBridge(Call, name) {
 export function recoveryNames(Call, name, linux) {
   return {
     linux,
+    inputWait: () => Call.ByName(name+'InputWait'),
     timings: () => Call.ByName(name+'HandoffTimings'),
     stages: () => Call.ByName(name+'HandoffStages'),
     offer: fp => Call.ByName(name+'OfferRecoveryName',fp),

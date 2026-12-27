@@ -33,6 +33,9 @@ func (d *runtimeDiagnostics) ObserveInputQueueDepth(depth int) {
 const inputDelayThreshold = 30 * time.Millisecond
 
 func (d *runtimeDiagnostics) ObserveQueuedInputDelay(wait time.Duration) {
+	if d.inputWait != nil {
+		d.inputWait.record((wait + time.Microsecond - 1).Microseconds())
+	}
 	if wait >= inputDelayThreshold {
 		d.pressure.slowInput(time.Now())
 	}

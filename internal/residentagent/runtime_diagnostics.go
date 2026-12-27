@@ -18,6 +18,7 @@ import (
 type runtimeDiagnostics struct {
 	load                                                    atomic.Pointer[sessionLoad]
 	pressure                                                heartbeatPressure
+	inputWait                                               *latencyHistogram
 	applied                                                 *atomic.Uint64
 	queueTimes, injectionTimes, inputDispatchTimes          latencyHistogram
 	heartbeatSend, heartbeatReceive                         heartbeatProgressLeg
