@@ -908,7 +908,7 @@
 </dialog>
 <dialog class="updates-dialog" bind:this={updatesDlg} aria-labelledby="update-settings-title" onclose={() => { if (!updatesDlg?.open) { updatesOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if updatesOpen}<UpdateSettings clipboardAccess={clipboardEnabled ? clipboard.access : "OFF"} windowsControls={windowsSettings?.updateControls()} ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
+  {#if updatesOpen}<UpdateSettings activeFingerprint={snapshot.state === 'CONNECTED' && snapshot.code === 'ok' ? snapshot.activeFingerprint : ''} clipboardAccess={clipboardEnabled ? clipboard.access : "OFF"} windowsControls={windowsSettings?.updateControls()} ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
   <div class="dlg-foot"><button class="primary" onclick={() => updatesDlg.close()}>{t('close')}</button></div>
 </dialog>
 <dialog class="diagnostics" bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { diagnosticsOpen = false; migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>

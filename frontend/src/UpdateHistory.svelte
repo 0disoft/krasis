@@ -3,7 +3,7 @@
   import { nativeText } from './native-i18n.js';
   import { workspaceUpdateNotice } from './update-progress.js';
 
-  let { locale, ubuntu, clipboardAccess, progress } = $props();
+  let { overview, selectedName, locale, ubuntu, clipboardAccess, progress } = $props();
   let open = $state(false);
   let rows = $state.raw([]);
   let status = $state('');
@@ -42,6 +42,9 @@
 <details bind:open>
   <summary>{t('history_title')}</summary>
   {#if open}
+    {#if selectedName}
+      <p>{selectedName} · {t(overview.complete ? 'proof_done' : 'proof_pending')}</p>
+    {/if}
     {#if ubuntu}
       <p>{t('history_live')} · {clipboardAccess === 'OFF' ? label('OFF') : t('clipboard_access_' + (clipboardAccess || 'UNKNOWN'))}</p>
     {/if}

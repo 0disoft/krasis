@@ -1,19 +1,36 @@
 <script>
-  import { updateState } from './update-overview.js';
-  let { current, selectedName, t } = $props();
+  let { overview, locale, current, selectedName, t } = $props();
+  const clock = $derived(new Intl.DateTimeFormat(locale, { timeStyle:'medium' }));
   const columns = $derived([
-    { name:t('local'), workspace:current.localWorkspace, app:current.appGeneration, agent:current.localGeneration, report:current.localDesktop, hold:current.hold },
-    { name:selectedName || t('peer'), workspace:current.peerWorkspace, app:current.peerDesktop?.app, agent:current.peerGeneration, report:current.peerDesktop }
+    { name:t('local'), workspace:current.localWorkspace, app:current.appGeneration, ...overview.local },
+    { name:selectedName || t('peer'), workspace:current.peerWorkspace, app:overview.peer.report?.app, ...overview.peer }
   ]);
   const version = n => n ? 'g'+n : '—';
 </script>
+{#if current.peer}
+  <p class="result" class:done={overview.complete} role="status">{t(overview.complete ? 'proof_done' : 'proof_pending')}</p>
+{/if}
 <table aria-label={t('upd_title')}>
   <thead><tr><td></td>{#each columns as col}<th scope="col" title={col.name}>{col.name}</th>{/each}</tr></thead>
   <tbody>
     <tr><th scope="row">{t('overview_status')}</th>{#each columns as col}
-      {@const state = updateState(col.report,col.agent,col.hold)}
+      {@const state = col.state}
       <td class:attention={['INPUT','FILES','PEER','WAITING','APPROVAL','PERMISSION','UNCONFIRMED','MISMATCH'].includes(state)} class:verified={state==='CURRENT'||state==='RECONNECTED'}><span role="status">{t('overview_'+state)}</span></td>
     {/each}</tr>
+    {#if current.peer && columns.some(col => col.action)}
+      <tr>
+        <th scope="row">{t('proof_next')}</th>
+        {#each columns as col}
+          <td>
+            {#if col.action}
+              {#if col === columns[1] && selectedName}<strong>{selectedName}</strong><br />{/if}
+              {t('proof_'+col.action)}
+            {:else}—{/if}
+          </td>
+        {/each}
+      </tr>
+    {/if}
+    <tr><th scope="row">{t('proof_at')}</th>{#each columns as col}<td>{col.at ? clock.format(col.at) : '—'}</td>{/each}</tr>
     <tr><th scope="row">{t('overview_installed')}</th>{#each columns as col}<td>{version(col.report?.installed)}</td>{/each}</tr>
     <tr><th scope="row">{t('overview_candidate')}</th>{#each columns as col}<td class:newer={col.report?.installed > 0 && col.report.candidate > col.report.installed}>{version(col.report?.candidate)}</td>{/each}</tr>
     <tr class="route"><th scope="row">{t('overview_route')}</th>{#each columns as col}<td>{col.report ? t('overview_'+col.report.channel) : col===columns[1] && current.peerUpdateChannel==='APT' ? 'Ubuntu APT' : '—'}</td>{/each}</tr>
@@ -30,6 +47,8 @@
 </table>
 <p class="hint">{t('overview_hint')}</p>
 <style>
+  .result { margin:8px 0; font-size:13px; color:var(--muted); }
+  .done { color:#72e2b7; }
   table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:13px; text-align:center; font-variant-numeric:tabular-nums; }
   th,td { padding:5px 7px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
   th:first-child,thead td { width:29%; }

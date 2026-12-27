@@ -62,3 +62,22 @@ func TestUpdateProgressTrustedInspectionOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateRecoveryRequiresConnectedSession(t *testing.T) {
+	peer := strings.Repeat("a", 64)
+	o := &Operations{updates: &peerupdate.Manager{}, sessionFingerprint: peer, sessionState: "CONNECTED"}
+	r := localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "REPORT_RECOVERY", Peer: peer, ID: strings.Repeat("c", 32), Desktop: &peerupdate.DesktopUpdate{App: 686, Channel: "APT", Phase: "CURRENT"}}
+	check := func(want bool) {
+		t.Helper()
+		v, err := o.Update(t.Context(), r)
+		_, _, _, e := o.updates.InspectUpdateProgress(peer, time.Now())
+		if err != nil || v.Code != "ok" || e.LocalReconnected != want {
+			t.Fatal(v.Code, err, e)
+		}
+	}
+	check(true)
+	o.sessionFingerprint = strings.Repeat("b", 64)
+	check(false)
+	o.sessionFingerprint, o.sessionState = peer, "RECONNECTING"
+	check(false)
+}

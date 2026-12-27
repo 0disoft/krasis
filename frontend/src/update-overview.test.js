@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nativeCatalogs } from './native-i18n.js';
-import { desktopUpdate, updateState } from './update-overview.js';
+import { desktopUpdate, updateState, updateOverview } from './update-overview.js';
 import { createUpdateSettingsBridge, emptyUpdateSettings } from './update-settings-bridge.js';
 
 const peer='a'.repeat(64);
@@ -73,5 +73,37 @@ test('agent mode and cohort are independent of version, channel and desktop hear
  }
  for(const catalog of Object.values(nativeCatalogs)){
   for(const key of ['mode','support','IDLE','LEGACY','V1','TRANSITION','OFF','TEST','OPT_IN','VERIFIED']) assert.ok(catalog['rollout_'+key]);
+ }
+});
+
+test('both targets require fresh replacement agents and the selected connection',async()=>{
+ const now=1700000000000;
+ const v={...emptyUpdateSettings(peer),code:'ok',appGeneration:686,localGeneration:686,peerGeneration:687,peerState:'ONLINE',
+  localDesktop:{app:686,installed:686,candidate:686,channel:'APT',phase:'CURRENT'},
+  peerDesktop:{app:687,installed:687,candidate:687,channel:'PREVIEW',phase:'RECONNECTED'},
+  evidence:{localAt:now-15000,peerAt:now-6000,localReconnected:true,peerReconnected:true}};
+ const bridge=createUpdateSettingsBridge({UpdateSettings:async()=>v});
+ const value=await bridge.status(peer);
+ assert.equal(updateOverview(value,peer,now).complete,true);
+ assert.equal(updateOverview(value,'b'.repeat(64),now).complete,false);
+ assert.equal(updateOverview(value,peer,now+1).peer.report,null);
+ for(const change of [{evidence:undefined},{peerState:'STALE'},{localGeneration:685},{peerGeneration:688},
+  {evidence:{...v.evidence,peerReconnected:false}},{evidence:{...v.evidence,localReconnected:false}},
+  {evidence:{...v.evidence,peerAt:now+1}},{peerDesktop:{...v.peerDesktop,candidate:688}},
+  {peerDesktop:{...v.peerDesktop,installed:0}},{localDesktop:{...v.localDesktop,candidate:0}}]){
+   assert.equal(updateOverview({...value,...change},peer,now).complete,false);
+ }
+ for(const [phase,hold,state,action] of [
+  ['WAITING_SAFE_APPLY','INPUT','INPUT','idle'],['WAITING_SAFE_RESTART','FILES','FILES','files'],
+  ['APPROVAL','','APPROVAL','apt'],['FAILED','','UNCONFIRMED','apt']]){
+  const result=updateOverview({...value,hold,localDesktop:{...v.localDesktop,phase}},peer,now);
+  assert.equal(result.complete,false);
+  assert.equal(result.local.state,state);
+  assert.equal(result.local.action,action);
+ }
+ for(const phase of ['FAILED','CANCELLED','INSTALLING','READY']){
+  const result=updateOverview({...value,peerDesktop:{...v.peerDesktop,phase}},peer,now);
+  assert.equal(result.complete,false);
+  assert.equal(result.peer.action,'windows');
  }
 });

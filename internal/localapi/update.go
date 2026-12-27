@@ -26,6 +26,7 @@ type UpdateResult struct {
 
 	Features     *peerupdate.FeatureReport  `json:"features,omitempty"`
 	RecoveryName string                     `json:"recoveryName,omitempty"`
+	Evidence     *peerupdate.UpdateEvidence `json:"evidence,omitempty"`
 	LocalDesktop *peerupdate.DesktopUpdate  `json:"localDesktop,omitempty"`
 	PeerDesktop  *peerupdate.DesktopUpdate  `json:"peerDesktop,omitempty"`
 	Hold         string                     `json:"hold,omitempty"`
@@ -69,6 +70,9 @@ func (r UpdateRequest) Valid() bool {
 	if r.Schema != UpdateSchema {
 		return false
 	}
+	if r.Action == "REPORT_RECOVERY" {
+		return r.Desktop != nil && r.Desktop.Valid() && r.Desktop.App >= peerupdate.UpdateEvidenceGeneration && validFingerprint(r.Peer) && validPairingID(r.ID) && r.Directory == ""
+	}
 	if r.Action == "REPORT_DESKTOP" {
 		return r.Desktop != nil && r.Desktop.Valid() && r.Peer == "" && r.Directory == "" && r.ID == ""
 	}
@@ -92,7 +96,7 @@ func (client *Client) Update(ctx context.Context, request UpdateRequest) (Update
 	var result UpdateResult
 	var headers map[string]string
 	if request.Action == "INSPECT_PROGRESS" {
-		headers = map[string]string{"X-Krasis-Workspace": "1"}
+		headers = map[string]string{"X-Krasis-Workspace": "1", "X-Krasis-Update-Evidence": "1"}
 	}
 	err := client.requestHeaders(ctx, http.MethodPost, "/v1/update", request, &result, headers)
 	if err == nil && result.Schema != UpdateSchema {
@@ -106,7 +110,7 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request UpdateRequest
-	if decodeStrict(r.Body, &request) != nil || !request.Valid() {
+	if decodeStrict(r.Body, &request) != nil || !request.Valid() || request.Action == "REPORT_RECOVERY" && request.ID != h.runtime.Instance {
 		writeResult(w, http.StatusBadRequest, OperationResult{SchemaVersion: ResultSchemaVersion, Status: "REJECTED", Code: "invalid_request"})
 		return
 	}
@@ -121,6 +125,9 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeInternalFailure(w)
 		return
+	}
+	if request.Action != "INSPECT_PROGRESS" || r.Header.Get("X-Krasis-Update-Evidence") != "1" {
+		result.Evidence = nil
 	}
 	if r.Header.Get("X-Krasis-Workspace") != "1" || request.Action != "INSPECT_PROGRESS" {
 		result.LocalWorkspace = peerupdate.WorkspaceRuntime{}

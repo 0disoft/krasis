@@ -9,6 +9,10 @@ func (v BridgeSnapshot) WithUpdatePhase(installerState string) BridgeSnapshot {
 		v.UpdatePhase = v.UpdateStage
 	case v.Code == "desktop_recovery_waiting":
 		v.UpdatePhase = "WAITING_DESKTOP"
+	case v.UpdateOutcome == "RECONNECTED" && (installerState == "FAILED" || installerState == "INSTALL_FAILED"):
+		v.UpdatePhase = "FAILED"
+	case v.UpdateOutcome == "RECONNECTED" && (installerState == "CANCELLED" || installerState == "DOWNLOADING"):
+		v.UpdatePhase = installerState
 	case v.UpdateOutcome != "":
 		v.UpdatePhase = v.UpdateOutcome
 	default:

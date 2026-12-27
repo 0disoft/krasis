@@ -5,7 +5,7 @@
   import { onMount } from 'svelte';
   import { nativeText } from './native-i18n.js';
 
-  let { locale, progress = '' } = $props();
+  let { device, locale, progress = '' } = $props();
   let snapshot = $state({ state: 'IDLE', generation: 0 });
   let call = $state.raw();
   let requesting = $state(false);
@@ -21,6 +21,9 @@
     return { state: 'UNAVAILABLE', generation: 0 };
   }
 
+  const message = $derived(snapshot.state === 'CURRENT' && device?.report &&
+    ['MISMATCH','UNCONFIRMED','RECONNECTED','APPROVAL'].includes(device.state)
+      ? t('overview_' + device.state) : progress || t('upd_apt_' + snapshot.state));
   const disabled = $derived(!call || requesting || ['CHECKING','INSTALLING','RESTARTING','WAITING_SAFE','UNAVAILABLE'].includes(snapshot.state));
 
   async function update(method) {
@@ -51,6 +54,6 @@
   <button type="button" {disabled} onclick={() => update('CheckPackageUpdate')}>{t('app_check_updates')}</button>
   <button type="button" {disabled} onclick={() => update('StartPackageUpdate')}>{t('upd_install_now')}</button>
   {#if progress || snapshot.state !== 'IDLE'}
-    <span role="status">{progress || t('upd_apt_' + snapshot.state)}{#if snapshot.generation > 0 && (!progress || ['INSTALLING','RESTARTING','WAITING_SAFE'].includes(snapshot.state))} · g{snapshot.generation}{/if}</span>
+    <span role="status">{message}{#if snapshot.generation > 0 && (!progress || ['INSTALLING','RESTARTING','WAITING_SAFE'].includes(snapshot.state))} · g{snapshot.generation}{/if}</span>
   {/if}
 </div>

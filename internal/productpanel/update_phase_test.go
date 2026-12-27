@@ -19,6 +19,8 @@ func TestUpdatePhaseKeepsInstallationAndResumeEvidenceSeparate(t *testing.T) {
 		{name: "permission on peer", legacyOutcome: "WAITING_PERMISSION_PEER", phase: "WAITING_PERMISSION_PEER"},
 		{name: "expired on peer", legacyOutcome: "PERMISSION_EXPIRED_PEER", phase: "PERMISSION_EXPIRED_PEER"},
 		{name: "reconnecting", legacyOutcome: "RECONNECTING", phase: "RECONNECTING"},
+		{name: "new approval failure over cached reconnect", installerState: "INSTALL_FAILED", legacyOutcome: "RECONNECTED", phase: "FAILED"},
+		{name: "new cancellation over cached reconnect", installerState: "CANCELLED", legacyOutcome: "RECONNECTED", phase: "CANCELLED"},
 		{name: "verified reconnect", legacyOutcome: "RECONNECTED", phase: "RECONNECTED"},
 		{name: "no automatic reconnect after manual stop", legacyOutcome: "NO_SAVED_CONNECTION", phase: "NO_SAVED_CONNECTION"},
 		{name: "package failure", installerState: "FAILED", phase: "FAILED"},

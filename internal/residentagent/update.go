@@ -31,8 +31,16 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 	if !r.Valid() || o.updates == nil {
 		return result, nil
 	}
-	if r.Action == "REPORT_DESKTOP" {
-		o.updates.ReportDesktopUpdate(*r.Desktop, time.Now())
+	if r.Action == "REPORT_DESKTOP" || r.Action == "REPORT_RECOVERY" {
+		peer := ""
+		if r.Action == "REPORT_RECOVERY" {
+			o.mu.Lock()
+			if o.sessionState == "CONNECTED" && o.sessionFingerprint == r.Peer {
+				peer = r.Peer
+			}
+			o.mu.Unlock()
+		}
+		o.updates.ReportDesktopRecovery(*r.Desktop, peer, time.Now())
 		result.Code = "ok"
 		return result, nil
 	}
@@ -70,7 +78,12 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 		return result, nil
 	}
 	if r.Action == "INSPECT" || r.Action == "INSPECT_CHANNEL" || r.Action == "INSPECT_PROGRESS" {
-		info := o.updates.InspectPeer(r.Peer, time.Now())
+		var info peerupdate.PeerInspection
+		if r.Action == "INSPECT_PROGRESS" {
+			info, result.LocalDesktop, result.PeerDesktop, result.Evidence = o.updates.InspectUpdateProgress(r.Peer, time.Now())
+		} else {
+			info = o.updates.InspectPeer(r.Peer, time.Now())
+		}
 		// Legacy CLI clients reject extra JSON fields in the update response.
 		if r.Action == "INSPECT" {
 			info.UpdateChannel = ""
@@ -80,7 +93,7 @@ func (o *Operations) Update(ctx context.Context, r localapi.UpdateRequest) (loca
 			if info.State == "ONLINE" {
 				result.PeerWorkspace, _ = o.updates.InspectWorkspaceRuntime(r.Peer, time.Now())
 			}
-			result.LocalDesktop, result.PeerDesktop = o.updates.InspectDesktopUpdates(r.Peer, time.Now())
+
 			if info.State != "ONLINE" {
 				result.PeerDesktop = nil
 			}

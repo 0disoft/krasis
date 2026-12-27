@@ -212,3 +212,41 @@ func TestUpdateHistoryRequiresVerifiedReconnect(t *testing.T) {
 		}
 	}
 }
+
+type pinnedOutcome struct {
+	*outcomeClient
+	pin string
+}
+
+func (c *pinnedOutcome) WorkspaceStatusV3(ctx context.Context) (localapi.Status, error) {
+	s, err := c.outcomeClient.WorkspaceStatusV3(ctx)
+	s.ActiveFingerprint = c.pin
+	return s, err
+}
+func TestUpdateProofBoundToAgentAndActivePeer(t *testing.T) {
+	o, c, now := updateObservationTest(t)
+	pin := c.peers[0].Fingerprint
+	c.state = "CONNECTED"
+	client := &pinnedOutcome{c, strings.Repeat("d", 64)}
+	open := func() (Client, error) { return client, nil }
+	o.Begin(c.info.Build, WorkspaceUpdateLaunch{Alias: "B", Fingerprint: pin}, appsettings.Resume{}, nil, now)
+	refresh := func() BridgeSnapshot {
+		ctx := context.Background()
+		return o.Project(ctx, open, NewDesktopBridge(ctx, open).Refresh(), now)
+	}
+	if v := refresh(); v.RecoveredInstance != "" || v.UpdateOutcome == "RECONNECTED" {
+		t.Fatal("alias credited to another device", v.UpdateOutcome)
+	}
+	client.pin = pin
+	if v := refresh(); v.RecoveredInstance != c.info.Instance {
+		t.Fatal(v.UpdateOutcome, v.ActiveFingerprint)
+	}
+	now = now.Add(outcomeDisplayWindow)
+	if v := refresh(); v.RecoveredInstance != c.info.Instance || v.UpdateOutcome != "" {
+		t.Fatal("proof lost with banner")
+	}
+	client.pin = ""
+	if v := refresh(); v.RecoveredInstance != "" {
+		t.Fatal("missing identity")
+	}
+}

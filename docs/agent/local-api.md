@@ -318,6 +318,21 @@ The existing update schema accepts two opt-in actions. REPORT_DESKTOP submits a 
 
 The workspace checks the agent instance again after inspection. A local report expires after 15 seconds. Peer metadata is exchanged only between g623+ agents over the authenticated management channel and expires after six seconds without a fresh peer observation. Neither input timings nor local hold reasons are sent to peers. No report grants permission, authorizes maintenance or triggers installation.
 
+### Paired update observations (g686)
+
+REPORT_RECOVERY is a display-only variant of REPORT_DESKTOP. Its peer must
+match the connected session to receive credit. The id must match the current
+local runtime instance. Ordinary reports clear the association. Only the
+intended g686+ peer receives the optional updateReconnected flag alongside
+fresh desktop metadata. The runtime id and session fingerprint stay local.
+
+INSPECT_PROGRESS with X-Krasis-Update-Evidence set to 1 can return evidence
+with localAt and peerAt (Unix milliseconds on the inspecting host, zero for
+missing reports), localReconnected and peerReconnected. The normal desktop
+expiry limits still apply. Older clients receive their existing shape.
+The desktop checks the selected connection and both channel targets before
+showing joint completion. These observations are transient and grant no authority.
+
 ## Extended file selection (g626)
 
 POST /v1/device-files adds three opt-in actions. LIMITS takes a trusted peer fingerprint and reports extended or legacy. QUEUE_FOLDER takes that fingerprint, an absolute path to the selected folder and a bounded list of absolute file paths under it. BATCH_COPY takes the same arguments as BATCH_ACCEPT and requests a new folder with a generated name. The native picker binds its review to the selected peer and a one-use local token. Retry starts a new review of failed or expired paths.

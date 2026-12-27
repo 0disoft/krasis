@@ -2,6 +2,16 @@ package peerupdate
 
 import "time"
 
+const UpdateEvidenceGeneration = 686
+
+// Times are measured on the inspecting machine. Remote timestamps are never trusted.
+type UpdateEvidence struct {
+	LocalAt          int64 `json:"localAt"`
+	PeerAt           int64 `json:"peerAt"`
+	LocalReconnected bool  `json:"localReconnected"`
+	PeerReconnected  bool  `json:"peerReconnected"`
+}
+
 const DesktopUpdateGeneration = 623
 
 // DesktopUpdate is display-only. It never authorizes an install, input
@@ -31,6 +41,7 @@ func (d DesktopUpdate) Valid() bool {
 }
 
 type desktopReport struct {
+	peer  string
 	value DesktopUpdate
 	at    time.Time
 }
@@ -43,20 +54,35 @@ func (r desktopReport) fresh(now time.Time) *DesktopUpdate {
 	return &v
 }
 func (m *Manager) ReportDesktopUpdate(d DesktopUpdate, now time.Time) {
+	m.ReportDesktopRecovery(d, "", now)
+}
+func (m *Manager) ReportDesktopRecovery(d DesktopUpdate, peer string, now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if d.Valid() {
-		m.desktopUpdate = desktopReport{d, now}
+		m.desktopUpdate = desktopReport{peer, d, now}
 	}
 }
 func (m *Manager) InspectDesktopUpdates(peer string, now time.Time) (*DesktopUpdate, *DesktopUpdate) {
+	_, local, remote, _ := m.InspectUpdateProgress(peer, now)
+	return local, remote
+}
+func (m *Manager) InspectUpdateProgress(peer string, now time.Time) (PeerInspection, *DesktopUpdate, *DesktopUpdate, *UpdateEvidence) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	info := m.peers.inspect(peer, now)
+	e := &UpdateEvidence{}
 	local := m.desktopUpdate.fresh(now)
+	if local != nil {
+		e.LocalAt = m.desktopUpdate.at.UnixMilli()
+		e.LocalReconnected = peer != "" && m.desktopUpdate.peer == peer
+	}
 	v := m.peers[peer]
 	if age := now.Sub(v.at); age < 0 || age > 6*time.Second || v.info.Generation < DesktopUpdateGeneration || v.info.Desktop == nil || !v.info.Desktop.Valid() {
-		return local, nil
+		return info, local, nil, e
 	}
 	remote := *v.info.Desktop
-	return local, &remote
+	e.PeerAt = v.at.UnixMilli()
+	e.PeerReconnected = v.info.Generation >= UpdateEvidenceGeneration && v.info.UpdateReconnected
+	return info, local, &remote, e
 }

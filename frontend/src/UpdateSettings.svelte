@@ -3,13 +3,14 @@
   import { statusContext } from './status-hub.js';
   const statuses = getContext(statusContext);
   import UpdateHistory from './UpdateHistory.svelte';
+  import { updateOverview } from './update-overview.js';
   import UpdateOverview from './UpdateOverview.svelte';
   import { onMount, tick } from 'svelte';
   import PackageUpdate from './PackageUpdate.svelte';
   import { emptyUpdateSettings, emptyUpdateTransfer, transferActive } from './update-settings-bridge.js';
   import { nativeText } from './native-i18n.js';
   import { createOperationGate } from './operation-gate.js';
-  let { clipboardAccess, windowsControls, ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale, progress = '' } = $props();
+  let { activeFingerprint = '', clipboardAccess, windowsControls, ubuntu = false, bridge, peers, initialPeer = '', inputBusy = false, locale, progress = '' } = $props();
   let selected = $state('');
   let value = $state(emptyUpdateSettings());
   let busy = $state(false);
@@ -31,6 +32,8 @@
   const operation = createOperationGate(value => { if (!disposed) busy = value; });
   const t = key => nativeText(locale, key);
   const current = $derived(value.peer === selected ? value : emptyUpdateSettings(selected));
+  let now = $state(Date.now());
+  const overview = $derived(updateOverview(current, activeFingerprint, now));
   // Fresh capability hints can identify the distribution route before the
   // legacy version poll. Send authority still comes from update inspection.
   const selectedPeer = $derived(peers.find(peer => peer.fingerprint === selected));
@@ -59,6 +62,7 @@
       if (action !== 'status') notice = '';
       const result = await (action === 'status' ? bridge.status(peer) : bridge.permit(peer, action === 'allow'));
       if (disposed || selected !== peer) return;
+      now = Date.now();
       value = result;
       if (action === 'status' && !ubuntu) {
         const next = await bridge.transfer(peer);
@@ -93,11 +97,12 @@
     else detailsTrigger?.focus();
   }
   onMount(() => {
+    const clock = setInterval(() => now = Date.now(), 1000);
     const unsubscribe = statuses.subscribe('update-settings', {
       interval: () => 1500,
       read: () => run('status', selected, true),
     });
-    return () => { disposed = true; unsubscribe(); };
+    return () => { disposed = true; clearInterval(clock); unsubscribe(); };
   });
 </script>
 
@@ -115,13 +120,13 @@
     <div class="local-actions">
     {#if ubuntu}
       {#if !current.localDesktop}<p>{t('upd_platform_routes')}</p>{/if}
-      <PackageUpdate {locale} {progress} />
+      <PackageUpdate device={overview.local} {locale} {progress} />
     {:else}
       <div class="upd-send-row">{@render windowsControls?.(progress)}</div>
       {#if progress}<p class="update-progress" role="status">{progress}</p>{/if}
     {/if}
     </div>
-    <UpdateOverview {current} {selectedName} {t} />
+    <UpdateOverview {overview} {locale} {current} {selectedName} {t} />
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     {#if !ubuntu && peerUsesAPT}
       <p role="status">{t('upd_peer_apt')}</p>
@@ -161,7 +166,7 @@
     {/if}
   </section>{/if}
   {#if notice || current.code !== 'ok'}<p role="status">{notice ? t(notice) : t('upd_' + current.code)}</p>{/if}
-  <UpdateHistory {locale} {ubuntu} {clipboardAccess} {progress} />
+  <UpdateHistory {overview} {selectedName} {locale} {ubuntu} {clipboardAccess} {progress} />
   <details class="upd-details">
     <summary bind:this={detailsTrigger}>{t('upd_details')}</summary>
     <div class="upd-builds">

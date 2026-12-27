@@ -27,22 +27,23 @@ type UpdateSettingsSnapshot struct {
 	LocalWorkspace peerupdate.WorkspaceRuntime `json:"localWorkspace,omitzero"`
 	PeerWorkspace  peerupdate.WorkspaceRuntime `json:"peerWorkspace,omitzero"`
 
-	LocalDesktop      *peerupdate.DesktopUpdate `json:"localDesktop,omitempty"`
-	PeerDesktop       *peerupdate.DesktopUpdate `json:"peerDesktop,omitempty"`
-	Hold              string                    `json:"hold,omitempty"`
-	Schema            string                    `json:"schema"`
-	Code              string                    `json:"code"`
-	Peer              string                    `json:"peer"`
-	Permission        string                    `json:"permission"`
-	RemotePermission  string                    `json:"remotePermission"`
-	PeerState         string                    `json:"peerState"`
-	AppGeneration     int                       `json:"appGeneration"`
-	LocalGeneration   int                       `json:"localGeneration"`
-	LocalBuild        string                    `json:"localBuild"`
-	PeerGeneration    int                       `json:"peerGeneration"`
-	PeerBuild         string                    `json:"peerBuild"`
-	PeerUpdateChannel string                    `json:"peerUpdateChannel,omitempty"`
-	Comparison        string                    `json:"comparison"`
+	Evidence          *peerupdate.UpdateEvidence `json:"evidence,omitempty"`
+	LocalDesktop      *peerupdate.DesktopUpdate  `json:"localDesktop,omitempty"`
+	PeerDesktop       *peerupdate.DesktopUpdate  `json:"peerDesktop,omitempty"`
+	Hold              string                     `json:"hold,omitempty"`
+	Schema            string                     `json:"schema"`
+	Code              string                     `json:"code"`
+	Peer              string                     `json:"peer"`
+	Permission        string                     `json:"permission"`
+	RemotePermission  string                     `json:"remotePermission"`
+	PeerState         string                     `json:"peerState"`
+	AppGeneration     int                        `json:"appGeneration"`
+	LocalGeneration   int                        `json:"localGeneration"`
+	LocalBuild        string                     `json:"localBuild"`
+	PeerGeneration    int                        `json:"peerGeneration"`
+	PeerBuild         string                     `json:"peerBuild"`
+	PeerUpdateChannel string                     `json:"peerUpdateChannel,omitempty"`
+	Comparison        string                     `json:"comparison"`
 }
 
 type UpdateSettingsClient interface {
@@ -216,6 +217,7 @@ func inspectUpdateSettings(ctx context.Context, c UpdateSettingsClient, v Update
 		if after, err := c.Runtime(ctx); err != nil || before.Instance == "" || after.Instance != before.Instance {
 			return updateSettingsFailure(v.Peer, "agent_changed")
 		}
+		v.Evidence = inspection.Evidence
 		if inspection.LocalWorkspace.Valid() {
 			v.LocalWorkspace = inspection.LocalWorkspace
 		}

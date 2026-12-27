@@ -52,6 +52,10 @@ export function createUpdateSettingsBridge(binding) {
       const here = workspaceRuntime(v.localWorkspace), there = workspaceRuntime(v.peerWorkspace);
       if (here && result.localGeneration) result.localWorkspace = here;
       if (there && result.peerState === 'ONLINE' && result.peerGeneration) result.peerWorkspace = there;
+      if (v.evidence) {
+        const {localAt,peerAt,localReconnected,peerReconnected} = v.evidence;
+        result.evidence = {localAt,peerAt,localReconnected:localReconnected === true,peerReconnected:peerReconnected === true};
+      }
       const local = desktopUpdate(v.localDesktop);
       const remote = desktopUpdate(v.peerDesktop);
       if (local && local.app === result.appGeneration) {

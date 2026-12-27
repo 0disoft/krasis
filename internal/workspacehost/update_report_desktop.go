@@ -45,7 +45,11 @@ func (s *WorkspaceService) reportProgress(v productpanel.BridgeSnapshot, state s
 			return false
 		}
 		// Reports expire by themselves. The next refresh retries a missed report.
-		result, err := client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "REPORT_DESKTOP", Desktop: &d})
+		request := localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "REPORT_DESKTOP", Desktop: &d}
+		if runtime.Generation >= peerupdate.UpdateEvidenceGeneration && v.RecoveredInstance != "" && v.RecoveredInstance == runtime.Instance && v.ActiveFingerprint != "" {
+			request.Action, request.Peer, request.ID = "REPORT_RECOVERY", v.ActiveFingerprint, runtime.Instance
+		}
+		result, err := client.Update(ctx, request)
 		return err == nil && result.Code == "ok"
 	})
 	return v

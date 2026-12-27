@@ -27,6 +27,7 @@ type BridgeSnapshot struct {
 	ActiveFingerprint string                     `json:"activeFingerprint,omitempty"`
 	CapturePhase      string                     `json:"capturePhase,omitempty"`
 	BoundaryBlocked   string                     `json:"boundaryBlocked,omitempty"`
+	RecoveredInstance string                     `json:"-"`
 	UpdateOutcome     string                     `json:"updateOutcome,omitempty"`
 	UpdateStage       string                     `json:"updateStage,omitempty"`
 	UpdatePhase       string                     `json:"updatePhase,omitempty"`

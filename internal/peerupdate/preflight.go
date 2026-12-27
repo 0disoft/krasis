@@ -17,6 +17,7 @@ var PackageUpdateChannel string
 type PeerInfo struct {
 	Shelf                *ShelfOffer          `json:"shelf,omitempty"`
 	ShelfWant            string               `json:"shelfWant,omitempty"`
+	UpdateReconnected    bool                 `json:"updateReconnected,omitempty"`
 	Desktop              *DesktopUpdate       `json:"desktop,omitempty"`
 	ClipboardReceipt     string               `json:"clipboardReceipt,omitempty"`
 	Features             PeerCapabilities     `json:"features,omitzero"`
@@ -46,6 +47,10 @@ type PeerInfo struct {
 func (info PeerInfo) MarshalJSON() ([]byte, error) {
 	type wire PeerInfo
 	data, err := json.Marshal(wire(info))
+	if err == nil && info.UpdateReconnected && len(data) >= 2048 {
+		info.UpdateReconnected = false
+		data, err = json.Marshal(wire(info))
+	}
 	if err == nil && info.RetrySession != "" && len(data) >= 2048 {
 		info.RetrySession = ""
 		return json.Marshal(wire(info))
@@ -119,6 +124,7 @@ func (m *Manager) info(peer string) PeerInfo {
 	peerGeneration := m.peers[peer].info.Generation
 	if m.generation >= DesktopUpdateGeneration && peerGeneration >= DesktopUpdateGeneration {
 		info.Desktop = m.desktopUpdate.fresh(time.Now())
+		info.UpdateReconnected = info.Desktop != nil && peer != "" && m.desktopUpdate.peer == peer && m.generation >= UpdateEvidenceGeneration && peerGeneration >= UpdateEvidenceGeneration
 	}
 	if allowed && m.generation >= clipboardReceiptGeneration && peerGeneration >= clipboardReceiptGeneration {
 		info.ClipboardReceipt = m.imageReceipt(peer, time.Now())

@@ -15,15 +15,15 @@ import (
 const outcomeDisplayWindow = 45 * time.Second
 
 type UpdateObservation struct {
-	mu                    sync.Mutex
-	historyBase, recorded string
-	revision              string
-	target                resumeTarget
-	known                 bool
-	verified              bool
-	deadline              time.Time
-	final                 string
-	showUntil             time.Time
+	mu                       sync.Mutex
+	historyBase, recorded    string
+	revision                 string
+	target                   resumeTarget
+	known                    bool
+	verified                 bool
+	deadline                 time.Time
+	final, recoveredInstance string
+	showUntil                time.Time
 }
 
 // TrackHistory is called by the replacement desktop, never by a normal launch.
@@ -90,6 +90,9 @@ func (o *UpdateObservation) Project(ctx context.Context, open func() (Client, er
 	}
 	if o.final != "" {
 		o.remember(o.final, now)
+		if o.recoveredInstance != "" && view.Code == "ok" && view.State == "CONNECTED" && view.ActiveFingerprint == o.target.fingerprint {
+			view.RecoveredInstance = o.recoveredInstance
+		}
 		if now.Before(o.showUntil) {
 			view.UpdateOutcome = o.final
 		}
@@ -114,9 +117,15 @@ func (o *UpdateObservation) Project(ctx context.Context, open func() (Client, er
 func (o *UpdateObservation) record(result, evidence BridgeSnapshot, now time.Time, proven bool) BridgeSnapshot {
 	var state, final string
 	state, final = o.classify(evidence, now, proven)
-	if state == "RECONNECTED" && (result.State != "CONNECTED" || result.PeerAlias != evidence.PeerAlias) {
+	if state == "RECONNECTED" && (result.State != "CONNECTED" || result.PeerAlias != evidence.PeerAlias ||
+		evidence.ActiveFingerprint != "" && evidence.ActiveFingerprint != o.target.fingerprint ||
+		result.ActiveFingerprint != "" && result.ActiveFingerprint != o.target.fingerprint) {
 		result.UpdateOutcome = "RECONNECTING" // Do not contradict the current UI snapshot.
 		return result
+	}
+	if state == "RECONNECTED" && evidence.ActiveFingerprint != "" && evidence.ActiveFingerprint == result.ActiveFingerprint && result.Code == "ok" {
+		o.recoveredInstance = evidence.RecoveredInstance
+		result.RecoveredInstance = o.recoveredInstance
 	}
 	result.UpdateOutcome, o.final = state, final
 	o.remember(state, now)
@@ -236,5 +245,6 @@ func observedUpdatedAgent(parent context.Context, open func() (Client, error), r
 		return BridgeSnapshot{}, false
 	}
 	after, err := runtime.Runtime(ctx)
+	fresh.RecoveredInstance = before.Instance
 	return fresh, err == nil && ctx.Err() == nil && after == before
 }

@@ -107,3 +107,42 @@ func TestWorkspaceRuntimeHints(t *testing.T) {
 		t.Fatal("legacy response retained preview state")
 	}
 }
+
+func TestUpdateEvidenceBoundToRecipientAndObservation(t *testing.T) {
+	m := &Manager{generation: 686}
+	peer, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	d := DesktopUpdate{App: 686, Installed: 686, Candidate: 686, Channel: "APT", Phase: "CURRENT"}
+	now := time.Now()
+	m.ReportDesktopRecovery(d, peer, now)
+	m.observePeer(peer, PeerInfo{Protocol: 2, Generation: 685})
+	if m.info(peer).UpdateReconnected {
+		t.Fatal("legacy peer")
+	}
+	for _, p := range []string{peer, other} {
+		m.observePeer(p, PeerInfo{Protocol: 2, Generation: 686})
+	}
+	if m.info(other).UpdateReconnected {
+		t.Fatal("wrong peer")
+	}
+	body, err := json.Marshal(m.info(peer))
+	if err != nil || bytes.Contains(body, []byte(peer)) {
+		t.Fatal(err, string(body))
+	}
+	wire, err := readPeerInfo(bytes.NewReader(body))
+	if err != nil || !wire.UpdateReconnected {
+		t.Fatal(err, wire)
+	}
+	m.observePeer(peer, wire)
+	_, _, _, e := m.InspectUpdateProgress(peer, time.Now())
+	if !e.LocalReconnected || !e.PeerReconnected || e.LocalAt != now.UnixMilli() || e.PeerAt < e.LocalAt {
+		t.Fatal(e)
+	}
+	_, _, _, e = m.InspectUpdateProgress(peer, time.Now().Add(7*time.Second))
+	if e.PeerAt != 0 || e.PeerReconnected || !e.LocalReconnected {
+		t.Fatal(e)
+	}
+	m.ReportDesktopUpdate(d, time.Now())
+	if m.info(peer).UpdateReconnected {
+		t.Fatal("ordinary refresh retained proof")
+	}
+}
