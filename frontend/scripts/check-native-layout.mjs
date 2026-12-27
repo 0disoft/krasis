@@ -526,6 +526,22 @@ async function checkDesktopChanges(port) {
   assert.equal(await shown.count(), 1, 'Late failure must not close the current thumbnail');
   await images.nth(2).click();
   assert.equal(await images.nth(2).getAttribute('aria-expanded'), 'false', 'Empty thumbnail must allow an immediate retry');
+  await open('state=LOCAL&three=1&shortcutFailure=1');
+  await page.locator('.workspace-actions>button').first().click();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await keySection.getByRole('alert').waitFor();
+    assert.equal(await keySection.getByRole('button',{name:'Edit',exact:true}).count(),0);
+    assert.equal(await keySection.getByRole('checkbox').isDisabled(),true);
+    await keySection.getByRole('button',{name:'Refresh',exact:true}).click();
+  }
+  await keySection.getByRole('button',{name:'Edit',exact:true}).click();
+  const fields = keySection.locator('select');
+  assert.equal(await fields.nth(0).inputValue(),'7');
+  assert.equal(await fields.nth(1).inputValue(),'b'.repeat(64));
+  await fields.nth(3).selectOption('a'.repeat(64));
+  await keySection.getByRole('button',{name:'Save group'}).click();
+  await keySection.getByText(/Ctrl \+ Alt \+ 7 → Desk/).waitFor();
+  await keySection.getByText(/Ctrl \+ Alt \+ 1 → B/).waitFor();
   await open('state=LOCAL&three=1&recommendations=1');
   await page.locator('.workspace-actions>button').first().click();
   await directory.getByRole('button',{name:'Organize devices'}).click();

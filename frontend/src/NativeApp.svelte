@@ -145,7 +145,7 @@
   let deviceGroupsLoading = $state(true);
   let deviceGroupsBridge = $state.raw();
   let shortcuts = $state.raw({keys:{}, code:''});
-  let shortcutSave = $state.raw(), shortcutMode = $state.raw();
+  let shortcutSave = $state.raw(), shortcutMode = $state.raw(), shortcutLoad = $state.raw();
   let shortcutNotice = $state('');
   let noticeTimer;
   function shortcutMessage(key) {
@@ -798,9 +798,14 @@
           if (!disposed) void workspacePoll.refresh(true);
         }));
         windowEvents.push(Events.On('krasis:input-shortcut', event => activateShortcut(event.data)));
-        void Call.ByName(name+'InputShortcuts').then(v => {
-          if (!disposed && v?.code) shortcuts=v;
-        }).catch(() => { if (!disposed) shortcuts={keys:{},code:'unavailable'}; });
+        shortcutLoad = async () => {
+          shortcuts = {keys:{},code:''};
+          const result = await Call.ByName(name+'InputShortcuts').catch(() => null);
+          if (disposed) return;
+          // A registration conflict still returns the saved bindings for editing.
+          shortcuts = result?.code && result.keys != null ? result : {keys:{},code:'load_failed'};
+        };
+        void shortcutLoad();
         await startPolling();
       } catch { if (!disposed) error = 'unavailable'; }
     })();
@@ -945,7 +950,7 @@
 </dialog>
 <dialog class="device-files-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { if (!deviceDirectoryDlg?.open) { deviceDirectoryOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  {#if deviceDirectoryOpen}<DeviceDirectory {recoveryNames} {displayPeers} shortcutModel={{...shortcuts,save:shortcutSave,setOnly:shortcutMode}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} groupsLoading={deviceGroupsLoading} save={saveDeviceGroup}
+  {#if deviceDirectoryOpen}<DeviceDirectory {recoveryNames} {displayPeers} shortcutModel={{...shortcuts,reload:shortcutLoad,save:shortcutSave,setOnly:shortcutMode}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} groupsLoading={deviceGroupsLoading} save={saveDeviceGroup}
     switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activePeer?.fingerprint}
     switching={switchingInput} {requestReleasing} switchNotice={directorySwitchNotice} {previewBridge}
     profileModel={{ profiles, digest:profileDigest, preview:() => profileBridge.preview(), change: changeProfile, busy: profileBusy, status: profileStatus }}

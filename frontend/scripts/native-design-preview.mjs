@@ -19,6 +19,7 @@ export const Window={IsMaximised:async()=>false,IsFocused:async()=>true};
 const linux=${linux};
 const second='b'.repeat(64), third='c'.repeat(64);
 const edges={[peer]:params.has('vertical')?'BOTTOM':linux?'RIGHT':'LEFT',[second]:'TOP',[third]:'RIGHT'};
+let shortcutReads=0;
 let pair={}, keys={}, monitors={}, recoveryHost='', backup, previousScope='', ceiling='all', gesture='';
 const profileView=(p)=>({code:'ok',digest:(p.active==='ALL'?'a':p.active.length===32?p.active[0]:'b').repeat(64),profiles:structuredClone(p)});
 let releaseStatus=params.has('releaseReady') ? {state:'READY',generation:635,readyGeneration:635} : {state:'CURRENT',generation:634};
@@ -54,7 +55,13 @@ export const Call={ByName:async(name,...args)=>{
  switch(method){
  case 'SetTrayLocale':return ${JSON.stringify(Object.keys(languageNames))}.includes(args[0]);
  case 'SetShortcutOnly':return true;
- case 'InputShortcuts':return {code:'ok',keys};
+ case 'InputShortcuts':
+   if(params.has('shortcutFailure')){
+     if(++shortcutReads===1)return {code:'unavailable',keys:null};
+     if(shortcutReads===2)throw new Error('bridge disconnected');
+     if(shortcutReads===3)return {code:'unavailable',keys:{7:second}};
+   }
+   return {code:'ok',keys};
  case 'SetInputShortcuts':keys=args[0];return {code:linux?'portal':'ok',keys};
  case 'ThreeDeviceLayout':return {code:'ok',layout:pair,fourAvailable:!linux};
  case 'SetFourDeviceLayout':pair={first:args[0],second:args[1],third:args[2]};return {code:'ok',layout:pair,fourAvailable:!linux};
