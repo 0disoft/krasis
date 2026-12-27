@@ -15,11 +15,13 @@
   const currentFolderError = $derived(folderError?.id === batch?.id && folderError?.peer === batch?.peer ? folderError?.code : '');
   const supported = $derived(peers.filter(peer => peer.deviceFiles));
   const incomingActive = new Set(['WAITING', 'ACCEPTED', 'RECEIVING']);
-  const visibleJobs = $derived((result.transfers?.incoming ?? []).filter(job => peers.some(peer => peer.fingerprint === job.peer)));
+  const peerIDs = $derived(new Set(peers.map(peer => peer.fingerprint)));
+  const visibleJobs = $derived((result.transfers?.incoming ?? []).filter(job => peerIDs.has(job.peer)));
   const incoming = $derived(visibleJobs.filter(job => incomingActive.has(job.state)));
   const recorded = $derived(result.transfers?.history ?? []);
+  const historyKeys = $derived(new Set(recorded.map(item => item.peer + ':' + item.id)));
   const received = $derived([
-    ...visibleJobs.filter(job => !incomingActive.has(job.state) && !recorded.some(item => item.id === job.id && item.peer === job.peer)),
+    ...visibleJobs.filter(job => !incomingActive.has(job.state) && !historyKeys.has(job.peer + ':' + job.id)),
     ...recorded,
   ]);
   const dateFormat = $derived(new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }));
@@ -243,7 +245,7 @@
   <section class:empty={!incoming.length && !batch} aria-labelledby="device-file-incoming-title">
     <h3 id="device-file-incoming-title" data-waiting-request={reviewFirst || undefined} tabindex="-1">{t('device_file_incoming')}</h3>
     {#if batch}
-      <div class="file-batch">
+      <div class="file-batch" class:waiting={batch.state === 'WAITING'}>
         <div class="file-detail">
           <strong>{t('device_batch_title')} · <bdi>{alias(batch.peer)}</bdi></strong>
           <span>{t('device_batch_total').replace('{count}', () => batch.files.length).replace('{size}', () => size(batch.bytes))}</span>
@@ -274,7 +276,7 @@
     {#if !incoming.length && !batch}<p>{t('device_file_empty')}</p>{/if}
     <ul>
       {#each incoming as job (job.id + job.peer)}
-        <li class="file-job">
+        <li class="file-job" class:waiting={job.state === 'WAITING'}>
           <div class="file-detail">
             <strong><bdi>{job.name}</bdi></strong>
             <span><bdi>{alias(job.peer)}</bdi> · {size(job.bytes)}</span>
@@ -344,8 +346,13 @@
   .file-detail { flex: 1 1 170px; min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
   progress { width: 100%; height: 8px; accent-color: #a675f2; }
   .file-batch { display: grid; gap: 9px; padding: 4px 0; }
-  .batch-list { display: grid; gap: 3px; margin: 4px 0; }
+  .waiting { border-inline-start:3px solid #eaba7d; padding-inline-start:14px; }
+  .waiting strong { color:#ffe3bf; }
+  .batch-list { display:grid; gap:5px; margin:6px 0; max-height:25dvh; overflow:auto; scrollbar-width:thin; }
+  .batch-list span { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .batch-list bdi { flex:1; min-width:0; }
+  .file-detail .file-directory { color:#d2c0ff; user-select:text; }
   .batch-list li { overflow-wrap:anywhere; font-size:14px; display: flex; flex-wrap: wrap; column-gap: 8px; justify-content: space-between; }
-  .file-directory { user-select: text; }
+
   .file-error { color: #ffc2cb; margin-top: 12px; }
 </style>

@@ -47,11 +47,10 @@
     return () => { disposed = true; unsubscribe?.(); };
   });
 </script>
-<div class="package-update">
+<div class="package-update upd-send-row">
   <button type="button" {disabled} onclick={() => update('CheckPackageUpdate')}>{t('app_check_updates')}</button>
   <button type="button" {disabled} onclick={() => update('StartPackageUpdate')}>{t('upd_install_now')}</button>
   {#if progress || snapshot.state !== 'IDLE'}
     <span role="status">{progress || t('upd_apt_' + snapshot.state)}{#if snapshot.generation > 0 && (!progress || ['INSTALLING','RESTARTING','WAITING_SAFE'].includes(snapshot.state))} · g{snapshot.generation}{/if}</span>
   {/if}
 </div>
-<style>.package-update{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.package-update button:first-child{background:#49396b}.package-update button:first-child:hover:not(:disabled){background:#594481}.package-update span{font-size:13px}</style>

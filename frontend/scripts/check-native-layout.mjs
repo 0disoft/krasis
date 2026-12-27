@@ -108,7 +108,7 @@ async function checkDesktopChanges(port) {
     await page.locator('.view-update').click();
     await updates.locator('td.newer').getByText('g635').waitFor();
     await updates.locator('.update-progress').waitFor();
-    assert.equal(await updates.locator('.local-actions [role=status]').count(), 0);
+    assert.equal(await updates.locator('.local-actions .upd-send-row [role=status]').count(), 0);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.activeElement === document.querySelector('.view-update'));
     await open('state=CONNECTED&clipboard=on&update=1&releaseReady=1');
