@@ -3,10 +3,10 @@
   import { recoveryEvents } from './recovery-progress.js';
   import { readinessView } from './readiness.js';
   let { visible, readiness, peer, clipboard, profiles, shortcuts, windowVersion, queue, networkNotice, recoveryNames, t } = $props();
-  let open = $state(false), report = $state.raw();
+  let report = $state.raw();
   let timing = $state.raw();
   $effect(() => {
-    if (!open || !recoveryNames) return;
+    if (!visible || !recoveryNames) return;
     let active = true;
     timing = undefined;
     recoveryNames.timings().then(v => { if (active) timing = v; }).catch(() => {});
@@ -18,11 +18,11 @@
   $effect(() => {
     const read = readiness, selected = id;
     sample = undefined;
-    if (!visible || !open || !read) return;
+    if (!visible || !read) return;
     let active = true, retry;
     const tick = () => { now = Date.now(); };
     tick();
-    const clock = setInterval(tick, 250);
+    const clock = setInterval(tick, 1000);
     async function poll() {
       const started = Date.now();
       let value;
@@ -38,14 +38,14 @@
   const online = $derived(peer?.online === true);
   $effect(() => {
     report = undefined;
-    if (!open || !id || !online || !recoveryNames) return;
+    if (!visible || !id || !online || !recoveryNames) return;
     let active = true;
     recoveryNames.features(id).then(value => { if (active) report = value; }).catch(() => {});
     return () => { active = false; };
   });
 </script>
-<details bind:open>
-  <summary>{t('ws_details')} · <bdi>{peer ? deviceName(peer,profiles) : t('local')}</bdi></summary>
+<section aria-labelledby="diagnostic-peer">
+  <h3 id="diagnostic-peer">{t('ws_details')} · <bdi>{peer ? deviceName(peer,profiles) : t('local')}</bdi></h3>
   <dl>
     <dt>{t('overview_agent')}</dt><dd>{windowVersion || t('ws_unknown')}</dd>
     <dt>{t('workspace_profile_active')}</dt><dd>{profiles ? workspaceName(profiles,profiles.active,t) : t('ws_unknown')}</dd>
@@ -54,7 +54,7 @@
       {#if timing?.count}
         n = {timing.count}
         {#each [50,95,99] as p}
-          <br />p{p} · {(timing['p'+p+'Micros']/1000).toFixed(2)} ms
+          <span>p{p} · {(timing['p'+p+'Micros']/1000).toFixed(2)} ms</span>
         {/each}
       {:else}{t('ws_unknown')}{/if}
     </dd>
@@ -101,11 +101,12 @@
     {/if}
   </dl>
   {#if networkNotice}<p>{networkNotice}</p>{/if}
-</details>
+</section>
 <style>
-  details { margin:12px 0; border:1px solid var(--line); border-radius:10px; padding:12px; overflow-wrap:anywhere }
-  summary { cursor:pointer }
-  dl { display:grid; grid-template-columns: 35% 1fr; gap:8px; font-size:13px }
+  section { overflow-wrap:anywhere; }
+  h3 { font-size:15px; margin:0; color:#dfd1ff; }
+  dl { display:grid; grid-template-columns: minmax(115px,34%) minmax(0,1fr); gap:9px 12px; font-size:13px }
+  dd span { display:inline-block; margin-inline-start:8px; }
   dt { color:var(--muted) }
-  dd { margin:0 }
+  dd { margin:0; font-variant-numeric:tabular-nums; }
 </style>

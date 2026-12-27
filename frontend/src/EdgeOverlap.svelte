@@ -98,10 +98,11 @@
 </fieldset>
 
 <style>
-  .overlap-fields { margin-block:16px 0; padding:10px 12px; border:1px solid #424850; border-radius:9px; min-width:0; }
+  .overlap-fields { margin:16px 0 0; padding:8px 0; border:0; min-width:0; }
   .overlap-fields small { color:var(--muted); margin-inline-start:4px; font-size:11px; }
   .overlap-fields p { margin:4px 0 10px; font-size:13px; }
   .ranges { display:grid; grid-template-columns:minmax(max-content, 1fr) minmax(max-content, 1fr) minmax(max-content, 1fr); gap:8px; align-items:center; font-size:13px; }
+  @media(max-width:550px) { .ranges { grid-template-columns:1fr; } }
   .ranges label { display:flex; align-items:center; gap:5px; }
   .ranges input { width:4.6ch; font:inherit; color:inherit; background:#242834; border:1px solid #686f82; padding:4px; border-radius:5px; }
   .overlap-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }

@@ -212,8 +212,8 @@ async function checkDesktopChanges(port) {
   await page.keyboard.press('Escape');
   await page.locator('.more>button').click();
   await page.locator('#more-actions button').first().click();
-  const overview = page.locator('dialog[aria-labelledby=diagnostics-title] details:has(summary bdi)');
-  await overview.locator('summary').click();
+  const overview = page.locator('dialog[aria-labelledby=diagnostics-title] section:has(#diagnostic-peer bdi)');
+  await overview.locator('#diagnostic-peer').waitFor();
   await overview.getByText(/p95 · 8.90 ms/).waitFor();
   await open('bindFailure=1');
   await page.getByRole('button',{name:'Restore listening on this network'}).click();

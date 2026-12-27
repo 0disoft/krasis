@@ -839,6 +839,8 @@
   <div class="dlg-body settings-body">
     <section class="settings-section">
       <h3>{t('placement_settings')}</h3>
+      {#if snapshot.state !== 'LOCAL'}<p class="locked">{t('placementLocked')}</p>
+      {:else if selectedPeer && layoutPeer === selected && layout.code === 'unconfigured'}<p>{t('unconfigured')}</p>{/if}
       <div class="placement-settings">
         {#if layout.verticalAvailable}
           <label class="rearm-field">{t('placementReady')}
@@ -867,8 +869,6 @@
         {/if}
       {/if}
       {#if placementNotice}<p role="status">{t(placementNotice)}</p>{/if}
-      {#if snapshot.state !== 'LOCAL'}<p class="locked">{t('placementLocked')}</p>
-      {:else if selectedPeer && layoutPeer === selected && layout.code === 'unconfigured'}<p>{t('unconfigured')}</p>{/if}
     </section>
 {#if !linux}    <section class="settings-section"><KeyboardPanel peer={selected} {locale} active={settingsOpen} /></section>{/if}
     {#if linux && selectedPeer}
@@ -896,11 +896,15 @@
   {#if updatesOpen}<UpdateSettings clipboardAccess={clipboardEnabled ? clipboard.access : "OFF"} windowsControls={windowsSettings?.updateControls()} ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
   <div class="dlg-foot"><button class="primary" onclick={() => updatesDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { diagnosticsOpen = false; migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>
+<dialog class="diagnostics" bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { diagnosticsOpen = false; migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head"><h2 id="diagnostics-title">{t('diag_title')}</h2><p>{t('diag_help')}</p></div>
   <div class="dlg-body">
-    <div class="pair-actions">
+    {#if diagnosticsOpen}
+      <DiagnosticOverview visible={diagnosticsOpen} {readiness} peer={selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
+      queue={fileResult.transfers?.queue} networkNotice={snapshot.listenerStage === 'address_listener_bind_failed' ? t('address_listener_bind_failed') : ''} {recoveryNames} />
+    {/if}
+    <div class="pair-actions diagnostic-actions">
       <button class="primary" disabled={diag.busy || !diagnosticsBridge || ['SAVING','PENDING'].includes(diagnostics.collection?.state)} onclick={() => runDiagnostics('collect')}>{t(['SAVING','PENDING'].includes(diagnostics.collection?.state) ? 'diag_collecting' : 'diag_save')}</button>
       <button disabled={diag.busy || !diagnosticsBridge} onclick={() => runDiagnostics('open')}>{t('diag_open')}</button>
     </div>
@@ -909,8 +913,6 @@
         <InputCheck {t} {recoveryNames} connected={snapshot.state === 'CONNECTED'} />
       {/key}
     {/if}
-    <DiagnosticOverview visible={diagnosticsOpen} {readiness} peer={selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
-      queue={fileResult.transfers?.queue} networkNotice={snapshot.listenerStage === 'address_listener_bind_failed' ? t('address_listener_bind_failed') : ''} {recoveryNames} />
     <p role="status">{#if !diag.acting && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnosticNoticeCode(diagnostics))}{t('diag_local_saved')} {/if}{diag.acting ? t('diag_busy') : diag.notice ? t(diag.notice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>
     <button disabled={migrationBusy || !migrationCheck} onclick={checkMigration}>{t('migration_check')}</button>
     <p role="status">{migrationBusy ? t('diag_busy') : migrationResult ? migrationSummary(migrationResult, t) : ''}</p>
@@ -997,9 +999,21 @@
   .updates-dialog { width:min(716px,calc(100vw - 32px)); max-width:none; }
   .shelf-dialog { width:min(900px,calc(100vw - 32px)); max-width:none; }
   .device-files-dialog { width:min(650px, calc(100vw - 32px)); max-width:none; }
-  .shelf-dialog[open], .workspace-settings[open], .device-files-dialog[open], .updates-dialog[open] { display:flex; flex-direction:column; max-height:min(760px,calc(100dvh - 76px)); margin-block:auto; top:48px; }
-  :is(.shelf-dialog, .workspace-settings, .device-files-dialog, .updates-dialog)[open] :global(.dlg-body) { max-height:none; }
-  .workspace-settings { width:min(560px,calc(100vw - 32px)); }
+  dialog[open] { display:flex; flex-direction:column; max-height:min(760px,calc(100dvh - 76px)); margin-block:auto; top:48px; }
+  dialog[open] :global(.dlg-body) { max-height:none; }
+  dialog[open] :global(.dlg-head), dialog[open] .dlg-foot { flex:none; }
+  dialog[open] :global(.dlg-head p) { color:var(--muted); line-height:1.55; text-wrap:pretty; }
+  dialog[open] :global(.dlg-body) { overscroll-behavior:contain; scrollbar-width:thin; scroll-padding:10px; }
+  .dlg-foot { padding-block:10px; }
+  .dlg-foot button { min-width:74px; }
+  .diagnostics,.workspace-settings { width:min(630px,calc(100vw - 32px)); max-width:none; }
+  .diagnostic-actions { border-top:1px solid var(--line); padding-top:14px; }
+  .diagnostics [role=status]:empty { margin:0; }
+  .diagnostics [role=alert] { color:#ffb9bf; }
+  @media(max-height:560px) {
+    dialog[open] :global(.dlg-head) { padding-block:10px; }
+    .dlg-foot { padding-block:7px; }
+  }
   .settings-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
   .settings-heading span { font-size:12px; color:var(--muted); }
   .settings-body { padding-block:0; }
@@ -1008,8 +1022,10 @@
   .settings-section h3 { font-size:14px; font-weight:600; margin:0 0 12px; }
   .settings-section p { font-size:12px; margin-top:8px; }
   .settings-section :global(.keyboard-panel) { margin:0; }
-  .placement-settings { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
-  .settings-section .locked { color:#f2ca94; margin-block:4px; }
+  .placement-settings { display:grid; gap:6px; }
+  .placement-settings label { justify-content:space-between; margin:0; }
+  .placement-settings select { min-width:150px; }
+  .settings-section .locked { color:#ffd398; margin:0 0 12px; font-size:13px; }
   .placement-settings button { padding:8px 12px; font-size:13px; }
   .language-setting { display:flex; align-items:center; justify-content:space-between; gap:16px; font-size:14px; }
   .language-setting select { min-width:150px; }
