@@ -364,14 +364,10 @@ func (p *WaylandPointer) observe(s *SourceSession, b BoundaryObserver, m pointer
 		anchor := control.NormalizeEdgeHeight(along, 0, span)
 		allowed := (control.BoundaryConfig{Edge: p.edge, ScreenWidth: p.size.Width, ScreenHeight: p.size.Height, AvoidCorners: true, EdgeSpan: p.band}).AllowsEntryHeight(anchor)
 		if p.doublePush {
-			now := time.Now()
 			if !allowed {
 				p.firstPush = time.Time{}
-			} else if p.firstPush.IsZero() || now.Sub(p.firstPush) > 650*time.Millisecond {
-				p.firstPush = now
-				allowed = false
 			} else {
-				p.firstPush = time.Time{}
+				allowed = control.RecordDoublePush(&p.firstPush, time.Now())
 			}
 		}
 		if !allowed {

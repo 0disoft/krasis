@@ -205,17 +205,28 @@ func (detector *BoundaryDetector) rearm(normal int32) {
 	}
 }
 
+// RecordDoublePush consumes a matching second push or starts a new pair.
+// Callers admit only distinct pushes at an eligible edge.
+func RecordDoublePush(first *time.Time, now time.Time) bool {
+	if first.IsZero() || now.Sub(*first) > 650*time.Millisecond {
+		*first = now
+		return false
+	}
+	*first = time.Time{}
+	return true
+}
+
 // No delayed callbacks. The final sample must itself be a valid outward push.
 func (d *BoundaryDetector) acceptGesture(now time.Time) bool {
-	elapsed := now.Sub(d.pending)
 	switch d.config.Gesture {
 	case "double":
-		if d.pending.IsZero() || elapsed > 650*time.Millisecond {
-			d.pending = now
-			d.armed = false // another push requires a full retreat
-			return false
+		if RecordDoublePush(&d.pending, now) {
+			return true
 		}
+		d.armed = false // another push requires a full retreat
+		return false
 	case "hold":
+		elapsed := now.Sub(d.pending)
 		if d.pending.IsZero() || elapsed > 500*time.Millisecond {
 			d.pending = now
 			return false
