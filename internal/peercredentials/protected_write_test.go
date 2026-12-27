@@ -4,7 +4,6 @@ package peercredentials
 
 import (
 	"errors"
-	"os"
 	"testing"
 
 	"github.com/0disoft/krasis/internal/securefs"
@@ -32,7 +31,7 @@ func TestProtectedTemporaryCleanupOnPromotionFailure(t *testing.T) {
 	if err != rejected {
 		t.Fatalf("lost promotion error: %v", err)
 	}
-	if entries, err := os.ReadDir(base); err != nil || len(entries) != 0 {
+	if entries, err := dir.ReadNames(); err != nil || len(entries) != 0 {
 		t.Fatalf("temporary file cleanup: %v, %v", entries, err)
 	}
 }
