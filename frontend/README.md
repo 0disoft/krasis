@@ -243,6 +243,20 @@ the sender first. The order stays fixed until the dialog closes. On the
 shelf, incoming offers precede search and results. The global shortcut
 preference is below the list, next to the other shelf controls.
 
+The shelf shares a single detail pane between search results. The selected
+row owns the Tab stop. Down from search selects the first result, Up from
+the first result returns to search, Right focuses Copy, and Enter copies
+the active item. The pane shows only the preview returned by the agent.
+Check that switching items clears the previous share confirmation and
+that a PNG still needs a valid thumbnail before sending. Clipboard consent
+identifies the other device and separates temporary from saved choices.
+
+More supports arrow keys, Home, End and Escape. Diagnostics opens on the
+current peer summary. Input testing remains opt-in. The display requiring
+permission is outlined alongside the written instructions. Before pairing,
+choose whether this PC will create a PIN or find a device with a PIN.
+Registration cancellation is available while a registration job exists.
+
 From this directory, build both native variants and run each preview in its
 own terminal. The loopback servers serve only in-memory fixtures and stop
 after ten minutes.

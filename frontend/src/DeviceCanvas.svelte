@@ -13,13 +13,13 @@
   <div class="screen" class:peer={!isLocal}
     class:approval={isLocal ? inputDisplay.permission === 'local' || canRetryPermission : ['peer','peer-expired'].includes(inputDisplay.permission)} title={alias || undefined}>
     <div class="display-panel" aria-hidden="true"></div>
-    {#if savedOverlap}
-      {@const range = isLocal ? savedOverlap.local : savedOverlap.remote}
-      <div class="monitor-overlap" aria-hidden="true" class:confirmed={snapshot.state === 'CONNECTED'}>
+    <div class="monitor-overlap" aria-hidden="true" class:confirmed={snapshot.state === 'CONNECTED'}>
+      {#if savedOverlap}
+        {@const range = isLocal ? savedOverlap.local : savedOverlap.remote}
         <span data-edge={isLocal ? shownEdge : oppositeEdge[shownEdge]}
           style:--band-start={range.start + '%'} style:--band-size={(range.end - range.start) + '%'}></span>
-      </div>
-    {/if}
+      {/if}
+    </div>
     <div class="screen-content">
       <strong class="peer-name" dir="auto">{name}</strong>
       <span>{t(isLocal ? 'local' : 'peer')}{#if side} · {t(side)}{/if}</span>
@@ -83,7 +83,7 @@
   .screen:last-child .display-panel { transform:scaleX(-1); }
   .screen:not(.peer) .display-panel { filter:hue-rotate(-47deg); }
   .screens:not(.connected) .peer .display-panel { filter:grayscale(.88) brightness(.68); }
-  .screen.approval .display-panel { outline:2px solid #f4bd70; outline-offset:2px; }
+  .screen.approval .monitor-overlap { outline:2px solid #f4bd70; border-radius:clamp(5px,3cqw,14px); opacity:1; }
   .screen.approval .screen-content span { color:#ffe3b5; }
   .screen::before,.screen::after { content:""; position:absolute; left:50%; transform:translateX(-50%); }
   .screen::before { width:14%; bottom:4%; height:14%; background:linear-gradient(#141524,#6e7289 85%,#989cb3); clip-path:polygon(15% 0,85% 0,100% 100%,0 100%); }

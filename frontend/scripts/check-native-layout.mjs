@@ -323,7 +323,12 @@ async function checkDesktopChanges(port) {
   assert.equal(await results.nth(1).getAttribute('aria-current'), 'true');
   assert.equal(await page.locator('#shelf-detail h3').innerText(), await results.nth(1).locator('bdi').innerText());
   assert.equal(await page.locator('.item-actions .primary').count(), 1);
+  await results.nth(1).press('ArrowUp');
+  await results.first().press('ArrowUp');
+  assert.ok(await page.locator('[data-shelf-search]').evaluate(el => document.activeElement === el));
   await results.first().click();
+  await results.first().press('ArrowRight');
+  assert.ok(await page.locator('.item-actions .primary').evaluate(el => document.activeElement === el));
   const add = page.locator('.shelf-add');
   await add.locator('summary').click();
   const title = '😀'.repeat(80);

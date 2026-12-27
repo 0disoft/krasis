@@ -333,13 +333,15 @@
       return;
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const buttons = Array.from(resultList?.querySelectorAll('[data-shelf-copy]') ?? []);
-    const current = buttons.indexOf(event.currentTarget);
-    if (current === -1 && event.key === 'ArrowUp') return;
-    const next = buttons[current + (event.key === 'ArrowDown' ? 1 : -1)];
-    if (next || current === 0 && event.key === 'ArrowUp') {
+    const up = event.key === 'ArrowUp';
+    const row = event.currentTarget.closest('li');
+    if (!row && up) return;
+    const next = !row ? resultList?.firstElementChild :
+      up ? row.previousElementSibling : row.nextElementSibling;
+    const target = next?.querySelector('[data-shelf-copy]') ?? (up ? searchInput : null);
+    if (target) {
       event.preventDefault();
-      (next ?? searchInput).focus();
+      target.focus();
     }
   }
 
@@ -370,34 +372,34 @@
         <button disabled={busy} onclick={() => decide(o,false)}>{t('shelf_decline')}</button>
       </div>
     {/each}
-  <details class="shelf-add">
-    <summary>{t('shelf_add_item')}</summary>
-    <form onsubmit={save}>
-      <div class="shelf-fields">
-        <label>{t('shelf_name')}<input bind:value={title} disabled={busy} /></label>
-        {#if png}
-          <div class="shelf-attachment">
-            <img src={'data:image/png;base64,' + png} alt={filename || t('shelf_image')} /><span>{filename || t('shelf_image')}</span>
-            <button type="button" disabled={busy} onclick={() => { png = ''; filename = ''; }}>{t('shelf_remove_image')}</button>
-          </div>
-        {:else}
-          <label>{t('shelf_content')}<textarea bind:value={text} onpaste={paste} rows="3" disabled={busy} placeholder={t('shelf_paste')}></textarea></label>
-          <label class="shelf-file">{t('shelf_choose_png')}
-            <input type="file" accept="image/png" disabled={busy} onchange={event => {
-              const input = event.currentTarget;
-              if (input.files?.length) void loadPNG(input.files[0]);
-              input.value = '';
-            }} />
-          </label>
-        {/if}
-      </div>
-      <div class="shelf-actions">
-        {#if duplicate && duplicate.text === (png ? '' : text) && duplicate.png === (png || null)}<p role="status">{t('shelf_duplicate')}</p>{/if}
-        <button class="primary" disabled={busy || (!png && !text.trim())}>{t('shelf_save')}</button>
-        {#if !png}<button type="button" disabled={busy || !text.trim()} onclick={copyPlain}>{t('shelf_copy_plain')}</button>{/if}
-      </div>
-    </form>
-  </details>
+    <details class="shelf-add">
+      <summary>{t('shelf_add_item')}</summary>
+      <form onsubmit={save}>
+        <div class="shelf-fields">
+          <label>{t('shelf_name')}<input bind:value={title} disabled={busy} /></label>
+          {#if png}
+            <div class="shelf-attachment">
+              <img src={'data:image/png;base64,' + png} alt={filename || t('shelf_image')} /><span>{filename || t('shelf_image')}</span>
+              <button type="button" disabled={busy} onclick={() => { png = ''; filename = ''; }}>{t('shelf_remove_image')}</button>
+            </div>
+          {:else}
+            <label>{t('shelf_content')}<textarea bind:value={text} onpaste={paste} rows="3" disabled={busy} placeholder={t('shelf_paste')}></textarea></label>
+            <label class="shelf-file">{t('shelf_choose_png')}
+              <input type="file" accept="image/png" disabled={busy} onchange={event => {
+                const input = event.currentTarget;
+                if (input.files?.length) void loadPNG(input.files[0]);
+                input.value = '';
+              }} />
+            </label>
+          {/if}
+        </div>
+        <div class="shelf-actions">
+          {#if duplicate && duplicate.text === (png ? '' : text) && duplicate.png === (png || null)}<p role="status">{t('shelf_duplicate')}</p>{/if}
+          <button class="primary" disabled={busy || (!png && !text.trim())}>{t('shelf_save')}</button>
+          {#if !png}<button type="button" disabled={busy || !text.trim()} onclick={copyPlain}>{t('shelf_copy_plain')}</button>{/if}
+        </div>
+      </form>
+    </details>
     {#if usage}<small>{usage}</small>{/if}
     {#if used.length}<button aria-pressed={byUse} onclick={() => byUse = !byUse}>{t('shelf_by_use')}</button>{/if}
     <div class="shelf-search-row">
@@ -428,12 +430,12 @@
     {:else}
       <div class="result-tools">
         <span>{t('shelf_copy_shortcut')}</span>
-      {#if !favoritesUnavailable}
-        <button disabled={busy} onclick={() => { selecting = !selecting; selected = []; confirming = false; }}>{selecting ? t('cancel') : t('shelf_select')}</button>
-        {#if selecting && checked.length}
-          <button disabled={busy} onclick={deleteSelection}>{confirming && reviewedIDs === checked.join() ? t('shelf_confirm_many') : t('shelf_delete')} · {checked.length}</button>
+        {#if !favoritesUnavailable}
+          <button disabled={busy} onclick={() => { selecting = !selecting; selected = []; confirming = false; }}>{selecting ? t('cancel') : t('shelf_select')}</button>
+          {#if selecting && checked.length}
+            <button disabled={busy} onclick={deleteSelection}>{confirming && reviewedIDs === checked.join() ? t('shelf_confirm_many') : t('shelf_delete')} · {checked.length}</button>
+          {/if}
         {/if}
-      {/if}
       </div>
       <div class="shelf-items">
         <ul bind:this={resultList} aria-label={t('shelf_saved_items')}>
@@ -444,7 +446,7 @@
                 <input type="checkbox" disabled={busy} aria-label={name} value={item.id} bind:group={selected} onchange={() => { confirming = false; pick(item.id); }} />
               {/if}
               <button class="shelf-item-summary" data-shelf-copy={item.id} aria-current={focused?.id === item.id}
-                aria-controls="shelf-detail" onkeydown={resultKeys} onfocus={() => pick(item.id)} onclick={() => pick(item.id)}>
+                tabindex={focused?.id === item.id ? 0 : -1} aria-controls="shelf-detail" onkeydown={resultKeys} onfocus={() => pick(item.id)} onclick={() => pick(item.id)}>
                 <strong>{item.favorite ? '★ ' : ''}<bdi>{name}</bdi></strong>
                 <span>{[item.folder, item.kind === 'png' ? t('shelf_image') : item.category ? t('shelf_'+item.category) : t('shelf_text')].filter(Boolean).join(' · ')}</span>
                 {#if item.expires}<small>{t('shelf_expires')} · {new Date(item.expires).toLocaleString()}</small>{/if}
@@ -456,38 +458,38 @@
           {@const item = focused}
           {@const name = item.title || (item.kind === 'png' ? t('shelf_image') : item.preview)}
           {#key item.id}
-          <article id="shelf-detail" aria-label={name}>
-            <h3>{item.title || (item.kind === 'png' ? t('shelf_image') : t('shelf_text'))}</h3>
-            {#if item.kind === 'text'}<pre class:snippet={item.category === 'code'}>{item.preview}</pre>{/if}
-            {#if item.folder || item.tags?.length}<small>{[item.folder, ...(item.tags ?? []).map(tag => '#'+tag)].filter(Boolean).join(' · ')}</small>{/if}
-            {#if item.expires}<small>{t('shelf_expires')} · {new Date(item.expires).toLocaleString()}</small>{/if}
-            <div class="item-actions">
-            {#if item.kind === 'png'}<button disabled={busy} aria-pressed={preview === item.id} onclick={() => { pendingShare = null; showPreview(preview === item.id ? '' : item.id); }}>{t('shelf_preview')}</button>{/if}
-            {#if (selecting && !item.favorite || item.expires) && !favoritesUnavailable}
-              <button disabled={busy} onclick={() => toggleExpiry(item)}>{t(item.expires ? 'shelf_keep' : 'shelf_24h')}</button>
-            {/if}
-            <button disabled={busy || labelsUnavailable} onclick={() => { pendingShare = null; editing = item.id; }}>{t('shelf_organize')}</button>
-            <button type="button" class="shelf-star" aria-pressed={!!item.favorite} title={t('shelf_favorite')} aria-label={t('shelf_favorite') + ' · ' + name} disabled={busy || favoritesUnavailable} onclick={() => favorite(item)}>{item.favorite ? '★' : '☆'}</button>
-            <button type="button" class="primary" disabled={busy} aria-label={t('shelf_copy') + ' · ' + name} onclick={() => copyResult(item.id)}>{t('shelf_copy')}</button>
-            {#if allowed(item)}
-              {@const shareLabel = t(sent.has(destination + ':' + item.id) ? 'recent_resend' : 'shelf_share')}
-              <button type="button" disabled={busy} aria-label={shareLabel + ' · ' + name}
-                onclick={() => review(item)}>{shareLabel}</button>
-            {/if}
-            <button type="button" class="remove" disabled={busy} aria-label={t('shelf_delete') + ' · ' + name} onclick={() => remove(item.id)}>{t('shelf_delete')}</button>
-            </div>
-            {#if editing === item.id}
-              <ShelfOrganizer {item} {folders} {t} {busy} save={organize} cancel={() => editing = ''} />
-            {/if}
-            {#if preview === item.id && thumbnail}<div class="thumb" use:reveal><img src={'data:image/png;base64,' + thumbnail} alt={name} /></div>{/if}
-            {#if pendingShare?.id === item.id && canSend}
-              <div class="confirm-share" use:reveal>
-                <span>{t(direct ? 'shelf_confirm_share' : 'shelf_confirm_offer').replace('{device}', () => recipient + ' · ' + destination.slice(0,8))}</span>
-                <button type="button" disabled={busy} onclick={() => pendingShare = null}>{t('shelf_cancel_share')}</button>
-                <button type="button" disabled={busy || (item.kind === 'png' && (!thumbnail || preview !== item.id))} class="primary" onclick={confirmShare}>{t('shelf_send_once')}</button>
+            <article id="shelf-detail" aria-label={name}>
+              <h3>{item.title || (item.kind === 'png' ? t('shelf_image') : t('shelf_text'))}</h3>
+              {#if item.kind === 'text'}<pre class:snippet={item.category === 'code'}>{item.preview}</pre>{/if}
+              {#if item.folder || item.tags?.length}<small>{[item.folder, ...(item.tags ?? []).map(tag => '#'+tag)].filter(Boolean).join(' · ')}</small>{/if}
+              {#if item.expires}<small>{t('shelf_expires')} · {new Date(item.expires).toLocaleString()}</small>{/if}
+              <div class="item-actions">
+                {#if item.kind === 'png'}<button disabled={busy} aria-pressed={preview === item.id} onclick={() => { pendingShare = null; showPreview(preview === item.id ? '' : item.id); }}>{t('shelf_preview')}</button>{/if}
+                {#if (selecting && !item.favorite || item.expires) && !favoritesUnavailable}
+                  <button disabled={busy} onclick={() => toggleExpiry(item)}>{t(item.expires ? 'shelf_keep' : 'shelf_24h')}</button>
+                {/if}
+                <button disabled={busy || labelsUnavailable} onclick={() => { pendingShare = null; editing = item.id; }}>{t('shelf_organize')}</button>
+                <button type="button" class="shelf-star" aria-pressed={!!item.favorite} title={t('shelf_favorite')} aria-label={t('shelf_favorite') + ' · ' + name} disabled={busy || favoritesUnavailable} onclick={() => favorite(item)}>{item.favorite ? '★' : '☆'}</button>
+                <button type="button" class="remove" disabled={busy} aria-label={t('shelf_delete') + ' · ' + name} onclick={() => remove(item.id)}>{t('shelf_delete')}</button>
+                <button type="button" class="primary" disabled={busy} aria-label={t('shelf_copy') + ' · ' + name} onclick={() => copyResult(item.id)}>{t('shelf_copy')}</button>
+                {#if allowed(item)}
+                  {@const shareLabel = t(sent.has(destination + ':' + item.id) ? 'recent_resend' : 'shelf_share')}
+                  <button type="button" disabled={busy} aria-label={shareLabel + ' · ' + name}
+                    onclick={() => review(item)}>{shareLabel}</button>
+                {/if}
               </div>
-            {/if}
-          </article>
+              {#if editing === item.id}
+                <ShelfOrganizer {item} {folders} {t} {busy} save={organize} cancel={() => editing = ''} />
+              {/if}
+              {#if preview === item.id && thumbnail}<div class="thumb" use:reveal><img src={'data:image/png;base64,' + thumbnail} alt={name} /></div>{/if}
+              {#if pendingShare?.id === item.id && canSend}
+                <div class="confirm-share" use:reveal>
+                  <span>{t(direct ? 'shelf_confirm_share' : 'shelf_confirm_offer').replace('{device}', () => recipient + ' · ' + destination.slice(0,8))}</span>
+                  <button type="button" disabled={busy} onclick={() => pendingShare = null}>{t('shelf_cancel_share')}</button>
+                  <button type="button" disabled={busy || (item.kind === 'png' && (!thumbnail || preview !== item.id))} class="primary" onclick={confirmShare}>{t('shelf_send_once')}</button>
+                </div>
+              {/if}
+            </article>
           {/key}
         {/if}
       </div>
@@ -541,7 +543,7 @@
   .shelf-star { min-width: 36px; font-size: 1.15em; }
   [aria-pressed="true"] { border-color: var(--accent, #a997d9); color: var(--accent, #cdb7ff); }
   .shelf-items { display:grid; grid-template-columns:minmax(0, 37%) minmax(0,1fr); margin-block:10px; border-block:1px solid var(--line); }
-  ul { list-style:none; margin:0; padding:8px 10px 8px 0; max-height:clamp(170px,40dvh,400px); overflow:auto; }
+  ul { list-style:none; margin:0; padding:8px 10px 8px 0; max-height:clamp(155px,calc(100dvh - 410px),380px); overflow:auto; }
   li { display:flex; align-items:center; gap:6px; }
   .shelf-item-summary { display:block; text-align:start; padding:10px; background:transparent; width:100%; min-width:0; }
   .shelf-item-summary[aria-current=true] { background:#3b3158; color:#e3d5ff; box-shadow:inset 3px 0 #bb9afa; }
