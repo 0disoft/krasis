@@ -146,7 +146,7 @@
           </label>
         {/each}
       </div>
-      {#if first || second}
+      {#if ids.some(Boolean)}
         {#if editable}<p>{t('edge_edit')}</p>{/if}
         <div class="board">
           <div class="center">{t('local')}</div>

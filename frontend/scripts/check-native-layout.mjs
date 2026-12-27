@@ -289,6 +289,22 @@ async function checkDesktopChanges(port) {
     await page.getByRole('button',{name:'Enable edge switching'}).click();
     await page.getByRole('button',{name:'Disable edge switching'}).click();
     await page.getByRole('button',{name:'Enable edge switching'}).waitFor();
+
+    await open('state=LOCAL&three=1&four=1');
+    await page.locator('.workspace-actions>button').first().click();
+    await page.getByText('Switch at screen edges',{exact:false}).click();
+    const thirdScreen = page.locator('.board [data-edge=RIGHT] .screen');
+    await pickers.nth(2).selectOption('c'.repeat(64));
+    await thirdScreen.getByText('Study', {exact:true}).waitFor();
+    await page.locator('.routes').getByText('Study', {exact:true}).waitFor();
+    assert.ok(await page.getByRole('button',{name:'Enable edge switching'}).isDisabled());
+    await pickers.first().selectOption('a'.repeat(64));
+    await page.locator('.board [data-edge=LEFT] .screen').waitFor();
+    await pickers.first().selectOption('');
+    await thirdScreen.click();
+    assert.equal(await thirdScreen.getAttribute('aria-pressed'), 'true');
+    await pickers.nth(2).selectOption('');
+    assert.equal(await page.locator('.board').count(), 0);
   }
   await open('state=LOCAL&three=1&dual=1');
   await page.waitForSelector('.screens .screen');
