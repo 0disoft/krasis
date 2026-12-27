@@ -1,4 +1,8 @@
 {
+  "share_session": "临时访问",
+  "share_saved": "也用于以后的连接",
+  "pair_create_here": "在这台电脑上创建 PIN",
+  "pair_enter_here": "我有另一台电脑的 PIN",
   "rc_motion_paused": "鼠标移动已暂停，点击将被取消。",
   "rc_click_canceled": "暂停期间的点击已取消。请确认指针位置后重新点击。",
   "rc_delayed": "输入延迟",

@@ -282,6 +282,7 @@ async function checkDesktopChanges(port) {
   });
   assert.deepEqual(lostPanels, [], 'A late close event removed a reopened panel');
   await page.locator('.clipboard-strip [role=switch]').click();
+  await page.locator('#clipboard-consent-title bdi').getByText('B',{exact:true}).waitFor();
   const ceiling = page.getByLabel('Sync limit for this device');
   await ceiling.selectOption('text');
   await page.waitForFunction(() => document.querySelector('dialog[aria-labelledby=clipboard-consent-title] select')?.value==='text');

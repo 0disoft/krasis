@@ -9,6 +9,10 @@ export const nativeCatalogs = {
   'es': es,
   'fr': fr,
   ko: {
+    share_session: "임시 공유",
+    share_saved: "다음 연결에도 적용",
+    pair_create_here: "이 PC에서 PIN을 만들어요",
+    pair_enter_here: "상대 PC에 PIN이 보여요",
     rc_motion_paused: "마우스 이동 일시 정지 · 지금 클릭하면 취소됩니다.",
     rc_click_canceled: "일시 정지 중 클릭을 취소했어요. 위치를 확인하고 다시 클릭하세요.",
     rc_delayed: "입력 지연 중",
@@ -855,6 +859,10 @@ export const nativeCatalogs = {
     linux_recovery_failed:'에이전트를 복구하지 못했습니다. 잠시 후 다시 시도하거나 진단을 확인하세요.',
   },
   en: {
+    share_session: "Temporary access",
+    share_saved: "Also use on future connections",
+    pair_create_here: "Create the PIN on this PC",
+    pair_enter_here: "I have the PIN from the other PC",
     rc_motion_paused: "Mouse paused. Clicks will be discarded.",
     rc_click_canceled: "Click canceled during pause. Check the pointer and click again.",
     rc_delayed: "Input delayed",

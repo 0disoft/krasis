@@ -1,4 +1,8 @@
 {
+  "share_session": "Accès temporaire",
+  "share_saved": "Aussi pour les prochaines connexions",
+  "pair_create_here": "Créer le PIN sur ce PC",
+  "pair_enter_here": "J’ai le PIN de l’autre PC",
   "rc_motion_paused": "Souris en pause. Les clics seront ignorés.",
   "rc_click_canceled": "Clic annulé pendant la pause. Vérifiez le pointeur et cliquez à nouveau.",
   "rc_delayed": "Saisie retardée",

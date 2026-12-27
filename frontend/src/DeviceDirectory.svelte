@@ -59,21 +59,13 @@
   {#if !peers.length}<p>{t('device_file_pair')}</p>{/if}
   {#if organize && groupsUnavailable}<p role="status">{t('device_groups_unavailable')}</p>{/if}
   {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
-  {#if !organize && suggestion}
-    <div class="directory-tools">
-      <button class="suggestion" disabled={profileModel.busy || !!switching} onclick={() => profileModel.change('select',suggestion)}>
-        {t('ws_suggest')} · {workspaceName(profileModel.profiles,suggestion,t)} →
-      </button>
-      <button onclick={dismiss}>{t("cancel")}</button>
-    </div>
-  {/if}
   {#if organize}<WorkspaceProfiles {...profileModel} {suggestion} {dismiss} {peers} {t} />{/if}
   {#each sections as [name, items] (name)}
     <section>
       {#if organize}<h3><bdi>{name === null ? t('ws_here') : name || t('device_ungrouped')}</bdi></h3>{/if}
       <ul>
         {#each items as peer (peer.fingerprint)}
-          <li>
+          <li class:current={peer.inputConnected}>
             <div class="device-row">
               <div class="device-details">
                 <div class="device-heading">
@@ -131,6 +123,14 @@
   {#if organize}<datalist id="device-group-names">
     {#each names as name (name)}<option value={name}></option>{/each}
   </datalist>{/if}
+  {#if !organize && suggestion}
+    <div class="directory-tools">
+      <button class="suggestion" disabled={profileModel.busy || !!switching} onclick={() => profileModel.change('select',suggestion)}>
+        {t('ws_suggest')} · {workspaceName(profileModel.profiles,suggestion,t)} →
+      </button>
+      <button onclick={dismiss}>{t("cancel")}</button>
+    </div>
+  {/if}
   {#if peers.length >= 2 && previewBridge}
     <SwitchBoard bind:this={switchBoard} {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
       inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
@@ -145,14 +145,15 @@
   section + section { margin-top: 14px; }
   h3 { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
   ul { list-style: none; margin: 0; padding: 0; }
-  .directory-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-bottom:10px; justify-content:space-between; }
+  .directory-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-block:8px; justify-content:space-between; }
   .dlg-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
   .dlg-head button, .directory-tools button { font-size:13px; padding:7px 12px; }
   .dlg-head button[aria-pressed=true] { background:#49396b; }
   .directory-tools button.suggestion { padding-inline:4px; text-align:left; overflow-wrap:anywhere; background:transparent; color:#d6baff; }
   .directory-tools button.suggestion:hover:not(:disabled) { background:#372d4c; }
   li { padding: 12px 0 8px; }
-  li + li, .directory-tools + section { border-top:1px solid var(--line); }
+  li.current { border-inline-start:3px solid #73dfba; padding-inline-start:12px; }
+  li + li, .directory-tools { border-top:1px solid var(--line); }
   .device-actions:empty { display:none; }
   .device-row, .device-actions, form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .device-row { padding:0; gap:10px; justify-content: space-between; }

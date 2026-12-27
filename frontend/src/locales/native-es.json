@@ -1,4 +1,8 @@
 {
+  "share_session": "Acceso temporal",
+  "share_saved": "Usar también en futuras conexiones",
+  "pair_create_here": "Crear el PIN en este equipo",
+  "pair_enter_here": "Tengo el PIN del otro equipo",
   "rc_motion_paused": "Ratón en pausa. Se descartarán los clics.",
   "rc_click_canceled": "Clic cancelado durante la pausa. Comprueba el puntero y vuelve a hacer clic.",
   "rc_delayed": "Entrada con retraso",

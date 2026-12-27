@@ -416,7 +416,7 @@
   let clipError = $state.raw();
   let consent;
   let pairingDlg;
-  let consentPeer = '';
+  let consentPeer = $state('');
   let disposed = false;
   const workspacePoll = createWorkspacePoll({
     read: () => bridge.refresh(),
@@ -941,12 +941,12 @@
 </dialog>
 <dialog bind:this={consent} aria-labelledby="clipboard-consent-title" onclose={restoreDialogFocus}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  <div class="dlg-head"><h2 id="clipboard-consent-title">{t('clipboard')}</h2></div>
+  <div class="dlg-head"><h2 id="clipboard-consent-title">{t('clipboard')} · <bdi>{snapshot.peers.find(p => p.fingerprint === consentPeer)?.alias || t('peer')}</bdi></h2></div>
   <div class="dlg-body">
     {#if previousScope}
       <p>{t('last_scope')} · {t(previousScope === 'text' ? 'clipboard_saved_text' : previousScope === 'images' ? 'clipboard_saved_images' : 'clipboard_all_formats')}</p>
     {/if}
-    <label>{t('clipboard_ceiling')}
+    <label class="ceiling">{t('clipboard_ceiling')}
       <select value={ceiling} disabled={savingLimit} onchange={e => {
         const next = e.currentTarget.value;
         e.currentTarget.value = ceiling;
@@ -959,9 +959,11 @@
       </select>
     </label>
     {#if limitFailed}<p role="alert">{t('unavailable')}</p>{/if}
-    <p>{linux ? t('clipboard_linux_consent') : t('clipboard_consent')}</p>
-    <div style="display:grid;gap:8px">
+    <p class="consent-warning">{linux ? t('clipboard_linux_consent') : t('clipboard_consent')}</p>
+    <div class="share-options">
       {#each [['session','clipboard_text_session'],['text','clipboard_saved_text'],['images','clipboard_saved_images'],[true,'clipboard_all_formats']] as choice}
+        {#if choice[0] === 'session'}<h3>{t('share_session')}</h3>
+        {:else if choice[0] === 'text'}<h3>{t('share_saved')}</h3>{/if}
         <button disabled={savingLimit || !(ceiling === 'all' || ceiling === choice[0] || (['text','images'].includes(ceiling) && ['text','session'].includes(choice[0])))} onclick={()=>{consent.close();void setClipboard(consentPeer,choice[0]);}}>{t(choice[1])}</button>
       {/each}
     </div>
@@ -974,10 +976,13 @@
   <div class="dlg-body">
   {#if canDisconnect}<p role="status">{t('pairingLocked')}</p>{/if}
   {#if pairing.pin}<p class="pin-display" role="status">{pairing.pin}</p>{/if}
-  <div class="pair-actions">
-    <button disabled={!canPair} onclick={() => runPair('invite')}>{t('createPIN')}</button>
-    <button disabled={!canPair} onclick={() => runPair('search')}>{t('findDevice')}</button>
-    <button disabled={pairBusy || !pairing.job} onclick={() => runPair('cancel')}>{t('cancelPair')}</button>
+  <div class="pair-roles">
+    <div><p>{t('pair_create_here')}</p>
+      <button disabled={!canPair} onclick={() => runPair('invite')}>{t('createPIN')}</button>
+    </div>
+    <div><p>{t('pair_enter_here')}</p>
+      <button disabled={!canPair} onclick={() => runPair('search')}>{t('findDevice')}</button>
+    </div>
   </div>
   {#if pairing.candidates.length}
     <label class="peer-select">{t('nearby')}<select bind:value={candidate} disabled={!canPair}>{#each pairing.candidates as item, index (item.id)}<option value={item.id}>{t('nearbyDevice')} {index + 1}</option>{/each}</select></label>
@@ -986,7 +991,9 @@
   {/if}
   <p role="status">{t(pairNotice || pairingStatusKey(pairing))}</p>
   </div>
-  <div class="dlg-foot"><button class="primary" onclick={() => pairingDlg.close()}>{t('close')}</button></div>
+  <div class="dlg-foot">
+    {#if pairing.job}<button disabled={pairBusy} onclick={() => runPair('cancel')}>{t('cancelPair')}</button>{/if}
+    <button class="primary" onclick={() => pairingDlg.close()}>{t('close')}</button></div>
 </dialog>
 <style>
   :global(body) { padding-top:48px; }
@@ -1000,10 +1007,9 @@
   .shelf-dialog { width:min(900px,calc(100vw - 32px)); max-width:none; }
   .device-files-dialog { width:min(650px, calc(100vw - 32px)); max-width:none; }
   dialog[open] { display:flex; flex-direction:column; max-height:min(760px,calc(100dvh - 76px)); margin-block:auto; top:48px; }
-  dialog[open] :global(.dlg-body) { max-height:none; }
   dialog[open] :global(.dlg-head), dialog[open] .dlg-foot { flex:none; }
   dialog[open] :global(.dlg-head p) { color:var(--muted); line-height:1.55; text-wrap:pretty; }
-  dialog[open] :global(.dlg-body) { overscroll-behavior:contain; scrollbar-width:thin; scroll-padding:10px; }
+  dialog[open] :global(.dlg-body) { max-height:none; overscroll-behavior:contain; scrollbar-width:thin; scroll-padding:10px; }
   .dlg-foot { padding-block:10px; }
   .dlg-foot button { min-width:74px; }
   .diagnostics,.workspace-settings { width:min(630px,calc(100vw - 32px)); max-width:none; }
@@ -1031,5 +1037,16 @@
   .language-setting select { min-width:150px; }
   .peer-select { display:flex; align-items:center; gap:20px; margin:20px 0; flex-wrap:wrap; }
   .peer-select select, .peer-select input { min-width:min(220px,100%); max-width:100%; }
+  #clipboard-consent-title { overflow-wrap:anywhere; }
+  .ceiling { justify-content:space-between; flex-wrap:wrap; }
+  .consent-warning { border-inline-start:3px solid #f8c780; padding-inline-start:12px; line-height:1.65; color:#ffe1b8; }
+  .share-options { display:grid; gap:6px; }
+  .share-options h3 { color:var(--muted); font-size:13px; margin:8px 0 0; }
+  .share-options button { justify-content:flex-start; text-align:start; }
+  .pair-roles { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+  .pair-roles div { display:flex; flex-direction:column; gap:10px; }
+  .pair-roles p { margin:0; flex:1; }
+  .pair-roles button:not(:hover) { background:#49396b; }
+  @media(max-width:520px) { .pair-roles { grid-template-columns:1fr; } }
   .pin-display { font: 600 clamp(28px, 6vw, 42px)/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.3em; text-indent: 0.3em; text-align:center; margin: 12px 0 4px; max-width: 100%; overflow-wrap: anywhere; }
 </style>
