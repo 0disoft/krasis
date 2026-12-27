@@ -45,7 +45,18 @@ func (o *Operations) canRetryLocked(peer string) bool {
 func (o *Operations) progressLocked(peer string) *localapi.RecoveryProgress {
 	p := &localapi.RecoveryProgress{}
 	if s := o.sessionOutcome; s != nil && s.recovery != nil && s.recovery.peer == peer && o.stateLocked() == "RECONNECTING" {
-		p.Events = append(p.Events, s.recovery.event)
+		// Project live stages only onto the current event. Keep the original
+		// supervisor failure in history and the existing response shape.
+		event := s.recovery.event
+		switch o.listenerStage {
+		case "address_authenticating":
+			if s.nextRetry.IsZero() {
+				event.Reason = o.listenerStage
+			}
+		case "address_save_failed", "address_auth_failed", "address_discovery_unavailable", "address_discovery_exhausted":
+			event.Reason = o.listenerStage
+		}
+		p.Events = append(p.Events, event)
 		p.Searching = o.listenerStage == "address_discovery_started" && s.nextRetry.IsZero()
 		if !s.nextRetry.IsZero() {
 			p.Next = s.nextRetry.UnixMilli()

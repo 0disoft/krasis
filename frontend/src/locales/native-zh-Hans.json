@@ -10,6 +10,7 @@
   "rc_history": "最近的连接恢复",
   "rc_attempts": "重试 {n} 次",
   "rc_next": "约 {n} 秒后重试",
+  "rc_authenticating": "正在验证所连接电脑的身份",
   "rc_search": "正在查找新地址",
   "rc_now": "立即重试",
   "rc_restored": "已在 {n} 秒内重新连接。",

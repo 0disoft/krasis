@@ -55,7 +55,8 @@
       {:else}
         <span>{t('rc_attempts').replace('{n}',view.attempts)}</span>
         {#if view.wait}<span>{t('rc_next').replace('{n}',view.wait)}</span>
-        {:else if view.searching}<span>{t('rc_search')}</span>
+        {:else if view.verifying}<span role="status">{t('rc_authenticating')}</span>
+        {:else if view.searching}<span role="status">{t('rc_search')}</span>
         {:else}<span>{t('RECONNECTING')}</span>{/if}
         {#if retry}<button disabled={!view.canRetry || pending || busy} onclick={wake}>{t('rc_now')}</button>{/if}
         {#if view.prolonged}<button onclick={diagnose}>{t('diag_title')}</button>{/if}
@@ -67,8 +68,8 @@
         <span>{t('clipboard')} · {t(features.clipboardLocal)} / {t(features.clipboardPeer)}</span>
         <span>{t('device_files')} · {t(features.fileLink || (features.fresh && peer.deviceFiles ? 'device_files_supported' : 'device_files_not_advertised'))}</span>
       </div>
-    {:else if view.prolonged}
-      <div>{t(linkDown ? 'rc_offline' : view.advice)}</div>
+    {:else if !view.finished && !view.searching && !view.verifying && (view.urgent || view.prolonged)}
+      <div role="status">{t(linkDown ? 'rc_offline' : view.advice)}</div>
     {/if}
     {#if failed && view.canRetry}<div role="status">{t('rc_retry_failed')}</div>{/if}
   </section>

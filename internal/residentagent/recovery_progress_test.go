@@ -80,3 +80,31 @@ func TestRecoveryProgressAndRetry(t *testing.T) {
 		t.Fatal("history scope")
 	}
 }
+
+func TestRecoveryStageIsLiveAndScopedToCurrentAttempt(t *testing.T) {
+	o, s := reconnectFixture(t)
+	o.peerAlias, o.sessionFingerprint = s.Alias, s.Fingerprint
+	o.sessionDone = make(chan struct{})
+	o.sessionOutcome = &sessionOutcome{connected: true}
+	observer := &sessionObserver{operations: o, done: o.sessionDone}
+	failure := agent.SupervisorSnapshot{State: agent.SupervisorBackoff, RetryAfter: time.Minute, FailureKind: "acquire", FailureComponent: "peer-acquire", FailureCode: "network_refused"}
+	observer.ObserveSupervisor(failure)
+	for _, stage := range []string{"address_authenticating", "address_auth_failed", "address_save_failed", "address_discovery_exhausted"} {
+		observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorAcquiring})
+		if reason := o.progressLocked(s.Fingerprint).Events[0].Reason; reason != "reconnect_acquire_network_refused" {
+			t.Fatal("stale stage", reason)
+		}
+		observer.observeListener(stage)
+		if got := o.progressLocked(s.Fingerprint); got.Searching || got.Events[0].Reason != stage {
+			t.Fatal(stage, got)
+		}
+		observer.ObserveSupervisor(failure)
+		if got := o.progressLocked(s.Fingerprint); got.Events[0].Reason == "address_authenticating" || got.Next == 0 {
+			t.Fatal("stuck at authentication", got)
+		}
+	}
+	observer.ObserveSupervisor(agent.SupervisorSnapshot{State: agent.SupervisorActive})
+	if got := o.progressLocked(s.Fingerprint); got.Events[0].Reason != "reconnect_acquire_network_refused" {
+		t.Fatal("history changed", got)
+	}
+}

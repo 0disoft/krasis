@@ -1,5 +1,8 @@
 export function recoveryAdvice(reason) {
   if (typeof reason !== 'string') return 'rd_check';
+  if (reason === 'address_authenticating') return 'rc_authenticating';
+  if (reason === 'address_auth_failed') return 'rc_identity';
+  if (['address_save_failed', 'address_discovery_unavailable', 'address_discovery_exhausted'].includes(reason)) return reason;
   if (reason.startsWith('reconnect_acquire_tls_') || reason.startsWith('reconnect_trust_')) return 'rc_identity';
   if (reason === 'reconnect_acquire_network_refused') return 'rc_refused';
   if (reason === 'reconnect_heartbeat_timeout' || reason.endsWith('_timeout')) return 'rc_timeout';
@@ -33,5 +36,6 @@ export function recoveryView(sample,state,now) {
   if (state !== 'RECONNECTING' || event.finished || now-event.started < 2000) return;
   const wait = Number.isSafeInteger(p.next) && p.next > now ? Math.ceil((p.next-now)/1000) : 0;
   return {...event, wait, canRetry:p.canRetry === true && wait > 0,
-    searching:p.searching === true, prolonged:now-event.started >= 15000};
+    searching:p.searching === true, verifying:!wait && event.advice === 'rc_authenticating',
+    urgent:['address_save_failed','rc_identity'].includes(event.advice), prolonged:now-event.started >= 15000};
 }

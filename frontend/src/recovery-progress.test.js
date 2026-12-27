@@ -42,3 +42,20 @@ test('history rejects malformed timestamps and never renders raw reason text',()
   const now=start+3000;
   assert.equal(recoveryView(sample(now,{finished:now,stopped:true}),'CONNECTED',now),undefined);
 });
+
+test('recovery separates search, authentication and save failure without showing raw codes',()=>{
+  const now=start+3000;
+  const read=(reason,progress={})=>recoveryView(sample(now,{reason},progress),'RECONNECTING',now);
+  assert.equal(read('reconnect_acquire_network_timeout',{searching:true}).searching,true);
+  assert.equal(read('address_authenticating').verifying,true);
+  assert.equal(read('address_authenticating',{next:now+1000}).verifying,false);
+  const rejected=read('address_auth_failed');
+  assert.equal(rejected.urgent,true);
+  assert.equal(rejected.advice,'rc_identity');
+  const save=read('address_save_failed',{next:now+2000,canRetry:true});
+  assert.equal(save.advice,'address_save_failed');
+  assert.equal(save.urgent,true);
+  assert.equal(save.canRetry,true);
+  assert.equal(read('address_discovery_exhausted').advice,'address_discovery_exhausted');
+  assert.equal(read('address_unknown').advice,'rc_failed');
+});

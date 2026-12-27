@@ -10,6 +10,7 @@
   "rc_history": "Récupération récente",
   "rc_attempts": "Tentatives : {n}",
   "rc_next": "Prochaine tentative dans environ {n} s",
+  "rc_authenticating": "Vérification de l’identité du PC connecté",
   "rc_search": "Recherche de la nouvelle adresse",
   "rc_now": "Réessayer maintenant",
   "rc_restored": "Reconnecté en {n} s.",

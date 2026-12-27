@@ -171,7 +171,7 @@ func (observer *sessionObserver) observeX11LocalSamples(read func() uint64) {
 
 func (observer *sessionObserver) observeListener(code string) {
 	switch code {
-	case "address_listener_bind_failed", "address_listener_ready", "address_listener_rebound", "address_advertisement_unavailable", "address_save_failed", "address_discovery_exhausted", "address_discovery_unavailable", "address_discovery_confirmed", "address_discovery_started":
+	case "address_listener_bind_failed", "address_listener_ready", "address_listener_rebound", "address_advertisement_unavailable", "address_save_failed", "address_discovery_exhausted", "address_discovery_unavailable", "address_discovery_confirmed", "address_discovery_started", "address_authenticating", "address_auth_failed":
 		o := observer.operations
 		o.mu.Lock()
 		defer o.mu.Unlock()
@@ -238,6 +238,10 @@ func (observer *sessionObserver) ObserveSupervisor(snapshot agent.SupervisorSnap
 	var state string
 	switch snapshot.State {
 	case agent.SupervisorAcquiring:
+		switch operations.listenerStage {
+		case "address_discovery_started", "address_authenticating", "address_auth_failed", "address_save_failed", "address_discovery_unavailable", "address_discovery_exhausted":
+			operations.listenerStage = ""
+		}
 		if operations.sessionOutcome != nil {
 			operations.sessionOutcome.nextRetry = time.Time{}
 		}
