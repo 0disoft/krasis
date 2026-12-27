@@ -330,7 +330,9 @@ async function checkDesktopChanges(port) {
   await results.first().press('ArrowRight');
   assert.ok(await page.locator('.item-actions .primary').evaluate(el => document.activeElement === el));
   const add = page.locator('.shelf-add');
-  await add.locator('summary').click();
+  const toggle = page.locator('[aria-controls="shelf-editor"]');
+  await toggle.click();
+  assert.ok(await add.locator('input:not([type])').evaluate(el => el === document.activeElement));
   const title = '😀'.repeat(80);
   await add.locator('input:not([type])').focus();
   await page.keyboard.insertText(title);
@@ -344,7 +346,8 @@ async function checkDesktopChanges(port) {
     await page.locator('.shelf-notice').filter({hasText:'64 KiB'}).waitFor();
     assert.equal(await body.inputValue(), value, 'Oversized draft must remain intact');
   }
-  await add.locator('summary').click();
+  await toggle.click();
+  assert.ok(await add.isHidden());
   await page.getByRole('button',{name:'Organize',exact:true}).first().click();
   const editor = page.locator('.shelf-items form');
   const tags = Array.from({length:8}, (_, i) => i + '😀'.repeat(31)).join(', ');

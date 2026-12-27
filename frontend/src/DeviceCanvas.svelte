@@ -21,8 +21,9 @@
       {/if}
     </div>
     <div class="screen-content">
-      <strong class="peer-name" dir="auto">{name}</strong>
       <span>{t(isLocal ? 'local' : 'peer')}{#if side} · {t(side)}{/if}</span>
+      <strong class="peer-name" dir="auto">{name}</strong>
+      {#if alias && alias !== name}<bdi>{alias}</bdi>{/if}
     </div>
   </div>
 {/snippet}
@@ -51,14 +52,19 @@
       {:else}
         {@render deviceScreen(localPlatform, true, shownEdge && firstPosition, '')}
       {/if}
-      {#if inputDisplay.indicator}
+      <div class="link">
+        {#if inputDisplay.indicator}
         <div class="input-indicator" class:active={['both', 'left', 'right', 'up', 'down'].includes(inputDisplay.indicator)} role="status">
           {#if inputDisplay.indicator === 'up' || inputDisplay.indicator === 'down' || (verticalPlacement && inputDisplay.indicator === 'both')}
             <span class="vertical-direction" aria-hidden="true">{inputDisplay.indicator === 'up' ? '↑' : inputDisplay.indicator === 'down' ? '↓' : '↕'}</span>
           {:else if indicatorIcons[inputDisplay.indicator]}<Icon name={indicatorIcons[inputDisplay.indicator]} size={27} />{/if}
           <span>{t('input_direction_' + inputDisplay.indicator)}</span>
         </div>
-      {/if}
+        {/if}
+        {#if shownEdge && !placementNotice}
+          <button class="arrange" aria-haspopup="dialog" onclick={openPlacement}>{t('placement_settings')}</button>
+        {/if}
+      </div>
       {#if peerFirst}
         {@render deviceScreen(localPlatform, true, secondPosition, '')}
       {:else}
@@ -68,7 +74,7 @@
     {/if}
   </section>
 <style>
-  .workspace-canvas { padding:16px 24px; min-height:0; background:radial-gradient(ellipse at 50% 80%,#202039,transparent 70%), #101118; border:0; border-radius:14px; }
+  .workspace-canvas { padding:16px 24px; min-height:0; background:radial-gradient(ellipse at 50% 58%,#212539,#141621 74%); border:0; border-radius:12px; }
   .workspace-canvas::before { display:none; }
   .screens { min-height:0; gap:clamp(8px,1.6vw,22px); container-type:size; }
   .screens.vertical { flex-direction:column; gap:4px; }
@@ -77,23 +83,30 @@
   .screen { width:min(40%,143cqh); max-width:430px; flex-shrink:1; container-type:inline-size; }
   .display-panel {
     position:absolute; inset:1% 0 17%; border-radius:clamp(5px,3cqw,14px);
-    background:center / 100% 100% url('./assets/workspace-wave.svg');
+    background:linear-gradient(#0c0c2200 29%,#100e2938 57%,#100e29aa 80%), left / 200% 100% url('./assets/workspace-wave.svg');
     border:1px solid #888da6; box-shadow:inset 0 0 0 clamp(2px,1.2cqw,6px) #090a13, 0 16px 26px -12px #000b;
   }
-  .screen:last-child .display-panel { transform:scaleX(-1); }
-  .screen:not(.peer) .display-panel { filter:hue-rotate(-47deg); }
+  .screen:last-child .display-panel { background-position:center,right; }
+  .link { display:grid; justify-items:center; position:relative; align-content:center; flex:0 0 clamp(90px,12vw,134px); gap:10px; top:-8%; }
+  .vertical .link { display:flex; align-items:center; justify-content:center; flex:none; top:auto; }
+  .arrange { padding:5px 10px; color:#d5c4ff; background:#ffffff0c; font-size:12px; }
+  .screen-content bdi { position:absolute; bottom:-25%; inset-inline-start:0; color:#f1efff; font-weight:500; font-size:clamp(11px,4.6cqw,15px); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vertical .screen-content bdi { display:none; }
   .screens:not(.connected) .peer .display-panel { filter:grayscale(.88) brightness(.68); }
   .screen.approval .monitor-overlap { outline:2px solid #f4bd70; border-radius:clamp(5px,3cqw,14px); opacity:1; }
   .screen.approval .screen-content span { color:#ffe3b5; }
   .screen::before,.screen::after { content:""; position:absolute; left:50%; transform:translateX(-50%); }
   .screen::before { width:14%; bottom:4%; height:14%; background:linear-gradient(#141524,#6e7289 85%,#989cb3); clip-path:polygon(15% 0,85% 0,100% 100%,0 100%); }
   .screen::after { width:31%; height:2%; bottom:2%; background:linear-gradient(#acb0c6,#64687b); box-shadow:0 4px 10px #0009; border-radius:5px 5px 2px 2px; }
-  .screen-content { gap:clamp(2px,2.2cqw,9px); inset:1% 6% 21%; text-align:center; text-shadow:0 1px 6px #18122799; }
+  .screen-content { gap:clamp(3px,2cqw,8px); inset:1% 9% 37%; align-items:flex-start; text-align:start; text-shadow:0 2px 6px #0e102699; }
   .screen.peer .screen-content strong { color:#fff; }
-  .screens:not(.vertical) .input-indicator { position:relative; top:-9%; }
+  .screens:not(.vertical) .input-indicator { width:100%; }
+  .screens:not(.vertical).connected .input-indicator::before {
+    content:""; width:100%; height:1px; background:linear-gradient(90deg,#a782f4,transparent 32% 68%,#76c3e6); position:absolute; top:13px;
+  }
   .screens.vertical .display-panel { inset:1% 0; }
   .screens.vertical .screen::before,.screens.vertical .screen::after { display:none; }
-  .screens.vertical .screen-content { inset:0 4%; }
+  .screens.vertical .screen-content { inset:0 6%; }
   .screens.vertical .screen-content span { font-size:clamp(10px,6cqw,14px); }
   .screens.vertical .monitor-overlap { inset:2% 0; }
   .screens.vertical .screen { aspect-ratio:1.85; width:min(92%,calc(88cqh - 32px),360px); }
@@ -115,14 +128,14 @@
   .monitor-overlap [data-edge=RIGHT] { right:0; }
   .monitor-overlap [data-edge=TOP] { top:0; }
   .monitor-overlap [data-edge=BOTTOM] { bottom:0; }
-  .screen-content strong { font-size:clamp(14px,8.7cqw,36px); letter-spacing:-.035em; font-weight:600; }
-  .screen-content span { font-size:clamp(10px,5cqw,14px); color:#e0def5; font-weight:500; }
+  .screen-content strong { font-size:clamp(14px,10cqw,40px); letter-spacing:-.035em; font-weight:600; }
+  .screen-content span { font-size:clamp(11px,4.5cqw,14px); color:#d9dcf9; font-weight:500; }
   .input-permission { display:flex; align-items:center; gap:10px; margin:0; padding:12px 14px; background:#382e21; border-inline-start:3px solid #f4bd70; color:#ffe3b5; border-radius:7px; font-size:14px; line-height:1.55; }
   .connection-progress { background:transparent; border:0; padding:0; color:#d1d4e5; }
   .input-permission span { flex:1; text-wrap:pretty; }
   .notice-action { flex:none; background:#352c50; color:#e0d1ff; font-size:13px; padding:6px 13px; min-height:32px; }
   .input-permission :global(.icon) { flex-shrink:0; }
-  .input-indicator { flex:0 0 90px; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; text-align:center; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+  .input-indicator { min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; text-align:center; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
   .input-indicator.active { color:#dbcbff; font-weight:550; font-size:13px; }
   .input-indicator.active :global(.icon) { filter:brightness(0) saturate(100%) invert(70%) sepia(42%) saturate(624%) hue-rotate(213deg) brightness(107%); }
   .empty-workspace { display:flex; align-items:center; justify-content:center; flex-direction:column; gap:12px; min-height:200px; text-align:center; }
@@ -131,13 +144,20 @@
   .peer-name { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
   .workspace-canvas { gap:6px; overflow:auto; }
+  .screens { min-height:145px; }
+  @container (max-width:202px) { .screen-content bdi { display:none; } }
+  @media(max-width:580px) {
+    .screens:not(.vertical) .link { flex-basis:76px; }
+    .screens:not(.vertical).connected .input-indicator::before { display:none; }
+  }
   .empty-workspace { margin:auto; }
   .input-permission { overflow-wrap:anywhere; }
   @media(max-height:560px),(max-width:820px) {
     .workspace-canvas { padding:8px 12px; }
     .input-permission { padding:6px 9px; font-size:13px; }
-    .input-indicator { flex-basis:86px; }
-    .input-indicator:lang(fr), .input-indicator:lang(es) { flex-basis:98px; }
+    .link { gap:5px; }
+    .arrange { padding:5px; }
+    .link:lang(fr), .link:lang(es) { flex-basis:102px; }
     .empty-workspace { gap:6px; min-height:0; }
     .empty-workspace ol { font-size:13px; line-height:1.55; }
   }

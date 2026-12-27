@@ -78,13 +78,9 @@
   .badge { min-width:18px; padding:1px 4px; border-radius:12px; color:#26143d; background:#d1b6ff; font-size:12px; font-weight:700; }
   .more { position:relative; }
   #more-actions { position:absolute; bottom:calc(100% + 6px); right:0; z-index:3; min-width:182px; border:1px solid #494d5b; background:#242731; border-radius:12px; padding:5px; box-shadow:0 8px 28px #0006; }
-  #more-actions:not([hidden]) { display:flex; width:max-content; max-width:calc(100vw - 48px); }
-  #more-actions button { width:auto; padding-inline:14px; white-space:normal; }
+  #more-actions:not([hidden]) { display:flex; flex-direction:column; width:max-content; max-width:calc(100vw - 48px); }
+  #more-actions button { justify-content:flex-start; width:auto; padding-inline:14px; white-space:normal; }
   #more-actions button:last-child { color:var(--muted); }
-  @media(max-width:640px) {
-    #more-actions:not([hidden]) { flex-direction:column; }
-    #more-actions button { justify-content:flex-start; }
-  }
   @media(max-width:820px) { button { font-size:13px; gap:5px; padding-inline:2px; } }
   @media(max-width:620px) { .workspace-actions > button :global(.icon),.dots { display:none; } }
 </style>

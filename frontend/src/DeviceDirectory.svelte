@@ -73,7 +73,7 @@
                   <strong><bdi>{deviceName(peer,profileModel.profiles)}</bdi></strong>
                   {#if current && peer.inputConnected}<span class="input-connected">{t('device_input_connected')}</span>{/if}
                   {#if peer.online}
-                    <span>{t('device_online')}</span>
+                    {#if !current || !peer.inputConnected}<span>{t('device_online')}</span>{/if}
                   {:else if peer.lastSeenMillis}<span>{t('ws_offline')}</span>
                   {:else}<span>{t('device_presence_unknown')}</span>{/if}
                   </div>

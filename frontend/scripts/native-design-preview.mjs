@@ -40,7 +40,7 @@ const profiles={schema:2,active:'ALL',spaces:{
 if(params.has('customSpaces')){
  for(const id of ['c','d']) profiles.spaces[id.repeat(32)]={name:'Desk '+id,members:{},targets:{inputPeer:'',filePeer:''}};
 }
-const snapshot=()=>({schema:'krasis.desktop/v1',state,peerAlias:['CONNECTED','RECONNECTING'].includes(state)?alias:'',
+const snapshot=()=>({schema:'krasis.desktop/v1',...(state==='CONNECTING' && waiting ? {activeFingerprint:peer} : {}),state,peerAlias:['CONNECTED','RECONNECTING'].includes(state)?alias:'',
  ...(params.has('bindFailure')?{listenerStage:'address_listener_bind_failed'}:{}),inputSetup:'READY',inputState:waiting&&linux?'WAITING_PERMISSION':'SEND_RECEIVE',
  peers:params.has("solo")?[]:[{alias,fingerprint:peer,online:true,lastSeenMillis:Date.now(),inputConnected:state==="CONNECTED",deviceFiles:true,imageClipboard:true,verticalLayout:true,platform:linux?'windows':'ubuntu',releaseUpdates:linux?'APP':'APT',inputState:waiting&&!linux?'WAITING_PERMISSION':'SEND_RECEIVE'},
  ...(params.has('three')?[{alias:'Desk',fingerprint:second,platform:'windows',lastSeenMillis:Date.now()-9000,online:false}]:[]),

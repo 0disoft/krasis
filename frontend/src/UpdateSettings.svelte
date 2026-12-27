@@ -18,7 +18,6 @@
   let sendTrigger = $state.raw();
   let allowTrigger = $state.raw();
   let refreshTrigger = $state.raw();
-  let detailsTrigger;
   let peerSelect = $state.raw();
   let initialFocusPending = true;
   let sendConfirmation = $state.raw();
@@ -94,7 +93,7 @@
     if (current.permission !== 'ALLOWED') await run('allow', consentPeer);
     await tick();
     if (refreshTrigger?.getClientRects().length) refreshTrigger.focus();
-    else detailsTrigger?.focus();
+    else peerSelect?.focus();
   }
   onMount(() => {
     const clock = setInterval(() => now = Date.now(), 1000);
@@ -122,7 +121,7 @@
       {#if !current.localDesktop}<p>{t('upd_platform_routes')}</p>{/if}
       <PackageUpdate device={overview.local} {locale} {progress} />
     {:else}
-      <div class="upd-send-row">{@render windowsControls?.(progress)}</div>
+      <div class="upd-send-row">{@render windowsControls?.(!!progress || (!!overview.local.report && overview.local.state !== 'UNKNOWN'))}</div>
       {#if progress}<p class="update-progress" role="status">{progress}</p>{/if}
     {/if}
     </div>
@@ -167,19 +166,19 @@
   </section>{/if}
   {#if notice || current.code !== 'ok'}<p role="status">{notice ? t(notice) : t('upd_' + current.code)}</p>{/if}
   <UpdateHistory {overview} {selectedName} {locale} {ubuntu} {clipboardAccess} {progress} />
-  <details class="upd-details">
-    <summary bind:this={detailsTrigger}>{t('upd_details')}</summary>
+  <section class="upd-details">
+    <h3>{t('upd_details')}</h3>
     <div class="upd-builds">
       <p><strong>{t('upd_local_version')}</strong> {version(current.localGeneration,current.localBuild)}</p>
       <p><strong>{t('upd_peer_version')}</strong> {version(current.peerGeneration,current.peerBuild)}</p>
       {#if job.generation}<p>{t('upd_bundle_version')}: {version(job.generation,job.build)}</p>{/if}
     </div>
-  </details>
+  </section>
 </div>
 <style>
   .dlg-head { display:flex; align-items:center; justify-content:space-between; gap:16px; }
   .dlg-head label { min-width:0; display:flex; align-items:center; gap:10px; font-size:13px; color:var(--muted); }
-  .dlg-head select { min-width:0; max-width: min(210px,30vw); color:#f3f3fc; text-overflow:ellipsis; padding:6px 10px; }
+  .dlg-head select { min-width:0; max-width: min(320px,42vw); color:#f3f3fc; text-overflow:ellipsis; padding:6px 10px; }
   .dlg-head h2 { flex-shrink:0; }
   .upd-send { margin-bottom:14px; }
   .upd-send :global(table) { margin-top:12px; }
@@ -190,9 +189,9 @@
   .local-actions :global([role=status]) { font-size:13px; overflow-wrap:anywhere; }
   .local-actions :global(button:first-child) { background:#49396b; }
   .local-actions :global(button:first-child:hover:not(:disabled)) { background:#594481; }
-  .upd-details { margin-top:6px; }
-  .upd-details summary { cursor:pointer; color:var(--muted); font-size:13px; }
-  .upd-builds { padding:10px 0; font-size:12px; color:var(--muted); }
+  .upd-details { border-top:1px solid var(--line); padding-top:12px; }
+  .upd-details h3 { margin:0; color:var(--muted); font-size:13px; }
+  .upd-builds { display:flex; flex-wrap:wrap; gap:0 24px; overflow-wrap:anywhere; font-size:12px; color:var(--muted); }
   .upd-builds p { margin:6px 0; }
   .upd-builds strong { font-weight:500; margin-right:8px; }
   .upd-permission-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }

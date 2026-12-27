@@ -30,7 +30,7 @@
   .connection-controls { flex-shrink:0; }
   .device-select { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:13px; }
   .device-select select { font-size:15px; min-width:0; font-weight:600; }
-  .device-select select:disabled { opacity:1; color:#f3f3fb; -webkit-text-fill-color:currentColor; appearance:none; border:0; background:transparent; padding-inline:0; width:auto; field-sizing:content; max-width:clamp(120px,28vw,320px); text-overflow:ellipsis; }
+  .device-select select:disabled { opacity:1; color:#f3f3fb; -webkit-text-fill-color:currentColor; appearance:none; border:0; background:transparent; padding-inline:0; width:auto; field-sizing:content; max-width:min(40vw,460px); text-overflow:ellipsis; }
   .connection:not(.fault) { color:#83e5ba; }
   .icon-button,.add-device { background:transparent; color:#d3d4e2; }
   button { font-size:14px; min-height:36px; padding:8px 12px; }
@@ -43,7 +43,7 @@
   .device-select select { width:clamp(140px,22vw,260px); }
   .connection-controls button { white-space:nowrap; }
   @media(max-width:880px) {
-    .device-select select:disabled { max-width:24vw; }
+    .device-select select:disabled { max-width:40vw; }
     .add-device span { display:none; }
     .workspace-toolbar { gap:8px; }
     .device-controls,.connection-controls,.device-select { gap:6px; }

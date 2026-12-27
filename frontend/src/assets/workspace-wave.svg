@@ -1,22 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" preserveAspectRatio="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" preserveAspectRatio="none">
   <defs>
-    <linearGradient id="sky" x2=".84" y2="1">
-      <stop stop-color="#483884"/><stop offset=".53" stop-color="#201c45"/><stop offset="1" stop-color="#15162f"/>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#151630"/><stop offset=".46" stop-color="#353478"/>
+      <stop offset=".74" stop-color="#a59aff"/><stop offset="1" stop-color="#211944"/>
     </linearGradient>
-    <linearGradient id="silk" x1="0" y1="0" x2=".24" y2="1">
-      <stop stop-color="#f9caff"/><stop offset=".19" stop-color="#bc87ff"/><stop offset=".48" stop-color="#7a4ae6"/><stop offset="1" stop-color="#292268"/>
+    <radialGradient id="dawn">
+      <stop stop-color="#ffe6b8"/><stop offset=".25" stop-color="#ffada1"/>
+      <stop offset=".65" stop-color="#f26ae2" stop-opacity=".42"/><stop offset="1" stop-color="#a533e8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="east">
+      <stop stop-color="#2156ab" stop-opacity="0"/><stop offset="1" stop-color="#028fa8" stop-opacity=".65"/>
     </linearGradient>
-    <linearGradient id="fold" x1=".28" y1="0" x2=".52" y2="1">
-      <stop stop-color="#9661ff"/><stop offset=".28" stop-color="#6643df"/><stop offset="1" stop-color="#171840"/>
+    <linearGradient id="slope" x2=".9" y2=".3">
+      <stop stop-color="#554cc7"/><stop offset=".48" stop-color="#714ab4"/><stop offset="1" stop-color="#225486"/>
     </linearGradient>
-    <linearGradient id="glint">
-      <stop stop-color="#ffcbff"/><stop offset=".6" stop-color="#a285ff" stop-opacity=".1"/><stop offset="1" stop-color="#bea7ff"/>
+    <linearGradient id="shade" x2="0" y2="1">
+      <stop stop-color="#10122c" stop-opacity=".6"/><stop offset=".7" stop-color="#151736" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <path fill="url(#sky)" d="M0 0H640V360H0Z"/>
-  <path fill="url(#fold)" opacity=".42" d="M0 0C127 31 138 420 640 233V360H0Z"/>
-  <path fill="url(#silk)" d="M0 52C123 286 229 381 640 255V360H0Z"/>
-  <path fill="url(#fold)" d="M0 132C241 539 503 215 640 226V360H0Z"/>
-  <path fill="url(#silk)" opacity=".84" d="M0 329C148 243 277 419 640 255V360H0Z"/>
-  <path fill="none" stroke="url(#glint)" stroke-width="2" d="M0 329C148 243 277 419 640 255M0 52C123 286 229 381 640 255"/>
+  <path fill="url(#sky)" d="M0 0h1200v360H0z"/>
+  <path fill="url(#east)" d="M590 0h610v360H590z"/>
+  <ellipse fill="url(#dawn)" cx="465" cy="233" rx="455" ry="235"/>
+  <circle cx="465" cy="218" r="36" fill="#ffefd6"/>
+  <path fill="#fff" opacity=".48" d="M123 45h2v2h-2zM352 68h3v3h-3zM556 117h2v2h-2zM1018 70h2v2h-2zM1079 118h3v3h-3zM1144 40h2v2h-2zM708 33h2v2h-2zM451 87h2v2h-2z"/>
+  <path fill="url(#slope)" opacity=".65" d="M0 230l75-23 60 17 58-28 115 40 60-19 77 33 107-6 94-25 21 5 125-46 99 33 104-48 44 27 86-27 75 16v181H0z"/>
+  <path fill="url(#slope)" d="M0 166q142 15 255 81t302 34q155-23 246-5t230-63q99-43 167-40v187H0z"/>
+  <path fill="#242253" d="M0 207q81 1 200 59t238 33q58-20 137-24t161-40q72-31 138 8t145 16l181-52v153H0z"/>
+  <path fill="#141632" d="M0 237q70 16 151 57t262 33q167-21 259-12t217-25q78-34 151-23t160-43v136H0z"/>
+  <path fill="url(#shade)" d="M0 0h1200v360H0z"/>
 </svg>

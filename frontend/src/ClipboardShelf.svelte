@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import RecentClipboard from './RecentClipboard.svelte';
@@ -108,6 +108,14 @@
   let favoritesOnly = $state(false);
   let favoritesUnavailable = $state(false);
   let title = $state('');
+  let composing = $state(false);
+  let titleInput;
+  async function toggleEditor() {
+    composing = !composing;
+    await tick();
+    if (composing) titleInput?.focus();
+    else searchInput?.focus();
+  }
   let text = $state('');
   let png = $state('');
   let filename = $state('');
@@ -293,6 +301,8 @@
     }
     duplicate = undefined;
     if (!(await act(() => bridge.save(draft), 'shelf_saved'))) return;
+    composing = false;
+    searchInput?.focus();
     title = '';
     text = '';
     png = '';
@@ -361,7 +371,10 @@
   }
 </script>
 
-<div class="dlg-head"><h2 id="clipboard-shelf-title">{t('shelf_title')}</h2><p>{t('shelf_help')}</p></div>
+<div class="dlg-head shelf-head">
+  <div><h2 id="clipboard-shelf-title">{t('shelf_title')}</h2><p>{t('shelf_help')}</p></div>
+  <button aria-expanded={composing} aria-controls="shelf-editor" disabled={busy} onclick={toggleEditor}>{t(composing ? 'cancel' : 'shelf_add_item')}</button>
+</div>
 <div class="dlg-body shelf-body">
   <section aria-label={t('shelf_saved_items')}>
     {#each offers as o (o.peer + o.id)}
@@ -372,11 +385,10 @@
         <button disabled={busy} onclick={() => decide(o,false)}>{t('shelf_decline')}</button>
       </div>
     {/each}
-    <details class="shelf-add">
-      <summary>{t('shelf_add_item')}</summary>
+    <div class="shelf-add" id="shelf-editor" hidden={!composing}>
       <form onsubmit={save}>
         <div class="shelf-fields">
-          <label>{t('shelf_name')}<input bind:value={title} disabled={busy} /></label>
+          <label>{t('shelf_name')}<input bind:this={titleInput} bind:value={title} disabled={busy} /></label>
           {#if png}
             <div class="shelf-attachment">
               <img src={'data:image/png;base64,' + png} alt={filename || t('shelf_image')} /><span>{filename || t('shelf_image')}</span>
@@ -399,12 +411,12 @@
           {#if !png}<button type="button" disabled={busy || !text.trim()} onclick={copyPlain}>{t('shelf_copy_plain')}</button>{/if}
         </div>
       </form>
-    </details>
+    </div>
     {#if usage}<small>{usage}</small>{/if}
     {#if used.length}<button aria-pressed={byUse} onclick={() => byUse = !byUse}>{t('shelf_by_use')}</button>{/if}
     <div class="shelf-search-row">
-      <label class="shelf-search">{t('shelf_search')}
-        <input data-shelf-search type="search" bind:this={searchInput} bind:value={query} oninput={searchChanged} onkeydown={resultKeys} />
+      <label class="shelf-search">
+        <input aria-label={t('shelf_search')} placeholder={t('shelf_search')} data-shelf-search type="search" bind:this={searchInput} bind:value={query} oninput={searchChanged} onkeydown={resultKeys} />
       </label>
       <button type="button" class="shelf-favorites" aria-pressed={favoritesOnly} disabled={favoritesUnavailable} onclick={() => { pendingShare = null; favoritesOnly = !favoritesOnly; }}>{t('shelf_favorites')}</button>
       <select aria-label={t('shelf_type')} bind:value={category} onchange={() => pendingShare = null}>
@@ -538,7 +550,10 @@
   .result-tools span { margin-inline-end:auto; }
   .result-tools button { padding:5px 8px; font-size:13px; background:var(--panel); }
   .shelf-add { margin-bottom:10px; color:#d9c6ff; }
-  .shelf-add summary { cursor: pointer; }
+  .shelf-head { display:flex; align-items:center; gap:12px; justify-content:space-between; }
+  .shelf-head button { flex:none; color:#e1d2ff; background:#37304f; font-size:14px; }
+  .shelf-search input { width:100%; min-width:0; }
+  .shelf-search input::placeholder { color:var(--muted); opacity:1; }
   .shelf-add form { color:#eeeef5; }
   .shelf-star { min-width: 36px; font-size: 1.15em; }
   [aria-pressed="true"] { border-color: var(--accent, #a997d9); color: var(--accent, #cdb7ff); }

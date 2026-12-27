@@ -332,16 +332,18 @@
 </div>
 
 <style>
-  fieldset { display:grid; gap:.55rem; margin:.6rem 0; border:1px solid #80808066; border-radius:.6rem; min-width:0; }
+  fieldset { display:grid; gap:.55rem; margin:.6rem 0; padding:0; border:0; min-width:0; }
   fieldset label { overflow-wrap:anywhere; }
   section + section { margin-top: 16px; padding-top: 12px; border-top: 1px solid #454a55; }
   h3 { font-size: 15px; margin: 0 0 8px; }
   p { margin: 6px 0; }
   .file-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .queue-controls { margin: 8px 0; justify-content: space-between; }
-  .file-controls label { margin:0; max-width:100%; flex:1 1 224px; }
+  .file-controls label { margin:3px 0; max-width:100%; flex:1 1 224px; }
   .file-controls label select { flex:1; min-width:0; text-overflow:ellipsis; }
   .empty { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 16px; }
+  .empty h3 { flex:0 0 9em; }
+  .empty p { flex:1 1 14em; }
   .empty h3, .empty p { margin:0; font-size:14px; }
   .empty p { color:var(--muted); }
   select { max-width:100%; }
