@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUnshareableLocalCopyDiscardsPendingAndInFlightRemoteCopy(t *testing.T) {
@@ -50,4 +51,43 @@ func (r *signalClipboardReader) Read(p []byte) (int, error) {
 		r.once = true
 	}
 	return r.Reader.Read(p)
+}
+
+func TestUnshareableLocalCopyClearsOutgoingProgress(t *testing.T) {
+	for _, state := range []string{"QUEUED", "SENDING"} {
+		t.Run(state, func(t *testing.T) {
+			m := testManager(t)
+			m.generation = clipboardFilesGeneration
+			peer := strings.Repeat("a", 64)
+			if err := m.SetClipboardPeer(peer); err != nil {
+				t.Fatal(err)
+			}
+			data := testClipboardZip(t, "example.txt", false, "example")
+			if _, err := m.SyncClipboardPayload(peer, &ClipboardValue{Format: "files", Data: data}, ""); err != nil {
+				t.Fatal(err)
+			}
+			_, id, size := m.ClipboardInfo(peer)
+			if id == "" || size != len(data) {
+				t.Fatal("expected a queued file")
+			}
+			if state == "SENDING" {
+				m.clipboardProgress(peer, id, "SEND", "files", 1, int64(size))
+			}
+			if got := m.ClipboardTransferStatus(); got.State != state {
+				t.Fatalf("expected %s, got %+v", state, got)
+			}
+			if _, err := m.SyncClipboardLocalChange(t.Context(), peer, nil, "", true); err != nil {
+				t.Fatal(err)
+			}
+			m.clipboardProgress(peer, id, "SEND", "files", 2, int64(size))
+			m.clipboardSent(peer, id)
+			if allowed, pending, _ := m.ClipboardInfo(peer); !allowed || pending != "" {
+				t.Fatal("expected sharing to stay enabled without a pending file")
+			}
+			_, _, transfer, observation := m.DesktopClipboardStatus(time.Now())
+			if transfer != (ClipboardTransfer{}) || observation != nil {
+				t.Fatalf("cancelled file still visible: %+v, %+v", transfer, observation)
+			}
+		})
+	}
 }

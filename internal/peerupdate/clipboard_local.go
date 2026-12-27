@@ -16,7 +16,8 @@ func (m *Manager) noteClipboardLocalChangeLocked(peer string) {
 	}
 	m.clipboard.localEpoch++
 	m.clipboard.out, m.clipboard.in = nil, nil
-	if m.clipboard.transfer.State == "APPLIED" || m.clipboard.transfer.State == "READY" || m.clipboard.transfer.State == "SENT" {
+	switch m.clipboard.transfer.State {
+	case "QUEUED", "SENDING", "SENT", "READY", "APPLIED":
 		m.clipboard.clearTransferLocked()
 	}
 	m.clipboardChanged()
