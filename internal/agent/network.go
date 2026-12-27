@@ -347,7 +347,10 @@ type DialSource struct {
 	// Configure before Next. Production observers only enqueue bounded records.
 	ObserveDial func(netobserve.DialAttempt)
 	// TCPTimeout optionally caps TCP dialing within the total attempt budget.
-	TCPTimeout  time.Duration
+	TCPTimeout time.Duration
+	// TCPContext may shorten only the socket acquisition phase. Its cleanup
+	// joins any fallback watcher before authentication starts.
+	TCPContext  func(context.Context) (context.Context, context.CancelFunc)
 	address     string
 	tlsConfig   *tls.Config
 	dialTimeout time.Duration
@@ -382,7 +385,18 @@ func (source *DialSource) Next(ctx context.Context) (Connection, error) {
 		dialer.Timeout = min(dialer.Timeout, source.TCPTimeout)
 	}
 	started := time.Now()
-	connection, err := dialer.DialContext(ctx, "tcp", source.address)
+	tcp := ctx
+	var release context.CancelFunc
+	if source.TCPContext != nil {
+		tcp, release = source.TCPContext(ctx)
+	}
+	connection, err := dialer.DialContext(tcp, "tcp", source.address)
+	if release != nil {
+		if errors.Is(err, context.Canceled) && errors.Is(context.Cause(tcp), context.DeadlineExceeded) {
+			err = context.DeadlineExceeded
+		}
+		release()
+	}
 	if source.ObserveDial != nil {
 		local := ""
 		if connection != nil {

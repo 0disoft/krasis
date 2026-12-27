@@ -111,7 +111,17 @@ func testListenAndDialSourcesAuthenticatePeerConnection(t *testing.T, failOnce b
 	accepted := make(chan result, 1)
 	go func() { connection, nextErr := listener.Next(ctx); accepted <- result{connection, nextErr} }()
 	waitForListenRound(t, listener)
+	// Releasing a TCP-only context must not cancel the TLS handshake.
+	var tcp context.Context
+	dialer.TCPContext = func(parent context.Context) (context.Context, context.CancelFunc) {
+		var cancel context.CancelFunc
+		tcp, cancel = context.WithCancel(parent)
+		return tcp, cancel
+	}
 	clientConnection, err := dialer.Next(ctx)
+	if tcp == nil || tcp.Err() != context.Canceled {
+		t.Fatal("TCP context was not released")
+	}
 	if err != nil {
 		t.Fatalf("DialSource.Next() error = %v", err)
 	}

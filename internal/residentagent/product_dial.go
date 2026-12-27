@@ -20,23 +20,25 @@ const (
 )
 
 type boundedProductDial struct {
-	route         func() (string, func(string))
-	observeDial   func(netobserve.DialAttempt)
-	load          func() (truststore.ConnectionProfile, error)
-	save          func(truststore.ConnectionProfile, string) error
-	discover      func(context.Context) ([]string, error)
-	observe       func(string)
-	hint          func(context.Context, string) []string
-	lastDiscovery time.Time
-	pathRevision  func() uint64
-	lastPath      uint64
-	lastTCPPath   uint64
-	recent        [2]string
-	recentPath    uint64
-	preferRecent  bool
-	fingerprint   string
-	tlsConfig     *tls.Config
-	anchor        *x509.Certificate
+	route           func() (string, func(string))
+	observeDial     func(netobserve.DialAttempt)
+	load            func() (truststore.ConnectionProfile, error)
+	save            func(truststore.ConnectionProfile, string) error
+	discover        func(context.Context) ([]string, error)
+	observe         func(string)
+	hint            func(context.Context, string) []string
+	lastDiscovery   time.Time
+	pathRevision    func() uint64
+	lastPath        uint64
+	lastTCPPath     uint64
+	timedOutAddress string
+	timedOutPath    uint64
+	recent          [2]string
+	recentPath      uint64
+	preferRecent    bool
+	fingerprint     string
+	tlsConfig       *tls.Config
+	anchor          *x509.Certificate
 }
 
 func (source *boundedProductDial) event(code string) {
@@ -53,16 +55,17 @@ func (source *boundedProductDial) Next(ctx context.Context) (agent.Connection, e
 // cover the clock, authenticated transport I/O and an additional abort signal.
 // Next retains the ConnectionSource interface and uses production defaults.
 type productDialOptions struct {
-	now    func() time.Time
-	dial   func(context.Context, string, time.Duration) (agent.Connection, error)
-	signal context.Context
+	now     func() time.Time
+	dial    func(context.Context, string, time.Duration) (agent.Connection, error)
+	signal  context.Context
+	connect func(context.Context, *agent.DialSource, string) (agent.Connection, error)
 }
 
 func (source *boundedProductDial) next(ctx context.Context, options ...productDialOptions) (agent.Connection, error) {
 	if ctx == nil {
 		return nil, errors.New("connection context is required")
 	}
-	opt := productDialOptions{now: time.Now, dial: source.dialAddress}
+	opt := productDialOptions{now: time.Now}
 	if len(options) > 0 {
 		if options[0].now != nil {
 			opt.now = options[0].now
@@ -71,6 +74,7 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 			opt.dial = options[0].dial
 		}
 		opt.signal = options[0].signal
+		opt.connect = options[0].connect
 	}
 	bounded, cancel := context.WithDeadline(ctx, opt.now().Add(12*time.Second))
 	defer cancel()
@@ -104,25 +108,6 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 	if profile.Fingerprint != source.fingerprint {
 		return nil, errors.New("connection profile peer changed during reconnect")
 	}
-	dial := func(address string, timeout time.Duration) (agent.Connection, error) {
-		if err := check(bounded); err != nil {
-			return nil, err
-		}
-		attempt, stop := context.WithDeadline(bounded, opt.now().Add(timeout))
-		defer stop()
-		connection, err := opt.dial(attempt, address, timeout)
-		if stopped := check(attempt); stopped != nil {
-			err = stopped
-		}
-		if err != nil && connection != nil {
-			err = errors.Join(err, connection.Close())
-			connection = nil
-		}
-		if err == nil && connection == nil {
-			err = errors.New("dial returned no connection")
-		}
-		return connection, err
-	}
 	initialPath := source.path()
 	var preferred string
 	var record func(string)
@@ -142,17 +127,76 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 		if stopped := check(bounded); stopped != nil {
 			return nil, errors.Join(stopped, connection.Close())
 		}
+		source.timedOutAddress = ""
 		source.remember(address)
 		source.recentPath, source.preferRecent = initialPath, source.path() == initialPath
 		return connection, nil
 	}
 	_, port, _ := net.SplitHostPort(profile.Address)
 	seen := map[string]bool{}
-	candidate := func(address string) (agent.Connection, error) {
+	eligible := func(address string) bool {
 		settings := profile.ConnectionSettings
 		settings.Address = address
 		_, candidatePort, _ := net.SplitHostPort(address)
-		if address == "" || seen[address] || address == profile.Address || candidatePort != port || settings.Validate() != nil {
+		return address != "" && !seen[address] && address != profile.Address && candidatePort == port && settings.Validate() == nil
+	}
+	var lookup *addressLookup
+	repeat := source.timedOutAddress == profile.Address && source.timedOutPath == initialPath
+	source.timedOutAddress = ""
+	identityFailed := false
+	if opt.dial == nil {
+		opt.dial = func(ctx context.Context, address string, timeout time.Duration) (agent.Connection, error) {
+			d, err := source.addressDialer(address, timeout)
+			if err != nil {
+				return nil, err
+			}
+			primary := address == profile.Address
+			if primary && repeat && lookup != nil && lookup.path == initialPath && d.TCPTimeout == savedAddressTCPTimeout {
+				d.TCPContext = lookup.fallbackContext(source.path, eligible)
+			}
+			d.ObserveDial = func(a netobserve.DialAttempt) {
+				if source.observeDial != nil {
+					source.observeDial(a)
+				}
+				if a.Phase == "tcp" && a.Err == nil {
+					source.event("address_authenticating")
+				}
+				if a.Phase == "tls_auth" && a.Err != nil {
+					identityFailed = true
+					source.event("address_auth_failed")
+				}
+				var timeoutErr net.Error
+				if primary && a.Phase == "tcp" && a.Duration >= savedAddressTCPTimeout && errors.As(a.Err, &timeoutErr) && timeoutErr.Timeout() && ctx.Err() == nil && source.path() == initialPath {
+					source.timedOutAddress, source.timedOutPath = address, initialPath
+				}
+			}
+			if opt.connect != nil {
+				return opt.connect(ctx, d, address)
+			}
+			return d.Next(ctx)
+		}
+	}
+	dial := func(address string, timeout time.Duration) (agent.Connection, error) {
+		if err := check(bounded); err != nil {
+			return nil, err
+		}
+		attempt, stop := context.WithDeadline(bounded, opt.now().Add(timeout))
+		defer stop()
+		connection, err := opt.dial(attempt, address, timeout)
+		if stopped := check(attempt); stopped != nil {
+			err = stopped
+		}
+		if err != nil && connection != nil {
+			err = errors.Join(err, connection.Close())
+			connection = nil
+		}
+		if err == nil && connection == nil {
+			err = errors.New("dial returned no connection")
+		}
+		return connection, err
+	}
+	candidate := func(address string) (agent.Connection, error) {
+		if !eligible(address) {
 			return nil, nil
 		}
 		seen[address] = true
@@ -169,6 +213,7 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 			return nil, errors.Join(stopped, connection.Close())
 		}
 		if err != nil || actual.CertificateSHA256 != source.fingerprint || actual.Role != transport.AuthenticatedPeerListener {
+			identityFailed = true
 			_ = connection.Close()
 			source.event("address_candidate_rejected")
 			return nil, nil
@@ -212,9 +257,11 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 	}
 	// Start only routing lookups on a slow primary. The caller remains the
 	// sole owner of TLS, connection disposal and trust-store mutations.
-	var lookup *addressLookup
 	if source.discover != nil && source.save != nil {
 		lookup = source.prefetch(bounded, profile.Address, opt.now)
+		if lookup != nil && repeat {
+			source.event("address_discovery_started")
+		}
 	}
 	connection, original := dial(profile.Address, savedAddressTimeout)
 	if lookup != nil {
@@ -273,21 +320,15 @@ func (source *boundedProductDial) next(ctx context.Context, options ...productDi
 			return conn, err
 		}
 	}
-	if lookup.err == nil || len(seen) != 0 {
+	if identityFailed {
+		source.event("address_auth_failed")
+	} else if lookup.err == nil || len(seen) != 0 {
 		source.event("address_discovery_exhausted")
 	}
 	if stopped := check(bounded); stopped != nil {
 		return nil, stopped
 	}
 	return nil, original
-}
-
-func (source *boundedProductDial) dialAddress(ctx context.Context, address string, timeout time.Duration) (agent.Connection, error) {
-	d, err := source.addressDialer(address, timeout)
-	if err != nil {
-		return nil, err
-	}
-	return d.Next(ctx)
 }
 
 func (source *boundedProductDial) addressDialer(address string, timeout time.Duration) (*agent.DialSource, error) {
@@ -299,7 +340,6 @@ func (source *boundedProductDial) addressDialer(address string, timeout time.Dur
 	if err != nil {
 		return nil, err
 	}
-	d.ObserveDial = source.observeDial
 	if timeout == savedAddressTimeout {
 		d.TCPTimeout = source.primaryTCPTimeout()
 	}

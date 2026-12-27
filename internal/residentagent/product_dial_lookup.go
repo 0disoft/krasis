@@ -79,3 +79,36 @@ func (source *boundedProductDial) primaryTCPTimeout() time.Duration {
 	}
 	return savedAddressTCPTimeout
 }
+
+// Only a previous full TCP timeout arms this one-shot fallback. The reader
+// of lookup results waits for publication and joins before seen is mutated.
+func (l *addressLookup) fallbackContext(path func() uint64, eligible func(string) bool) func(context.Context) (context.Context, context.CancelFunc) {
+	return func(parent context.Context) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithCancelCause(parent)
+		done := make(chan struct{})
+		timer := time.NewTimer(1500 * time.Millisecond)
+		go func() {
+			defer close(done)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-l.done:
+			}
+			if l.err == nil && path() == l.path {
+				for _, addr := range l.addresses {
+					if eligible(addr) {
+						cancel(context.DeadlineExceeded)
+						return
+					}
+				}
+			}
+		}()
+		return ctx, func() { cancel(nil); <-done }
+	}
+}
