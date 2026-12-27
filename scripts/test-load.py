@@ -14,6 +14,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BASES = {
+    "g678": "e9c36ee79571dda5fe462d1f772bfd575bc8542d",
     "g668": "90e02b30451bcc8223dee8b3db2cfb05bfdb8793",
     "g665": "bce5250c28a4072326ab07268803261d9a947029",
     "g667": "1092cd0b9fb073e1203abcf24585e6847f41e0f7",
@@ -40,10 +41,10 @@ def baseline(tmp, version):
     return root
 
 
-def build(root, tmp):
+def build(root, tmp, label="current"):
     source = (root / "internal/localapi/runtime.go").read_text(encoding="utf-8")
     version = "g" + re.search(r"^const AgentGeneration = (\d+)$", source, re.M)[1]
-    exe = tmp / (version + ".test.exe")
+    exe = tmp / (label + ".test.exe")
     subprocess.run(
         ["go", "test", "-c", "-o", exe, "./internal/agent"], cwd=root,
         check=True, env=dict(os.environ, GOWORK="off"),
@@ -166,16 +167,40 @@ def stability(version, exe):
     return 0
 
 
+def summarize(group):
+    complete = [r for r in group if not r["disconnects"]]
+    summary = {"version": group[0]["version"], "case": group[0]["case"],
+               "runs": len(group), "disconnects": len(group) - len(complete)}
+    for key in ("missing_moves", "missing_clicks", "missing_key_pairs"):
+        summary[key] = sum(r[key] for r in group)
+    # An interrupted trial often has a deceptively fast prefix.
+    for key in ("p95_us", "p99_us", "interval_p99_us", "click_p99_us", "queue_p99_us", "recovery_us"):
+        values = [r[key] for r in complete if r[key] is not None and r[key] >= 0]
+        summary[key] = (dict(n=len(values), median=statistics.median(values),
+                             low=min(values), high=max(values)) if values else None)
+    return summary
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compare", nargs="?", const="g665", choices=BASES,
                         help="also build the pinned baseline (default g665)")
     parser.add_argument("--seconds", type=int, choices=range(1, 61), default=3, metavar="1..60")
     parser.add_argument("--repeat", type=int, choices=range(1, 21), default=2, metavar="1..20")
-    parser.add_argument("--case", action="append", choices=CASES + ["receiver-stall", "sender-background", "receiver-background"], dest="cases")
+    parser.add_argument("--case", action="append", choices=CASES + ["receiver-stall", "receiver-stall-clicks", "sender-background", "receiver-background"], dest="cases")
     parser.add_argument("--stability", action="store_true",
                         help="run fixed CPU saturation and fault regression gates")
+    parser.add_argument("--minor", action="store_true", help="paired g678 release matrix, at least five trials")
     args = parser.parse_args()
+    if args.minor:
+        if args.cases or args.compare or args.seconds < 2:
+            parser.error("--minor requires at least 2 seconds and fixes the baseline and cases")
+        args.compare = "g678"
+        args.repeat = max(args.repeat, 5)
+        args.cases = ["idle", "receiver-stall", "receiver-stall-clicks"] + [
+            f"{side}-{job}" for job in ("build", "transfer", "mixed")
+            for side in ("sender", "receiver")
+        ]
     if args.stability and len(sys.argv) != 2:
         parser.error("--stability uses a fixed matrix and cannot be combined with other flags")
     results = []
@@ -185,8 +210,10 @@ def main():
         if args.stability:
             return stability(*builds[0])
         if args.compare:
-            builds.append(build(baseline(tmp, args.compare), tmp))
-        for case in args.cases or CASES:
+            builds.append(build(baseline(tmp, args.compare), tmp, args.compare))
+        if len(builds) == 2 and builds[0][0] == builds[1][0]:
+            builds[0] = (builds[0][0] + "-working", builds[0][1])
+        for case in dict.fromkeys(args.cases or CASES):
             for i in range(1, args.repeat + 1):
                 # Alternate order to avoid always measuring the warm run last.
                 for version, exe in builds if i % 2 else reversed(builds):
@@ -195,8 +222,14 @@ def main():
                     print(json.dumps(row, sort_keys=True), flush=True)
             for version, _ in builds:
                 group = [r for r in results if r["case"] == case and r["version"] == version]
-                drops = sum(r["disconnects"] for r in group)
-                median = statistics.median(r["p95_us"] for r in group)
+                summary = summarize(group)
+                drops = summary["disconnects"]
+                print(json.dumps(summary, sort_keys=True), file=sys.stderr)
+                if not summary["p95_us"]:
+                    print(f"{version} {case}: {drops}/{len(group)} interrupted, no complete sample",
+                          file=sys.stderr)
+                    continue
+                median = summary["p95_us"]["median"]
                 tick = max(r[side + "_tick_p99_us"] for r in group
                            for side in ("sender", "receiver"))
                 print(f"{version} {case}: {drops}/{len(group)} interrupted, "

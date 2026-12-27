@@ -43,7 +43,7 @@ func newLoadWork(t *testing.T, role string) *loadWork {
 	t.Cleanup(cancel)
 	w := &loadWork{begin: make(chan struct{}), cancel: cancel}
 	scenario := os.Getenv("KRASIS_LOAD_CASE")
-	if scenario == "idle" || scenario == "interrupt" || scenario == "receiver-stall" {
+	if scenario == "idle" || scenario == "interrupt" || scenario == "receiver-stall" || scenario == "receiver-stall-clicks" {
 		return w
 	}
 	target, profile, _ := strings.Cut(scenario, "-")

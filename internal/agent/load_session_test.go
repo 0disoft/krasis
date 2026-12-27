@@ -30,6 +30,9 @@ var configureLoadTLS func(*tls.Config)
 // subprocess produces input. Neither endpoint installs a native hook.
 type loadEndpoint struct {
 	QueuePeak                  int
+	Clicks                     []int64
+	WaitP99                    int64
+	WaitCount                  int
 	Pressure                   bool
 	Deadline                   bool
 	LateUS                     int64
@@ -48,11 +51,14 @@ type loadMeter struct {
 	sent, received atomic.Int64
 	// The single pulse worker writes these until RunSession joins it.
 	ticks, gate, write []int64
+	waits              []int64 // FIFO observer, read only after RunSession returns.
 	start, work        time.Time
 }
 
-func (m *loadMeter) ObserveInputQueueDepth(depth int)  { m.peak = max(m.peak, depth) }
-func (*loadMeter) ObserveInputQueueWait(time.Duration) {}
+func (m *loadMeter) ObserveInputQueueDepth(depth int) { m.peak = max(m.peak, depth) }
+func (m *loadMeter) ObserveInputQueueWait(d time.Duration) {
+	m.waits = append(m.waits, d.Microseconds())
+}
 
 func (m *loadMeter) ObserveHeartbeatSent(string, time.Time)     { m.sent.Add(1) }
 func (m *loadMeter) ObserveHeartbeatReceived(string, time.Time) { m.received.Add(1) }
@@ -98,6 +104,7 @@ func (s *loadSource) RunWithBoundary(ctx context.Context, session *wininput.Sour
 		}
 	}
 	s.start()
+	clicks := loadClicks(1) > 0
 	start := time.Now()
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
@@ -116,6 +123,14 @@ func (s *loadSource) RunWithBoundary(ctx context.Context, session *wininput.Sour
 				return errors.New("load move rejected")
 			}
 			s.Times = append(s.Times, at)
+		}
+		if clicks && i%10 == 0 {
+			s.Clicks = append(s.Clicks, time.Now().UnixNano())
+			for _, kind := range []control.InputActionKind{control.InputButtonDown, control.InputButtonUp} {
+				if !session.Offer(control.InputAction{Kind: kind, Code: 1}) {
+					return errors.New("load click rejected")
+				}
+			}
 		}
 		if i%5 == 0 {
 			for _, kind := range []control.InputActionKind{control.InputKeyDown, control.InputKeyUp} {
@@ -136,7 +151,10 @@ func (s *loadSource) RunWithBoundary(ctx context.Context, session *wininput.Sour
 }
 
 type loadReceiver struct {
-	stall time.Duration
+	stall      time.Duration
+	resumed    int64
+	dispatches []int64
+	button     bool
 	*testInput
 	report               *loadEndpoint
 	target, stopAt, keys int
@@ -155,14 +173,16 @@ func (r *loadReceiver) Move(ctx context.Context, x, y int32) error {
 			return ctx.Err()
 		case <-time.After(r.stall):
 		}
+		r.resumed = time.Now().UnixNano()
 		r.stall = 0
 	}
-	if r.down || x <= 0 || y != 0 || len(r.report.Times)+int(x) > r.target {
+	if r.down || r.button || x <= 0 || y != 0 || len(r.report.Times)+int(x) > r.target {
 		r.bad = true
 		return errors.New("unexpected pointer displacement")
 	}
 	// A coalesced run has one native dispatch timestamp for all unit moves.
 	now := time.Now().UnixNano()
+	r.dispatches = append(r.dispatches, now)
 	for range x {
 		r.report.Times = append(r.report.Times, now)
 	}
@@ -172,14 +192,29 @@ func (r *loadReceiver) Move(ctx context.Context, x, y int32) error {
 	return nil
 }
 func (r *loadReceiver) Press(_ context.Context, k control.PressedToken) error {
-	if r.down || k.Code != uint32(30+r.keys%8) || len(r.report.Times) != (r.keys+1)*25 {
+	if k.Kind == control.PressedMouseButton {
+		if r.down || r.button || k.Code != 1 || len(r.report.Times) != (len(r.report.Clicks)+1)*50 {
+			r.bad = true
+		}
+		r.report.Clicks = append(r.report.Clicks, time.Now().UnixNano())
+		r.button = true
+		return nil
+	}
+	if r.button || r.down || k.Code != uint32(30+r.keys%8) || len(r.report.Times) != (r.keys+1)*25 {
 		r.bad = true
 	}
 	r.down = true
 	return nil
 }
 func (r *loadReceiver) Release(_ context.Context, k control.PressedToken) error {
-	if !r.down || k.Code != uint32(30+r.keys%8) || len(r.report.Times) != (r.keys+1)*25 {
+	if k.Kind == control.PressedMouseButton {
+		if !r.button || k.Code != 1 {
+			r.bad = true
+		}
+		r.button = false
+		return nil
+	}
+	if r.button || !r.down || k.Code != uint32(30+r.keys%8) || len(r.report.Times) != (r.keys+1)*25 {
 		r.bad = true
 	}
 	r.down = false
@@ -209,7 +244,7 @@ func runLoadEndpoint(t *testing.T, ctx context.Context, c *tls.Conn, role string
 	} else {
 		input = &loadReceiver{testInput: newTestInput(false), target: seconds*500 + 1, report: report, start: work.start, complete: make(chan struct{})}
 		input.stopAt = input.target
-		if os.Getenv("KRASIS_LOAD_CASE") == "receiver-stall" {
+		if scenario := os.Getenv("KRASIS_LOAD_CASE"); scenario == "receiver-stall" || scenario == "receiver-stall-clicks" {
 			input.stall = 1350 * time.Millisecond
 		}
 		if os.Getenv("KRASIS_LOAD_CASE") == "interrupt" {
@@ -237,6 +272,9 @@ func runLoadEndpoint(t *testing.T, ctx context.Context, c *tls.Conn, role string
 	slices.Sort(meter.write)
 	report.Ticks = len(meter.ticks)
 	report.QueuePeak = meter.peak
+	slices.Sort(meter.waits)
+	report.WaitCount = len(meter.waits)
+	report.WaitP99 = loadPercentile(meter.waits, 99)
 	if cap, ok := any(conn).(interface{ SupportsInputPressure() bool }); ok {
 		report.Pressure = cap.SupportsInputPressure()
 	}
@@ -249,6 +287,14 @@ func runLoadEndpoint(t *testing.T, ctx context.Context, c *tls.Conn, role string
 	}
 	report.Cycles = work.stop(t)
 	return input
+}
+
+// Preserve the original stall trace so its recovery remains comparable.
+func loadClicks(seconds int) int {
+	if os.Getenv("KRASIS_LOAD_CASE") == "receiver-stall" {
+		return 0
+	}
+	return seconds * 10
 }
 
 func loadSeconds(t *testing.T) int {
@@ -374,8 +420,32 @@ func measureLoad(t *testing.T) int {
 	if len(receiver.Times) > len(sender.Times) {
 		t.Fatal("duplicate moves")
 	}
+	var intervals, clicks []int64
+	for i := 1; i < len(input.dispatches); i++ {
+		if input.dispatches[i] < input.dispatches[i-1] {
+			t.Fatal("dispatch clock moved backwards")
+		}
+		intervals = append(intervals, (input.dispatches[i]-input.dispatches[i-1])/1000)
+	}
+	if len(receiver.Clicks) > len(sender.Clicks) {
+		t.Fatal("duplicate clicks")
+	}
+	for i, at := range receiver.Clicks {
+		if at < sender.Clicks[i] {
+			t.Fatal("click clock moved backwards")
+		}
+		clicks = append(clicks, (at-sender.Clicks[i])/1000)
+	}
+	slices.Sort(intervals)
+	slices.Sort(clicks)
+	// First applied move offered after the injected stall ended.
+	var recovery *int64
 	var latencies []int64
 	for i, at := range receiver.Times {
+		if input.resumed != 0 && recovery == nil && sender.Times[i] >= input.resumed {
+			us := (at - input.resumed) / 1000
+			recovery = &us
+		}
 		delta := at - sender.Times[i]
 		if delta < 0 {
 			t.Fatal("host clock moved backwards")
@@ -398,6 +468,16 @@ func measureLoad(t *testing.T) int {
 		"p95_us":                 loadPercentile(latencies, 95),
 		"p99_us":                 loadPercentile(latencies, 99),
 		"sender_schedule_max_us": sender.LateUS,
+		"missing_moves":          input.target - len(latencies),
+		"missing_clicks":         loadClicks(seconds) - len(clicks),
+		"missing_key_pairs":      seconds*20 - input.keys,
+		"dispatch_count":         len(input.dispatches),
+		"interval_p99_us":        loadPercentile(intervals, 99),
+		"click_count":            len(clicks),
+		"click_p99_us":           loadPercentile(clicks, 99),
+		"queue_count":            receiver.WaitCount,
+		"queue_p99_us":           receiver.WaitP99,
+		"recovery_us":            recovery,
 	}
 	for role, endpoint := range map[string]loadEndpoint{"sender": sender, "receiver": receiver} {
 		if endpoint.Pressure != (configureLoadTLS != nil) {
@@ -423,7 +503,7 @@ func measureLoad(t *testing.T) int {
 		t.Fatal(err)
 	}
 	fmt.Printf("KRASIS_LOAD %s\n", data)
-	if len(latencies) == 0 || input.bad || input.down || !sender.Clean || !receiver.Clean || disconnects == 0 && (input.keys != seconds*20 || sender.Pulses == 0 || receiver.Pulses == 0) {
+	if len(latencies) == 0 || input.bad || input.down || input.button || !sender.Clean || !receiver.Clean || disconnects == 0 && (len(clicks) != loadClicks(seconds) || input.keys != seconds*20 || sender.Pulses == 0 || receiver.Pulses == 0) {
 		t.Fatalf("invalid run: moves=%d keys=%d bad=%t clean=%t/%t faults=%s/%s", len(latencies), input.keys, input.bad, sender.Clean, receiver.Clean, sender.Fault, receiver.Fault)
 	}
 	return disconnects
