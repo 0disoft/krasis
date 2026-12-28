@@ -125,7 +125,7 @@ func (b *DesktopLifecycle) operationBudget(budget time.Duration) (context.Contex
 	}
 }
 
-func (b *DesktopLifecycle) startup(ctx context.Context) error {
+func (b *DesktopLifecycle) ensureAgent(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -133,6 +133,13 @@ func (b *DesktopLifecycle) startup(ctx context.Context) error {
 		return ErrAgentNotReady
 	}
 	if err := b.ensure(ctx); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
+func (b *DesktopLifecycle) startup(ctx context.Context) error {
+	if err := b.ensureAgent(ctx); err != nil {
 		return err
 	}
 	if b.StartupReady != nil && ctx.Err() == nil {
@@ -326,7 +333,7 @@ func (b *DesktopLifecycle) tick(now time.Time) {
 	if b.stopped.Load() {
 		return
 	}
-	if next, handled := b.resumeUpdatedConnection(ctx, now, value); handled {
+	if next, handled := b.resumeUpdatedConnection(ctx, now, value, false); handled {
 		b.save(next)
 		return
 	}

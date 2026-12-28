@@ -3,6 +3,7 @@ package productpanel
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
 )
@@ -96,6 +97,24 @@ func (b *DesktopLifecycle) initialize(ctx context.Context, initial BridgeSnapsho
 			}
 			return value
 		}
+	}
+	// On a fresh pinned handoff, resume under the same gate as Ensure.
+	// Desktop registration can block on Windows shell and task scheduler calls.
+	if r := b.updatedResume; r != nil && r.deadline.IsZero() && b.pendingInput == nil {
+		if err := b.ensureAgent(ctx); err != nil {
+			return b.failedStartup(ctx, err)
+		}
+		value := NewDesktopBridge(ctx, b.open).Refresh()
+		if value.Code == "ok" && value.State == "LOCAL" && ctx.Err() == nil && !b.stopped.Load() {
+			now := time.Now()
+			b.startUpdatedResumeWindow(now)
+			value, _ = b.resumeUpdatedConnection(ctx, now, value, true)
+			b.save(value)
+		}
+		if b.StartupReady != nil && ctx.Err() == nil {
+			b.StartupReady()
+		}
+		return value
 	}
 	if err := b.startup(ctx); err != nil {
 		return b.failedStartup(ctx, err)

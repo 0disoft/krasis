@@ -58,7 +58,7 @@ func transientUpdateStartup(err error) bool {
 
 // Return handled while this request owns recovery. An accepted CONNECT waits
 // for the supervisor; an uncertain reply permits only read-only observation.
-func (b *DesktopLifecycle) resumeUpdatedConnection(ctx context.Context, now time.Time, value BridgeSnapshot) (BridgeSnapshot, bool) {
+func (b *DesktopLifecycle) resumeUpdatedConnection(ctx context.Context, now time.Time, value BridgeSnapshot, agentPrepared bool) (BridgeSnapshot, bool) {
 	r := b.updatedResume
 	if r == nil {
 		return value, false
@@ -158,8 +158,10 @@ func (b *DesktopLifecycle) resumeUpdatedConnection(ctx context.Context, now time
 	r.next = now.Add(5 * time.Second)
 	attempt, cancel := context.WithDeadline(ctx, r.deadline)
 	defer cancel()
-	if err := b.startup(attempt); err != nil {
-		return b.failedStartup(attempt, err), true
+	if !agentPrepared {
+		if err := b.startup(attempt); err != nil {
+			return b.failedStartup(attempt, err), true
+		}
 	}
 	client, err := b.open()
 	if err != nil || client == nil {

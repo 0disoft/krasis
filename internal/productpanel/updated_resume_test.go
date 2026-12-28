@@ -435,3 +435,59 @@ func TestLifecycleResumesUpdateAfterLongInitialPreparation(t *testing.T) {
 		}
 	})
 }
+
+func TestUpdatedLaunchResumesBeforeSlowDesktopRegistration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		starts, registrations := 0, 0
+		b, c, _ := newResumeTest(t, func(context.Context) error {
+			starts++
+			return nil
+		})
+		if err := b.SetUpdatedWorkspaceResume(b.updatedResume.launch); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		b.ctx = ctx
+		b.StartupReady = func() {
+			registrations++
+			time.Sleep(20 * time.Second)
+		}
+		done := make(chan struct{})
+		go func() { defer close(done); b.Run() }()
+		synctest.Wait()
+		if c.connects != 1 || registrations != 1 || b.Refresh().State != "CONNECTING" {
+			t.Errorf("registration blocked resume: connects=%d registrations=%d state=%s", c.connects, registrations, b.Refresh().State)
+		}
+		time.Sleep(25 * time.Second)
+		cancel()
+		<-done
+		if starts != 1 || registrations != 1 || c.connects != 1 {
+			t.Fatalf("duplicate work: starts=%d registrations=%d connects=%d", starts, registrations, c.connects)
+		}
+	})
+}
+
+func TestFreshUpdateResumeChecksPeerAndBuildBeforeDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*resumeTestClient)
+		code   string
+	}{
+		{"peer changed", func(c *resumeTestClient) { c.peers[0].Fingerprint = strings.Repeat("c", 64) }, "stale_peer"},
+		{"different build", func(c *resumeTestClient) { c.info.Build = strings.Repeat("d", 40) }, "agent_incompatible"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, c, _ := newResumeTest(t, nil)
+			if err := b.SetUpdatedWorkspaceResume(b.updatedResume.launch); err != nil {
+				t.Fatal(err)
+			}
+			tc.change(c)
+			ctx := context.Background()
+			value := b.initialize(ctx, NewDesktopBridge(ctx, b.open).Refresh())
+			if value.Code != tc.code || c.connects != 0 || b.updatedResume != nil {
+				t.Fatal(value.Code, c.connects, b.updatedResume)
+			}
+		})
+	}
+}
