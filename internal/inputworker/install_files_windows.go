@@ -209,6 +209,10 @@ func (files *installFiles) save(ctx context.Context, journal installJournal) err
 }
 
 func writeInstallFile(ctx context.Context, path string, data []byte) error {
+	return streamInstallFile(ctx, path, bytes.NewReader(data))
+}
+
+func streamInstallFile(ctx context.Context, path string, source io.Reader) error {
 	if ctx.Err() != nil {
 		return ErrAuthority
 	}
@@ -220,8 +224,7 @@ func writeInstallFile(ctx context.Context, path string, data []byte) error {
 	if err := file.Truncate(0); err != nil {
 		return installNativeError("file_write", ErrAuthority, err)
 	}
-	reader := &contextInstallReader{ctx: ctx, reader: bytes.NewReader(data)}
-	if _, err := io.Copy(file, reader); err != nil {
+	if err := copyInstallData(ctx, file, source); err != nil {
 		return installNativeError("file_write", ErrAuthority, err)
 	}
 	if err := file.Sync(); err != nil {
@@ -231,21 +234,6 @@ func writeInstallFile(ctx context.Context, path string, data []byte) error {
 		return installNativeError("file_close", ErrAuthority, err)
 	}
 	return nil
-}
-
-type contextInstallReader struct {
-	ctx    context.Context
-	reader io.Reader
-}
-
-func (reader *contextInstallReader) Read(data []byte) (int, error) {
-	if reader.ctx.Err() != nil {
-		return 0, ErrAuthority
-	}
-	if len(data) > 64<<10 {
-		data = data[:64<<10]
-	}
-	return reader.reader.Read(data)
 }
 
 func missingInstallPath(path string) bool {
@@ -276,7 +264,7 @@ func moveInstallPathOperation(from, to string, replace bool, operation string) e
 	return nil
 }
 
-func (files *installFiles) writeImages(ctx context.Context, kind installDirectory, images installImages, agent, input []byte) error {
+func (files *installFiles) writeImages(ctx context.Context, kind installDirectory, images installImages, agent, input io.Reader) error {
 	if err := files.check(ctx); err != nil {
 		return err
 	}
@@ -290,10 +278,10 @@ func (files *installFiles) writeImages(ctx context.Context, kind installDirector
 	if err != nil {
 		return ErrAuthority
 	}
-	for index, data := range [][]byte{agent, input, record} {
-		if err := writeInstallFile(ctx, filepath.Join(files.directory(kind), installFileNames[index]), data); err != nil {
-			return err
-		}
+	if err := writeInstallSet(ctx, agent, input, record, func(index int, source io.Reader) error {
+		return streamInstallFile(ctx, filepath.Join(files.directory(kind), installFileNames[index]), source)
+	}); err != nil {
+		return err
 	}
 	verified, err := files.readImages(ctx, kind, &images)
 	if err != nil {
@@ -327,10 +315,10 @@ func (files *installFiles) stage(ctx context.Context, journal installJournal) er
 			return err
 		}
 		defer old.Close()
-		var images [2][]byte
+		var images [2]io.Reader
 		for index, file := range old.files[3:5] {
-			images[index], err = io.ReadAll(&contextInstallReader{ctx: ctx, reader: io.NewSectionReader(file, 0, 60<<20+1)})
-			if err != nil || len(images[index]) > 60<<20 {
+			images[index], err = backupImageReader(file)
+			if err != nil {
 				return ErrAuthority
 			}
 		}
@@ -344,7 +332,7 @@ func (files *installFiles) stage(ctx context.Context, journal installJournal) er
 	if !files.payload.valid() || files.payload.images != journal.Target {
 		return ErrAuthority
 	}
-	return files.writeImages(ctx, installCandidate, journal.Target, files.payload.agent, files.payload.input)
+	return files.writeImages(ctx, installCandidate, journal.Target, bytes.NewReader(files.payload.agent), bytes.NewReader(files.payload.input))
 }
 
 func (files *installFiles) close() error {
