@@ -89,3 +89,39 @@ func BenchmarkStartupBundleVerification(b *testing.B) {
 		}
 	}
 }
+
+func TestStartupImagePinsSurviveUntilLaunchAndReleaseTogether(t *testing.T) {
+	root := t.TempDir()
+	manifest := ""
+	names := []string{"krasis.exe", "krasis-agent.exe", "SHA256SUMS.txt"}
+	for _, name := range names[:2] {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		manifest += fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(name)), name)
+	}
+	if err := os.WriteFile(filepath.Join(root, names[2]), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pins, err := pinAgentBundle(root, names[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer pins.close()
+		if pins.agent != sha256.Sum256([]byte(names[1])) {
+			t.Fatal("wrong agent digest")
+		}
+		for _, name := range names {
+			if f, err := os.OpenFile(filepath.Join(root, name), os.O_WRONLY, 0); err == nil {
+				f.Close()
+				t.Fatal("writable during startup", name)
+			}
+		}
+	}()
+	for _, name := range names {
+		if err := os.Remove(filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

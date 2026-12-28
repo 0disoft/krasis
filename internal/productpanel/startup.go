@@ -23,6 +23,7 @@ type RuntimeClient interface {
 }
 
 type Startup struct {
+	pinStart          func() (func() error, func(), error)
 	CheckStart        func() error
 	Open              func() (RuntimeClient, error)
 	Lock              func() (io.Closer, error)
@@ -76,6 +77,27 @@ func (s Startup) Ensure(ctx context.Context) error {
 			return err
 		}
 	}
+	// Keep the verified launch images immutable for this Ensure only. In
+	// particular, never cache a digest across installer or startup attempts.
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	prepare := func() error {
+		if s.pinStart == nil {
+			return s.Verify()
+		}
+		if release == nil {
+			start, closePins, err := s.pinStart()
+			if err != nil {
+				return err
+			}
+			s.Start, release = start, closePins
+		}
+		return nil
+	}
 	started, stopping := false, false
 	for ctx.Err() == nil {
 		if stopping {
@@ -84,7 +106,7 @@ func (s Startup) Ensure(ctx context.Context) error {
 				return err
 			}
 			if available {
-				if err := s.Verify(); err != nil {
+				if err := prepare(); err != nil {
 					return err
 				}
 				if err := s.start(ctx); err != nil {
@@ -132,7 +154,7 @@ func (s Startup) Ensure(ctx context.Context) error {
 				if started {
 					return ErrAgentIncompatible
 				}
-				if err := s.Verify(); err != nil {
+				if err := prepare(); err != nil {
 					return err
 				}
 				result, err := client.StopForUpgrade(ctx, info.Instance, s.Generation, s.Revision)
@@ -160,7 +182,7 @@ func (s Startup) Ensure(ctx context.Context) error {
 					return err
 				}
 				if available {
-					if err := s.Verify(); err != nil {
+					if err := prepare(); err != nil {
 						return err
 					}
 					if err := s.start(ctx); err != nil {

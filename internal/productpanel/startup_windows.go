@@ -50,6 +50,33 @@ func NewStartup(control string, recovery ...string) (Startup, error) {
 		}
 		agentArgs = []string{"--recovery", token}
 	}
+	pinStart := func() (func() error, func(), error) {
+		pins, err := pinAgentBundle(base, filepath.Base(self))
+		if err != nil {
+			return nil, nil, err
+		}
+		return func() error {
+			agentPath := filepath.Join(base, "krasis-agent.exe")
+			installed, installErr := inputworker.OpenAgentLaunchForStartup(pins.agent)
+			if installErr == nil && installed != nil {
+				defer installed.Close()
+				agentPath = installed.Path()
+			}
+			command := exec.Command(agentPath, agentArgs...)
+			command.Dir = base
+			command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+			for _, key := range []string{"SystemRoot", "WINDIR", "LOCALAPPDATA", "TEMP", "TMP", "USERPROFILE"} {
+				if value, ok := os.LookupEnv(key); ok {
+					command.Env = append(command.Env, key+"="+value)
+				}
+			}
+			if os.Getenv("KRASIS_RUNTIME_TRACE") == "1" {
+				command.Env = append(command.Env, "KRASIS_RUNTIME_TRACE=1")
+			}
+			// Detached agent owns its own single-instance lease and safe-stop lifecycle.
+			return launchrecord.StartIndependent(command)
+		}, pins.close, nil
+	}
 	return Startup{
 		CheckStart:        checkStart,
 		BeforeStart:       refresh.automatic,
@@ -73,47 +100,57 @@ func NewStartup(control string, recovery ...string) (Startup, error) {
 			}
 			return true, lease.Close()
 		},
-		Verify: func() error { return verifyAgentBundle(base, filepath.Base(self)) },
+		Verify:   func() error { return verifyAgentBundle(base, filepath.Base(self)) },
+		pinStart: pinStart,
 		Start: func() error {
-			if err := verifyAgentBundle(base, filepath.Base(self)); err != nil {
-				return err
-			}
-			agentPath := filepath.Join(base, "krasis-agent.exe")
-			data, err := os.ReadFile(agentPath)
+			start, release, err := pinStart()
 			if err != nil {
 				return err
 			}
-			installed, installErr := inputworker.OpenAgentLaunchForStartup(sha256.Sum256(data))
-			if installErr == nil && installed != nil {
-				defer installed.Close()
-				agentPath = installed.Path()
-			}
-			command := exec.Command(agentPath, agentArgs...)
-			command.Dir = base
-			command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-			for _, key := range []string{"SystemRoot", "WINDIR", "LOCALAPPDATA", "TEMP", "TMP", "USERPROFILE"} {
-				if value, ok := os.LookupEnv(key); ok {
-					command.Env = append(command.Env, key+"="+value)
-				}
-			}
-			if os.Getenv("KRASIS_RUNTIME_TRACE") == "1" {
-				command.Env = append(command.Env, "KRASIS_RUNTIME_TRACE=1")
-			}
-			// Detached agent owns its own single-instance lease and safe-stop lifecycle.
-			return launchrecord.StartIndependent(command)
+			defer release()
+			return start()
 		},
 		Pause: startupPause, Generation: localapi.AgentGeneration, Revision: revision,
 	}, nil
 }
 
 func verifyAgentBundle(base, self string) error {
-	directory, err := securefs.OpenReadDirectory(base)
-	if err != nil {
-		return err
+	pins, err := pinAgentBundle(base, self)
+	if err == nil {
+		pins.close()
 	}
-	defer directory.Close()
+	return err
+}
+
+type startupImages struct {
+	dir   *securefs.Directory
+	files []*os.File
+	agent [sha256.Size]byte
+}
+
+func (p *startupImages) close() {
+	for _, f := range p.files {
+		_ = f.Close()
+	}
+	_ = p.dir.Close()
+}
+
+func pinAgentBundle(base, self string) (*startupImages, error) {
+	dir, err := securefs.OpenPinnedReadDirectory(base)
+	if err != nil {
+		return nil, err
+	}
+	pins := &startupImages{dir: dir}
+	if err := pins.verify(self); err != nil {
+		pins.close()
+		return nil, err
+	}
+	return pins, nil
+}
+
+func (p *startupImages) verify(self string) error {
 	open := func(name string, limit int64) (*os.File, error) {
-		file, err := directory.Open(name)
+		file, err := p.dir.OpenPinnedFile(name)
 		if err != nil {
 			return nil, err
 		}
@@ -126,6 +163,7 @@ func verifyAgentBundle(base, self string) error {
 			_ = file.Close()
 			return nil, errStartupBundleFile
 		}
+		p.files = append(p.files, file)
 		return file, nil
 	}
 	manifestFile, err := open("SHA256SUMS.txt", 8192)
@@ -133,8 +171,8 @@ func verifyAgentBundle(base, self string) error {
 		return err
 	}
 	manifest, readErr := io.ReadAll(io.LimitReader(manifestFile, 8193))
-	if err := errors.Join(readErr, manifestFile.Close()); err != nil {
-		return err
+	if readErr != nil {
+		return readErr
 	}
 	if len(manifest) > 8192 {
 		return errStartupBundleFile
@@ -156,8 +194,11 @@ func verifyAgentBundle(base, self string) error {
 			return err
 		}
 		hash, hashErr := hashStartupBundleImage(file)
-		if err := errors.Join(hashErr, file.Close()); err != nil {
-			return err
+		if hashErr != nil {
+			return hashErr
+		}
+		if name == "krasis-agent.exe" {
+			p.agent = hash
 		}
 		if hex.EncodeToString(hash[:]) != want {
 			return errors.New("bundle checksum mismatch")

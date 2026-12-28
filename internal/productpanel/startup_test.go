@@ -230,3 +230,34 @@ func TestStartupWaitsForOwnershipAndNeverLoopsLaunch(t *testing.T) {
 		t.Fatal("concurrent start allowed")
 	}
 }
+
+func TestUpgradePinsOneVerifiedBundleUntilLaunchOrFailure(t *testing.T) {
+	for _, busy := range []bool{false, true} {
+		r := &runtimeStub{generation: 1, busy: busy}
+		checks, releases, starts := 0, 0, 0
+		s := Startup{
+			Generation: 2, Lock: func() (io.Closer, error) { return closerStub{}, nil },
+			Open:      func() (RuntimeClient, error) { return r, nil },
+			Available: func() (bool, error) { return true, nil },
+			Pause:     func(context.Context) error { return nil },
+			pinStart: func() (func() error, func(), error) {
+				checks++
+				if r.stops != 0 {
+					t.Fatal("old agent stopped before pinning")
+				}
+				return func() error {
+					if releases != 0 || r.stops != 1 {
+						t.Fatal("launch without active pins or verified exit")
+					}
+					starts++
+					r.generation = 2
+					return nil
+				}, func() { releases++ }, nil
+			},
+		}
+		err := s.Ensure(t.Context())
+		if (busy && (!errors.Is(err, ErrAgentBusy) || starts != 0)) || (!busy && (err != nil || starts != 1)) || checks != 1 || releases != 1 {
+			t.Fatal(busy, err, starts, checks, releases)
+		}
+	}
+}
