@@ -106,3 +106,45 @@ func TestInstallDataBatchesWriteThroughWithoutDroppingTail(t *testing.T) {
 		t.Fatal(err, stopped.writes)
 	}
 }
+
+func TestUpgradeStagingJoinsBothDirectoriesBeforeReturning(t *testing.T) {
+	for _, mode := range []string{"success", "backup", "candidate", "cancel", "already cancelled"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if mode == "already cancelled" {
+					cancel()
+				}
+				failure := errors.New("readback failure")
+				started, release := make(chan struct{}), make(chan struct{})
+				backupDone, candidateDone := false, false
+				err := stageInstallUpgrade(ctx, func() error {
+					close(started)
+					<-release
+					backupDone = true
+					if mode == "backup" {
+						return failure
+					}
+					return nil
+				}, func() error {
+					<-started
+					candidateDone = true
+					if mode == "cancel" {
+						cancel()
+					}
+					close(release)
+					if mode == "candidate" {
+						return failure
+					}
+					return nil
+				})
+				want := map[string]error{"backup": failure, "candidate": failure, "cancel": context.Canceled, "already cancelled": context.Canceled}[mode]
+				run := mode != "already cancelled"
+				if !errors.Is(err, want) || backupDone != run || candidateDone != run {
+					t.Fatal(err, backupDone, candidateDone)
+				}
+			})
+		})
+	}
+}

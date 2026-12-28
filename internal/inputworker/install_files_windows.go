@@ -309,7 +309,7 @@ func (files *installFiles) stage(ctx context.Context, journal installJournal) er
 	if err := files.check(ctx); err != nil || !journal.valid() {
 		return ErrAuthority
 	}
-	if journal.Previous.Present {
+	backup := func() error {
 		old, err := files.readImages(ctx, installActive, &journal.Previous.Images)
 		if err != nil {
 			return err
@@ -322,17 +322,21 @@ func (files *installFiles) stage(ctx context.Context, journal installJournal) er
 				return ErrAuthority
 			}
 		}
-		if err := files.writeImages(ctx, installBackup, journal.Previous.Images, images[0], images[1]); err != nil {
-			return err
-		}
+		return files.writeImages(ctx, installBackup, journal.Previous.Images, images[0], images[1])
 	}
 	if journal.Target == (installImages{}) {
-		return nil
+		return backup()
 	}
 	if !files.payload.valid() || files.payload.images != journal.Target {
 		return ErrAuthority
 	}
-	return files.writeImages(ctx, installCandidate, journal.Target, bytes.NewReader(files.payload.agent), bytes.NewReader(files.payload.input))
+	candidate := func() error {
+		return files.writeImages(ctx, installCandidate, journal.Target, bytes.NewReader(files.payload.agent), bytes.NewReader(files.payload.input))
+	}
+	if !journal.Previous.Present {
+		return candidate()
+	}
+	return stageInstallUpgrade(ctx, backup, candidate)
 }
 
 func (files *installFiles) close() error {

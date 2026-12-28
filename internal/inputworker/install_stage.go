@@ -71,3 +71,22 @@ func (reader *contextInstallReader) Read(data []byte) (int, error) {
 	}
 	return reader.reader.Read(data)
 }
+
+// The stage journal is durable and the active directory remains untouched.
+// Input.rollback and Input.stage are separate, each with its own readback.
+// Join both even on failure before the transaction can stop SCM or clean up.
+func stageInstallUpgrade(ctx context.Context, backup, candidate func() error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- backup() }()
+	err := candidate()
+	if backupErr := <-done; backupErr != nil {
+		return backupErr
+	}
+	if err != nil {
+		return err
+	}
+	return ctx.Err()
+}
