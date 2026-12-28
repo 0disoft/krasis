@@ -33,16 +33,29 @@ func (b *DesktopLifecycle) ApplyVerifiedReleaseNow(directory, revision string, g
 }
 
 func (b *DesktopLifecycle) applyVerifiedReleaseNow(directory, revision string, generation, current int, authenticated *updatebundle.Bundle, start func(*exec.Cmd, string, BridgePeer) error) (bool, error) {
+	return b.applyPinnedRelease(directory, revision, generation, current, authenticated, true, start)
+}
+
+// The idle decision still belongs to the agent, after verification and just
+// before pausing. A declined attempt releases all pins without a launch.
+func (b *DesktopLifecycle) ApplyVerifiedReleaseWhenIdle(directory, revision string, generation int, authenticated *updatebundle.Bundle, onClaim func()) (bool, error) {
+	return b.applyPinnedRelease(directory, revision, generation, localapi.AgentGeneration, authenticated, false, func(command *exec.Cmd, revision string, peer BridgePeer) error {
+		onClaim()
+		return startWorkspaceReplacement(command, revision, peer)
+	})
+}
+
+func (b *DesktopLifecycle) applyPinnedRelease(directory, revision string, generation, current int, authenticated *updatebundle.Bundle, explicit bool, start func(*exec.Cmd, string, BridgePeer) error) (bool, error) {
 	if authenticated == nil || authenticated.Metadata().Generation != generation || authenticated.Metadata().Revision != revision {
 		return false, updatebundle.ErrInvalid
 	}
 	var applied bool
 	err := launchReceivedUpdate(directory, revision, "", current, authenticated, func(command *exec.Cmd) error {
 		var launchErr error
-		applied = b.ApplyReleaseUpdateNow(generation, revision, func(peer BridgePeer) error {
+		applied = b.applyReleaseWithPause(generation, revision, func(peer BridgePeer) error {
 			launchErr = start(command, revision, peer)
 			return launchErr
-		})
+		}, explicit)
 		return launchErr
 	})
 	return applied, err

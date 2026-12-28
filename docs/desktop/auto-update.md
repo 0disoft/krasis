@@ -20,7 +20,9 @@ From g648 the Windows workspace also checks for a stopped protected input servic
 
 ## When only one computer is reconnecting
 
-With g650 on both computers, a workspace waiting for a connection can rejoin its saved peer when that peer keeps reporting **Reconnecting** over the authenticated management channel. Krasis waits for repeated observations at least five seconds apart and checks the saved identity and input permissions before starting a session. No new pairing is required.
+With g650 on both computers, a workspace waiting for a connection can rejoin its saved peer when that peer keeps reporting **Reconnecting** over the authenticated management channel. Krasis normally waits for repeated observations at least five seconds apart and checks the saved identity and input permissions before starting a session. No new pairing is required.
+
+When Windows replaces an active installation, the new agent can rejoin the same saved peer after two fresh observations at least one second apart. See [reconnection timing](address-recovery.md#joining-a-reconnecting-peer-in-g660). Both manual and idle Windows release updates verify the signed archive and pin staged files before pausing input. Idle installation still requires approval from the agent immediately before the pause.
 
 An explicit disconnect, a paused recovery, an expired permission prompt or another active session prevents this automatic start. If the other computer is offline, Krasis has no fresh signal to act on.
 

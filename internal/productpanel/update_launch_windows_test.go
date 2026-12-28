@@ -130,6 +130,17 @@ func TestPackagedReceivedUpdateLaunchPreparation(t *testing.T) {
 	fake := &fakeClient{state: "CONNECTED", peers: []localapi.TrustedPeer{{Alias: "peer", Fingerprint: fp}}}
 	client := &activeReleaseClient{releaseClient: releaseClient{fakeClient: fake}}
 	lifecycle := NewDesktopLifecycle(t.Context(), func() (Client, error) { return client, nil }, nil, nil)
+	idleClient := &unattendedReleaseClient{activeReleaseClient: *client}
+	idle := NewDesktopLifecycle(t.Context(), func() (Client, error) { return idleClient, nil }, nil, nil)
+	tryIdle := func() (bool, error) {
+		return idle.applyPinnedRelease(directory, metadata.Revision, metadata.Generation, metadata.Generation-1, bundle, false, func(*exec.Cmd, string, BridgePeer) error {
+			t.Fatal("busy or unverified idle release launched")
+			return nil
+		})
+	}
+	if ok, err := tryIdle(); ok || err != nil || idleClient.attempts != 1 || fake.disconnects != 0 {
+		t.Fatal("idle refusal interrupted input", ok, err, idleClient.attempts)
+	}
 	startErr := errors.New("cannot launch")
 	apply := func() (bool, error) {
 		return lifecycle.applyVerifiedReleaseNow(directory, metadata.Revision, metadata.Generation, metadata.Generation-1, bundle, func(cmd *exec.Cmd, revision string, peer BridgePeer) error {
@@ -154,6 +165,9 @@ func TestPackagedReceivedUpdateLaunchPreparation(t *testing.T) {
 	}
 	if ok, err := apply(); ok || !errors.Is(err, updatebundle.ErrInvalid) || fake.disconnects != 1 || fake.state != "CONNECTED" {
 		t.Fatal("invalid staged bundle interrupted input", ok, err, fake.disconnects)
+	}
+	if ok, err := tryIdle(); ok || !errors.Is(err, updatebundle.ErrInvalid) || idleClient.attempts != 1 || fake.state != "CONNECTED" {
+		t.Fatal("tampered bundle reached idle pause", ok, err, idleClient.attempts)
 	}
 	for _, authenticated := range []*updatebundle.Bundle{nil, bundle} {
 		err := launchReceivedUpdate(directory, metadata.Revision, "A", metadata.Generation-1, authenticated, func(*exec.Cmd) error {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
-	"github.com/0disoft/krasis/internal/productpanel"
 	"github.com/0disoft/krasis/internal/releaseupdate"
 	"os"
 	"sync"
@@ -310,7 +309,35 @@ func (s *WorkspaceService) readyRelease() (string, string, int) {
 	defer s.release.gate.Unlock()
 	return s.release.directory, s.release.revision, s.release.readyGeneration
 }
+
+// This hint only avoids expensive archive reads. The agent rechecks both
+// desktops, file activity and the session identity at the actual pause.
+func (s *WorkspaceService) idleReleaseCandidate() bool {
+	view := s.managed.Refresh()
+	if view.State == "LOCAL" {
+		return true
+	}
+	if view.State != "CONNECTED" {
+		return false
+	}
+	for _, peer := range view.Peers {
+		if peer.Alias != view.PeerAlias {
+			continue
+		}
+		client, err := localapi.OpenClient(s.control)
+		if err != nil {
+			return false
+		}
+		ctx, cancel := context.WithTimeout(s.ctx, time.Second)
+		defer cancel()
+		v, err := client.Update(ctx, localapi.UpdateRequest{Schema: localapi.UpdateSchema, Action: "INSPECT_PROGRESS", Peer: peer.Fingerprint})
+		return err == nil && v.Code == "peer_status" && v.Hold == ""
+	}
+	return false
+}
+
 func (s *WorkspaceService) runReleaseUpdater() {
+	var nextIdleVerification time.Time
 	applied := false
 	defer func() {
 		s.jobs.Done()
@@ -389,45 +416,45 @@ func (s *WorkspaceService) runReleaseUpdater() {
 				s.settingsGate.Unlock()
 				continue
 			}
-			// A manual request can verify the whole release before pausing.
-			// For idle polls, do not expand a ZIP every two seconds while busy.
-			apply := func(peer productpanel.BridgePeer) error {
-				s.release.gate.Lock()
-				check := s.release.discovery
-				s.release.gate.Unlock()
-				if check == "" {
-					check = "UNKNOWN"
-				}
-				install := "IDLE"
-				if explicit {
-					install = "NOW"
-				}
-				_ = appsettings.StartUpdate(base, localapi.AgentGeneration, generation, check, install)
-				ready, m, bundle, err := releaseupdate.ReadReadyForLaunch(base, releaseupdate.PublicKey, localapi.AgentGeneration)
-				if err != nil || ready != directory || m.Revision != revision || m.Generation != generation {
-					return releaseupdate.ErrInvalid
-				}
-				s.setRelease("APPLYING", generation)
-				if explicit {
-					applied, err = s.managed.ApplyVerifiedReleaseNow(directory, revision, generation, bundle)
-					return err
-				}
-				return productpanel.LaunchReleaseWorkspaceUpdate(directory, revision, bundle, peer)
+			if !explicit && (time.Now().Before(nextIdleVerification) || !s.idleReleaseCandidate()) {
+				s.settingsGate.Unlock()
+				continue
 			}
+			s.release.gate.Lock()
+			checkKind := s.release.discovery
+			s.release.gate.Unlock()
+			if checkKind == "" {
+				checkKind = "UNKNOWN"
+			}
+			started := explicit
 			if explicit {
-				launchFailed = apply(productpanel.BridgePeer{}) != nil
-				if !applied {
-					_ = appsettings.UpdateResult(base, generation, "FAILED", true, time.Now())
-				}
+				_ = appsettings.StartUpdate(base, localapi.AgentGeneration, generation, checkKind, "NOW")
+				s.setRelease("APPLYING", generation)
+			}
+			ready, m, bundle, err := releaseupdate.ReadReadyForLaunch(base, releaseupdate.PublicKey, localapi.AgentGeneration)
+			if err != nil || ready != directory || m.Revision != revision || m.Generation != generation {
+				launchFailed = true
+			} else if explicit {
+				applied, err = s.managed.ApplyVerifiedReleaseNow(directory, revision, generation, bundle)
+				launchFailed = err != nil
 			} else {
-				applied = s.managed.ApplyReleaseUpdateWhenIdle(generation, revision, func(peer productpanel.BridgePeer) error {
-					err := apply(peer)
-					launchFailed = err != nil
-					if launchFailed {
-						_ = appsettings.UpdateResult(base, generation, "FAILED", true, time.Now())
-					}
-					return err
+				applied, err = s.managed.ApplyVerifiedReleaseWhenIdle(directory, revision, generation, bundle, func() {
+					started = true
+					s.setRelease("APPLYING", generation)
 				})
+				// Root pins deny delete sharing needed by the history writer.
+				// The replacement waits for this parent before reading history.
+				if started {
+					_ = appsettings.StartUpdate(base, localapi.AgentGeneration, generation, checkKind, "IDLE")
+				}
+				launchFailed = err != nil
+				if !applied && !launchFailed {
+					// Incomplete idle evidence or a race with fresh input.
+					nextIdleVerification = time.Now().Add(15 * time.Second)
+				}
+			}
+			if started && !applied {
+				_ = appsettings.UpdateResult(base, generation, "FAILED", true, time.Now())
 			}
 			if explicit && !applied && !launchFailed && s.releaseFilesBusy() {
 				// A transfer can start between the initial check and the claim.
