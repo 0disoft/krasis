@@ -588,6 +588,7 @@ func completeIntegrationRoundTrip(
 		t.Fatalf("Revoke(%s) error = %v", identity.SessionID, err)
 	}
 	waitSignal(t, sourceActivation.deactivated, "round-trip source deactivation")
+	waitRuntimeState(t, sourceRuntime, control.StateLocal, "round-trip source revocation")
 	if sourceRuntime.Snapshot().Control.State != control.StateLocal || destinationRuntime.Snapshot().Control.State != control.StateLocal {
 		t.Fatalf("round trip did not finish local: source=%s destination=%s", sourceRuntime.Snapshot(), destinationRuntime.Snapshot())
 	}
