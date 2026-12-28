@@ -102,6 +102,7 @@ func Run() {
 	visibleSmoke := len(os.Args) == 2 && os.Args[1] == "--smoke-update-window"
 	smoke := visibleSmoke || (len(os.Args) == 2 && os.Args[1] == "--smoke")
 	var updated productpanel.WorkspaceUpdateLaunch
+	prepared := len(os.Args) > 1 && os.Args[1] == productpanel.PrepareUpdateArgument
 	startAtLogin := len(os.Args) == 2 && os.Args[1] == "--startup"
 	recoverAtStartup := len(os.Args) == 3 && os.Args[1] == "--recover"
 	var recovery []string
@@ -121,14 +122,18 @@ func Run() {
 	}
 	resumeAfterInstall := len(os.Args) == 2 && os.Args[1] == "--installed"
 	if len(os.Args) != 1 && !smoke && !startAtLogin && !resumeAfterInstall {
-		updated, err = productpanel.ParseWorkspaceUpdateLaunch(os.Args[1:])
+		args := os.Args[1:]
+		if prepared {
+			args = args[1:]
+		}
+		updated, err = productpanel.ParseWorkspaceUpdateLaunch(args)
 		if err != nil {
 			os.Exit(1)
 		}
 	}
 	if !smoke {
 		inJob, jobErr := launchrecord.InJob()
-		if jobErr != nil {
+		if jobErr != nil || (prepared && inJob) {
 			os.Exit(1)
 		}
 		if inJob && os.Getenv("KRASIS_INDEPENDENT_LAUNCH") != "1" {
@@ -173,7 +178,16 @@ func Run() {
 		service.inputRecheck = startup.InputRecheck
 		if updated.Revision != "" {
 			updateCtx, done := context.WithTimeout(ctx, 3*time.Minute)
-			err = prepareUpdatedWorkspace(updateCtx, os.Getenv("LOCALAPPDATA"), paths.Control, startup, updated)
+			apply := func(candidate productpanel.Startup) error {
+				return prepareUpdatedWorkspace(updateCtx, os.Getenv("LOCALAPPDATA"), paths.Control, candidate, updated)
+			}
+			if prepared {
+				err = startup.WithPreparedUpdate(updateCtx, updated, os.Stdin, os.Stdout, apply)
+				os.Stdin.Close()
+				os.Stdout.Close()
+			} else {
+				err = apply(startup)
+			}
 			done()
 			if err != nil {
 				os.Exit(1)

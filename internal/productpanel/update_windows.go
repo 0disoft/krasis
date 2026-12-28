@@ -3,6 +3,7 @@
 package productpanel
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -29,33 +30,57 @@ func LaunchReceivedWorkspaceUpdate(directory, revision, alias string) error {
 // preflight through the pause, claim and process launch. A busy lifecycle
 // returns (false, nil), distinct from verification or launch failure.
 func (b *DesktopLifecycle) ApplyVerifiedReleaseNow(directory, revision string, generation int, authenticated *updatebundle.Bundle) (bool, error) {
-	return b.applyVerifiedReleaseNow(directory, revision, generation, localapi.AgentGeneration, authenticated, startWorkspaceReplacement)
-}
-
-func (b *DesktopLifecycle) applyVerifiedReleaseNow(directory, revision string, generation, current int, authenticated *updatebundle.Bundle, start func(*exec.Cmd, string, BridgePeer) error) (bool, error) {
-	return b.applyPinnedRelease(directory, revision, generation, current, authenticated, true, start)
+	var decision *os.File
+	prepare := func(ctx context.Context, command *exec.Cmd, peer BridgePeer) error {
+		// WMI launches outside a job cannot inherit our private pipes.
+		inJob, err := launchrecord.InJob()
+		if err != nil || inJob {
+			return err
+		}
+		decision, err = prepareReplacement(ctx, command, revision, peer, launchrecord.StartIndependent)
+		return err
+	}
+	defer func() {
+		if decision != nil {
+			decision.Close() // EOF cancels an unclaimed replacement.
+		}
+	}()
+	return b.applyPinnedRelease(directory, revision, generation, localapi.AgentGeneration, authenticated, true, prepare, func(command *exec.Cmd, revision string, peer BridgePeer) error {
+		if decision == nil {
+			return startWorkspaceReplacement(command, revision, peer)
+		}
+		_, err := decision.Write([]byte{handoffCommit})
+		return err
+	})
 }
 
 // The idle decision still belongs to the agent, after verification and just
 // before pausing. A declined attempt releases all pins without a launch.
 func (b *DesktopLifecycle) ApplyVerifiedReleaseWhenIdle(directory, revision string, generation int, authenticated *updatebundle.Bundle, onClaim func()) (bool, error) {
-	return b.applyPinnedRelease(directory, revision, generation, localapi.AgentGeneration, authenticated, false, func(command *exec.Cmd, revision string, peer BridgePeer) error {
+	return b.applyPinnedRelease(directory, revision, generation, localapi.AgentGeneration, authenticated, false, nil, func(command *exec.Cmd, revision string, peer BridgePeer) error {
 		onClaim()
 		return startWorkspaceReplacement(command, revision, peer)
 	})
 }
 
-func (b *DesktopLifecycle) applyPinnedRelease(directory, revision string, generation, current int, authenticated *updatebundle.Bundle, explicit bool, start func(*exec.Cmd, string, BridgePeer) error) (bool, error) {
+func (b *DesktopLifecycle) applyPinnedRelease(directory, revision string, generation, current int, authenticated *updatebundle.Bundle, explicit bool, prepare func(context.Context, *exec.Cmd, BridgePeer) error, start func(*exec.Cmd, string, BridgePeer) error) (bool, error) {
 	if authenticated == nil || authenticated.Metadata().Generation != generation || authenticated.Metadata().Revision != revision {
 		return false, updatebundle.ErrInvalid
 	}
 	var applied bool
 	err := launchReceivedUpdate(directory, revision, "", current, authenticated, func(command *exec.Cmd) error {
 		var launchErr error
+		var beforePause func(context.Context, BridgePeer) error
+		if prepare != nil {
+			beforePause = func(ctx context.Context, peer BridgePeer) error {
+				launchErr = prepare(ctx, command, peer)
+				return launchErr
+			}
+		}
 		applied = b.applyReleaseWithPause(generation, revision, func(peer BridgePeer) error {
 			launchErr = start(command, revision, peer)
 			return launchErr
-		}, explicit)
+		}, explicit, beforePause)
 		return launchErr
 	})
 	return applied, err

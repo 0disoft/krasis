@@ -133,7 +133,7 @@ func TestPackagedReceivedUpdateLaunchPreparation(t *testing.T) {
 	idleClient := &unattendedReleaseClient{activeReleaseClient: *client}
 	idle := NewDesktopLifecycle(t.Context(), func() (Client, error) { return idleClient, nil }, nil, nil)
 	tryIdle := func() (bool, error) {
-		return idle.applyPinnedRelease(directory, metadata.Revision, metadata.Generation, metadata.Generation-1, bundle, false, func(*exec.Cmd, string, BridgePeer) error {
+		return idle.applyPinnedRelease(directory, metadata.Revision, metadata.Generation, metadata.Generation-1, bundle, false, nil, func(*exec.Cmd, string, BridgePeer) error {
 			t.Fatal("busy or unverified idle release launched")
 			return nil
 		})
@@ -143,7 +143,7 @@ func TestPackagedReceivedUpdateLaunchPreparation(t *testing.T) {
 	}
 	startErr := errors.New("cannot launch")
 	apply := func() (bool, error) {
-		return lifecycle.applyVerifiedReleaseNow(directory, metadata.Revision, metadata.Generation, metadata.Generation-1, bundle, func(cmd *exec.Cmd, revision string, peer BridgePeer) error {
+		return lifecycle.applyPinnedRelease(directory, metadata.Revision, metadata.Generation, metadata.Generation-1, bundle, true, nil, func(cmd *exec.Cmd, revision string, peer BridgePeer) error {
 			if !client.claimed || fake.state != "LOCAL" || peer.Fingerprint != fp || cmd.Path != executable || revision != metadata.Revision {
 				t.Fatal("launch outside the approved handoff")
 			}

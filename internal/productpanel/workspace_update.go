@@ -262,16 +262,16 @@ func (b *DesktopLifecycle) ApplyReleaseUpdate(generation int, revision string, l
 // An explicit install permits a temporary disconnect. Preserve the saved
 // selection and use the same authenticated claim as unattended installs.
 func (b *DesktopLifecycle) ApplyReleaseUpdateNow(generation int, revision string, launch func(BridgePeer) error) bool {
-	return b.applyReleaseWithPause(generation, revision, launch, true)
+	return b.applyReleaseWithPause(generation, revision, launch, true, nil)
 }
 
 // ApplyReleaseUpdateWhenIdle can retire a connected link only through the
 // agent's two-device idle check. Old or unsupported agents do not fall back.
 func (b *DesktopLifecycle) ApplyReleaseUpdateWhenIdle(generation int, revision string, launch func(BridgePeer) error) bool {
-	return b.applyReleaseWithPause(generation, revision, launch, false)
+	return b.applyReleaseWithPause(generation, revision, launch, false, nil)
 }
 
-func (b *DesktopLifecycle) applyReleaseWithPause(generation int, revision string, launch func(BridgePeer) error, explicit bool) bool {
+func (b *DesktopLifecycle) applyReleaseWithPause(generation int, revision string, launch func(BridgePeer) error, explicit bool, prepare func(context.Context, BridgePeer) error) bool {
 	if launch == nil || !b.gate.TryLock() {
 		return false
 	}
@@ -307,6 +307,21 @@ func (b *DesktopLifecycle) applyReleaseWithPause(generation int, revision string
 			return false
 		}
 		if explicit {
+			if prepare != nil && view.State == "CONNECTED" {
+				if prepare(ctx, previous) != nil || ctx.Err() != nil {
+					return false
+				}
+				// Starting the replacement can take seconds. Do not retire a
+				// changed session or interrupt a transfer begun meanwhile.
+				if files, ok := client.(interface{ DeviceFilesReadyForMaintenance(context.Context) bool }); ok && !files.DeviceFilesReadyForMaintenance(ctx) {
+					return false
+				}
+				fresh := bridge.Refresh()
+				target := resumeTarget{alias: previous.Alias, fingerprint: previous.Fingerprint}
+				if _, ok := target.resolve(fresh.Peers); !ok || fresh.Code != "ok" || fresh.State != "CONNECTED" || fresh.PeerAlias != previous.Alias || ctx.Err() != nil {
+					return false
+				}
+			}
 			if bridge.PauseForMaintenance().Code != "ok" {
 				return false
 			}
