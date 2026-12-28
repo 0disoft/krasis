@@ -49,13 +49,14 @@ func prepareUpdatedWorkspaceWithRevision(ctx context.Context, base, control stri
 		reportFailedWorkspaceUpdate(ctx, control, launch)
 		return err
 	}
+	log, _ := productlog.Open(base, "control")
+	defer log.Close()
+	log.Event("update_parent_exited")
+	ctx = productlog.WithUpdateLogger(ctx, log)
 	// The launcher can still hold a read pin on the product root. This write
 	// needs delete sharing on that directory, so wait for the launcher first.
 	if err := resumeWorkspaceRecovery(ctx, func() error { return appsettings.PauseRecovery(base, false) }); err != nil {
-		if log, logErr := productlog.Open(base, "control"); logErr == nil {
-			log.Event("workspace_update_recovery_settings_failed")
-			log.Close()
-		}
+		log.Event("workspace_update_recovery_settings_failed")
 		reportFailedWorkspaceUpdate(ctx, control, launch)
 		return err
 	}

@@ -1,6 +1,25 @@
 package productlog
 
+import "context"
+
+type updateLoggerKey struct{}
+
+func WithUpdateLogger(ctx context.Context, log *Logger) context.Context {
+	return context.WithValue(ctx, updateLoggerKey{}, log)
+}
+
+func UpdateEvent(ctx context.Context, code string) {
+	log, _ := ctx.Value(updateLoggerKey{}).(*Logger)
+	log.Event(code)
+}
+
 func init() {
+	for _, code := range []string{
+		"update_parent_exited", "update_elevation_requested", "update_installer_launched",
+		"update_installer_returned", "update_agent_launch_check", "update_agent_started",
+	} {
+		allowed[code] = true
+	}
 	allowed["workspace_update_recovery_settings_failed"] = true
 	allowed["release_check_cancelled"] = true
 	allowed["peer_update_receive_expired"] = true

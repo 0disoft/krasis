@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/0disoft/krasis/internal/localapi"
+	"github.com/0disoft/krasis/internal/productlog"
 	"io"
 	"time"
 )
@@ -223,7 +224,12 @@ func (s Startup) start(ctx context.Context) error {
 			return err
 		}
 	}
-	return s.Start()
+	productlog.UpdateEvent(ctx, "update_agent_launch_check")
+	err := s.Start()
+	if err == nil {
+		productlog.UpdateEvent(ctx, "update_agent_started")
+	}
+	return err
 }
 
 func startupPause(ctx context.Context) error {

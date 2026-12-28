@@ -78,7 +78,9 @@ func newInputRefresh(base, revision string, proof *startupAgentProof) *inputRefr
 		return observe("UPDATE_REQUIRED", "installation", nil)
 	}
 	return &inputRefresh{inspect: inspect, run: func(ctx context.Context) error {
-		return runPinnedInputInstaller(ctx, base, revision, "--install", proof)
+		err := runPinnedInputInstaller(ctx, base, revision, "--install", proof)
+		productlog.UpdateEvent(ctx, "update_installer_returned")
+		return err
 	}, repair: func(ctx context.Context) error {
 		return runInputInstallerMode(ctx, base, revision, "--repair")
 	}}
@@ -258,6 +260,7 @@ func elevateInputInstallerMode(ctx context.Context, path, directory, action stri
 	// transaction completes, leaving the caller with an uncertain timeout.
 	info := shellExecuteInfo{Mask: 0x40 | 0x100 | 0x400, Verb: verb, File: file, Parameters: args, Directory: dir, Show: windows.SW_HIDE}
 	info.Size = uint32(unsafe.Sizeof(info))
+	productlog.UpdateEvent(ctx, "update_elevation_requested")
 	ok, _, callErr := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW").Call(uintptr(unsafe.Pointer(&info)))
 	if ok == 0 {
 		if errors.Is(callErr, windows.ERROR_CANCELLED) {
@@ -268,6 +271,7 @@ func elevateInputInstallerMode(ctx context.Context, path, directory, action stri
 	if info.Process == 0 {
 		return ErrInputRefreshPending
 	}
+	productlog.UpdateEvent(ctx, "update_installer_launched")
 	defer windows.CloseHandle(info.Process)
 	// Once started, cancellation cannot justify racing an unfinished transaction.
 	// Never kill the installer, delete its journal or start another instance.
