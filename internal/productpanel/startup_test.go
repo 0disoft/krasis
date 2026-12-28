@@ -240,7 +240,10 @@ func TestUpgradePinsOneVerifiedBundleUntilLaunchOrFailure(t *testing.T) {
 			Open:      func() (RuntimeClient, error) { return r, nil },
 			Available: func() (bool, error) { return true, nil },
 			Pause:     func(context.Context) error { return nil },
-			pinStart: func() (func() error, func(), error) {
+			pinStart: func(peer string) (func() error, func(), error) {
+				if peer != "handoff" {
+					t.Fatal("startup lost handoff peer")
+				}
 				checks++
 				if r.stops != 0 {
 					t.Fatal("old agent stopped before pinning")
@@ -255,7 +258,7 @@ func TestUpgradePinsOneVerifiedBundleUntilLaunchOrFailure(t *testing.T) {
 				}, func() { releases++ }, nil
 			},
 		}
-		err := s.Ensure(t.Context())
+		err := s.Ensure(localapi.WithPeerFingerprint(t.Context(), "handoff"))
 		if (busy && (!errors.Is(err, ErrAgentBusy) || starts != 0)) || (!busy && (err != nil || starts != 1)) || checks != 1 || releases != 1 {
 			t.Fatal(busy, err, starts, checks, releases)
 		}

@@ -162,3 +162,26 @@ func TestWMIChildIsOutsideCallerJobAndInCallerSession(t *testing.T) {
 	}
 	t.Fatal("independent child did not finish")
 }
+
+func TestDetachedLaunchOnlyForwardsExplicitHandoffPeer(t *testing.T) {
+	const key = "KRASIS_UPDATE_RETRY_PEER"
+	t.Setenv(key, strings.Repeat("a", 64))
+	valid := key + "=" + strings.Repeat("b", 64)
+	for _, value := range []string{"", key + "=" + strings.Repeat("x", 64), valid} {
+		found := 0
+		for _, entry := range detachedLaunchEnvironment([]string{"OTHER_TEST_VARIABLE=value", value}) {
+			if strings.HasPrefix(entry, "OTHER_TEST_VARIABLE=") {
+				t.Fatal("unexpected variable")
+			}
+			if strings.HasPrefix(entry, key+"=") {
+				if entry != valid || value != valid {
+					t.Fatal("wrong handoff hint")
+				}
+				found++
+			}
+		}
+		if (found == 1) != (value == valid) {
+			t.Fatal("wrong hint count", found)
+		}
+	}
+}

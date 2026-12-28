@@ -330,6 +330,9 @@ func Run() {
 		}
 	}
 	service.quit = app.Quit
+	if !smoke && updated.Alias != "" && updated.Fingerprint != "" {
+		service.startManagedLifecycle()
+	}
 	url := "/"
 	if smoke {
 		url = "/?smoke=1"

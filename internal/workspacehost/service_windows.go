@@ -117,9 +117,26 @@ func (s *WorkspaceService) promoteRecovery() {
 	}
 }
 
+// Called serially by the primary instance and ServiceStartup. Update
+// handoffs can start recovery while the window and tray are being created.
+func (s *WorkspaceService) startManagedLifecycle() {
+	if s.done != nil {
+		return
+	}
+	s.managed.StartupReady = s.promoteRecovery
+	s.done = make(chan struct{})
+	go func() {
+		defer close(s.done)
+		hints, stop := winlifecycle.RecoveryHints(s.ctx)
+		defer stop()
+		s.managed.RecoveryWake = hints
+		s.managed.Run()
+	}()
+}
+
 func (s *WorkspaceService) ServiceStartup(context.Context, application.ServiceOptions) error {
 	if s.managed != nil {
-		s.managed.StartupReady = s.promoteRecovery
+		s.startManagedLifecycle()
 		s.jobs.Add(1)
 		go func() {
 			defer s.jobs.Done()
@@ -138,14 +155,6 @@ func (s *WorkspaceService) ServiceStartup(context.Context, application.ServiceOp
 		go func() { defer s.jobs.Done(); s.runUIReadyReporter() }()
 		s.jobs.Add(1)
 		go s.runKeyboardReporter()
-		s.done = make(chan struct{})
-		go func() {
-			defer close(s.done)
-			hints, stop := winlifecycle.RecoveryHints(s.ctx)
-			defer stop()
-			s.managed.RecoveryWake = hints
-			s.managed.Run()
-		}()
 		s.jobs.Add(1)
 		go func() {
 			defer s.jobs.Done()

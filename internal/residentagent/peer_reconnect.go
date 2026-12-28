@@ -2,6 +2,8 @@ package residentagent
 
 import (
 	"context"
+	"os"
+	"runtime"
 	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
@@ -26,7 +28,27 @@ type peerRetryWindow struct {
 }
 
 func (o *Operations) watchPeerReconnect(ctx context.Context) {
-	ticker := time.NewTicker(3 * time.Second)
+	// Only the replacement agent receives this scheduling hint. It cannot
+	// select or authorize a peer. Read the existing authenticated observations
+	// more often during handoff without sending any new network probes.
+	var hint string
+	if runtime.GOOS == "windows" {
+		hint = os.Getenv("KRASIS_UPDATE_RETRY_PEER")
+	}
+	o.pollPeerReconnect(ctx, hint, o.updates.ReconnectingPeers)
+}
+
+func (o *Operations) pollPeerReconnect(ctx context.Context, hint string, signals func(time.Time) map[string]peerupdate.RetrySignal) {
+	const normal = 3 * time.Second
+	interval := normal
+	var until time.Time
+	if len(hint) == 64 {
+		interval = 250 * time.Millisecond
+		until = time.Now().Add(12 * time.Second)
+	} else {
+		hint = ""
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	var window peerRetryWindow
 	for {
@@ -35,7 +57,21 @@ func (o *Operations) watchPeerReconnect(ctx context.Context) {
 			return
 		case <-ticker.C:
 			now := time.Now()
-			window.observe(ctx, o, now, o.updates.ReconnectingPeers(now))
+			if hint != "" && (!now.Before(until) || window.attempts > 0) {
+				ticker.Reset(normal)
+				hint = ""
+			}
+			peers := signals(now)
+			if hint != "" && window.peer == hint {
+				if signal, ok := peers[hint]; ok && signal.Since == window.since && signal.Seen == window.last {
+					continue // No new evidence. Avoid rereading settings and trust.
+				}
+			}
+			if hint == "" {
+				window.observe(ctx, o, now, peers)
+			} else {
+				window.observeHandoff(ctx, o, now, peers, hint)
+			}
 		}
 	}
 }
@@ -43,6 +79,10 @@ func (o *Operations) watchPeerReconnect(ctx context.Context) {
 // Require separate observations while LOCAL. Let ordinary startup and short
 // network interruptions settle before joining a waiting peer.
 func (w *peerRetryWindow) observe(ctx context.Context, o *Operations, now time.Time, peers map[string]peerupdate.RetrySignal) {
+	w.observeHandoff(ctx, o, now, peers, "")
+}
+
+func (w *peerRetryWindow) observeHandoff(ctx context.Context, o *Operations, now time.Time, peers map[string]peerupdate.RetrySignal, hint string) {
 	if len(peers) == 0 || o.localAppData == "" || ctx.Err() != nil {
 		*w = peerRetryWindow{}
 		return
@@ -74,7 +114,13 @@ func (w *peerRetryWindow) observe(ctx context.Context, o *Operations, now time.T
 		return
 	}
 	w.last = seen
-	if seen.Sub(w.first) < 5*time.Second || w.attempts >= 3 || now.Before(w.next) {
+	// Keep two separate, fresh observations from the same retry episode.
+	// Only the first attempt for the exact saved handoff may settle sooner.
+	settle := 5 * time.Second
+	if hint == saved.Fingerprint && w.attempts == 0 && !signal.Since.IsZero() && !signal.Since.After(w.first) {
+		settle = time.Second
+	}
+	if seen.Sub(w.first) < settle || w.attempts >= 3 || now.Before(w.next) {
 		return
 	}
 	// Use both sets of admission checks: automatic resume honors saved stops,

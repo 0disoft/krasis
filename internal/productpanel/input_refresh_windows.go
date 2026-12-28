@@ -4,7 +4,6 @@ package productpanel
 
 import (
 	"context"
-	"crypto/sha256"
 	"debug/buildinfo"
 	"encoding/hex"
 	"errors"
@@ -24,7 +23,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func newInputRefresh(base, revision string) *inputRefresh {
+func newInputRefresh(base, revision string, proof *startupAgentProof) *inputRefresh {
 	observe := func(state, stage string, cause error) string {
 		var health *inputworker.InstallationHealthError
 		if errors.As(cause, &health) {
@@ -65,7 +64,7 @@ func newInputRefresh(base, revision string) *inputRefresh {
 		if err != nil {
 			return observe("UNKNOWN", "bundle_read", err)
 		}
-		expected, hashErr := hashStartupBundleImage(file)
+		expected, hashErr := proof.hash(file)
 		if err := errors.Join(hashErr, file.Close()); err != nil {
 			return observe("UNKNOWN", "bundle_read", err)
 		}
@@ -79,7 +78,7 @@ func newInputRefresh(base, revision string) *inputRefresh {
 		return observe("UPDATE_REQUIRED", "installation", nil)
 	}
 	return &inputRefresh{inspect: inspect, run: func(ctx context.Context) error {
-		return runInputInstaller(ctx, base, revision)
+		return runPinnedInputInstaller(ctx, base, revision, "--install", proof)
 	}, repair: func(ctx context.Context) error {
 		return runInputInstallerMode(ctx, base, revision, "--repair")
 	}}
@@ -129,6 +128,10 @@ func runInputInstallerAction(ctx context.Context, base, revision string, remove 
 }
 
 func runInputInstallerMode(ctx context.Context, base, revision, action string) error {
+	return runPinnedInputInstaller(ctx, base, revision, action, nil)
+}
+
+func runPinnedInputInstaller(ctx context.Context, base, revision, action string, proof *startupAgentProof) error {
 	if action != "--install" && action != "--remove" && action != "--repair" {
 		return ErrInputRefreshFailed
 	}
@@ -181,8 +184,12 @@ func runInputInstallerMode(ctx context.Context, base, revision, action string) e
 		if err != nil || info.Size() > 64<<20 {
 			return ErrInputRefreshFailed
 		}
-		hash := sha256.New()
-		if _, err := io.Copy(hash, f); err != nil || hex.EncodeToString(hash.Sum(nil)) != want {
+		var agent *startupAgentProof
+		if name == "krasis-agent.exe" {
+			agent = proof
+		}
+		hash, err := agent.hash(f)
+		if err != nil || hex.EncodeToString(hash[:]) != want {
 			return ErrInputRefreshFailed
 		}
 		build, err := buildinfo.Read(f)

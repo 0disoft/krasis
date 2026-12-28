@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/0disoft/krasis/internal/agent"
@@ -210,5 +211,83 @@ func TestPeerRetryIDRotatesOnlyAfterActive(t *testing.T) {
 	}
 	if id := backoff(); id == "" || id == first {
 		t.Fatal("new failure reused old episode")
+	}
+}
+
+func TestUpdateHandoffRequiresFreshMatchingRetryEvidence(t *testing.T) {
+	for _, mode := range []string{"matching", "other", "manual stop", "revoked", "new episode", "duplicate", "no episode", "no hint"} {
+		t.Run(mode, func(t *testing.T) {
+			o, s := reconnectFixture(t)
+			var w peerRetryWindow
+			start := time.Now()
+			hint := s.Fingerprint
+			if mode == "other" {
+				hint = strings.Repeat("c", 64)
+			}
+			if mode == "no hint" {
+				hint = ""
+			}
+			signal := peerupdate.RetrySignal{Seen: start, Since: start}
+			if mode == "no episode" {
+				signal.Since = time.Time{}
+			}
+			observe := func(now time.Time) {
+				w.observeHandoff(t.Context(), o, now, map[string]peerupdate.RetrySignal{s.Fingerprint: signal}, hint)
+			}
+			observe(start)
+			if o.sessionDone != nil {
+				t.Fatal("one observation started input")
+			}
+			at := start.Add(2 * time.Second)
+			if mode != "duplicate" {
+				signal.Seen = at
+			}
+			switch mode {
+			case "new episode":
+				signal.Since = at
+			case "manual stop":
+				o.manualStop = true
+			case "revoked":
+				o.trust.(*stubTrustStore).document.Peers[0].RevokedAt = &at
+			}
+			observe(at)
+			if (o.sessionDone != nil) != (mode == "matching") {
+				t.Fatal("unexpected handoff decision", mode)
+			}
+		})
+	}
+}
+
+func TestUpdateHandoffPollingDoesNotWaitForThirdThreeSecondTick(t *testing.T) {
+	for _, handoff := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			o, s := reconnectFixture(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			hint := ""
+			if handoff {
+				hint = s.Fingerprint
+			}
+			start := time.Now()
+			// The management channel publishes one sample every two seconds.
+			go o.pollPeerReconnect(ctx, hint, func(now time.Time) map[string]peerupdate.RetrySignal {
+				seen := start.Add(now.Sub(start).Truncate(2 * time.Second))
+				return map[string]peerupdate.RetrySignal{s.Fingerprint: {Seen: seen, Since: start}}
+			})
+			for _, at := range []time.Duration{time.Second, 2 * time.Second, 9 * time.Second} {
+				time.Sleep(start.Add(at).Sub(time.Now()))
+				synctest.Wait()
+				o.mu.Lock()
+				count := o.counters["connect_started"]
+				o.mu.Unlock()
+				want := 0
+				if handoff && at >= 2*time.Second || at == 9*time.Second {
+					want = 1
+				}
+				if int(count) != want {
+					t.Fatalf("handoff=%t time=%v starts=%d want=%d", handoff, at, count, want)
+				}
+			}
+		})
 	}
 }

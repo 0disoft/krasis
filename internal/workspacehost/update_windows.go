@@ -59,6 +59,9 @@ func prepareUpdatedWorkspaceWithRevision(ctx context.Context, base, control stri
 		reportFailedWorkspaceUpdate(ctx, control, launch)
 		return err
 	}
+	if launch.Alias != "" && launch.Fingerprint != "" {
+		ctx = localapi.WithPeerFingerprint(ctx, launch.Fingerprint)
+	}
 	if err := startup.Ensure(ctx); err != nil {
 		if !errors.Is(err, productpanel.ErrStartupBusy) {
 			reportFailedWorkspaceUpdate(ctx, control, launch)

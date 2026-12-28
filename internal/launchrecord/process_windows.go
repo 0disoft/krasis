@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -84,7 +85,7 @@ func startViaWMI(command *exec.Cmd) error {
 	defer cancel()
 	helper := exec.CommandContext(ctx, filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.StdEncoding.EncodeToString(encoded))
 	helper.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
-	childEnv := append(windowsLaunchEnvironment(), "KRASIS_INDEPENDENT_LAUNCH=1")
+	childEnv := detachedLaunchEnvironment(command.Env)
 	environment, _ := json.Marshal(childEnv)
 	helper.Env = append(os.Environ(), "KRASIS_LAUNCH_COMMAND="+strings.Join(args, " "), "KRASIS_LAUNCH_DIRECTORY="+command.Dir, "KRASIS_LAUNCH_ENVIRONMENT="+string(environment))
 	data, err := helper.Output()
@@ -119,4 +120,18 @@ func windowsLaunchEnvironment() []string {
 		}
 	}
 	return environment
+}
+
+// WMI constructs a new environment. Carry only the explicit replacement
+// agent hint, never an ambient fingerprint or arbitrary command variables.
+func detachedLaunchEnvironment(env []string) []string {
+	child := append(windowsLaunchEnvironment(), "KRASIS_INDEPENDENT_LAUNCH=1")
+	for _, entry := range env {
+		if fp, ok := strings.CutPrefix(entry, "KRASIS_UPDATE_RETRY_PEER="); ok && len(fp) == 64 {
+			if _, err := hex.DecodeString(fp); err == nil {
+				return append(child, entry)
+			}
+		}
+	}
+	return child
 }

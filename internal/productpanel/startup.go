@@ -23,7 +23,7 @@ type RuntimeClient interface {
 }
 
 type Startup struct {
-	pinStart          func() (func() error, func(), error)
+	pinStart          func(updatePeer string) (func() error, func(), error)
 	CheckStart        func() error
 	Open              func() (RuntimeClient, error)
 	Lock              func() (io.Closer, error)
@@ -90,7 +90,7 @@ func (s Startup) Ensure(ctx context.Context) error {
 			return s.Verify()
 		}
 		if release == nil {
-			start, closePins, err := s.pinStart()
+			start, closePins, err := s.pinStart(localapi.PeerFingerprint(ctx))
 			if err != nil {
 				return err
 			}

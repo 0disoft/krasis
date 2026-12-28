@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -47,3 +49,53 @@ func TestStartupBundleHashPreservesDigestAndReadFailure(t *testing.T) {
 type bundleReadFailure struct{ err error }
 
 func (r bundleReadFailure) Read([]byte) (int, error) { return 0, r.err }
+
+func TestStartupAgentProofOnlyReusesLiveFileIdentity(t *testing.T) {
+	root := t.TempDir()
+	open := func(name string) *os.File {
+		f, err := os.Open(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		return f
+	}
+	for _, name := range []string{"agent", "other"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var proof startupAgentProof
+	want := sha256.Sum256([]byte("agent"))
+	release := proof.hold(open("agent"), want)
+	same := open("agent")
+	if got, err := proof.hash(same); err != nil || got != want {
+		t.Fatal(got, err)
+	}
+	if n, err := same.Seek(0, io.SeekCurrent); err != nil || n != 0 {
+		t.Fatal("read pinned image again", n, err)
+	}
+	if got, err := proof.hash(open("other")); err != nil || got != sha256.Sum256([]byte("other")) {
+		t.Fatal("reused unrelated image", got, err)
+	}
+	release()
+	if got, err := proof.hash(same); err != nil || got != want {
+		t.Fatal(got, err)
+	}
+	if n, err := same.Seek(0, io.SeekCurrent); err != nil || n != 5 {
+		t.Fatal("released proof was reused", n, err)
+	}
+}
+
+func TestStartupPairVerifiesBothImages(t *testing.T) {
+	ui, agent := []byte("ui"), []byte("agent")
+	a, b, err := hashStartupPair(bytes.NewReader(ui), bytes.NewReader(agent))
+	if err != nil || a != sha256.Sum256(ui) || b != sha256.Sum256(agent) {
+		t.Fatal(a, b, err)
+	}
+	first, second := errors.New("ui"), errors.New("agent")
+	_, _, err = hashStartupPair(bundleReadFailure{first}, bundleReadFailure{second})
+	if !errors.Is(err, first) || !errors.Is(err, second) {
+		t.Fatal(err)
+	}
+}

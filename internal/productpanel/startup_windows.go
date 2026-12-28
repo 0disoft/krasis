@@ -37,7 +37,8 @@ func NewStartup(control string, recovery ...string) (Startup, error) {
 			}
 		}
 	}
-	refresh := newInputRefresh(base, revision)
+	var proof startupAgentProof
+	refresh := newInputRefresh(base, revision, &proof)
 	var checkStart func() error
 	var agentArgs []string
 	if len(recovery) != 0 {
@@ -50,11 +51,12 @@ func NewStartup(control string, recovery ...string) (Startup, error) {
 		}
 		agentArgs = []string{"--recovery", token}
 	}
-	pinStart := func() (func() error, func(), error) {
+	pinStart := func(updatePeer string) (func() error, func(), error) {
 		pins, err := pinAgentBundle(base, filepath.Base(self))
 		if err != nil {
 			return nil, nil, err
 		}
+		release := proof.hold(pins.agentFile, pins.agent)
 		return func() error {
 			agentPath := filepath.Join(base, "krasis-agent.exe")
 			installed, installErr := inputworker.OpenAgentLaunchForStartup(pins.agent)
@@ -70,12 +72,15 @@ func NewStartup(control string, recovery ...string) (Startup, error) {
 					command.Env = append(command.Env, key+"="+value)
 				}
 			}
+			if fp, err := hex.DecodeString(updatePeer); err == nil && len(fp) == sha256.Size {
+				command.Env = append(command.Env, "KRASIS_UPDATE_RETRY_PEER="+updatePeer)
+			}
 			if os.Getenv("KRASIS_RUNTIME_TRACE") == "1" {
 				command.Env = append(command.Env, "KRASIS_RUNTIME_TRACE=1")
 			}
 			// Detached agent owns its own single-instance lease and safe-stop lifecycle.
 			return launchrecord.StartIndependent(command)
-		}, pins.close, nil
+		}, func() { release(); pins.close() }, nil
 	}
 	return Startup{
 		CheckStart:        checkStart,
@@ -103,7 +108,7 @@ func NewStartup(control string, recovery ...string) (Startup, error) {
 		Verify:   func() error { return verifyAgentBundle(base, filepath.Base(self)) },
 		pinStart: pinStart,
 		Start: func() error {
-			start, release, err := pinStart()
+			start, release, err := pinStart("")
 			if err != nil {
 				return err
 			}
@@ -123,9 +128,10 @@ func verifyAgentBundle(base, self string) error {
 }
 
 type startupImages struct {
-	dir   *securefs.Directory
-	files []*os.File
-	agent [sha256.Size]byte
+	dir       *securefs.Directory
+	files     []*os.File
+	agentFile *os.File
+	agent     [sha256.Size]byte
 }
 
 func (p *startupImages) close() {
@@ -177,7 +183,9 @@ func (p *startupImages) verify(self string) error {
 	if len(manifest) > 8192 {
 		return errStartupBundleFile
 	}
-	for _, name := range []string{self, "krasis-agent.exe"} {
+	var files [2]*os.File
+	var expected [2]string
+	for i, name := range []string{self, "krasis-agent.exe"} {
 		count, want := 0, ""
 		for _, line := range strings.Split(string(manifest), "\n") {
 			parts := strings.SplitN(strings.TrimSuffix(line, "\r"), "  ", 2)
@@ -193,16 +201,15 @@ func (p *startupImages) verify(self string) error {
 		if err != nil {
 			return err
 		}
-		hash, hashErr := hashStartupBundleImage(file)
-		if hashErr != nil {
-			return hashErr
-		}
-		if name == "krasis-agent.exe" {
-			p.agent = hash
-		}
-		if hex.EncodeToString(hash[:]) != want {
-			return errors.New("bundle checksum mismatch")
-		}
+		files[i], expected[i] = file, want
 	}
+	ui, agent, err := hashStartupPair(files[0], files[1])
+	if err != nil {
+		return err
+	}
+	if hex.EncodeToString(ui[:]) != expected[0] || hex.EncodeToString(agent[:]) != expected[1] {
+		return errors.New("bundle checksum mismatch")
+	}
+	p.agentFile, p.agent = files[1], agent
 	return nil
 }

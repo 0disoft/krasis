@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"os"
+	"sync"
 )
 
 const maxStartupImageBytes int64 = 64 << 20
@@ -24,4 +26,56 @@ func hashStartupBundleImage(reader io.Reader) ([sha256.Size]byte, error) {
 	var digest [sha256.Size]byte
 	hash.Sum(digest[:0])
 	return digest, nil
+}
+
+// Keep the proof scoped to one startup. Compare open file identities under
+// the lock, so a cancelled health worker cannot reuse a released pin.
+type startupAgentProof struct {
+	mu     sync.Mutex
+	file   *os.File
+	digest [sha256.Size]byte
+}
+
+func (p *startupAgentProof) hold(file *os.File, digest [sha256.Size]byte) func() {
+	p.mu.Lock()
+	p.file, p.digest = file, digest
+	p.mu.Unlock()
+	return func() {
+		p.mu.Lock()
+		if p.file == file {
+			p.file, p.digest = nil, [sha256.Size]byte{}
+		}
+		p.mu.Unlock()
+	}
+}
+
+func (p *startupAgentProof) hash(file *os.File) ([sha256.Size]byte, error) {
+	if p != nil {
+		p.mu.Lock()
+		if p.file != nil {
+			pinned, first := p.file.Stat()
+			current, second := file.Stat()
+			if first == nil && second == nil && os.SameFile(pinned, current) {
+				sum := p.digest
+				p.mu.Unlock()
+				return sum, nil
+			}
+		}
+		p.mu.Unlock()
+	}
+	return hashStartupBundleImage(file)
+}
+
+// Wait for both reads before the caller can release either file pin.
+func hashStartupPair(ui, agent io.Reader) ([sha256.Size]byte, [sha256.Size]byte, error) {
+	var uiHash [sha256.Size]byte
+	var uiErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		uiHash, uiErr = hashStartupBundleImage(ui)
+	}()
+	agentHash, agentErr := hashStartupBundleImage(agent)
+	<-done
+	return uiHash, agentHash, errors.Join(uiErr, agentErr)
 }

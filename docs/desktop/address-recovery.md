@@ -140,7 +140,7 @@ new agent starts retrying. It is never saved or used as authorization. It can
 be omitted to keep the existing 2 KiB status limit. Older agents can still
 signal a retry through `inputState` alone.
 
-A local idle agent checks every three seconds. It needs separate observations
+Normally, a local idle agent checks every three seconds. It needs separate observations
 spanning at least five seconds and no older than six seconds. One continuous
 episode allows at most three assisted attempts, independently of the active
 transport's own retry loop. A new ID, build, offline gap or intervening
@@ -148,6 +148,13 @@ non-retrying state starts a new observation window, including changes between
 polls. Repeated samples cannot spend or renew the budget. The watcher verifies
 that the same episode is still fresh after preflight. With older peers, a
 same-build restart without an observable gap may remain indistinguishable.
+
+During Windows replacement, the new agent can receive the previous peer's
+fingerprint as a scheduling hint. For up to 12 seconds it checks existing
+authenticated observations every 250 ms, without extra network requests.
+The first assisted attempt for that saved peer needs two distinct samples
+of the same episode spanning at least one second. All admission checks and
+retry limits still apply. A missing hint restores normal timing.
 
 A simultaneous request for the same identity joins the current connecting or
 reconnecting session. Completion belongs to that runner only. A replacement
