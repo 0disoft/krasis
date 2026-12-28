@@ -25,6 +25,29 @@ func LaunchReceivedWorkspaceUpdate(directory, revision, alias string) error {
 	})
 }
 
+// ApplyVerifiedReleaseNow keeps the exact staged images pinned from the
+// preflight through the pause, claim and process launch. A busy lifecycle
+// returns (false, nil), distinct from verification or launch failure.
+func (b *DesktopLifecycle) ApplyVerifiedReleaseNow(directory, revision string, generation int, authenticated *updatebundle.Bundle) (bool, error) {
+	return b.applyVerifiedReleaseNow(directory, revision, generation, localapi.AgentGeneration, authenticated, startWorkspaceReplacement)
+}
+
+func (b *DesktopLifecycle) applyVerifiedReleaseNow(directory, revision string, generation, current int, authenticated *updatebundle.Bundle, start func(*exec.Cmd, string, BridgePeer) error) (bool, error) {
+	if authenticated == nil || authenticated.Metadata().Generation != generation || authenticated.Metadata().Revision != revision {
+		return false, updatebundle.ErrInvalid
+	}
+	var applied bool
+	err := launchReceivedUpdate(directory, revision, "", current, authenticated, func(command *exec.Cmd) error {
+		var launchErr error
+		applied = b.ApplyReleaseUpdateNow(generation, revision, func(peer BridgePeer) error {
+			launchErr = start(command, revision, peer)
+			return launchErr
+		})
+		return launchErr
+	})
+	return applied, err
+}
+
 func LaunchReleaseWorkspaceUpdate(directory, revision string, authenticated *updatebundle.Bundle, peer BridgePeer) error {
 	if authenticated == nil {
 		return updatebundle.ErrInvalid
@@ -38,13 +61,17 @@ func LaunchRequestedWorkspaceUpdate(directory, revision, alias, fingerprint stri
 
 func launchWorkspaceReplacement(directory, revision string, authenticated *updatebundle.Bundle, peer BridgePeer) error {
 	return launchReceivedUpdate(directory, revision, peer.Alias, localapi.AgentGeneration, authenticated, func(command *exec.Cmd) error {
-		args, err := replacementWorkspaceArgs(revision, strconv.Itoa(os.Getpid()), peer)
-		if err != nil {
-			return err
-		}
-		command.Args = append([]string{command.Path}, args...)
-		return launchrecord.StartIndependent(command)
+		return startWorkspaceReplacement(command, revision, peer)
 	})
+}
+
+func startWorkspaceReplacement(command *exec.Cmd, revision string, peer BridgePeer) error {
+	args, err := replacementWorkspaceArgs(revision, strconv.Itoa(os.Getpid()), peer)
+	if err != nil {
+		return err
+	}
+	command.Args = append([]string{command.Path}, args...)
+	return launchrecord.StartIndependent(command)
 }
 
 func LaunchReceivedUpdate(directory, revision, alias string) error {

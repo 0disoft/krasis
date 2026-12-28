@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/0disoft/krasis/internal/localapi"
 	"github.com/0disoft/krasis/internal/peercredentials"
 	"github.com/0disoft/krasis/internal/peerupdate"
 	"github.com/0disoft/krasis/internal/updatebundle"
@@ -125,8 +126,34 @@ func TestPackagedReceivedUpdateLaunchPreparation(t *testing.T) {
 			t.Fatal("stale or mismatched update accepted")
 		}
 	}
+	fp := strings.Repeat("b", 64)
+	fake := &fakeClient{state: "CONNECTED", peers: []localapi.TrustedPeer{{Alias: "peer", Fingerprint: fp}}}
+	client := &activeReleaseClient{releaseClient: releaseClient{fakeClient: fake}}
+	lifecycle := NewDesktopLifecycle(t.Context(), func() (Client, error) { return client, nil }, nil, nil)
+	startErr := errors.New("cannot launch")
+	apply := func() (bool, error) {
+		return lifecycle.applyVerifiedReleaseNow(directory, metadata.Revision, metadata.Generation, metadata.Generation-1, bundle, func(cmd *exec.Cmd, revision string, peer BridgePeer) error {
+			if !client.claimed || fake.state != "LOCAL" || peer.Fingerprint != fp || cmd.Path != executable || revision != metadata.Revision {
+				t.Fatal("launch outside the approved handoff")
+			}
+			if file, err := os.OpenFile(executable, os.O_WRONLY, 0); !errors.Is(err, syscall.Errno(32)) {
+				if file != nil {
+					file.Close()
+				}
+				t.Fatal("lost image pin across pause", err)
+			}
+			return startErr
+		})
+	}
+	if ok, err := apply(); ok || !errors.Is(err, startErr) || fake.disconnects != 1 || fake.connects != 1 || client.claimed {
+		t.Fatal("launch failure did not restore peer", ok, err, fake.disconnects, fake.connects)
+	}
+	fake.state = "CONNECTED"
 	if err := os.WriteFile(filepath.Join(directory, "START-HERE.md"), []byte("tampered"), 0600); err != nil {
 		t.Fatal("file pin survived launch", err)
+	}
+	if ok, err := apply(); ok || !errors.Is(err, updatebundle.ErrInvalid) || fake.disconnects != 1 || fake.state != "CONNECTED" {
+		t.Fatal("invalid staged bundle interrupted input", ok, err, fake.disconnects)
 	}
 	for _, authenticated := range []*updatebundle.Bundle{nil, bundle} {
 		err := launchReceivedUpdate(directory, metadata.Revision, "A", metadata.Generation-1, authenticated, func(*exec.Cmd) error {

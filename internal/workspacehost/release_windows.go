@@ -389,7 +389,9 @@ func (s *WorkspaceService) runReleaseUpdater() {
 				s.settingsGate.Unlock()
 				continue
 			}
-			launch := func(peer productpanel.BridgePeer) error {
+			// A manual request can verify the whole release before pausing.
+			// For idle polls, do not expand a ZIP every two seconds while busy.
+			apply := func(peer productpanel.BridgePeer) error {
 				s.release.gate.Lock()
 				check := s.release.discovery
 				s.release.gate.Unlock()
@@ -403,22 +405,29 @@ func (s *WorkspaceService) runReleaseUpdater() {
 				_ = appsettings.StartUpdate(base, localapi.AgentGeneration, generation, check, install)
 				ready, m, bundle, err := releaseupdate.ReadReadyForLaunch(base, releaseupdate.PublicKey, localapi.AgentGeneration)
 				if err != nil || ready != directory || m.Revision != revision || m.Generation != generation {
-					launchFailed = true
-					_ = appsettings.UpdateResult(base, generation, "FAILED", true, time.Now())
 					return releaseupdate.ErrInvalid
 				}
 				s.setRelease("APPLYING", generation)
-				err = productpanel.LaunchReleaseWorkspaceUpdate(directory, revision, bundle, peer)
-				launchFailed = err != nil
-				if launchFailed {
-					_ = appsettings.UpdateResult(base, generation, "FAILED", true, time.Now())
+				if explicit {
+					applied, err = s.managed.ApplyVerifiedReleaseNow(directory, revision, generation, bundle)
+					return err
 				}
-				return err
+				return productpanel.LaunchReleaseWorkspaceUpdate(directory, revision, bundle, peer)
 			}
 			if explicit {
-				applied = s.managed.ApplyReleaseUpdateNow(generation, revision, launch)
+				launchFailed = apply(productpanel.BridgePeer{}) != nil
+				if !applied {
+					_ = appsettings.UpdateResult(base, generation, "FAILED", true, time.Now())
+				}
 			} else {
-				applied = s.managed.ApplyReleaseUpdateWhenIdle(generation, revision, launch)
+				applied = s.managed.ApplyReleaseUpdateWhenIdle(generation, revision, func(peer productpanel.BridgePeer) error {
+					err := apply(peer)
+					launchFailed = err != nil
+					if launchFailed {
+						_ = appsettings.UpdateResult(base, generation, "FAILED", true, time.Now())
+					}
+					return err
+				})
 			}
 			if explicit && !applied && !launchFailed && s.releaseFilesBusy() {
 				// A transfer can start between the initial check and the claim.
