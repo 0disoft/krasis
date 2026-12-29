@@ -663,6 +663,28 @@ async function checkDesktopChanges(port) {
   assert.equal(await shown.count(), 1, 'Late failure must not close the current thumbnail');
   await images.nth(2).click();
   assert.equal(await images.nth(2).getAttribute('aria-expanded'), 'false', 'Empty thumbnail must allow an immediate retry');
+  // Fail one scheduled read and hold the next one until the failed state is checked.
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    let reads = 0;
+    Call.ByName = async (name,...args) => {
+      if (name.endsWith('.RecentClipboard') && args[0]) {
+        if (++reads === 1) throw new Error('temporary clipboard read failure');
+        await new Promise(resolve => window.resumeRecentRead = resolve);
+        Call.ByName = original;
+      }
+      return original(name,...args);
+    };
+  });
+  const recentError = shelfDialog.locator('details[open] [role=alert]');
+  await recentError.waitFor();
+  assert.equal(await images.count(), 0);
+  await page.waitForFunction(() => !!window.resumeRecentRead);
+  await page.evaluate(() => window.resumeRecentRead());
+  await images.nth(2).waitFor();
+  assert.equal(await recentError.count(), 0);
+  assert.ok(await shelfDialog.getByRole('checkbox',{name:'Record text this session'}).isChecked());
   await open('state=LOCAL&boundary=1');
   const start = settings.locator('.ranges input').first();
   await page.locator('.overlap-fields .ranges').waitFor({state:'attached'});

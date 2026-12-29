@@ -11,7 +11,7 @@
     const expanded = open;
     return hub.subscribe(key, {
       // subscribe reads the interval synchronously. Replies must not recreate the subscription.
-      interval: () => expanded && untrack(() => status?.enabled) ? 1500 : Infinity,
+      interval: () => expanded && untrack(() => failed || status?.enabled) ? 1500 : Infinity,
       read: () => bridge.recent(expanded),
       apply: value => {
         status = value;
