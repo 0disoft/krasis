@@ -3,7 +3,6 @@ package productpanel
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
 )
@@ -104,13 +103,7 @@ func (b *DesktopLifecycle) initialize(ctx context.Context, initial BridgeSnapsho
 		if err := b.ensureAgent(ctx); err != nil {
 			return b.failedStartup(ctx, err)
 		}
-		value := NewDesktopBridge(ctx, b.open).Refresh()
-		if value.Code == "ok" && value.State == "LOCAL" && ctx.Err() == nil && !b.stopped.Load() {
-			now := time.Now()
-			b.startUpdatedResumeWindow(now)
-			value, _ = b.resumeUpdatedConnection(ctx, now, value, true)
-			b.save(value)
-		}
+		value := b.resumeReadyUpdate(ctx)
 		if b.StartupReady != nil && ctx.Err() == nil {
 			b.StartupReady()
 		}

@@ -39,6 +39,33 @@ func (b *DesktopLifecycle) SetUpdatedWorkspaceResume(v WorkspaceUpdateLaunch) er
 	return nil
 }
 
+// ResumePreparedUpdate runs immediately after the replacement verifies the
+// new agent, before shell and window setup. The same lifecycle retains any
+// accepted or uncertain request, so UI startup cannot replay it.
+func (b *DesktopLifecycle) ResumePreparedUpdate(ctx context.Context) {
+	b.gate.Lock()
+	defer b.gate.Unlock()
+	r := b.updatedResume
+	if r == nil || r.launch.Fingerprint == "" || !r.deadline.IsZero() || b.pendingInput != nil ||
+		b.stopped.Load() || b.updateHandedOff || ctx.Err() != nil || b.ctx.Err() != nil {
+		return
+	}
+	attempt, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	b.resumeReadyUpdate(attempt)
+}
+
+func (b *DesktopLifecycle) resumeReadyUpdate(ctx context.Context) BridgeSnapshot {
+	value := NewDesktopBridge(ctx, b.open).Refresh()
+	if value.Code == "ok" && value.State == "LOCAL" && ctx.Err() == nil && !b.stopped.Load() {
+		now := time.Now()
+		b.startUpdatedResumeWindow(now)
+		value, _ = b.resumeUpdatedConnection(ctx, now, value, true)
+		b.save(value)
+	}
+	return value
+}
+
 // Caller owns the lifecycle gate. Initial preparation has its own startup
 // budget; polling and later retries must never renew the reconnect window.
 func (b *DesktopLifecycle) startUpdatedResumeWindow(now time.Time) {

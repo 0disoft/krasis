@@ -24,10 +24,10 @@ func TestUpdatedWorkspaceKeepsManagementWindowWhenAgentStartupIsBusy(t *testing.
 	base := t.TempDir()
 	revision := "verified-revision"
 	startup := productpanel.Startup{Lock: func() (io.Closer, error) { return nil, errors.New("busy") }}
-	if err := prepareUpdatedWorkspaceWithRevision(context.Background(), base, "unused", startup, productpanel.WorkspaceUpdateLaunch{Revision: revision}, revision); err != nil {
+	if err := prepareUpdatedWorkspaceWithRevision(context.Background(), base, "unused", startup, productpanel.WorkspaceUpdateLaunch{Revision: revision}, revision, nil); err != nil {
 		t.Fatal("verified replacement UI was lost after agent startup refusal", err)
 	}
-	if err := prepareUpdatedWorkspaceWithRevision(context.Background(), base, "unused", startup, productpanel.WorkspaceUpdateLaunch{Revision: "different"}, revision); err == nil {
+	if err := prepareUpdatedWorkspaceWithRevision(context.Background(), base, "unused", startup, productpanel.WorkspaceUpdateLaunch{Revision: "different"}, revision, nil); err == nil {
 		t.Fatal("mismatched replacement build was shown")
 	}
 }
@@ -69,7 +69,9 @@ func TestUpdatedWorkspaceWritesRecoveryAfterLauncherReleasesPin(t *testing.T) {
 	startup := productpanel.Startup{Lock: func() (io.Closer, error) { return nil, errors.New("busy") }}
 	launch := productpanel.WorkspaceUpdateLaunch{Revision: revision, WaitPID: uint32(parent.Process.Pid)}
 	result := make(chan error, 1)
-	go func() { result <- prepareUpdatedWorkspaceWithRevision(ctx, base, "unused", startup, launch, revision) }()
+	go func() {
+		result <- prepareUpdatedWorkspaceWithRevision(ctx, base, "unused", startup, launch, revision, func(context.Context) { t.Error("busy startup resumed input") })
+	}()
 	select {
 	case err := <-result:
 		t.Fatalf("replacement did not wait for its launcher: %v", err)

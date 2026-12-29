@@ -15,7 +15,7 @@ func UpdateEvent(ctx context.Context, code string) {
 
 func init() {
 	for _, code := range []string{
-		"update_startup_available", "update_installer_check",
+		"update_agent_ready", "update_startup_available", "update_installer_check",
 		"update_parent_exited", "update_elevation_requested", "update_installer_launched",
 		"update_installer_returned", "update_agent_launch_check", "update_agent_started",
 	} {

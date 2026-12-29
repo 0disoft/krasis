@@ -491,3 +491,56 @@ func TestFreshUpdateResumeChecksPeerAndBuildBeforeDispatch(t *testing.T) {
 		})
 	}
 }
+
+func TestPreparedUpdateResumesBeforeUIAndNeverReplays(t *testing.T) {
+	for _, mode := range []string{"accepted", "lost reply", "changed peer", "changed build", "manual stop", "unpinned", "already connected"} {
+		t.Run(mode, func(t *testing.T) {
+			starts := 0
+			b, c, _ := newResumeTest(t, func(context.Context) error { starts++; return nil })
+			launch := b.updatedResume.launch
+			want := 0
+			switch mode {
+			case "accepted":
+				want = 1
+			case "lost reply":
+				c.uncertain = true
+				want = 1
+			case "changed peer":
+				c.peers[0].Fingerprint = strings.Repeat("c", 64)
+			case "changed build":
+				c.info.Build = strings.Repeat("d", 40)
+			case "manual stop":
+				c.manualStop = true
+			case "unpinned":
+				launch.Fingerprint = ""
+			case "already connected":
+				c.state = "CONNECTED"
+			}
+			if err := b.SetUpdatedWorkspaceResume(launch); err != nil {
+				t.Fatal(err)
+			}
+			b.ResumePreparedUpdate(t.Context())
+			if c.connects != want || starts != 0 {
+				t.Fatalf("before UI: starts=%d connects=%d", starts, c.connects)
+			}
+			if mode == "unpinned" || mode == "already connected" {
+				if b.updatedResume == nil || !b.updatedResume.deadline.IsZero() {
+					t.Fatal("unexpected early attempt")
+				}
+				return
+			}
+			if mode == "lost reply" && !b.updatedResume.uncertain {
+				t.Fatal("lost reply must fence replay")
+			}
+			if mode == "manual stop" && !b.recovery.blocked {
+				t.Fatal("manual stop ignored")
+			}
+			b.ResumePreparedUpdate(t.Context())
+			b.initialize(t.Context(), NewDesktopBridge(t.Context(), b.open).Refresh())
+			b.tick(time.Now().Add(6 * time.Second))
+			if c.connects != want {
+				t.Fatal("replayed or unauthorized resume", c.connects)
+			}
+		})
+	}
+}

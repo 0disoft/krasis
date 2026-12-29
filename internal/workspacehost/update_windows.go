@@ -29,7 +29,7 @@ func updateBundleDirectory(self string) string {
 	return filepath.Join(filepath.Dir(self), "peer-update")
 }
 
-func prepareUpdatedWorkspace(ctx context.Context, base, control string, startup productpanel.Startup, launch productpanel.WorkspaceUpdateLaunch) error {
+func prepareUpdatedWorkspace(ctx context.Context, base, control string, startup productpanel.Startup, launch productpanel.WorkspaceUpdateLaunch, ready func(context.Context)) error {
 	revision := ""
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, s := range info.Settings {
@@ -38,10 +38,10 @@ func prepareUpdatedWorkspace(ctx context.Context, base, control string, startup 
 			}
 		}
 	}
-	return prepareUpdatedWorkspaceWithRevision(ctx, base, control, startup, launch, revision)
+	return prepareUpdatedWorkspaceWithRevision(ctx, base, control, startup, launch, revision, ready)
 }
 
-func prepareUpdatedWorkspaceWithRevision(ctx context.Context, base, control string, startup productpanel.Startup, launch productpanel.WorkspaceUpdateLaunch, revision string) error {
+func prepareUpdatedWorkspaceWithRevision(ctx context.Context, base, control string, startup productpanel.Startup, launch productpanel.WorkspaceUpdateLaunch, revision string, ready func(context.Context)) error {
 	if revision == "" || revision != launch.Revision {
 		return errors.New("unexpected Workspace build")
 	}
@@ -71,8 +71,12 @@ func prepareUpdatedWorkspaceWithRevision(ctx context.Context, base, control stri
 		// recovery. Its managed startup will show the same failure to the user.
 		return nil
 	}
-	// The native lifecycle retains the launch identity and owns bounded reconnect
-	// attempts after the management window opens, including a busy first startup.
+	// Only an installed, verified protected-input upgrade can use the fast
+	// path. Busy, cancelled and failed installs stay with normal UI recovery.
+	if ready != nil && startup.InputAttempt != nil && startup.InputAttempt() == "ok" {
+		log.Event("update_agent_ready")
+		ready(ctx)
+	}
 	return nil
 }
 

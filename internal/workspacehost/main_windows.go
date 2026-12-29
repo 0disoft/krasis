@@ -176,10 +176,36 @@ func Run() {
 		service.inputSetup = startup.InputSetup
 		service.inputAttempt = startup.InputAttempt
 		service.inputRecheck = startup.InputRecheck
+		var lastGeometry wininput.DisplayGeometry
+		var stableSince time.Time
+		displayReady := func(ctx context.Context, alias, fingerprint string) bool {
+			geometry := wininput.CurrentDisplayGeometry()
+			if previewCoordinates && geometry.Count == 2 {
+				geometry = previewRecoveryGeometry(ctx, paths.Control, alias, fingerprint)
+			}
+			if !geometry.Valid() {
+				stableSince = time.Time{}
+				return false
+			}
+			if geometry != lastGeometry || stableSince.IsZero() {
+				lastGeometry, stableSince = geometry, time.Now()
+				return false
+			}
+			return time.Since(stableSince) >= 2*time.Second
+		}
+		service.managed = productpanel.NewDesktopLifecycle(ctx, func() (productpanel.Client, error) { return localapi.OpenClient(paths.Control) }, startup.Ensure, diagnose(os.Getenv("LOCALAPPDATA"), paths.Control), displayReady)
+		if err := service.managed.SetUpdatedWorkspaceResume(updated); err != nil {
+			os.Exit(1)
+		}
+		service.managed.UpdateResumeStarted = service.requestUpdatedPeerConnection
 		if updated.Revision != "" {
 			updateCtx, done := context.WithTimeout(ctx, 3*time.Minute)
+			var ready func(context.Context)
+			if prepared {
+				ready = service.managed.ResumePreparedUpdate
+			}
 			apply := func(candidate productpanel.Startup) error {
-				return prepareUpdatedWorkspace(updateCtx, os.Getenv("LOCALAPPDATA"), paths.Control, candidate, updated)
+				return prepareUpdatedWorkspace(updateCtx, os.Getenv("LOCALAPPDATA"), paths.Control, candidate, updated, ready)
 			}
 			if prepared {
 				err = startup.WithPreparedUpdate(updateCtx, updated, os.Stdin, os.Stdout, apply)
@@ -203,24 +229,6 @@ func Run() {
 		if replaced && updated.Revision == "" {
 			service.startAtLogin = true
 		}
-		var lastGeometry wininput.DisplayGeometry
-		var stableSince time.Time
-		displayReady := func(ctx context.Context, alias, fingerprint string) bool {
-			geometry := wininput.CurrentDisplayGeometry()
-			if previewCoordinates && geometry.Count == 2 {
-				geometry = previewRecoveryGeometry(ctx, paths.Control, alias, fingerprint)
-			}
-			if !geometry.Valid() {
-				stableSince = time.Time{}
-				return false
-			}
-			if geometry != lastGeometry || stableSince.IsZero() {
-				lastGeometry, stableSince = geometry, time.Now()
-				return false
-			}
-			return time.Since(stableSince) >= 2*time.Second
-		}
-		service.managed = productpanel.NewDesktopLifecycle(ctx, func() (productpanel.Client, error) { return localapi.OpenClient(paths.Control) }, startup.Ensure, diagnose(os.Getenv("LOCALAPPDATA"), paths.Control), displayReady)
 		service.managed.StartupResume = service.resumeAtStartup
 		if startAtLogin {
 			service.managed.StartupResume = func(ctx context.Context, value productpanel.BridgeSnapshot) productpanel.BridgeSnapshot {
@@ -235,9 +243,6 @@ func Run() {
 		service.managed.InputRepairNeeded = startup.InputRepairNeeded
 		service.managed.InputRepair = startup.RepairStoppedInput
 		service.managed.PendingInputRestore = startup.RestoreProtectedInput
-		if err := service.managed.SetUpdatedWorkspaceResume(updated); err != nil {
-			os.Exit(1)
-		}
 		if updated.Revision != "" {
 			var saved appsettings.Resume
 			var saveErr error
@@ -247,7 +252,6 @@ func Run() {
 			service.managed.UpdateObservation.Begin(updated.Revision, updated, saved, saveErr, time.Now())
 			service.managed.UpdateObservation.TrackHistory(service.base)
 		}
-		service.managed.UpdateResumeStarted = service.requestUpdatedPeerConnection
 		service.managed.StartupMaintenanceNeeded = startup.LaunchMaintenanceNeeded
 		service.managed.StartupMaintenance = startup.RefreshProtectedInputAtLaunch
 		base := os.Getenv("LOCALAPPDATA")
