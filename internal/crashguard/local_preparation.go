@@ -3,7 +3,6 @@ package crashguard
 import (
 	"context"
 	"errors"
-	"io"
 	"os/exec"
 	"sync"
 )
@@ -47,23 +46,7 @@ func (p *LocalInputPreparation) Bind(ctx context.Context, bootstrap []byte) (*Pr
 		return nil, ErrUnexpectedExit
 	}
 	owner := p.process
-	err := ctx.Err()
-	if err == nil {
-		err = owner.ExchangeInput(ctx, func(writer io.Writer, _ io.Reader) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			n, err := writer.Write(bootstrap)
-			if err != nil || n != len(bootstrap) {
-				return errors.Join(ErrUnexpectedExit, err)
-			}
-			return nil
-		})
-	}
-	if err == nil {
-		err = ctx.Err()
-	}
-	if err != nil {
+	if err := owner.sendBootstrap(ctx, bootstrap); err != nil {
 		// Only bootstrap bytes could have been written; no journal or input
 		// transport was published. Never disarm into a partial bootstrap.
 		return nil, errors.Join(err, owner.closeUnbound())

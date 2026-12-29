@@ -72,7 +72,18 @@ func startLocalInputCommand(ctx context.Context, command *exec.Cmd, bootstrap []
 	process.portable = true
 	// Native process creation can finish after cancellation. Retire that exact
 	// owner before returning; it must not receive a late bootstrap or input.
-	err = ctx.Err()
+	err = process.sendBootstrap(ctx, bootstrap)
+	if err != nil {
+		// No input journal exists during startup. Abort instead of sending a
+		// graceful disarm into a child that may still be reading its bootstrap.
+		process.requestAbort()
+		return process, errors.Join(err, process.Close())
+	}
+	return process, nil
+}
+
+func (process *Process) sendBootstrap(ctx context.Context, bootstrap []byte) error {
+	err := ctx.Err()
 	if err == nil && len(bootstrap) != 0 {
 		err = process.ExchangeInput(ctx, func(writer io.Writer, _ io.Reader) error {
 			if err := ctx.Err(); err != nil {
@@ -88,13 +99,7 @@ func startLocalInputCommand(ctx context.Context, command *exec.Cmd, bootstrap []
 	if err == nil {
 		err = ctx.Err()
 	}
-	if err != nil {
-		// No input journal exists during startup. Abort instead of sending a
-		// graceful disarm into a child that may still be reading its bootstrap.
-		process.requestAbort()
-		return process, errors.Join(err, process.Close())
-	}
-	return process, nil
+	return err
 }
 
 var processIPCTimeout = 2 * time.Second
