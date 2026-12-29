@@ -46,6 +46,7 @@
     return () => { active = false; };
   });
   const events = $derived(view ? recoveryEvents(sample.value.progress,now) : []);
+  const duration = event => ((event.finished-event.started)/1000).toFixed(2);
   const latest = $derived(events[0]);
   const status = $derived(view?.link ?? (peer?.inputConnected ? 'device_input_connected' : online ? 'device_online' : peer?.lastSeenMillis ? 'ws_offline' : 'ws_unknown'));
 </script>
@@ -60,7 +61,7 @@
     {#if latest?.finished && !latest.stopped}
       <div class="duration">
         {t(latest.initial ? 'connect' : 'rc_history')}
-        <b>{((latest.finished-latest.started)/1000).toFixed(2)} s</b>
+        <b>{duration(latest)} s</b>
       </div>
     {/if}
   </div>
@@ -71,7 +72,7 @@
       {#each events as event}
         <article class:stopped={event.stopped}>
           <time datetime={new Date(event.started).toISOString()}>{new Date(event.started).toLocaleString()}</time> · {t('rc_attempts').replace('{n}',event.attempts)}
-          <div>{event.stopped ? t('rc_stopped') : event.finished ? t(event.initial ? 'rc_connected' : 'rc_restored').replace('{n}',event.seconds) : t('RECONNECTING')}</div>
+          <div>{event.stopped ? t('rc_stopped') : event.finished ? t(event.initial ? 'rc_connected' : 'rc_restored').replace('{n}',duration(event)) : t('RECONNECTING')}</div>
           {t(event.advice)}{#if event.updated} · {t('rc_saved')}{/if}
         </article>
       {:else}
@@ -100,6 +101,17 @@
     </div>
     <div>
       <h3>{t('ws_details')}</h3>
+      {#if view && peer}
+        <table>
+          <thead><tr><td></td><th scope="col">{t('local')}</th><th scope="col"><bdi>{deviceName(peer,profiles)}</bdi></th></tr></thead>
+          <tbody>
+            <tr><th scope="row">{t('ws_input')}</th><td>{t(view.local)} · {t(view.here)}</td><td>{view.missing ? peer.alias : t(view.remote)} · {t(view.there)}</td></tr>
+            {#if clipboard.code === 'ok' && clipboard.peer === id}
+              <tr><th scope="row">{t('clipboard_access_label')}</th><td>{t(view.clipboardLocal)}</td><td>{t(view.clipboardPeer)}</td></tr>
+            {/if}
+          </tbody>
+        </table>
+      {/if}
       <dl>
     {#if view}
       {#if peer && view.group}
@@ -114,8 +126,6 @@
         <dt>{t('ws_input')}</dt><dd>{t(view.link)}</dd>
         {#if view.edge}<dt>{t('placement_settings')}</dt><dd>{t(view.edge)}</dd>{/if}
         <dt>{t('rd_seen')}</dt><dd>{view.seen ? new Date(view.seen).toLocaleString() : t('ws_unknown')}{view.seen && !view.fresh ? ' · '+t('rd_expired') : ''}</dd>
-        <dt>{t('local')}</dt><dd>{t(view.local)} · {t(view.here)}</dd>
-        <dt>{t('peer')}</dt><dd>{view.missing ? peer.alias : t(view.remote)} · {t(view.there)}</dd>
       {/if}
     {:else if visible && readiness && sample?.value?.saved}
       <dt>{t('rd_saved')}</dt><dd>{t('diag_unavailable')}</dd>
@@ -125,10 +135,6 @@
     {/if}
     {#if peer}
       <dt>{t('clipboard')}</dt><dd>{t(clipboard.code !== 'ok' ? 'ws_unknown' : clipboard.peer === id ? 'clipboard_enabled' : 'clipboard_disabled')}</dd>
-      {#if view && clipboard.code === 'ok' && clipboard.peer === id}
-        <dt>{t('clipboard_access_label')}</dt>
-        <dd>{t('clipboard_access_local')} · {t(view.clipboardLocal)}<br />{t('clipboard_access_peer')} · {t(view.clipboardPeer)}</dd>
-      {/if}
       <dt>{t('device_files')}</dt><dd>{view?.fileLink ? t(view.fileLink) : t('feature_' + (view && !view.fresh ? 'unknown' : report?.files ?? 'unknown'))}</dd>
       {#if queue?.peer === id}
         <dt>{t('device_file_queue')}</dt><dd>{(queue.items ?? []).filter(v => v.state === 'COMPLETED').length} / {queue.items?.length ?? 0}</dd>
@@ -143,6 +149,9 @@
   .wave strong,.duration b { display:block; font-size:clamp(24px,3vw,32px); letter-spacing:-.04em; margin-top:4px; }
   .wave h3,.wave p,.duration { font-size:14px; color:#f1edff; }
   .duration b { font-size:40px; font-variant-numeric:tabular-nums; }
+  table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:13px; margin-top:10px; }
+  th,td { text-align:start; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  tbody th { color:var(--muted); font-weight:400; }
   .columns { display:grid; gap:20px; margin-block:18px; }
   @media(min-width:820px) {
     .columns { grid-template-columns:repeat(2,minmax(0,1fr)); }

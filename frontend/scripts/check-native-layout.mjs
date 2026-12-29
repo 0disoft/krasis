@@ -291,6 +291,35 @@ async function checkDesktopChanges(port) {
   const overview = page.locator('dialog[aria-labelledby=diagnostics-title] section:has(#diagnostic-peer bdi)');
   await overview.locator('#diagnostic-peer').waitFor();
   await overview.getByText(/p95 · 8.90 ms/).waitFor();
+  assert.equal(await overview.locator('.duration').count(),0);
+  await overview.locator('button.inspect').click();
+  assert.equal(await overview.locator('button.pad').count(),0);
+  await open('state=CONNECTED');
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    const finished = Date.now() - 30000;
+    Call.ByName = (name,...args) => name.endsWith('.WorkspaceReadiness')
+      ? {saved:'none',link:'CONNECTED',online:true,lastSeenMillis:Date.now(),
+        localInput:'SEND_RECEIVE',peerInput:'SEND_RECEIVE',
+        progress:{events:[{started:finished-2620,finished,attempts:2,reason:'reconnect_heartbeat_timeout'}]}}
+      : original(name,...args);
+  });
+  await page.locator('.more>button').click();
+  await page.locator('#more-actions button').first().click();
+  await overview.getByText('2.62 s',{exact:true}).waitFor();
+  await overview.getByText('Reconnected in 2.62s.',{exact:true}).waitFor();
+  assert.equal(await overview.locator('thead th').count(),2);
+  await overview.locator('button.inspect').click();
+  await overview.locator('button.pad').click();
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.up('ArrowRight');
+  await overview.locator('button.pad').hover();
+  await page.mouse.wheel(0,80);
+  await overview.locator('button.pad .done').nth(4).waitFor();
+  await overview.locator('button.inspect').click();
+  assert.equal(await overview.locator('button.pad').count(),0);
   await open('bindFailure=1');
   await page.getByRole('button',{name:'Restore listening on this network'}).click();
   await page.getByText('The next retry will use the new address.').waitFor();
