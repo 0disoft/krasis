@@ -11,17 +11,17 @@
   }
 </script>
 <form onsubmit={submit}>
-  <label>{t('shelf_name')}<input bind:value={name} /></label>
-  <label>{t('shelf_folder')}<input list="shelf-folders" bind:value={folder} /></label>
+  <label>{t('shelf_name')}<input disabled={busy} bind:value={name} /></label>
+  <label>{t('shelf_folder')}<input disabled={busy} list="shelf-folders" bind:value={folder} /></label>
   <datalist id="shelf-folders">{#each folders as f}<option value={f}>{f}</option>{/each}</datalist>
-  <label>{t('shelf_tags')}<input bind:value={tags} /></label>
+  <label>{t('shelf_tags')}<input disabled={busy} bind:value={tags} /></label>
   {#if item.kind === 'text'}
-    <label>{t('shelf_type')}<select bind:value={category}>
+    <label>{t('shelf_type')}<select disabled={busy} bind:value={category}>
       <option value="">{t('shelf_text')}</option><option value="phrase">{t('shelf_phrase')}</option><option value="code">{t('shelf_code')}</option>
     </select></label>
   {/if}
   <div><button class="primary" disabled={busy}>{t('shelf_save')}</button>
-    <button type="button" onclick={cancel}>{t('shelf_cancel_share')}</button></div>
+    <button type="button" disabled={busy} onclick={cancel}>{t('shelf_cancel_share')}</button></div>
 </form>
 <style>
   form { flex-basis:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:10px; align-items:end; }

@@ -548,6 +548,25 @@ async function checkDesktopChanges(port) {
     await page.keyboard.insertText(value);
     assert.equal(await field.inputValue(), value);
   }
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    Call.ByName = (name,...args) => {
+      if (!name.endsWith('.ClipboardShelfLabels')) return original(name,...args);
+      Call.ByName = original;
+      return new Promise(resolve => { window.failLabelSave = () => resolve('unavailable'); });
+    };
+  });
+  await editor.locator('button.primary').click();
+  await page.waitForFunction(() => typeof window.failLabelSave === 'function');
+  assert.equal(await editor.locator('input:disabled').count(),3);
+  assert.equal(await editor.locator('select:disabled').count(),1);
+  assert.equal(await editor.locator('button:disabled').count(),2);
+  await page.evaluate(() => window.failLabelSave());
+  await editor.locator('button.primary:enabled').waitFor();
+  assert.equal(await editor.locator(':disabled').count(),0);
+  assert.equal(await editor.locator('input').first().inputValue(),title);
+  assert.equal(await editor.locator('input').last().inputValue(),tags);
   await editor.locator('button.primary').click();
   await page.locator('.shelf-item-summary').getByText(title, {exact:true}).waitFor();
   const query = page.locator('[data-shelf-search]');
