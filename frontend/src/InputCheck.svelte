@@ -7,10 +7,13 @@
   let open = $state(false), report = $state.raw(), baseline = $state(), observed = $state({});
   const stages = ['boundary','exchange','capture','entry','first','dispatch'];
   const ms = us => (us/1000).toFixed(3);
+  function clearReport() {
+    report = undefined;
+  }
   function reset() {
     observed = {};
     baseline = undefined;
-    report = undefined;
+    clearReport();
   }
   function restart() {
     reset();
@@ -24,14 +27,13 @@
       interval: () => active ? 1500 : 5000,
       read: () => recoveryNames.stages(),
       apply(value) {
-        if (!Number.isSafeInteger(value?.applied)) { reset(); return; }
+        if (!Number.isSafeInteger(value?.applied)) { clearReport(); return; }
         if (baseline === undefined || value.applied < baseline) {
-          observed = {};
           baseline = value.applied;
         }
         report = value;
       },
-      failed: reset,
+      failed: clearReport,
     });
   });
   function wheelPad(node) {

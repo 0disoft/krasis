@@ -325,6 +325,13 @@ async function checkDesktopChanges(port) {
   await overview.getByText('2.62 s',{exact:true}).waitFor();
   await overview.getByText('Reconnected in 2.62s.',{exact:true}).waitFor();
   assert.equal(await overview.locator('thead th').count(),2);
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    const first = new Promise(resolve => { window.finishStages = () => resolve({applied:100}); });
+    window.stageSample = first;
+    Call.ByName = (name,...args) => name.endsWith('.HandoffStages') ? window.stageSample : original(name,...args);
+  });
   await overview.locator('button.inspect').click();
   await overview.locator('button.pad').click();
   await page.keyboard.down('ArrowRight');
@@ -332,7 +339,21 @@ async function checkDesktopChanges(port) {
   await page.keyboard.up('ArrowRight');
   await overview.locator('button.pad').hover();
   await page.mouse.wheel(0,80);
-  await overview.locator('button.pad .done').nth(4).waitFor();
+  const completed = overview.locator('button.pad .done');
+  await completed.nth(4).waitFor();
+  const count = overview.getByText(/Remote inputs applied during this check/);
+  await page.evaluate(() => { window.stageSample = {applied:100}; window.finishStages(); });
+  await count.filter({hasText:/ 0$/}).waitFor();
+  assert.equal(await completed.count(),5);
+  await page.evaluate(() => { window.stageSample = null; });
+  await count.filter({hasText:/Unknown$/}).waitFor();
+  assert.equal(await completed.count(),5);
+  await page.evaluate(() => { window.stageSample = {applied:103}; });
+  await count.filter({hasText:/ 3$/}).waitFor();
+  assert.equal(await completed.count(),5);
+  await overview.getByRole('button',{name:'Restart check'}).click();
+  await count.filter({hasText:/ 0$/}).waitFor();
+  assert.equal(await completed.count(),0);
   await overview.locator('button.inspect').click();
   assert.equal(await overview.locator('button.pad').count(),0);
   await open('bindFailure=1');
