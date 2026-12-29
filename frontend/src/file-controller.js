@@ -33,9 +33,12 @@ export function createFileController({ bridge, active, detailed, hasPeers, view 
       if (folder) return result;
       if (!active()) return;
       const old = view.result.transfers, next = result?.transfers;
-      view.result = {code:result?.code ?? 'unavailable', transfers:next ? merge({
+      // A cancelled or failed native picker serializes zero-value transfers as {}.
+      const code = result?.code ?? 'unavailable';
+      const noSnapshot = !next || ((code === 'cancelled' || code === 'unavailable') && !Object.keys(next).length);
+      view.result = {code, transfers:noSnapshot ? old : merge({
         ...next, batch:next.batch ?? old.batch, queue:next.queue ?? old.queue,
-      }, false) : old};
+      }, false)};
       if (action === 'retrySelected') return {code:result?.code, skipped:result?.skipped};
       return result?.code;
     } catch {

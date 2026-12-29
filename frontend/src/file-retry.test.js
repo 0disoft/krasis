@@ -100,3 +100,25 @@ for (const partial of [true, false]) {
     assert.equal(view.busy, '');
   });
 }
+
+for (const code of ['cancelled', 'unavailable']) {
+  test('empty picker response keeps transfers until a fresh status arrives: ' + code, async () => {
+    const incoming = [{peer:peers[0].fingerprint, id:'a'.repeat(32), state:'WAITING'}];
+    const outgoing = {peer:peers[1].fingerprint, id:'b'.repeat(32), state:'SENDING'};
+    const view = {busy:'', result:{code:'ok', transfers:{incoming, outgoing}}};
+    const history = Promise.withResolvers();
+    const calls = [];
+    const bridge = fileBridge({ByName:(method, ...args) => {
+      calls.push([method, ...args]);
+      return method === 'DeviceFilesHistory' ? history.promise : {code, transfers:{}};
+    }}, '', () => 'ko');
+    const files = createFileController({active:()=>true, detailed:()=>true, hasPeers:()=>true, bridge:()=>bridge, view});
+    const [offer] = incoming;
+    assert.equal(await files.run('accept', offer.peer, offer.id), code);
+    assert.deepEqual(calls, [['DeviceFileAccept', offer.peer, offer.id, 'ko'], ['DeviceFilesHistory']]);
+    assert.deepEqual(view.result, {code, transfers:{incoming, outgoing}});
+    history.resolve({code:'ok', transfers:{}});
+    await history.promise;
+    assert.deepEqual(view.result.transfers, {});
+  });
+}
