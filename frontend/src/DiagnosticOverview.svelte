@@ -3,7 +3,7 @@
   import { workspaceName,deviceName } from './workspace-profiles.js';
   import { recoveryEvents } from './recovery-progress.js';
   import { readinessView } from './readiness.js';
-  let { visible, readiness, peer, clipboard, profiles, shortcuts, windowVersion, queue, networkNotice, recoveryNames, t } = $props();
+  let { children, visible, readiness, peer, clipboard, profiles, shortcuts, windowVersion, queue, networkNotice, recoveryNames, t } = $props();
   let report = $state.raw();
   let timing = $state.raw(), wait = $state.raw();
   $effect(() => {
@@ -45,10 +45,39 @@
     recoveryNames.features(id).then(value => { if (active) report = value; }).catch(() => {});
     return () => { active = false; };
   });
+  const events = $derived(view ? recoveryEvents(sample.value.progress,now) : []);
+  const latest = $derived(events[0]);
+  const status = $derived(view?.link ?? (peer?.inputConnected ? 'device_input_connected' : online ? 'device_online' : peer?.lastSeenMillis ? 'ws_offline' : 'ws_unknown'));
 </script>
 <section aria-labelledby="diagnostic-peer">
-  <h3 id="diagnostic-peer">{t('ws_details')} · <bdi>{peer ? deviceName(peer,profiles) : t('local')}</bdi></h3>
-  <dl>
+  <div class="wave">
+    <div>
+      <h3 id="diagnostic-peer">{t('local')}{#if peer} ↔ <bdi>{deviceName(peer,profiles)}</bdi>{/if}</h3>
+      <strong>{t(peer ? status : 'ws_details')}</strong>
+      {#if view && peer}<p>{t(view.here)}</p>{/if}
+      {#if networkNotice}<p role="alert">{networkNotice}</p>{/if}
+    </div>
+    {#if latest?.finished && !latest.stopped}
+      <div class="duration">
+        {t(latest.initial ? 'connect' : 'rc_history')}
+        <b>{((latest.finished-latest.started)/1000).toFixed(2)} s</b>
+      </div>
+    {/if}
+  </div>
+  {@render children()}
+  <div class="columns">
+    <div>
+      <h3>{t('rc_history')}</h3>
+      {#each events as event}
+        <article class:stopped={event.stopped}>
+          <time datetime={new Date(event.started).toISOString()}>{new Date(event.started).toLocaleString()}</time> · {t('rc_attempts').replace('{n}',event.attempts)}
+          <div>{event.stopped ? t('rc_stopped') : event.finished ? t(event.initial ? 'rc_connected' : 'rc_restored').replace('{n}',event.seconds) : t('RECONNECTING')}</div>
+          {t(event.advice)}{#if event.updated} · {t('rc_saved')}{/if}
+        </article>
+      {:else}
+        <p>{t(view ? 'no_samples' : 'ws_unknown')}</p>
+      {/each}
+      <dl>
     <dt>{t('upd_app_version')}</dt><dd>{windowVersion || t('ws_unknown')}</dd>
     <dt>{t('workspace_profile_active')}</dt><dd>{profiles ? workspaceName(profiles,profiles.active,t) : t('ws_unknown')}</dd>
     <dt>{t('keys_title')}</dt><dd>{shortcuts.only ? t('shortcut_mode') : Object.keys(shortcuts.keys ?? {}).length}</dd>
@@ -67,6 +96,11 @@
         <span>p99 {waitLabel(wait.p99CapMicros)}</span>
       {:else}{t(wait?.count === 0 ? 'no_samples' : 'ws_unknown')}{/if}
     </dd>
+      </dl>
+    </div>
+    <div>
+      <h3>{t('ws_details')}</h3>
+      <dl>
     {#if view}
       {#if peer && view.group}
         {@const group = view.group}
@@ -75,14 +109,6 @@
           <code>{group.id}</code><br />{t('rd_group_term').replace('{n}',group.floor).replace('{r}',group.revision)}
         </dd>
       {/if}
-      {#each recoveryEvents(sample.value.progress,now) as event}
-        <dt>{t('rc_history')}</dt>
-        <dd>{new Date(event.started).toLocaleString()} · {t('rc_attempts').replace('{n}', event.attempts)}<br />
-          {t(event.advice)}<br />
-          {event.stopped ? t('rc_stopped') : event.finished ? t(event.initial ? 'rc_connected' : 'rc_restored').replace('{n}',event.seconds) : t('RECONNECTING')}
-          {#if event.updated} · {t('rc_saved')}{/if}
-        </dd>
-      {/each}
       <dt>{t('rd_saved')}</dt><dd>{t(view.saved)}{view.vote ? ' · '+t('rd_vote') : ''}</dd>
       {#if peer}
         <dt>{t('ws_input')}</dt><dd>{t(view.link)}</dd>
@@ -108,10 +134,23 @@
         <dt>{t('device_file_queue')}</dt><dd>{(queue.items ?? []).filter(v => v.state === 'COMPLETED').length} / {queue.items?.length ?? 0}</dd>
       {/if}
     {/if}
-  </dl>
-  {#if networkNotice}<p>{networkNotice}</p>{/if}
+      </dl>
+    </div>
+  </div>
 </section>
 <style>
+  .wave { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; padding:20px 22px; margin-inline:-22px; background:linear-gradient(90deg,#141629eb,#15163385),center / cover url('./assets/workspace-wave.svg'); }
+  .wave strong,.duration b { display:block; font-size:clamp(24px,3vw,32px); letter-spacing:-.04em; margin-top:4px; }
+  .wave h3,.wave p,.duration { font-size:14px; color:#f1edff; }
+  .duration b { font-size:40px; font-variant-numeric:tabular-nums; }
+  .columns { display:grid; gap:20px; margin-block:18px; }
+  @media(min-width:820px) {
+    .columns { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .columns>div+div { border-inline-start:1px solid var(--line); padding-inline-start:20px; }
+  }
+  article { border-inline-start:2px solid #9383c2; padding-inline-start:12px; margin-block:12px; font-size:13px; line-height:1.7; color:var(--muted); }
+  article.stopped { border-color:#ffbf81; }
+  article div { color:white; font-weight:600; }
   section { overflow-wrap:anywhere; }
   h3 { font-size:15px; margin:0; color:#dfd1ff; }
   dl { display:grid; grid-template-columns: minmax(115px,34%) minmax(0,1fr); gap:9px 12px; font-size:13px }

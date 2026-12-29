@@ -926,25 +926,29 @@
 </dialog>
 <dialog class="diagnostics" bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { diagnosticsOpen = false; migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
-  <div class="dlg-head"><h2 id="diagnostics-title">{t('diag_title')}</h2><p>{t('diag_help')}</p></div>
-  <div class="dlg-body">
-    {#if diagnosticsOpen}
-      <DiagnosticOverview visible={diagnosticsOpen} {readiness} peer={activePeer ?? selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
-      queue={fileResult.transfers?.queue} networkNotice={snapshot.listenerStage === 'address_listener_bind_failed' ? t('address_listener_bind_failed') : ''} {recoveryNames} />
-    {/if}
+  <div class="dlg-head">
+    <div class="settings-heading">
+      <h2 id="diagnostics-title">{t('diag_title')}</h2>
     <div class="pair-actions diagnostic-actions">
       <button class="primary" disabled={diag.busy || !diagnosticsBridge || ['SAVING','PENDING'].includes(diagnostics.collection?.state)} onclick={() => runDiagnostics('collect')}>{t(['SAVING','PENDING'].includes(diagnostics.collection?.state) ? 'diag_collecting' : 'diag_save')}</button>
       <button disabled={diag.busy || !diagnosticsBridge} onclick={() => runDiagnostics('open')}>{t('diag_open')}</button>
     </div>
-    {#if diagnosticsOpen}
-      {#key activePeer?.fingerprint}
-        <InputCheck {t} {recoveryNames} connected={!!activePeer && snapshot.state === 'CONNECTED'} />
-      {/key}
-    {/if}
+    </div>
+    <p>{t('diag_help')}</p>
     <p role="status">{#if !diag.acting && diagnostics.collection?.localSaved && !['pending','collected','local_only','partial'].includes(diagnosticNoticeCode(diagnostics))}{t('diag_local_saved')} {/if}{diag.acting ? t('diag_busy') : diag.notice ? t(diag.notice) : diagnostics.code !== 'ok' ? t('diag_' + diagnostics.code) : ''}</p>
+    {#if diag.folderFailed}<p role="alert">{t('diag_open_failed')}</p>{/if}
+  </div>
+  <div class="dlg-body">
+    {#if diagnosticsOpen}
+      <DiagnosticOverview visible={diagnosticsOpen} {readiness} peer={activePeer ?? selectedPeer} {clipboard} {profiles} {shortcuts} {windowVersion} {t}
+        queue={fileResult.transfers?.queue} networkNotice={snapshot.listenerStage === 'address_listener_bind_failed' ? t('address_listener_bind_failed') : ''} {recoveryNames}>
+        {#key activePeer?.fingerprint}
+          <InputCheck {t} {recoveryNames} connected={!!activePeer && snapshot.state === 'CONNECTED'} />
+        {/key}
+      </DiagnosticOverview>
+    {/if}
     <button disabled={migrationBusy || !migrationCheck} onclick={checkMigration}>{t('migration_check')}</button>
     <p role="status">{migrationBusy ? t('diag_busy') : migrationResult ? migrationSummary(migrationResult, t) : ''}</p>
-    {#if diag.folderFailed}<p role="alert">{t('diag_open_failed')}</p>{/if}
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => diagnosticsDlg.close()}>{t('close')}</button></div>
 </dialog>
@@ -1044,8 +1048,11 @@
   .about-body strong { display:block; font-size:30px; letter-spacing:-.04em; color:#f4f3ff; user-select:text; }
   .about-body span { color:#cfb9ff; font-variant-numeric:tabular-nums; }
   .about-body p { max-width:37ch; margin:14px auto 0; line-height:1.65; text-wrap:balance; }
-  .diagnostics,.workspace-settings { width:min(630px,calc(100vw - 32px)); max-width:none; }
-  .diagnostic-actions { border-top:1px solid var(--line); padding-top:14px; }
+  .workspace-settings { width:min(630px,calc(100vw - 32px)); max-width:none; }
+  .diagnostics { width:min(960px,calc(100vw - 32px)); max-width:none; }
+  .diagnostic-actions { margin:0; }
+  .diagnostics .dlg-body { padding-top:0; }
+  .diagnostics .settings-heading { flex-wrap:wrap; gap:6px; }
   .diagnostics [role=status]:empty { margin:0; }
   .diagnostics [role=alert] { color:#ffb9bf; }
   @media(max-height:560px) {

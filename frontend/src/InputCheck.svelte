@@ -46,8 +46,8 @@
   function key(event) { observed = arrow(observed,event); }
 </script>
 
-<details bind:open>
-  <summary>{t('ic_title')}</summary>
+<button class="inspect" aria-expanded={open} onclick={() => open = !open}>{t('ic_title')}</button>
+{#if open}
   {#if connected}
     <p>{t('ic_help')}</p>
     <button class="pad" onpointermove={() => observed.move = true}
@@ -80,11 +80,13 @@
       </tbody>
     </table>
   </div>
-</details>
+{/if}
 <style>
-  details { margin-block: 1rem; }
-  summary { cursor:pointer; }
-  .pad { width:100%; display:flex; flex-wrap:wrap; justify-content:center; gap:.8rem; min-height:6rem; height:auto; }
+  .inspect { margin-block:12px 4px; color:#e2d7ff; background:#403462; }
+  .inspect[aria-expanded=true]:not(:hover) { background:#ece6ff; color:#1c1930; }
+  .pad { background:radial-gradient(#9893d04f 1px,transparent 1px) 0 0/16px 16px,#171925; }
+  .pad span { background:#21242e; padding:6px; border-radius:5px; }
+  .pad { width:100%; display:flex; flex-wrap:wrap; justify-content:center; gap:.8rem; min-height:9rem; height:auto; }
   .done { color:#78e8b5; }
   .metrics { overflow:auto; }
   table { width:100%; font-size:.88rem; font-variant-numeric:tabular-nums; text-align:right; }
