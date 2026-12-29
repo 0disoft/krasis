@@ -116,7 +116,9 @@
 </div>
 <div class="dlg-body">
   <section class="upd-send" aria-label={t('upd_send')}>
+    <div class="update-overview">
     <div class="local-actions">
+      <h3>{t('local')}</h3>
     {#if ubuntu}
       {#if !current.localDesktop}<p>{t('upd_platform_routes')}</p>{/if}
       <PackageUpdate device={overview.local} {locale} {progress} />
@@ -125,7 +127,8 @@
       {#if progress}<p class="update-progress" role="status">{progress}</p>{/if}
     {/if}
     </div>
-    <UpdateOverview {overview} {locale} {current} {selectedName} {t} />
+    <div><UpdateOverview {overview} {locale} {current} {selectedName} {t} /></div>
+    </div>
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
     {#if !ubuntu && peerUsesAPT}
       <p role="status">{t('upd_peer_apt')}</p>
@@ -182,12 +185,19 @@
   .dlg-head h2 { flex-shrink:0; }
   .upd-send { margin-bottom:14px; }
   .upd-send :global(table) { margin-top:12px; }
+  @media(min-width:880px) {
+    .update-overview { display:grid; grid-template-columns:minmax(230px,30%) minmax(0,1fr); gap:20px; }
+    .update-overview :global(table) { margin-top:0; }
+    .local-actions { border-inline-end:1px solid var(--line); padding-inline-end:18px; }
+    .local-actions :global(button) { width:100%; overflow-wrap:anywhere; }
+  }
   .upd-send-row { margin-top:0; font-size:13px; }
   .upd-permission-head { padding-top:16px; border-top:1px solid var(--line); }
   .upd-send p { font-size:13px; }
   .update-progress { margin:8px 0; color:#e5defb; line-height:1.55; text-wrap:pretty; }
+  .local-actions h3 { margin:0 0 10px; font-size:14px; }
   .local-actions :global([role=status]) { font-size:13px; overflow-wrap:anywhere; }
-  .local-actions :global(button:first-child) { background:#49396b; }
+  .local-actions :global(button:first-child) { color:white; background:#49396b; }
   .local-actions :global(button:first-child:hover:not(:disabled)) { background:#594481; }
   .upd-details { border-top:1px solid var(--line); padding-top:12px; }
   .upd-details h3 { margin:0; color:var(--muted); font-size:13px; }

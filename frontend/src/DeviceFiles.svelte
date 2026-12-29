@@ -332,6 +332,13 @@
 </div>
 
 <style>
+  @media(min-width:880px) {
+    .device-file-body { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; align-items:start; }
+    .device-file-body section:nth-of-type(2) { border:0; padding:0; margin:0; }
+    .device-file-body section:first-of-type { border-inline-end:1px solid var(--line); padding-inline-end:20px; }
+    .device-file-body section:last-of-type,.device-file-body > p { grid-column:1/-1; margin:0; }
+  }
+  #device-file-incoming-title:focus { outline:none; color:#ffd094; }
   fieldset { display:grid; gap:.55rem; margin:.6rem 0; padding:0; border:0; min-width:0; }
   fieldset label { overflow-wrap:anywhere; }
   section + section { margin-top: 16px; padding-top: 12px; border-top: 1px solid #454a55; }

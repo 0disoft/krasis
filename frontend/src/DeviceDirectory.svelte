@@ -55,7 +55,19 @@
   <button type="button" aria-pressed={organize} disabled={groupsLoading || saving || profileModel.busy}
     onclick={() => { organize = !organize; editing = ''; status = ''; }}>{t('device_organize')}</button>
 </div>
-<div class="dlg-body">
+<div class="dlg-body" class:indexed={peers.length > 1}>
+  {#if peers.length > 1}
+    <aside aria-label={t('device_directory')}>
+      {#each peers as peer (peer.fingerprint)}
+        <button class:connected={peer.inputConnected} onclick={() => {
+          const row = document.getElementById('directory-' + peer.fingerprint);
+          row?.focus({preventScroll:true});
+          row?.scrollIntoView({block:'start'});
+        }}><bdi>{deviceName(peer,profileModel.profiles)}</bdi></button>
+      {/each}
+    </aside>
+  {/if}
+  <div>
   {#if !peers.length}<p>{t('device_file_pair')}</p>{/if}
   {#if organize && groupsUnavailable}<p role="status">{t('device_groups_unavailable')}</p>{/if}
   {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
@@ -66,7 +78,7 @@
       <ul>
         {#each items as peer (peer.fingerprint)}
           {@const current = peer.fingerprint === activePeer}
-          <li class:current={current}>
+          <li class:current={current} id={"directory-" + peer.fingerprint} tabindex="-1">
             <div class="device-row">
               <div class="device-details">
                 <div class="device-heading">
@@ -140,9 +152,19 @@
   {#if organize || peers.length >= 2 || Object.keys(shortcutModel.keys ?? {}).length}
     <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
   {/if}
+  </div>
 </div>
 
 <style>
+  aside { display:flex; gap:4px; overflow:auto; padding:4px; }
+  aside button { flex:none; font-size:14px; text-align:start; justify-content:start; background:transparent; }
+  aside button.connected { color:#9aedcf; background:#1b3937; }
+  li:focus { outline:2px solid var(--accent); outline-offset:-2px; }
+  @media(min-width:840px) {
+    .indexed { display:grid; grid-template-columns:168px minmax(0,1fr); gap:22px; }
+    aside { position:sticky; top:0; align-self:start; flex-direction:column; max-height:min(540px,calc(100dvh - 260px)); border-inline-end:1px solid var(--line); padding-inline-end:14px; }
+    aside bdi { overflow-wrap:anywhere; min-width:0; }
+  }
   section + section { margin-top: 14px; }
   h3 { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
   ul { list-style: none; margin: 0; padding: 0; }

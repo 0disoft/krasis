@@ -861,7 +861,7 @@
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => aboutDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog class="workspace-settings" bind:this={settingsDlg} aria-labelledby="workspace-settings-title" onclose={() => { if (!settingsDlg?.open) { settingsOpen = false; restoreDialogFocus(); } }}>
+<dialog class="wide-dialog workspace-settings" bind:this={settingsDlg} aria-labelledby="workspace-settings-title" onclose={() => { if (!settingsDlg?.open) { settingsOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head settings-heading"><h2 id="workspace-settings-title" tabindex="-1">{t('settings')}</h2><span>Krasis {windowVersion}</span></div>
   <div class="dlg-body settings-body">
@@ -898,7 +898,8 @@
       {/if}
       {#if placementNotice}<p role="status">{t(placementNotice)}</p>{/if}
     </section>
-{#if !linux}    <section class="settings-section"><KeyboardPanel peer={selected} {locale} active={settingsOpen} /></section>{/if}
+    <div class="preferences">
+    {#if !linux}<section class="settings-section"><KeyboardPanel peer={selected} {locale} active={settingsOpen} /></section>{/if}
     {#if linux && selectedPeer}
       <section class="settings-section">
         <h3>{t('inbound_control')}</h3>
@@ -916,15 +917,16 @@
       </section>
     {/if}
     <section class="settings-section"><label class="language-setting">{t('language')}<select bind:value={locale}>{#each Object.entries(languageNames) as [code, label]}<option value={code} lang={code}>{label}</option>{/each}</select></label>{#if trayLocaleFailed}<p role="status">{t('tray_locale_failed')}</p>{/if}</section>
+    </div>
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => settingsDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog class="updates-dialog" bind:this={updatesDlg} aria-labelledby="update-settings-title" onclose={() => { if (!updatesDlg?.open) { updatesOpen = false; restoreDialogFocus(); } }}>
+<dialog class="wide-dialog updates-dialog" bind:this={updatesDlg} aria-labelledby="update-settings-title" onclose={() => { if (!updatesDlg?.open) { updatesOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   {#if updatesOpen}<UpdateSettings sessionFingerprint={updateTarget?.fingerprint} connected={snapshot.state === 'CONNECTED'} clipboardAccess={clipboardEnabled ? clipboard.access : "OFF"} windowsControls={windowsSettings?.updateControls()} ubuntu={linux} bridge={updateSettingsBridge} peers={snapshot.peers} initialPeer={selected} {inputBusy} {locale} progress={localizedUpdateNotice} />{/if}
   <div class="dlg-foot"><button class="primary" onclick={() => updatesDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog class="diagnostics" bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { diagnosticsOpen = false; migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>
+<dialog class="wide-dialog diagnostics" bind:this={diagnosticsDlg} aria-labelledby="diagnostics-title" onclose={() => { diagnosticsOpen = false; migrationRun++; migrationBusy = false; migrationResult = undefined; restoreDialogFocus(); }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head">
     <div class="settings-heading">
@@ -952,7 +954,7 @@
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => diagnosticsDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog class="device-files-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { if (!deviceDirectoryDlg?.open) { deviceDirectoryOpen = false; restoreDialogFocus(); } }}>
+<dialog class="wide-dialog" bind:this={deviceDirectoryDlg} aria-labelledby="device-directory-title" onclose={() => { if (!deviceDirectoryDlg?.open) { deviceDirectoryOpen = false; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   {#if deviceDirectoryOpen}<DeviceDirectory {recoveryNames} {displayPeers} shortcutModel={{...shortcuts,reload:shortcutLoad,save:shortcutSave,setOnly:shortcutMode}} {clipboard} inspect={updateSettingsBridge?.status} peers={snapshot.peers} groups={deviceGroups} groupsUnavailable={deviceGroupsUnavailable} groupsLoading={deviceGroupsLoading} save={saveDeviceGroup}
     switchTo={switchInput} switchAllowed={canSwitchInput} activePeer={activePeer?.fingerprint}
@@ -961,12 +963,12 @@
     previewCanEdit={snapshot.state === 'LOCAL' && canSwitchInput} {t} {locale} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceDirectoryDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog class="device-files-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; quickFilePeer = ''; restoreDialogFocus(); } }}>
+<dialog class="wide-dialog" bind:this={deviceFilesDlg} aria-labelledby="device-files-title" onclose={() => { if (!deviceFilesDlg?.open) { deviceFilesOpen = false; quickFilePeer = ''; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   {#if deviceFilesOpen}<DeviceFiles unavailable={files.unavailable} incomingFirst={incomingFileCount > 0 && !quickFilePeer} {locale} {t} {fileBridge} peers={displayPeers} result={{ ...fileResult, code: files.unavailable ? 'unavailable' : fileResult.code }} busy={files.busy} run={runDeviceFile} pickBatchFolder={pickDeviceBatchFolder} defaultPeer={quickFilePeer || profileFilePeer} />{/if}
   <div class="dlg-foot"><button onclick={() => deviceFilesDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog class="shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { if (!shelfDlg?.open) { shelfOpen = false; quickShelfPeer = ''; restoreDialogFocus(); } }}>
+<dialog class="wide-dialog shelf-dialog" bind:this={shelfDlg} aria-labelledby="clipboard-shelf-title" onclose={() => { if (!shelfDlg?.open) { shelfOpen = false; quickShelfPeer = ''; restoreDialogFocus(); } }}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   {#if shelfOpen}<ClipboardShelf initialPeer={quickShelfPeer} textOnly={clipboard?.textOnly || clipboard?.scope==='text'} bridge={shelfBridge} {t} {quickAction} {canSwitchInput} {canDisconnect} peers={displayPeers} offers={shelfOffers} {pollOffers} peer={clipboardEnabled ? clipboard.peer : ''} alias={clipboardAlias} />{/if}
   <div class="dlg-foot"><button onclick={() => shelfDlg.close()}>{t('close')}</button></div>
@@ -1035,9 +1037,7 @@
     display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(110px,1fr) auto auto;
     gap:clamp(4px,1vh,10px);
   }
-  .updates-dialog { width:min(716px,calc(100vw - 32px)); max-width:none; }
-  .shelf-dialog { width:min(900px,calc(100vw - 32px)); max-width:none; }
-  .device-files-dialog { width:min(650px, calc(100vw - 32px)); max-width:none; }
+  .wide-dialog { width:min(940px,calc(100vw - 32px)); max-width:none; }
   dialog[open] { display:flex; flex-direction:column; max-height:min(760px,calc(100dvh - 76px)); margin-block:auto; top:48px; }
   dialog[open] :global(.dlg-head), dialog[open] .dlg-foot { flex:none; }
   dialog[open] :global(.dlg-head p) { color:var(--muted); line-height:1.55; text-wrap:pretty; }
@@ -1048,8 +1048,6 @@
   .about-body strong { display:block; font-size:30px; letter-spacing:-.04em; color:#f4f3ff; user-select:text; }
   .about-body span { color:#cfb9ff; font-variant-numeric:tabular-nums; }
   .about-body p { max-width:37ch; margin:14px auto 0; line-height:1.65; text-wrap:balance; }
-  .workspace-settings { width:min(630px,calc(100vw - 32px)); max-width:none; }
-  .diagnostics { width:min(960px,calc(100vw - 32px)); max-width:none; }
   .diagnostic-actions { margin:0; }
   .diagnostics .dlg-body { padding-top:0; }
   .diagnostics .settings-heading { flex-wrap:wrap; gap:6px; }
@@ -1062,6 +1060,12 @@
   .settings-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
   .settings-heading span { font-size:12px; color:var(--muted); }
   .settings-body { padding-block:0; }
+  .preferences { border-top:1px solid var(--line); }
+  #workspace-settings-title:focus { outline:none; }
+  @media(min-width:900px) {
+    .settings-body { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:22px; }
+    .preferences { border-top:0; border-inline-start:1px solid var(--line); padding-inline-start:22px; }
+  }
   .settings-section { padding:14px 0; }
   .settings-section + .settings-section { border-top:1px solid var(--line); }
   .settings-section h3 { font-size:14px; font-weight:600; margin:0 0 12px; }

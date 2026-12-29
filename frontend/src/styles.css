@@ -7,6 +7,7 @@
   --muted: #b1b5c5;
   --line: #373a48;
   --accent: #ad82fb;
+  --surface: #20232d;
   --panel: #1d2027;
 }
 :root:lang(zh-Hans) { font-family: 'Geist Variable', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'Noto Sans KR Variable', sans-serif; }
@@ -96,7 +97,7 @@ footer select { border: 0; background: transparent; }
 .setting p { max-width: 630px; font-size: 14px; }
 .fault-banner { display: flex; align-items: center; gap: 10px; background: #3a1f24; color: #f3b8c2; border: 1px solid #7a3a45; padding: 10px 14px; border-radius: 8px; margin-top: 10px; font-size: 13px; }
 .info-line { display: flex; align-items: center; gap: 10px; background: #20232b; color: var(--muted); border: 1px solid var(--line); padding: 10px 14px; border-radius: 8px; margin-top: 10px; font-size: 13px; }
-dialog { max-width: min(560px,calc(100vw - 32px)); max-height: min(86vh, 720px); border: 1px solid #414452; border-radius: 16px; background: #21242e; color: #eeeef5; padding: 0; box-shadow: 0 20px 90px #0007; overflow: hidden; }
+dialog { max-width: min(560px,calc(100vw - 32px)); max-height: min(86vh, 720px); border: 1px solid #414452; border-radius: 16px; background: var(--surface); color: #eeeef5; padding: 0; box-shadow: 0 20px 90px #0007; overflow: hidden; }
 dialog::backdrop { background: #0009; }
 dialog h2 { margin: 0; font-size: 19px; }
 .dlg-head { padding: 16px 22px; border-bottom: 1px solid var(--line); }
@@ -112,6 +113,10 @@ dialog h2 { margin: 0; font-size: 19px; }
 .muted { font-size: 13px; }
 .primary { background: #7951ca; color:white; }
 button.primary:hover:not(:disabled) { background:#8960d8; }
+dialog button.primary { background:#c9b6ff; color:#201930; font-weight:600; }
+dialog button.primary:hover:not(:disabled) { background:#ddcfff; }
+dialog :is(button,select,input,textarea):focus-visible { outline-offset:2px; }
+@media(prefers-reduced-motion:reduce) { button { transition:none; } }
 dialog button { font-size:14px; min-height:36px; }
 dialog summary { display:flex; align-items:center; gap:8px; list-style:none; min-height:32px; overflow-wrap:anywhere; }
 dialog summary::-webkit-details-marker { display:none; }

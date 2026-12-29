@@ -54,6 +54,7 @@
 
 <details bind:open>
   <summary aria-label={t('ws_details') + ' · ' + deviceName(peer,profiles)}>{t('ws_details')}</summary>
+  {#if open}
   {#each [
     [t('overview_agent'), [peer.platform, version && online ? 'g'+version : ''].filter(Boolean).join(' · ') || unknown],
     [t('ws_input'), peer.inputConnected ? t('device_input_connected') : peer.lastSeenMillis ? t('ws_disconnected') : unknown],
@@ -66,8 +67,9 @@
   ] as row}
     <div><span>{row[0]}</span><bdi>{row[1]}</bdi></div>
   {/each}
-  {#if open && recoveryNames}
+  {#if recoveryNames}
     {#key id}<RecoveryName bridge={recoveryNames} fp={id} {t} />{/key}
+  {/if}
   {/if}
 </details>
 <style>
