@@ -345,3 +345,14 @@ paths or trust storage formats.
 For the existing CLI bundle, users reported normal operation of A↔B pointer switching, keyboard input, and
 disconnection. This is a basic manual verification of the two devices and does not replace GUI
 verification or lock/sleep/admin app verification.
+
+## Wayland edge transfer during peer startup
+
+If the peer has not granted a transfer within two seconds, Krasis pauses
+the compositor capture and returns input locally. A late grant cannot move
+the pointer to the peer. With a confirmed pause, no held input and the
+same pending request, the agent allows up to two seconds for rejection
+or abort to complete. Once local ownership is restored, capture can
+restart on the existing connection. Move to the edge again to retry.
+Missing confirmation, held input or an unresolved request still requires
+session recovery. This does not extend the compositor grab or lease deadline.

@@ -249,7 +249,7 @@ func TestWaylandCaptureRejectsDuplicateAndRetiredOwners(t *testing.T) {
 }
 
 func TestWaylandPendingGrantTimeoutRequiresPauseReceipt(t *testing.T) {
-	for _, mode := range []string{"timeout", "lost-pause", "granted"} {
+	for _, mode := range []string{"timeout", "lost-pause", "granted", "held"} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
@@ -286,6 +286,9 @@ func TestWaylandPendingGrantTimeoutRequiresPauseReceipt(t *testing.T) {
 				} else if p.Activate() == nil || commands.String() != "enable\npause\n" {
 					t.Fatal("late grant accepted or missing pause", commands.String())
 				}
+				if mode == "held" {
+					p.events <- pointerMessage{kind: "held"}
+				}
 				if mode != "lost-pause" {
 					p.events <- pointerMessage{kind: "paused"}
 				}
@@ -296,7 +299,13 @@ func TestWaylandPendingGrantTimeoutRequiresPauseReceipt(t *testing.T) {
 					}
 					return
 				}
-				if !errors.Is(err, errWaylandGrantTimeout) || cleanupresult.Confirmed(err) != (mode == "timeout") {
+				if mode == "held" {
+					if err == nil || !cleanupresult.Confirmed(err) || errors.Is(err, ErrWaylandGrantTimeout) || errors.Is(err, ErrCaptureUnresponsive) {
+						t.Fatal("held input must prevent in-place recovery", err)
+					}
+					return
+				}
+				if !errors.Is(err, ErrWaylandGrantTimeout) || cleanupresult.Confirmed(err) != (mode == "timeout") {
 					t.Fatal(err)
 				}
 				if mode == "timeout" && (p.phase.Load() != capturePaused || ctx.Err() != nil) {

@@ -18,7 +18,7 @@ import (
 // Leave room to pause before the helper's three-second capture watchdog.
 const waylandGrantWait = 2 * time.Second
 
-var errWaylandGrantTimeout = errors.New("Wayland boundary grant timed out")
+var ErrWaylandGrantTimeout = errors.New("Wayland boundary grant timed out")
 
 var ErrWaylandPermissionExpired = errors.New("Wayland input permission request expired")
 
@@ -189,9 +189,9 @@ func (p *WaylandPointer) RunWithBoundary(ctx context.Context, s *SourceSession, 
 		} else if p.phase.CompareAndSwap(capturePausing, capturePaused) {
 			// A pause proves release of the grab, but a held key requires
 			// a full reconnect rather than in-place capture replacement.
-			if held && err == ErrCaptureUnresponsive {
+			if held && (err == ErrCaptureUnresponsive || err == ErrWaylandGrantTimeout) {
 				err = cleanupresult.Confirm(errors.New("Wayland capture stalled with input held"))
-			} else if err == errWaylandGrantTimeout || err == ErrCaptureUnresponsive {
+			} else if err == ErrWaylandGrantTimeout || err == ErrCaptureUnresponsive {
 				err = cleanupresult.Confirm(err)
 			}
 		}
@@ -258,7 +258,7 @@ enabled:
 			}
 			p.mu.Unlock()
 			if pending {
-				return errWaylandGrantTimeout
+				return ErrWaylandGrantTimeout
 			}
 		case <-ctx.Done():
 			return ctx.Err()
