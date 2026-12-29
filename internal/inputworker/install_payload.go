@@ -17,14 +17,11 @@ type installPayload struct {
 }
 
 func pinnedInstallPayload(agent, input []byte, expected installImages) (*installPayload, error) {
-	if !expected.valid() || sha256.Sum256(agent) != expected.Agent || sha256.Sum256(input) != expected.Service {
+	if !matchesInstallImages(agent, input, expected) {
 		return nil, ErrAuthority
 	}
 	var revision string
 	for index, image := range [][]byte{agent, input} {
-		if len(image) == 0 || len(image) > 60<<20 {
-			return nil, ErrAuthority
-		}
 		executable, err := pe.NewFile(bytes.NewReader(image))
 		if err != nil {
 			return nil, ErrAuthority
@@ -64,6 +61,16 @@ func pinnedInstallPayload(agent, input []byte, expected installImages) (*install
 }
 
 func (payload *installPayload) valid() bool {
-	return payload != nil && payload.images.valid() && len(payload.agent) > 0 && len(payload.input) > 0 &&
-		sha256.Sum256(payload.agent) == payload.images.Agent && sha256.Sum256(payload.input) == payload.images.Service
+	return payload != nil && matchesInstallImages(payload.agent, payload.input, payload.images)
+}
+
+func matchesInstallImages(agent, input []byte, expected installImages) bool {
+	if !expected.valid() || len(agent) == 0 || len(input) == 0 || len(agent) > 60<<20 || len(input) > 60<<20 {
+		return false
+	}
+	service := make(chan [sha256.Size]byte, 1)
+	go func() { service <- sha256.Sum256(input) }()
+	agentHash := sha256.Sum256(agent)
+	serviceHash := <-service
+	return agentHash == expected.Agent && serviceHash == expected.Service
 }
