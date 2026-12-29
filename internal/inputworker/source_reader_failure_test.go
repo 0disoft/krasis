@@ -25,6 +25,8 @@ func TestSourceClientReaderKeepsTerminalCauseInFixedCategories(t *testing.T) {
 		{io.ErrUnexpectedEOF, false, "truncated"},
 		{io.EOF, false, "eof"},
 		{context.DeadlineExceeded, false, "timeout"},
+		{errors.Join(ErrAuthority, context.DeadlineExceeded, net.ErrClosed), false, "timeout"},
+		{errors.Join(ErrAuthority, context.DeadlineExceeded, ErrRecovery), false, "cleanup"},
 		{os.ErrDeadlineExceeded, false, "timeout"},
 		{net.ErrClosed, false, "closed"},
 		{os.ErrClosed, false, "closed"},

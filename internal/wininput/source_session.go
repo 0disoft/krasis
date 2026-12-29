@@ -496,6 +496,17 @@ func (session *SourceSession) RunWithReady(ctx context.Context, ready func()) er
 			if cause == nil {
 				cause = errors.New("source sender stopped unexpectedly")
 			}
+			// The sender can observe cancellation before the owner selects
+			// ctx.Done. Preserve the already queued hook fault on either path.
+			select {
+			case fault := <-session.faults:
+				if sourceErrorsOnly(cause, context.Canceled, ctx.Err()) {
+					cause = fault
+				} else {
+					cause = errors.Join(fault, cause)
+				}
+			default:
+			}
 			return session.cleanupSession(ctx, nil, nil, cause, true)
 		}
 	}

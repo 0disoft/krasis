@@ -553,7 +553,9 @@ func (c *CaptureSource) RunWithBoundary(ctx context.Context, session *wininput.S
 	_, retired, readyErr := readSourceStartup(channel.stream, binding)
 	err = readyErr
 	if !stopPipe() {
-		err = ErrAuthority
+		// The deadline handler owns the pipe now. Never admit a racing
+		// READY, but keep timeout and cleanup evidence for diagnostics.
+		err = errors.Join(ErrAuthority, startup.Err(), readyErr)
 	}
 	stopStartup()
 	if err == wininput.ErrEmergencyRelease {
