@@ -499,6 +499,7 @@
     !['INSTALLING', 'RESTARTING'].includes(updatePhase));
   const canSwitchInput = $derived(inputActionsReady && !switchBusy && !identity.blocked);
   const canPair = $derived(snapshot.state === 'LOCAL' && !switchBusy && !pairing.job && !busy && !pairBusy);
+  const canJoin = $derived(canPair && !!candidate && /^\d{6}$/.test(pinInput));
   async function setClipboard(peer,enable) {
     if (!clipboardBridge || clipBusy || disposed) return;
     await clipboardOperation(async () => {
@@ -855,8 +856,7 @@
 <dialog bind:this={aboutDlg} aria-labelledby="about-title" onclose={restoreDialogFocus}>
   <div class="dlg-head"><h2 id="about-title">{t('about_app')}</h2></div>
   <div class="dlg-body about-body">
-    <strong>Krasis <span>{windowVersion}</span></strong>
-    <div>{localPlatform}</div>
+    <div><strong>Krasis <span>{windowVersion}</span></strong>{localPlatform}</div>
     <p>{t('about_description')}</p>
   </div>
   <div class="dlg-foot"><button class="primary" onclick={() => aboutDlg.close()}>{t('close')}</button></div>
@@ -973,7 +973,7 @@
   {#if shelfOpen}<ClipboardShelf initialPeer={quickShelfPeer} textOnly={clipboard?.textOnly || clipboard?.scope==='text'} bridge={shelfBridge} {t} {quickAction} {canSwitchInput} {canDisconnect} peers={displayPeers} offers={shelfOffers} {pollOffers} peer={clipboardEnabled ? clipboard.peer : ''} alias={clipboardAlias} />{/if}
   <div class="dlg-foot"><button onclick={() => shelfDlg.close()}>{t('close')}</button></div>
 </dialog>
-<dialog bind:this={consent} aria-labelledby="clipboard-consent-title" onclose={restoreDialogFocus}>
+<dialog class="sharing" bind:this={consent} aria-labelledby="clipboard-consent-title" onclose={restoreDialogFocus}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head"><h2 id="clipboard-consent-title">{t('clipboard')} · <bdi>{snapshot.peers.find(p => p.fingerprint === consentPeer)?.alias || t('peer')}</bdi></h2></div>
   <div class="dlg-body">
@@ -1004,24 +1004,26 @@
   </div>
   <div class="dlg-foot"><button onclick={()=>consent.close()}>{t('cancel')}</button></div>
 </dialog>
-<dialog bind:this={pairingDlg} aria-labelledby="pair-title" onclose={restoreDialogFocus}>
+<dialog class="pairing" bind:this={pairingDlg} aria-labelledby="pair-title" onclose={restoreDialogFocus}>
   <WindowTitlebar {locale} version={windowVersion} maximised={windowMaximised} focused={windowFocused} ready={!!windowRuntime} action={windowAction} />
   <div class="dlg-head"><h2 id="pair-title">{t('pairingTitle')}</h2><p>{t('pairingHelp')}</p></div>
   <div class="dlg-body">
   {#if canDisconnect}<p role="status">{t('pairingLocked')}</p>{/if}
   {#if pairing.pin}<p class="pin-display" role="status">{pairing.pin}</p>{/if}
   <div class="pair-roles">
-    <div><p>{t('pair_create_here')}</p>
-      <button disabled={!canPair} onclick={() => runPair('invite')}>{t('createPIN')}</button>
-    </div>
-    <div><p>{t('pair_enter_here')}</p>
-      <button disabled={!canPair} onclick={() => runPair('search')}>{t('findDevice')}</button>
-    </div>
+    <button disabled={!canPair} onclick={() => runPair('invite')}>
+      <span>{t('pair_create_here')}</span><strong>{t('createPIN')}</strong>
+    </button>
+    <button disabled={!canPair} onclick={() => runPair('search')}>
+      <span>{t('pair_enter_here')}</span><strong>{t('findDevice')}</strong>
+    </button>
   </div>
   {#if pairing.candidates.length}
+    <form onsubmit={event => { event.preventDefault(); if (canJoin) void runPair('join'); }}>
     <label class="peer-select">{t('nearby')}<select bind:value={candidate} disabled={!canPair}>{#each pairing.candidates as item, index (item.id)}<option value={item.id}>{t('nearbyDevice')} {index + 1}</option>{/each}</select></label>
     <label class="peer-select">{t('enterPIN')}<input bind:value={pinInput} maxlength="6" inputmode="numeric" autocomplete="one-time-code" disabled={!canPair} /></label>
-    <button disabled={!canPair || !candidate || !/^\d{6}$/.test(pinInput)} onclick={() => runPair('join')}>{t('joinPIN')}</button>
+    <button disabled={!canJoin} type="submit">{t('joinPIN')}</button>
+    </form>
   {/if}
   <p role="status">{t(pairNotice || pairingStatusKey(pairing))}</p>
   </div>
@@ -1044,10 +1046,13 @@
   dialog[open] :global(.dlg-body) { max-height:none; overscroll-behavior:contain; scrollbar-width:thin; scroll-padding:10px; }
   .dlg-foot { padding-block:10px; }
   .dlg-foot button { min-width:74px; }
-  .about-body { padding-block:28px; text-align:center; color:var(--muted); }
+  .about-body { display:flex; align-items:center; flex-wrap:wrap; gap:24px; padding-block:32px; color:#e1dff6; background:linear-gradient(90deg,#141629de,#101229ad),center/cover url('./assets/workspace-wave.svg'); }
+  .about-body div { user-select:text; }
+  .about-body p { flex:1 1 180px; margin:0; line-height:1.65; text-wrap:balance; color:#f2edff; }
+  .sharing,.pairing { width:min(660px,calc(100vw - 32px)); max-width:none; }
+  .pairing [role=status]:first-child:not(.pin-display) { color:#ffd398; }
   .about-body strong { display:block; font-size:30px; letter-spacing:-.04em; color:#f4f3ff; user-select:text; }
   .about-body span { color:#cfb9ff; font-variant-numeric:tabular-nums; }
-  .about-body p { max-width:37ch; margin:14px auto 0; line-height:1.65; text-wrap:balance; }
   .diagnostic-actions { margin:0; }
   .diagnostics .dlg-body { padding-top:0; }
   .diagnostics .settings-heading { flex-wrap:wrap; gap:6px; }
@@ -1086,10 +1091,18 @@
   .share-options { display:grid; gap:6px; }
   .share-options h3 { color:var(--muted); font-size:13px; margin:8px 0 0; }
   .share-options button { justify-content:flex-start; text-align:start; }
-  .pair-roles { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
-  .pair-roles div { display:flex; flex-direction:column; gap:10px; }
-  .pair-roles p { margin:0; flex:1; }
-  .pair-roles button:not(:hover) { background:#49396b; }
-  @media(max-width:520px) { .pair-roles { grid-template-columns:1fr; } }
+  @media(min-width:640px) {
+    .share-options { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
+    .share-options h3:nth-of-type(2) { grid-area:1/2; }
+    .share-options button:not(:first-of-type) { grid-column:2; }
+  }
+  .share-options button:first-of-type:not(:hover) { background:#3b3356; color:#e9dcff; }
+  .pair-roles { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; margin-block:16px; }
+  .pair-roles button { display:grid; justify-content:stretch; text-align:start; gap:6px; padding:18px; }
+  .pair-roles button:not(:hover), .pair-roles button:disabled { background:#393253; }
+  .pair-roles button+button:not(:hover), .pair-roles button+button:disabled { background:#243d51; }
+  .pair-roles span { color:#d5d6e9; }
+  .pair-roles strong { font-size:18px; }
+  .peer-select input { font-size:20px; letter-spacing:.18em; font-variant-numeric:tabular-nums; padding:8px 12px; border-radius:6px; border:1px solid var(--line); background:var(--panel); }
   .pin-display { font: 600 clamp(28px, 6vw, 42px)/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.3em; text-indent: 0.3em; text-align:center; margin: 12px 0 4px; max-width: 100%; overflow-wrap: anywhere; }
 </style>

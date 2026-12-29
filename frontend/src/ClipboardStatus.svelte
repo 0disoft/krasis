@@ -40,15 +40,13 @@
   .switch::before { width:42px; height:26px; top:5px; }
   .switch span { width:20px; height:20px; top:8px; }
   .switch[aria-checked=true] span { transform:translateX(16px); }
-  .clipboard-access { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:8px; font-size:13px; color:var(--muted); }
-  .clipboard-access [role="status"] { display:flex; flex-wrap:wrap; gap:4px 14px; }
+  .clipboard-access { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; font-size:12px; color:var(--muted); }
+  .clipboard-access [role="status"] { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; }
   .clipboard-access p { flex-basis:100%; margin:0; }
   .clipboard-access button { min-height:30px; padding:3px 8px; font-size:inherit; }
 
   .clipboard-strip { display:flex; gap:2px 12px; align-items:center; flex-wrap:wrap; max-height:22dvh; overflow:auto; padding:0 4px; }
   .clipboard-control { flex:1 1 200px; }
-  .clipboard-access { margin:0; font-size:12px; }
-  .clipboard-access [role=status] { align-items:center; }
   .both-ready::before { content:''; display:inline-block; width:7px; height:7px; background:#6de4b6; border-radius:50%; margin-right:7px; }
   .transfer-notice { flex-basis:100%; margin:0; font-size:12px; overflow-wrap:anywhere; }
   .transfer-notice.failed { color:#ffb7b7; font-weight:600; }

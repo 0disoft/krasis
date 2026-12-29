@@ -74,7 +74,7 @@
     {/if}
   </section>
 <style>
-  .workspace-canvas { padding:16px 24px; min-height:0; background:radial-gradient(ellipse at 50% 58%,#212539,#141621 74%); border:0; border-radius:12px; }
+  .workspace-canvas { padding:16px 24px; min-height:0; background:radial-gradient(ellipse at 50% 65%,#24263d,#10121b 76%); border:0; border-radius:12px; }
   .workspace-canvas::before { display:none; }
   .screens { min-height:0; gap:clamp(8px,1.6vw,22px); container-type:size; }
   .screens.vertical { flex-direction:column; gap:4px; }
@@ -89,7 +89,7 @@
   .screen:last-child .display-panel { background-position:center,right; }
   .link { display:grid; justify-items:center; position:relative; align-content:center; flex:0 0 clamp(90px,12vw,134px); gap:10px; top:-8%; }
   .vertical .link { display:flex; align-items:center; justify-content:center; flex:none; top:auto; }
-  .arrange { padding:5px 10px; color:#d5c4ff; background:#ffffff0c; font-size:12px; }
+  .arrange { padding:7px 12px; color:#e5dcff; background:#35334e; font-size:13px; }
   .screen-content bdi { position:absolute; bottom:-25%; inset-inline-start:0; color:#f1efff; font-weight:500; font-size:clamp(11px,4.6cqw,15px); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .vertical .screen-content bdi { display:none; }
   .screens:not(.connected) .peer .display-panel { filter:grayscale(.88) brightness(.68); }

@@ -69,18 +69,20 @@
 </section>
 
 <style>
-  .workspace-actions { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; border-top:1px solid var(--line); padding-top:7px; }
+  .workspace-actions { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; padding:4px; background:#252833; border-radius:12px; }
   button { width:100%; min-width:0; min-height:40px;  background:transparent; color:#d7dae6; font-size:14px; padding:6px; gap:8px; white-space:nowrap; }
-  button:hover:not(:disabled),button[aria-expanded=true] { background:#30333f; }
+  button:hover:not(:disabled),button[aria-expanded=true] { background:#393c4b; }
   button:focus-visible { outline-offset:-2px; }
   button span:first-of-type:not(.badge,.dots) { overflow:hidden; text-overflow:ellipsis; }
   .dots { letter-spacing:1px; }
   .badge { min-width:18px; padding:1px 4px; border-radius:12px; color:#26143d; background:#d1b6ff; font-size:12px; font-weight:700; }
   .more { position:relative; }
-  #more-actions { position:absolute; bottom:calc(100% + 6px); right:0; z-index:3; min-width:182px; border:1px solid #494d5b; background:#242731; border-radius:12px; padding:5px; box-shadow:0 8px 28px #0006; }
+  #more-actions { position:absolute; bottom:calc(100% + 6px); right:0; z-index:3; min-width:208px; border:1px solid #494d5b; background:#242731; border-radius:12px; padding:5px; box-shadow:0 8px 28px #0006; }
   #more-actions:not([hidden]) { display:flex; flex-direction:column; width:max-content; max-width:calc(100vw - 48px); }
   #more-actions button { justify-content:flex-start; width:auto; padding-inline:14px; white-space:normal; }
-  #more-actions button:last-child { color:var(--muted); }
+  #more-actions button:last-child { color:#c7cbda; margin-top:6px; position:relative; }
+  #more-actions button:last-child::before { content:''; position:absolute; top:-4px; inset-inline:10px; border-top:1px solid #424553; }
+  @media(max-height:520px) { .workspace-actions { padding:2px; } }
   @media(max-width:820px) { button { font-size:13px; gap:5px; padding-inline:2px; } }
   @media(max-width:620px) { .workspace-actions > button :global(.icon),.dots { display:none; } }
 </style>
