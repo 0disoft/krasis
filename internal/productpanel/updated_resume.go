@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 )
 
@@ -37,6 +38,16 @@ func (b *DesktopLifecycle) SetUpdatedWorkspaceResume(v WorkspaceUpdateLaunch) er
 	}
 	b.updatedResume = &updatedWorkspaceResume{launch: v}
 	return nil
+}
+
+// PinSavedUpdate is used before UI startup when no active session could
+// supply a peer to the launcher. Never infer identity from an alias alone.
+func (b *DesktopLifecycle) PinSavedUpdate(v WorkspaceUpdateLaunch, saved appsettings.Resume) bool {
+	if v.Alias != "" || v.Fingerprint != "" || saved.ManualStop || !validBridgePeer(saved.Alias, saved.Fingerprint) {
+		return false
+	}
+	v.Alias, v.Fingerprint = saved.Alias, saved.Fingerprint
+	return b.SetUpdatedWorkspaceResume(v) == nil
 }
 
 // ResumePreparedUpdate runs immediately after the replacement verifies the
@@ -210,9 +221,13 @@ func (b *DesktopLifecycle) resumeUpdatedConnection(ctx context.Context, now time
 	// Refresh after Ensure; it includes a complete trust read and rejects
 	// ambiguous aliases. Resume rechecks this pin again at dispatch.
 	bridge := NewDesktopBridge(attempt, func() (Client, error) { return client, nil })
-	value = bridge.Refresh()
-	if value.Code != "ok" {
-		return value, true
+	// resumeReadyUpdate already refreshed after Ensure. Resume itself still
+	// checks LOCAL and re-reads trust immediately before dispatch.
+	if !agentPrepared || !verifiedPeer {
+		value = bridge.Refresh()
+		if value.Code != "ok" {
+			return value, true
+		}
 	}
 	fp, trusted := (resumeTarget{r.launch.Alias, r.launch.Fingerprint}).resolve(value.Peers)
 	if !trusted {

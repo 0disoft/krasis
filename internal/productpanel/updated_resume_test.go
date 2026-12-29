@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/localapi"
 )
 
@@ -540,6 +541,50 @@ func TestPreparedUpdateResumesBeforeUIAndNeverReplays(t *testing.T) {
 			b.tick(time.Now().Add(6 * time.Second))
 			if c.connects != want {
 				t.Fatal("replayed or unauthorized resume", c.connects)
+			}
+		})
+	}
+}
+
+func TestSavedUpdateWithoutPreload(t *testing.T) {
+	for _, mode := range []string{"saved", "manual", "unpinned", "changed", "wrong build", "lost reply", "explicit peer"} {
+		t.Run(mode, func(t *testing.T) {
+			b, c, _ := newResumeTest(t, nil)
+			v := b.updatedResume.launch
+			saved := appsettings.Resume{Alias: v.Alias, Fingerprint: v.Fingerprint}
+			b.updatedResume = nil
+			v.Alias, v.Fingerprint = "", ""
+			wantPin, wantCalls := true, 1
+			switch mode {
+			case "manual":
+				saved.ManualStop = true
+				wantPin, wantCalls = false, 0
+			case "unpinned":
+				saved.Fingerprint = ""
+				wantPin, wantCalls = false, 0
+			case "changed":
+				c.peers[0].Fingerprint = strings.Repeat("c", 64)
+				wantCalls = 0
+			case "wrong build":
+				c.info.Build = strings.Repeat("d", 40)
+				wantCalls = 0
+			case "lost reply":
+				c.uncertain = true
+			case "explicit peer":
+				v.Alias = "other"
+				wantPin, wantCalls = false, 0
+			}
+			if b.PinSavedUpdate(v, saved) != wantPin {
+				t.Fatal("unexpected pin decision")
+			}
+			b.ResumePreparedUpdate(t.Context())
+			if c.connects != wantCalls {
+				t.Fatal("early requests", c.connects)
+			}
+			b.initialize(t.Context(), NewDesktopBridge(t.Context(), b.open).Refresh())
+			b.tick(time.Now().Add(6 * time.Second))
+			if c.connects != wantCalls {
+				t.Fatal("unexpected replay", c.connects)
 			}
 		})
 	}

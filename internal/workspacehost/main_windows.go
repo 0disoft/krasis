@@ -200,9 +200,16 @@ func Run() {
 		service.managed.UpdateResumeStarted = service.requestUpdatedPeerConnection
 		if updated.Revision != "" {
 			updateCtx, done := context.WithTimeout(ctx, 3*time.Minute)
-			var ready func(context.Context)
-			if prepared {
-				ready = service.managed.ResumePreparedUpdate
+			ready := func(ctx context.Context) {
+				if updated.Alias == "" {
+					saved, err := appsettings.LoadResume(service.base)
+					if err != nil || !service.managed.PinSavedUpdate(updated, saved) {
+						return
+					}
+					// Only the update lifecycle may now dispatch or observe this request.
+					service.startAtLogin = false
+				}
+				service.managed.ResumePreparedUpdate(ctx)
 			}
 			apply := func(candidate productpanel.Startup) error {
 				return prepareUpdatedWorkspace(updateCtx, os.Getenv("LOCALAPPDATA"), paths.Control, candidate, updated, ready)
