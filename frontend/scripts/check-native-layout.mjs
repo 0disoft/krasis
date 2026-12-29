@@ -105,6 +105,30 @@ async function checkDesktopChanges(port) {
   await page.getByText('The outcome is unknown. Refresh before trying again.',{exact:true}).waitFor();
   assert.equal(await page.evaluate(() => window.switchCalls), 1);
 
+  await open('state=CONNECTED&inbox=1');
+  await page.locator('.workspace-actions>button').nth(2).click();
+  const lastFolder = shelfDialog.getByRole('button',{name:'Last received folder'});
+  await lastFolder.waitFor();
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    const codes = ['folder_unavailable', 'folder_open_failed', 'unavailable', 'reject'];
+    Call.ByName = async (name,...args) => {
+      if (!name.endsWith('.DeviceFileOpenFolder') || !codes.length) return original(name,...args);
+      const code = codes.shift();
+      if (code === 'reject') throw new Error('file service disconnected');
+      return {code};
+    };
+  });
+  for (const message of ['The saved folder is unavailable.',
+    'Could not open the saved folder in the file manager.', 'The file transfer service is unavailable.',
+    'The file transfer service is unavailable.']) {
+    await lastFolder.click();
+    await shelfDialog.getByText(message,{exact:true}).waitFor();
+  }
+  await lastFolder.click();
+  await shelfDialog.locator('.shelf-notice').waitFor({state:'detached'});
+
   await open('state=CONNECTED&folder=1');
   await page.locator('.workspace-actions>button').nth(1).click();
   const chooseFolder = page.getByRole('button',{name:'Choose save location'});

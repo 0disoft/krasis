@@ -227,7 +227,17 @@
     timer = setTimeout(refresh, 180);
   }
 
-  async function act(run, success) {
+  function shelfError(code) {
+    return ['invalid', 'full', 'missing', 'update_agent', 'share_update', 'rejected', 'offer_unavailable'].includes(code)
+      ? 'shelf_error_' + code : 'shelf_error_unavailable';
+  }
+
+  function folderError(code) {
+    return ['folder_unavailable', 'folder_open_failed'].includes(code)
+      ? 'device_file_error_' + code : 'device_file_error_unavailable';
+  }
+
+  async function act(run, success, failure = shelfError) {
     if (busy) return;
     busy = true;
     notice = '';
@@ -238,10 +248,9 @@
         notice = success;
         return true;
       }
-      notice = ['invalid', 'full', 'missing', 'update_agent', 'share_update', 'rejected', 'offer_unavailable'].includes(code)
-        ? 'shelf_error_' + code : 'shelf_error_unavailable';
+      notice = failure(code);
     } catch {
-      if (active) notice = 'shelf_error_unavailable';
+      if (active) notice = failure('unavailable');
     } finally {
       if (active) busy = false;
     }
@@ -445,7 +454,7 @@
           {#each folders as f}<option value={f}>{f}</option>{/each}
         </select>
       {/if}
-      {#if recent}<button title={recent.name} onclick={() => act(async () => (await bridge.openFolder(recent.peer, recent.id)).code, '')}>{t('shelf_recent')}</button>{/if}
+      {#if recent}<button title={recent.name} onclick={() => act(async () => (await bridge.openFolder(recent.peer, recent.id)).code, '', folderError)}>{t('shelf_recent')}</button>{/if}
     </div>
 
     {#if labelsUnavailable}<p role="status">{t('shelf_labels_unavailable')}</p>{/if}
