@@ -121,3 +121,54 @@ func TestPreparedUpdateRechecksBeforePause(t *testing.T) {
 		})
 	}
 }
+
+func TestIdlePreparationKeepsSessionUntilFreshApproval(t *testing.T) {
+	for _, scenario := range []string{"idle", "input resumed", "pair changed", "preparation failed", "claim refused"} {
+		t.Run(scenario, func(t *testing.T) {
+			fp := strings.Repeat("a", 64)
+			fake := &fakeClient{state: "CONNECTED", peers: []localapi.TrustedPeer{{Alias: "peer", Fingerprint: fp}}}
+			c := &unattendedReleaseClient{activeReleaseClient: activeReleaseClient{releaseClient{fakeClient: fake, refuse: scenario == "claim refused"}}, idle: true}
+			b := NewDesktopLifecycle(t.Context(), func() (Client, error) { return c, nil }, nil, nil)
+			prepared, committed := false, false
+			prepare := func(_ context.Context, peer BridgePeer) error {
+				if c.attempts != 0 || fake.state != "CONNECTED" || c.claimed || peer.Fingerprint != fp {
+					t.Fatal("preparation must run before the idle decision")
+				}
+				prepared = true
+				switch scenario {
+				case "input resumed":
+					c.idle = false
+				case "pair changed":
+					fake.peers[0].Fingerprint = strings.Repeat("c", 64)
+				case "preparation failed":
+					return errHandoff
+				}
+				return nil
+			}
+			applied := b.applyReleaseWithPause(localapi.AgentGeneration+1, strings.Repeat("b", 40), func(peer BridgePeer) error {
+				if !prepared || !c.claimed || fake.state != "LOCAL" || peer.Fingerprint != fp {
+					t.Fatal("activation without a matching claim")
+				}
+				committed = true
+				return nil
+			}, false, prepare)
+			if !prepared || committed != applied || applied != (scenario == "idle") {
+				t.Fatal("unexpected idle handoff")
+			}
+			if scenario == "pair changed" || scenario == "preparation failed" {
+				if c.attempts != 0 {
+					t.Fatal("requested pause despite failed preflight")
+				}
+			} else if c.attempts != 1 || c.peer != fp {
+				t.Fatal("missing final peer-specific idle check")
+			}
+			if scenario == "claim refused" {
+				if fake.disconnects != 1 || fake.connects != 1 || c.claimed {
+					t.Fatal("failed claim did not resume")
+				}
+			} else if !applied && (fake.disconnects != 0 || fake.state != "CONNECTED") {
+				t.Fatal("interrupted an active session")
+			}
+		})
+	}
+}

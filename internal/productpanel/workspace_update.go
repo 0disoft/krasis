@@ -306,22 +306,22 @@ func (b *DesktopLifecycle) applyReleaseWithPause(generation int, revision string
 		if previous.Fingerprint == "" {
 			return false
 		}
-		if explicit {
-			if prepare != nil && view.State == "CONNECTED" {
-				if prepare(ctx, previous) != nil || ctx.Err() != nil {
-					return false
-				}
-				// Starting the replacement can take seconds. Do not retire a
-				// changed session or interrupt a transfer begun meanwhile.
-				if files, ok := client.(interface{ DeviceFilesReadyForMaintenance(context.Context) bool }); ok && !files.DeviceFilesReadyForMaintenance(ctx) {
-					return false
-				}
-				fresh := bridge.Refresh()
-				target := resumeTarget{alias: previous.Alias, fingerprint: previous.Fingerprint}
-				if _, ok := target.resolve(fresh.Peers); !ok || fresh.Code != "ok" || fresh.State != "CONNECTED" || fresh.PeerAlias != previous.Alias || ctx.Err() != nil {
-					return false
-				}
+		if prepare != nil && view.State == "CONNECTED" {
+			if prepare(ctx, previous) != nil || ctx.Err() != nil {
+				return false
 			}
+			// Starting the replacement can take seconds. Do not retire a
+			// changed session or interrupt a transfer begun meanwhile.
+			if files, ok := client.(interface{ DeviceFilesReadyForMaintenance(context.Context) bool }); ok && !files.DeviceFilesReadyForMaintenance(ctx) {
+				return false
+			}
+			fresh := bridge.Refresh()
+			target := resumeTarget{alias: previous.Alias, fingerprint: previous.Fingerprint}
+			if _, ok := target.resolve(fresh.Peers); !ok || fresh.Code != "ok" || fresh.State != "CONNECTED" || fresh.PeerAlias != previous.Alias || ctx.Err() != nil {
+				return false
+			}
+		}
+		if explicit {
 			if bridge.PauseForMaintenance().Code != "ok" {
 				return false
 			}

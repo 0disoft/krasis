@@ -30,6 +30,16 @@ func LaunchReceivedWorkspaceUpdate(directory, revision, alias string) error {
 // preflight through the pause, claim and process launch. A busy lifecycle
 // returns (false, nil), distinct from verification or launch failure.
 func (b *DesktopLifecycle) ApplyVerifiedReleaseNow(directory, revision string, generation int, authenticated *updatebundle.Bundle) (bool, error) {
+	return b.applyVerifiedRelease(directory, revision, generation, authenticated, true, nil)
+}
+
+func (b *DesktopLifecycle) ApplyVerifiedReleaseWhenIdle(directory, revision string, generation int, authenticated *updatebundle.Bundle, onClaim func()) (bool, error) {
+	return b.applyVerifiedRelease(directory, revision, generation, authenticated, false, onClaim)
+}
+
+// Both paths may preload a waiting process. Only the agent can approve the
+// final idle pause, and a rejected attempt must not record an installation.
+func (b *DesktopLifecycle) applyVerifiedRelease(directory, revision string, generation int, authenticated *updatebundle.Bundle, explicit bool, onClaim func()) (bool, error) {
 	var decision *os.File
 	prepare := func(ctx context.Context, command *exec.Cmd, peer BridgePeer) error {
 		// WMI launches outside a job cannot inherit our private pipes.
@@ -45,21 +55,15 @@ func (b *DesktopLifecycle) ApplyVerifiedReleaseNow(directory, revision string, g
 			decision.Close() // EOF cancels an unclaimed replacement.
 		}
 	}()
-	return b.applyPinnedRelease(directory, revision, generation, localapi.AgentGeneration, authenticated, true, prepare, func(command *exec.Cmd, revision string, peer BridgePeer) error {
+	return b.applyPinnedRelease(directory, revision, generation, localapi.AgentGeneration, authenticated, explicit, prepare, func(command *exec.Cmd, revision string, peer BridgePeer) error {
+		if onClaim != nil {
+			onClaim()
+		}
 		if decision == nil {
 			return startWorkspaceReplacement(command, revision, peer)
 		}
 		_, err := decision.Write([]byte{handoffCommit})
 		return err
-	})
-}
-
-// The idle decision still belongs to the agent, after verification and just
-// before pausing. A declined attempt releases all pins without a launch.
-func (b *DesktopLifecycle) ApplyVerifiedReleaseWhenIdle(directory, revision string, generation int, authenticated *updatebundle.Bundle, onClaim func()) (bool, error) {
-	return b.applyPinnedRelease(directory, revision, generation, localapi.AgentGeneration, authenticated, false, nil, func(command *exec.Cmd, revision string, peer BridgePeer) error {
-		onClaim()
-		return startWorkspaceReplacement(command, revision, peer)
 	})
 }
 
