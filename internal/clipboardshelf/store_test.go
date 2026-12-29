@@ -233,3 +233,22 @@ func TestExpiryWaitsForReadableFavorites(t *testing.T) {
 		}
 	})
 }
+
+func TestShelfJSONRequiresOneDocumentWithKnownFields(t *testing.T) {
+	var doc document
+	if err := decodeShelfJSON(strings.NewReader(`{"Version":1,"Items":[{"Title":"메모","Text":"내용"}]}  `), &doc); err != nil ||
+		doc.Version != 1 || len(doc.Items) != 1 || doc.Items[0].Title != "메모" || doc.Items[0].Text != "내용" {
+		t.Fatalf("legacy fields: %+v, %v", doc, err)
+	}
+	for _, input := range []string{
+		`{"version":1,"extra":true}`,
+		`{"version":1,"items":[{"extra":true}]}`,
+		`{"version":1} null`,
+		`{"version":1} !`,
+		`{"version":1,"items":[`,
+	} {
+		if err := decodeShelfJSON(strings.NewReader(input), new(document)); err == nil {
+			t.Errorf("accepted %q", input)
+		}
+	}
+}

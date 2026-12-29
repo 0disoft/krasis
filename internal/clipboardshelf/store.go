@@ -278,10 +278,8 @@ func openDocument(dir *securefs.Directory) (*os.File, os.FileInfo, error) {
 func decodeDocument(file *os.File) (document, error) {
 	doc := document{Version: 1, Items: []item{}}
 	// Keep corrupt files intact. Older clients must also reject newer versions.
-	dec := json.NewDecoder(io.LimitReader(file, maxFile+1))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&doc); err != nil || doc.Version != 1 || len(doc.Items) > maxItems ||
-		payloadSize(doc.Items) > maxPayload || dec.Decode(new(any)) != io.EOF {
+	if err := decodeShelfJSON(io.LimitReader(file, maxFile+1), &doc); err != nil ||
+		doc.Version != 1 || len(doc.Items) > maxItems || payloadSize(doc.Items) > maxPayload {
 		return doc, ErrInvalid
 	}
 	seen := make(map[string]bool, len(doc.Items))
