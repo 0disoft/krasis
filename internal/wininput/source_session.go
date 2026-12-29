@@ -526,12 +526,18 @@ func (session *SourceSession) runSender(ctx context.Context) error {
 					} else {
 						timer.Reset(window)
 					}
-					select {
-					case <-ctx.Done():
-						session.motionWaiting.Store(false)
-						return ctx.Err()
-					case <-session.motionWake:
-					case <-timer.C:
+					// A producer can signal for the move we just dequeued.
+					// Only following input ends the original window early.
+				waitMotion:
+					for len(session.queue) == 0 {
+						select {
+						case <-ctx.Done():
+							session.motionWaiting.Store(false)
+							return ctx.Err()
+						case <-session.motionWake:
+						case <-timer.C:
+							break waitMotion
+						}
 					}
 				}
 				session.motionWaiting.Store(false)

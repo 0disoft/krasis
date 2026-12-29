@@ -61,3 +61,30 @@ func TestPressureMergesMotionAndWakesOnDiscreteBarrier(t *testing.T) {
 		}
 	})
 }
+
+func TestPressureIgnoresWakeWithoutFollowingInput(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sink := &pressureSink{&recordingSourceSink{sent: make(chan control.InputAction, 2)}}
+		s := startSourceSession(t, 8, sink)
+		move := control.InputAction{Kind: control.InputPointerMove, DeltaX: 1}
+		if !s.Offer(move) {
+			t.Fatal("motion rejected")
+		}
+		synctest.Wait()
+		time.Sleep(3 * time.Millisecond)
+		// The producer can observe motionWaiting after its own move was dequeued.
+		select {
+		case s.motionWake <- struct{}{}:
+		default:
+		}
+		synctest.Wait()
+		if len(sink.sent) != 0 {
+			t.Fatal("wake without queued input flushed motion early")
+		}
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		if len(sink.sent) != 1 || <-sink.sent != move {
+			t.Fatal("stale wake extended the original merge window")
+		}
+	})
+}
