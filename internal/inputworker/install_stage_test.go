@@ -119,7 +119,7 @@ func TestUpgradeStagingJoinsBothDirectoriesBeforeReturning(t *testing.T) {
 				failure := errors.New("readback failure")
 				started, release := make(chan struct{}), make(chan struct{})
 				backupDone, candidateDone := false, false
-				err := stageInstallUpgrade(ctx, func() error {
+				err := joinInstallDirectories(ctx, func() error {
 					close(started)
 					<-release
 					backupDone = true
@@ -143,6 +143,54 @@ func TestUpgradeStagingJoinsBothDirectoriesBeforeReturning(t *testing.T) {
 				run := mode != "already cancelled"
 				if !errors.Is(err, want) || backupDone != run || candidateDone != run {
 					t.Fatal(err, backupDone, candidateDone)
+				}
+			})
+		})
+	}
+}
+
+func TestVerifyInstallReplacementBeforeRename(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		target, active bool
+	}{
+		{"first install", true, false},
+		{"removal", false, true},
+		{"already removed", false, false},
+		{"upgrade", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				candidateFailed := errors.New("candidate invalid")
+				activeFailed := errors.New("active invalid")
+				candidateRead, activeRead := false, false
+				started, release := make(chan struct{}), make(chan struct{})
+				err := verifyInstallReplacement(t.Context(), tc.target, tc.active, func() error {
+					close(started)
+					if tc.active {
+						<-release
+					}
+					candidateRead = true
+					return candidateFailed
+				}, func() error {
+					if tc.target {
+						<-started
+					}
+					activeRead = true
+					close(release)
+					return activeFailed
+				})
+				if candidateRead != tc.target || activeRead != tc.active {
+					t.Fatal("incorrect verification set", candidateRead, activeRead)
+				}
+				var want error
+				if tc.target {
+					want = candidateFailed
+				} else if tc.active {
+					want = activeFailed
+				}
+				if !errors.Is(err, want) {
+					t.Fatal("wrong verification failure", err)
 				}
 			})
 		})

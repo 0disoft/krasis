@@ -18,25 +18,27 @@ func (files *installFiles) replace(ctx context.Context, target installImages) er
 	if !missingInstallPath(files.directory(installRetired)) {
 		return ErrAuthority
 	}
-	if target.valid() {
-		candidate, err := files.readImages(ctx, installCandidate, &target)
-		if err != nil {
-			return err
-		}
-		if candidate.Close() != nil {
-			return ErrAuthority
-		}
-	} else if target != (installImages{}) {
+	hasTarget := target.valid()
+	if !hasTarget && target != (installImages{}) {
 		return ErrAuthority
 	}
-	if !missingInstallPath(files.directory(installActive)) {
-		old, err := files.readImages(ctx, installActive, nil)
+	hasActive := !missingInstallPath(files.directory(installActive))
+	check := func(kind installDirectory, expected *installImages) error {
+		images, err := files.readImages(ctx, kind, expected)
 		if err != nil {
 			return err
 		}
-		if old.Close() != nil {
+		if images.Close() != nil {
 			return ErrAuthority
 		}
+		return nil
+	}
+	candidate := func() error { return check(installCandidate, &target) }
+	active := func() error { return check(installActive, nil) }
+	if err := verifyInstallReplacement(ctx, hasTarget, hasActive, candidate, active); err != nil {
+		return err
+	}
+	if hasActive {
 		if err := moveInstallPathOperation(files.directory(installActive), files.directory(installRetired), false, "directory_retire_move"); err != nil {
 			return err
 		}
@@ -44,7 +46,7 @@ func (files *installFiles) replace(ctx context.Context, target installImages) er
 	if ctx.Err() != nil {
 		return ErrAuthority
 	}
-	if target.valid() {
+	if hasTarget {
 		return moveInstallPathOperation(files.directory(installCandidate), files.directory(installActive), false, "directory_activate_move")
 	}
 	return nil

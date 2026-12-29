@@ -72,21 +72,33 @@ func (reader *contextInstallReader) Read(data []byte) (int, error) {
 	return reader.reader.Read(data)
 }
 
-// The stage journal is durable and the active directory remains untouched.
-// Input.rollback and Input.stage are separate, each with its own readback.
-// Join both even on failure before the transaction can stop SCM or clean up.
-func stageInstallUpgrade(ctx context.Context, backup, candidate func() error) error {
+// Only run independent operations on distinct installation directories.
+// Both must release their pins before any rename, cleanup or rollback.
+func joinInstallDirectories(ctx context.Context, first, second func() error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	done := make(chan error, 1)
-	go func() { done <- backup() }()
-	err := candidate()
-	if backupErr := <-done; backupErr != nil {
-		return backupErr
+	go func() { done <- first() }()
+	err := second()
+	if firstErr := <-done; firstErr != nil {
+		return firstErr
 	}
 	if err != nil {
 		return err
 	}
 	return ctx.Err()
+}
+
+func verifyInstallReplacement(ctx context.Context, hasTarget, hasActive bool, candidate, active func() error) error {
+	switch {
+	case hasTarget && hasActive:
+		return joinInstallDirectories(ctx, candidate, active)
+	case hasTarget:
+		return candidate()
+	case hasActive:
+		return active()
+	default:
+		return ctx.Err()
+	}
 }

@@ -336,7 +336,7 @@ func (files *installFiles) stage(ctx context.Context, journal installJournal) er
 	if !journal.Previous.Present {
 		return candidate()
 	}
-	return stageInstallUpgrade(ctx, backup, candidate)
+	return joinInstallDirectories(ctx, backup, candidate)
 }
 
 func (files *installFiles) close() error {
