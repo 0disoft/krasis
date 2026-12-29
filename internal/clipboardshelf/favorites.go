@@ -10,7 +10,6 @@ import (
 	"slices"
 
 	"github.com/0disoft/krasis/internal/peercredentials"
-	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/securefs"
 )
 
@@ -58,13 +57,12 @@ func SetFavorite(base, id string, favorite bool) error {
 	if !validID(id) {
 		return ErrInvalid
 	}
-	gate.Lock()
-	defer gate.Unlock()
-	dir, err := productidentity.PrepareLaunch(base)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
+	return withShelf(base, func(dir *securefs.Directory) error {
+		return setFavoriteLocked(base, dir, id, favorite)
+	})
+}
+
+func setFavoriteLocked(base string, dir *securefs.Directory, id string, favorite bool) error {
 	entries, err := searchEntries(base, dir)
 	if err != nil {
 		return err

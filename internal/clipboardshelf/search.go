@@ -9,7 +9,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/0disoft/krasis/internal/productidentity"
 	"github.com/0disoft/krasis/internal/securefs"
 )
 
@@ -41,13 +40,16 @@ func List(base, query string) (SearchResult, error) {
 		return SearchResult{}, ErrInvalid
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
-	gate.Lock()
-	defer gate.Unlock()
-	dir, err := productidentity.PrepareLaunch(base)
-	if err != nil {
-		return SearchResult{}, err
-	}
-	defer dir.Close()
+	var result SearchResult
+	err := withShelf(base, func(dir *securefs.Directory) error {
+		var err error
+		result, err = listLocked(base, dir, query)
+		return err
+	})
+	return result, err
+}
+
+func listLocked(base string, dir *securefs.Directory, query string) (SearchResult, error) {
 	entries, err := searchEntries(base, dir)
 	if err != nil {
 		return SearchResult{}, err
