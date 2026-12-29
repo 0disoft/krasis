@@ -461,6 +461,30 @@ async function checkDesktopChanges(port) {
     await page.getByRole('button',{name:label,exact:true}).click();
     await page.locator('#clipboard-state').filter({hasText:label}).waitFor();
   }
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    Call.ByName = async (name,...args) => {
+      const result = await original(name,...args);
+      if (name.endsWith('.ClipboardShelfList')) {
+        for (const item of result.items) item.folder = item.kind === 'png' ? 'Images' : 'Notes';
+        if (!args[0]) {
+          await new Promise(resolve => window.releaseShelfList = resolve);
+        } else Call.ByName = original;
+      }
+      return result;
+    };
+  });
+  await page.keyboard.press('Control+Shift+y');
+  await page.waitForFunction(() => !!window.releaseShelfList);
+  await page.locator('[data-shelf-search]').fill('QA');
+  await page.locator('.shelf-item-summary').first().waitFor();
+  await page.evaluate(() => window.releaseShelfList());
+  await page.waitForFunction(() => document.querySelectorAll('.shelf-search-row select').length === 2);
+  assert.deepEqual(await page.locator('.shelf-search-row select').last().locator('option').evaluateAll(opts => opts.map(o => o.value)), ['', 'Images', 'Notes']);
+  assert.deepEqual(await page.locator('.shelf-item-summary bdi').allTextContents(), ['QA sample']);
+  await page.locator('.shelf-dialog > .dlg-foot button').click();
+  await page.locator('.shelf-dialog .shelf-body').waitFor({state:'detached'});
   await page.keyboard.press('Control+Shift+y');
   await page.waitForSelector('.shelf-dialog[open]');
   const binding = page.getByRole('checkbox',{name:/Open shelf system-wide/});

@@ -74,6 +74,7 @@
 
   async function organize(id, labels) {
     if (await act(() => bridge.labels(id, labels), 'shelf_saved')) {
+      folderRead = 0;
       if (labels.folder) folderByID.set(id, labels.folder);
       else folderByID.delete(id);
       folder = category = '';
@@ -98,6 +99,7 @@
     if (!confirming || reviewedIDs !== checked.join()) { reviewedIDs = checked.join(); confirming = true; return; }
     const ids = [...checked];
     if (await act(() => bridge.removeSelected(ids), 'shelf_deleted')) {
+      folderRead = 0;
       for (const id of ids) folderByID.delete(id);
       selecting = false;
       await refresh();
@@ -145,6 +147,7 @@
 
   let timer;
   let revision = 0;
+  let folderRead = 0;
   let active = true;
   const maxPNG = 8 * 1024 * 1024;
 
@@ -164,8 +167,16 @@
         listError = 'shelf_query_too_long';
         return;
       }
+      // A search supersedes visible rows, but only a full list or a local
+      // folder change supersedes a pending folder index.
+      if (!search.trim()) folderRead = read;
       const result = await bridge.list(search);
-      if (!active || read !== revision) return;
+      if (!active) return;
+      if (folderRead === read && result.code === 'ok') {
+        folderByID.clear();
+        for (const item of result.items ?? []) if (item.folder) folderByID.set(item.id, item.folder);
+      }
+      if (read !== revision) return;
       if (result.code !== 'ok') {
         listError = 'shelf_error_unavailable';
         return;
@@ -174,10 +185,6 @@
       usage = Number.isInteger(result.count) && Number.isInteger(result.bytes)
         ? result.count+' / 100 · '+(result.bytes / 1048576).toFixed(2)+' / 16 MiB' : '';
       labelsUnavailable = !!result.labelsUnavailable;
-      if (!search.trim()) {
-        folderByID.clear();
-        for (const item of items) if (item.folder) folderByID.set(item.id, item.folder);
-      }
       if (labelsUnavailable || !folders.includes(folder)) folder = '';
       if (labelsUnavailable && !['png','text'].includes(category)) category = '';
       favoritesUnavailable = result.favoritesUnavailable === true;
@@ -373,6 +380,7 @@
 
   async function remove(id) {
     if (await act(() => bridge.remove(id), 'shelf_deleted')) {
+      folderRead = 0;
       folderByID.delete(id);
       await refresh();
     }
