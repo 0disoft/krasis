@@ -23,7 +23,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func newInputRefresh(base, revision string, proof *startupAgentProof) *inputRefresh {
+func newInputRefresh(base, revision string, proof, installer *startupAgentProof) *inputRefresh {
 	observe := func(state, stage string, cause error) string {
 		var health *inputworker.InstallationHealthError
 		if errors.As(cause, &health) {
@@ -78,7 +78,8 @@ func newInputRefresh(base, revision string, proof *startupAgentProof) *inputRefr
 		return observe("UPDATE_REQUIRED", "installation", nil)
 	}
 	return &inputRefresh{inspect: inspect, run: func(ctx context.Context) error {
-		err := runPinnedInputInstaller(ctx, base, revision, "--install", proof)
+		productlog.UpdateEvent(ctx, "update_installer_check")
+		err := runPinnedInputInstaller(ctx, base, revision, "--install", proof, installer)
 		productlog.UpdateEvent(ctx, "update_installer_returned")
 		return err
 	}, repair: func(ctx context.Context) error {
@@ -130,10 +131,10 @@ func runInputInstallerAction(ctx context.Context, base, revision string, remove 
 }
 
 func runInputInstallerMode(ctx context.Context, base, revision, action string) error {
-	return runPinnedInputInstaller(ctx, base, revision, action, nil)
+	return runPinnedInputInstaller(ctx, base, revision, action, nil, nil)
 }
 
-func runPinnedInputInstaller(ctx context.Context, base, revision, action string, proof *startupAgentProof) error {
+func runPinnedInputInstaller(ctx context.Context, base, revision, action string, proof, installer *startupAgentProof) error {
 	if action != "--install" && action != "--remove" && action != "--repair" {
 		return ErrInputRefreshFailed
 	}
@@ -186,11 +187,11 @@ func runPinnedInputInstaller(ctx context.Context, base, revision, action string,
 		if err != nil || info.Size() > 64<<20 {
 			return ErrInputRefreshFailed
 		}
-		var agent *startupAgentProof
+		image := installer
 		if name == "krasis-agent.exe" {
-			agent = proof
+			image = proof
 		}
-		hash, err := agent.hash(f)
+		hash, err := image.hash(f)
 		if err != nil || hex.EncodeToString(hash[:]) != want {
 			return ErrInputRefreshFailed
 		}

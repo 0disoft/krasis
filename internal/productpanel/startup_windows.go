@@ -37,8 +37,8 @@ func NewStartup(control string, recovery ...string) (Startup, error) {
 			}
 		}
 	}
-	var proof startupAgentProof
-	refresh := newInputRefresh(base, revision, &proof)
+	var proof, installer startupAgentProof
+	refresh := newInputRefresh(base, revision, &proof, &installer)
 	var checkStart func() error
 	var agentArgs []string
 	if len(recovery) != 0 {
@@ -107,6 +107,13 @@ func NewStartup(control string, recovery ...string) (Startup, error) {
 		},
 		Verify:   func() error { return verifyAgentBundle(base, filepath.Base(self)) },
 		pinStart: pinStart,
+		prepareInstaller: func() func() {
+			f, err := pinRefreshFile(filepath.Join(base, "krasis-install.exe"), false)
+			if err != nil {
+				return nil
+			}
+			return installer.prehash(f)
+		},
 		Start: func() error {
 			start, release, err := pinStart("")
 			if err != nil {

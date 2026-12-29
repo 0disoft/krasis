@@ -24,6 +24,7 @@ type RuntimeClient interface {
 }
 
 type Startup struct {
+	prepareInstaller  func() func()
 	pinStart          func(updatePeer string) (func() error, func(), error)
 	CheckStart        func() error
 	Open              func() (RuntimeClient, error)
@@ -206,6 +207,7 @@ func (s Startup) start(ctx context.Context) error {
 			return err
 		}
 	}
+	productlog.UpdateEvent(ctx, "update_startup_available")
 	if s.BeforeStart != nil {
 		if err := s.BeforeStart(ctx); err != nil {
 			if errors.Is(err, ErrInputRefreshPending) {

@@ -26,18 +26,23 @@ func TestPreparedUpdateChild(t *testing.T) {
 		pins++
 		return func() error { starts++; return nil }, func() { pins-- }, nil
 	}}
+	installerPins := 0
+	s.prepareInstaller = func() func() {
+		installerPins++
+		return func() { installerPins-- }
+	}
 	err = s.WithPreparedUpdate(t.Context(), v, os.Stdin, os.Stdout, func(candidate Startup) error {
 		if _, _, err := candidate.pinStart("changed"); err == nil {
 			os.Exit(3)
 		}
 		start, release, err := candidate.pinStart(v.Fingerprint)
-		if err != nil || pins != 1 {
+		if err != nil || pins != 1 || installerPins != 1 {
 			os.Exit(4)
 		}
 		defer release()
 		return start()
 	})
-	if pins == 0 && ((err == nil && starts == 1 && os.Getenv("EXPECT_COMMIT") == "true") ||
+	if installerPins == 0 && pins == 0 && ((err == nil && starts == 1 && os.Getenv("EXPECT_COMMIT") == "true") ||
 		(errors.Is(err, io.EOF) && starts == 0 && os.Getenv("EXPECT_COMMIT") == "false")) {
 		os.Exit(0)
 	}

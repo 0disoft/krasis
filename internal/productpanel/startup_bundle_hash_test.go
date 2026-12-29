@@ -99,3 +99,41 @@ func TestStartupPairVerifiesBothImages(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPrehashedInstallerReleasesPinAndFallsBackToRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "installer")
+	data := []byte("installer contents")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pin, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proof startupAgentProof
+	release := proof.prehash(pin)
+	if release == nil {
+		t.Fatal("prehash failed")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for _, released := range []bool{false, true} {
+		wantOffset := int64(0)
+		if released {
+			release()
+			if _, err := pin.Stat(); err == nil {
+				t.Fatal("pin still open")
+			}
+			wantOffset = int64(len(data))
+		}
+		if got, err := proof.hash(f); err != nil || got != sha256.Sum256(data) {
+			t.Fatal(got, err)
+		}
+		if offset, err := f.Seek(0, io.SeekCurrent); err != nil || offset != wantOffset {
+			t.Fatal(offset, err)
+		}
+	}
+}

@@ -80,6 +80,13 @@ func (s Startup) WithPreparedUpdate(ctx context.Context, v WorkspaceUpdateLaunch
 		return err
 	}
 	defer release()
+	// Hash the optional installer while the outgoing agent still owns input.
+	// A failed pre-read leaves the normal verified installer path intact.
+	if s.prepareInstaller != nil {
+		if closeInstaller := s.prepareInstaller(); closeInstaller != nil {
+			defer closeInstaller()
+		}
+	}
 	if _, err = output.Write([]byte{handoffReady}); err != nil {
 		return err
 	}

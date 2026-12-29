@@ -36,6 +36,21 @@ type startupAgentProof struct {
 	digest [sha256.Size]byte
 }
 
+// prehash takes ownership of a write/delete-protected handle. This is only
+// a digest; the manifest, executable identity and build still need checking.
+func (p *startupAgentProof) prehash(file *os.File) func() {
+	digest, err := hashStartupBundleImage(file)
+	if err != nil {
+		file.Close()
+		return nil
+	}
+	release := p.hold(file, digest)
+	return func() {
+		release()
+		file.Close()
+	}
+}
+
 func (p *startupAgentProof) hold(file *os.File, digest [sha256.Size]byte) func() {
 	p.mu.Lock()
 	p.file, p.digest = file, digest
