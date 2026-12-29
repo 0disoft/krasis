@@ -15,6 +15,15 @@ export function createDiagnosticsController({ bridge, active, view }) {
           view.folderFailed = value.code !== 'ok';
           return;
         }
+        if (action === 'status' && !value.collection && view.value?.collection) {
+          // A failed read cannot establish that an in-flight collection ended.
+          // Keep polling it even if the diagnostics dialog closes.
+          if (value.code !== 'ok' && ['SAVING', 'PENDING'].includes(view.value.collection.state)) {
+            view.notice = 'diag_' + value.code;
+            return;
+          }
+          view.notice = '';
+        }
         view.value = value;
         if (action === 'collect' || action === 'status' && value.collection) {
           view.notice = 'diag_' + diagnosticNoticeCode(value);

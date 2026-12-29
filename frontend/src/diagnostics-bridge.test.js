@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createDiagnosticsController } from './diagnostics-controller.js';
 import assert from 'node:assert/strict';
 import { createDiagnosticsBridge, diagnosticNoticeCode } from './diagnostics-bridge.js';
 
@@ -81,3 +82,32 @@ test('a completed local fallback is partial, not still busy or unsaved', async (
     assert.equal(diagnosticNoticeCode({...result, code:'storage_limit'}), 'storage_limit');
   }
 });
+
+for (const state of ['SAVING', 'PENDING']) {
+  test('failed status keeps ' + state + ' eligible for polling without repeating collection', async () => {
+    const saved = state === 'PENDING';
+    const start = {...value, code:state.toLowerCase(), saved, collection:{state, localSaved:saved, peerSaved:false}};
+    const done = {...value, code:'collected', received:true, collection:{state:'RECEIVED', localSaved:true, peerSaved:true}};
+    let starts = 0, reads = 0;
+    const bridge = createDiagnosticsBridge({
+      DiagnosticsCollect: async () => { starts++; return start; },
+      DiagnosticsStatus: async () => {
+        if (++reads === 1) throw new Error('connection lost');
+        if (reads === 2) return {...value, code:'busy', saved:false};
+        return done;
+      },
+    });
+    const view = {};
+    const run = createDiagnosticsController({bridge:()=>bridge, active:()=>true, view});
+    await run('collect');
+    for (const notice of ['diag_unavailable', 'diag_busy']) {
+      await run('status', true);
+      assert.equal(view.notice, notice);
+      assert.deepEqual(view.value, start);
+    }
+    await run('status', true);
+    assert.deepEqual(view.value, done);
+    assert.equal(view.notice, 'diag_collected');
+    assert.equal(starts, 1);
+  });
+}
