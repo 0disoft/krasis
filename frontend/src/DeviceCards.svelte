@@ -36,7 +36,9 @@
   small {color:var(--muted); font-size:12px}
   .online {color:#73ebbc}
   button {font-size:13px; min-height:32px; padding:5px 10px; white-space:nowrap}
-  .destination {color:#e4d6ff; border-color:#8365b5; background:#332949}
+  button:not(.destination):not(:hover) { background:transparent; color:#d7d8e9; }
+  .destination {color:#e4d6ff; background:#332949}
+  button:focus-visible { outline-offset:-2px; }
   @media(max-width:820px) {
     article {gap:4px; padding:4px 6px}
     button {padding:4px 6px; font-size:12px}

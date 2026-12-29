@@ -126,13 +126,12 @@
       <div class="upd-send-row">{@render windowsControls?.(!!progress || (!!overview.local.report && overview.local.state !== 'UNKNOWN'))}</div>
       {#if progress}<p class="update-progress" role="status">{progress}</p>{/if}
     {/if}
+      {#if !ubuntu && peerUsesAPT}<p class="apt-note" role="status">{t('upd_peer_apt')}</p>{/if}
     </div>
     <div><UpdateOverview {overview} {locale} {current} {selectedName} {t} /></div>
     </div>
     {#if current.appGeneration && current.localGeneration && current.appGeneration !== current.localGeneration}<p role="status">{t('upd_agent_mismatch')}</p>{/if}
-    {#if !ubuntu && peerUsesAPT}
-      <p role="status">{t('upd_peer_apt')}</p>
-    {:else if !ubuntu}
+    {#if !ubuntu && !peerUsesAPT}
     <p role="status">{#if current.peerState === 'ONLINE'}{t('upd_comparison_' + current.comparison)}{:else}{t('upd_' + current.peerState.toLowerCase())} {t('upd_receiver_required')}{/if}</p>
     {#if current.peerState === 'ONLINE' && current.comparison === 'LOCAL_NEWER' && current.remotePermission !== 'ALLOWED'}<p class="upd-blocked" role="status">{t(current.remotePermission === 'DENIED' ? 'upd_remote_denied' : 'upd_remote_unknown')}</p>{/if}
     {#if !confirmingSend}
@@ -195,10 +194,11 @@
   .upd-permission-head { padding-top:16px; border-top:1px solid var(--line); }
   .upd-send p { font-size:13px; }
   .update-progress { margin:8px 0; color:#e5defb; line-height:1.55; text-wrap:pretty; }
+  .apt-note { margin:14px 0 0; padding-top:12px; border-top:1px solid var(--line); }
   .local-actions h3 { margin:0 0 10px; font-size:14px; }
   .local-actions :global([role=status]) { font-size:13px; overflow-wrap:anywhere; }
-  .local-actions :global(button:first-child) { color:white; background:#49396b; }
-  .local-actions :global(button:first-child:hover:not(:disabled)) { background:#594481; }
+  .local-actions :global(button:first-child) { color:white; background:#373a48; }
+  .local-actions :global(button:first-child:hover:not(:disabled)) { background:#484d60; }
   .upd-details { border-top:1px solid var(--line); padding-top:12px; }
   .upd-details h3 { margin:0; color:var(--muted); font-size:13px; }
   .upd-builds { display:flex; flex-wrap:wrap; gap:0 24px; overflow-wrap:anywhere; font-size:12px; color:var(--muted); }

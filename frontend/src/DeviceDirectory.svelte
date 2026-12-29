@@ -15,6 +15,8 @@
     if (result?.code === 'ok' && result.edge === edge) switchBoard?.applyPlacement(id, result);
     return result;
   }
+  let mapVisible = $state(false);
+  let directoryBody;
   let organize = $state(false);
   let display = $state(displayContext());
   let history = $derived.by(() => {
@@ -52,10 +54,16 @@
 
 <div class="dlg-head">
   <h2 id="device-directory-title">{t('device_directory')}</h2>
+  {#if peers.length >= 2 && previewBridge}
+    <button type="button" aria-pressed={mapVisible} onclick={() => {
+      mapVisible = !mapVisible;
+      directoryBody.scrollTop = 0;
+    }}>{t('switch_board')}</button>
+  {/if}
   <button type="button" aria-pressed={organize} disabled={groupsLoading || saving || profileModel.busy}
     onclick={() => { organize = !organize; editing = ''; status = ''; }}>{t('device_organize')}</button>
 </div>
-<div class="dlg-body" class:indexed={peers.length > 1}>
+<div class="dlg-body" bind:this={directoryBody} class:indexed={peers.length > 1}>
   {#if peers.length > 1}
     <aside aria-label={t('device_directory')}>
       {#each peers as peer (peer.fingerprint)}
@@ -71,6 +79,10 @@
   {#if !peers.length}<p>{t('device_file_pair')}</p>{/if}
   {#if organize && groupsUnavailable}<p role="status">{t('device_groups_unavailable')}</p>{/if}
   {#if switchNotice}<p role="status">{t(switchNotice === 'agent_incompatible' ? 'input_switch_upgrade' : switchNotice)}</p>{/if}
+  {#if mapVisible && peers.length >= 2 && previewBridge}
+    <SwitchBoard bind:this={switchBoard} {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
+      inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
+  {/if}
   {#if organize}<WorkspaceProfiles {...profileModel} {suggestion} {dismiss} {peers} {t} />{/if}
   {#each sections as [name, items] (name)}
     <section>
@@ -144,10 +156,6 @@
       <button onclick={dismiss}>{t("cancel")}</button>
     </div>
   {/if}
-  {#if peers.length >= 2 && previewBridge}
-    <SwitchBoard bind:this={switchBoard} {peers} {t} {clipboard} {switchTo} profiles={profileModel.profiles}
-      inspect={previewBridge.inspect} bindings={shortcutModel.keys} disabled={!switchAllowed || saving || !!switching} />
-  {/if}
   {#if previewBridge && (organize || peers.length>=2)}<ThreeDeviceLayout shortcutOnly={shortcutModel.only} bind:this={layoutEditor} monitors={previewBridge.monitors} bindings={shortcutModel.keys} peers={displayPeers} inspect={previewBridge.inspect} move={movePeer} canEdit={previewCanEdit} read={previewBridge.read} save={previewBridge.save} {t} />{/if}
   {#if organize || peers.length >= 2 || Object.keys(shortcutModel.keys ?? {}).length}
     <InputShortcuts peers={displayPeers} model={shortcutModel} {t} />
@@ -169,7 +177,9 @@
   h3 { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
   ul { list-style: none; margin: 0; padding: 0; }
   .directory-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-block:8px; justify-content:space-between; }
-  .dlg-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .dlg-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+  h2 { margin-inline-end:auto; }
+  .dlg-head button:not(:hover,[aria-pressed=true]) { background:transparent; color:#d6c6fa; }
   .dlg-head button, .directory-tools button { font-size:13px; padding:7px 12px; }
   .dlg-head button[aria-pressed=true] { background:#49396b; }
   .directory-tools button.suggestion { padding-inline:4px; text-align:left; overflow-wrap:anywhere; background:transparent; color:#d6baff; }

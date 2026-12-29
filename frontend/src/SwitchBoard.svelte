@@ -2,16 +2,15 @@
   import { edges, manualRoutes } from './switch-layout.js';
   import { deviceName, workspaceTargets } from './workspace-profiles.js';
   let { peers, inspect, bindings, profiles, clipboard, switchTo, disabled, t } = $props();
-  let open = $state(false);
   let layouts = $state.raw({});
   const ids = $derived(peers.map(p => p.fingerprint).join(','));
   const routes = $derived(manualRoutes(peers, layouts, bindings));
   const filePeer = $derived(workspaceTargets(profiles)?.filePeer);
   export function applyPlacement(id, layout) {
-    if (open) layouts = {...layouts, [id]: layout};
+    layouts = {...layouts, [id]: layout};
   }
   $effect(() => {
-    if (!open || !ids) return;
+    if (!ids) return;
     let current = true;
     const targets = ids.split(',');
     layouts = {};
@@ -30,9 +29,7 @@
     return () => { current = false; };
   });
 </script>
-<details bind:open>
-  <summary>{t('switch_board')}</summary>
-  {#if open}
+<section aria-label={t('switch_board')}>
     <p>{t('switch_board_hint')}</p>
     <div class="map">
       <strong>{t('local')}</strong>
@@ -55,15 +52,15 @@
     {#each routes.filter(r => !r.edge) as route}
       <p><bdi>{route.peer.alias}</bdi> · {t('input_switch_target_unavailable')}</p>
     {/each}
-  {/if}
-</details>
+</section>
 <style>
-  details { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; }
-  summary { cursor:pointer; font-weight:550; font-size:14px; color:#d6c6f8; }
+  section { border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:12px; }
+  p { font-size:13px; margin-bottom:10px; }
+  strong { color:#e3d7ff; }
   .map {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-items:center;text-align:center}
   strong {grid-area:2/2}
   .TOP {grid-area:1/2} .LEFT {grid-area:2/1} .RIGHT {grid-area:2/3} .BOTTOM {grid-area:3/2}
   button {display:block;width:100%;margin:4px 0;padding:8px;overflow-wrap:anywhere;white-space:normal}
   small {display:block;color:var(--muted)}
-  button.current {opacity:1;border:2px solid var(--accent,#bb9aff)}
+  button.current {opacity:1;background:#1a3936;color:#94edcc}
 </style>

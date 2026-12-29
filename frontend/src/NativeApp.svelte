@@ -898,7 +898,7 @@
       {/if}
       {#if placementNotice}<p role="status">{t(placementNotice)}</p>{/if}
     </section>
-    <div class="preferences">
+    <div class="preferences" class:windows={!linux}>
     {#if !linux}<section class="settings-section"><KeyboardPanel peer={selected} {locale} active={settingsOpen} /></section>{/if}
     {#if linux && selectedPeer}
       <section class="settings-section">
@@ -1068,20 +1068,21 @@
   .preferences { border-top:1px solid var(--line); }
   #workspace-settings-title:focus { outline:none; }
   @media(min-width:900px) {
-    .settings-body { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:22px; }
+    .settings-body { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); column-gap:22px; }
+    .preferences.windows { display:contents; }
+    .windows > .settings-section:is(:first-child,:last-child) { padding-inline-start:22px; border-inline-start:1px solid var(--line); }
     .preferences { border-top:0; border-inline-start:1px solid var(--line); padding-inline-start:22px; }
   }
   .settings-section { padding:14px 0; }
   .settings-section + .settings-section { border-top:1px solid var(--line); }
   .settings-section h3 { font-size:14px; font-weight:600; margin:0 0 12px; }
   .settings-section p { font-size:12px; margin-top:8px; }
-  .settings-section :global(.keyboard-panel) { margin:0; }
   .placement-settings { display:grid; gap:6px; }
   .placement-settings label { justify-content:space-between; margin:0; }
   .placement-settings select { min-width:150px; }
   .settings-section .locked { color:#ffd398; margin:0 0 12px; font-size:13px; }
   .placement-settings button { padding:8px 12px; font-size:13px; }
-  .language-setting { display:flex; align-items:center; justify-content:space-between; gap:16px; font-size:14px; }
+  .settings-body label.language-setting { display:flex; margin:0; align-items:center; justify-content:space-between; gap:16px; font-size:14px; }
   .language-setting select { min-width:150px; }
   .peer-select { display:flex; align-items:center; gap:20px; margin:20px 0; flex-wrap:wrap; }
   .peer-select select, .peer-select input { min-width:min(220px,100%); max-width:100%; }

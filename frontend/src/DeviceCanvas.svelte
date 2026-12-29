@@ -23,7 +23,7 @@
     <div class="screen-content">
       <span>{t(isLocal ? 'local' : 'peer')}{#if side} · {t(side)}{/if}</span>
       <strong class="peer-name" dir="auto">{name}</strong>
-      {#if alias && alias !== name}<bdi>{alias}</bdi>{/if}
+      {#if alias && alias !== name && alias !== '—'}<bdi>{alias}</bdi>{/if}
     </div>
   </div>
 {/snippet}
@@ -74,31 +74,31 @@
     {/if}
   </section>
 <style>
-  .workspace-canvas { padding:16px 24px; min-height:0; background:radial-gradient(ellipse at 50% 65%,#24263d,#10121b 76%); border:0; border-radius:12px; }
+  .workspace-canvas { padding:16px 24px; min-height:0; gap:6px; overflow:auto; background:radial-gradient(ellipse at 50% 65%,#24263d,#10121b 76%); border:0; border-radius:12px; }
   .workspace-canvas::before { display:none; }
-  .screens { min-height:0; gap:clamp(8px,1.6vw,22px); container-type:size; }
+  .screens { min-height:145px; gap:clamp(8px,1.6vw,22px); container-type:size; }
   .screens.vertical { flex-direction:column; gap:4px; }
   .screens.vertical .input-indicator { flex:0 0 auto; flex-direction:row; gap:8px; }
   .vertical-direction { font-size:22px; line-height:1; }
   .screen { width:min(40%,143cqh); max-width:430px; flex-shrink:1; container-type:inline-size; }
   .display-panel {
     position:absolute; inset:1% 0 17%; border-radius:clamp(5px,3cqw,14px);
-    background:linear-gradient(#0c0c2200 29%,#100e2938 57%,#100e29aa 80%), left / 200% 100% url('./assets/workspace-wave.svg');
+    background:linear-gradient(100deg,#10132ba6,#10132b18 80%),linear-gradient(#0c0c2200 29%,#100e2938 57%,#100e29aa 80%), left / 200% 100% url('./assets/workspace-wave.svg');
     border:1px solid #888da6; box-shadow:inset 0 0 0 clamp(2px,1.2cqw,6px) #090a13, 0 16px 26px -12px #000b;
   }
-  .screen:last-child .display-panel { background-position:center,right; }
+  .screen:last-child .display-panel { background-position:center,center,right; }
   .link { display:grid; justify-items:center; position:relative; align-content:center; flex:0 0 clamp(90px,12vw,134px); gap:10px; top:-8%; }
   .vertical .link { display:flex; align-items:center; justify-content:center; flex:none; top:auto; }
   .arrange { padding:7px 12px; color:#e5dcff; background:#35334e; font-size:13px; }
-  .screen-content bdi { position:absolute; bottom:-25%; inset-inline-start:0; color:#f1efff; font-weight:500; font-size:clamp(11px,4.6cqw,15px); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .vertical .screen-content bdi { display:none; }
+  .screen-content bdi { color:#f1efff; font-weight:500; font-size:clamp(12px,4.6cqw,17px); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .screen-content:has(bdi) { padding-top:clamp(15px,7cqw,25px); }
   .screens:not(.connected) .peer .display-panel { filter:grayscale(.88) brightness(.68); }
   .screen.approval .monitor-overlap { outline:2px solid #f4bd70; border-radius:clamp(5px,3cqw,14px); opacity:1; }
   .screen.approval .screen-content span { color:#ffe3b5; }
   .screen::before,.screen::after { content:""; position:absolute; left:50%; transform:translateX(-50%); }
   .screen::before { width:14%; bottom:4%; height:14%; background:linear-gradient(#141524,#6e7289 85%,#989cb3); clip-path:polygon(15% 0,85% 0,100% 100%,0 100%); }
   .screen::after { width:31%; height:2%; bottom:2%; background:linear-gradient(#acb0c6,#64687b); box-shadow:0 4px 10px #0009; border-radius:5px 5px 2px 2px; }
-  .screen-content { gap:clamp(3px,2cqw,8px); inset:1% 9% 37%; align-items:flex-start; text-align:start; text-shadow:0 2px 6px #0e102699; }
+  .screen-content { gap:clamp(3px,2cqw,8px); inset:1% 9% 18%; align-items:flex-start; text-align:start; text-shadow:0 2px 6px #0e102699; }
   .screen.peer .screen-content strong { color:#fff; }
   .screens:not(.vertical) .input-indicator { width:100%; }
   .screens:not(.vertical).connected .input-indicator::before {
@@ -106,7 +106,8 @@
   }
   .screens.vertical .display-panel { inset:1% 0; }
   .screens.vertical .screen::before,.screens.vertical .screen::after { display:none; }
-  .screens.vertical .screen-content { inset:0 6%; }
+  .screens.vertical .screen-content { inset:0 6%; padding:0; gap:2px; }
+  .screens.vertical bdi { font-size:clamp(11px,5cqw,14px); }
   .screens.vertical .screen-content span { font-size:clamp(10px,6cqw,14px); }
   .screens.vertical .monitor-overlap { inset:2% 0; }
   .screens.vertical .screen { aspect-ratio:1.85; width:min(92%,calc(88cqh - 32px),360px); }
@@ -143,9 +144,10 @@
   .empty-workspace ol { margin:0; padding-left:20px; font-size:14px; line-height:1.8; text-align:left; max-width:440px; }
   .peer-name { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
-  .workspace-canvas { gap:6px; overflow:auto; }
-  .screens { min-height:145px; }
-  @container (max-width:202px) { .screen-content bdi { display:none; } }
+  @container (max-width:202px) {
+    .screen-content:has(bdi) { padding-top:0; gap:2px; }
+    .screen-content bdi { font-size:11px; }
+  }
   @media(max-width:580px) {
     .screens:not(.vertical) .link { flex-basis:76px; }
     .screens:not(.vertical).connected .input-indicator::before { display:none; }

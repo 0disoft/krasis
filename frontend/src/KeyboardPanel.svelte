@@ -10,12 +10,13 @@
   let busy = $state(false);
   let notice = $state('');
   let bridge = $state.raw();
-  let expanded = $state(false);
   let refreshing = $state(false);
   let disposed = false;
   const t = key => nativeText(locale, key);
   const local = $derived(value.local);
   const remote = $derived(value.peer === peer ? value.remote : {caps:'UNKNOWN',num:'UNKNOWN',hangul:'UNKNOWN'});
+  const keys = ['caps','num','hangul'];
+  const mismatch = key => key !== 'hangul' && local[key] !== 'UNKNOWN' && remote[key] !== 'UNKNOWN' && local[key] !== remote[key];
   const block = $derived(refreshing ? 'waiting' : keyboardMatchBlock(value, peer, busy));
   const canMatch = $derived(block === '');
   async function match() {
@@ -30,7 +31,7 @@
     busy = false;
   }
   $effect(() => {
-    const target = peer, enabled = active && expanded && !!bridge;
+    const target = peer, enabled = active && !!bridge;
     value = emptyKeyboard(target);
     notice = '';
     if (!enabled) return;
@@ -59,21 +60,33 @@
     return () => { disposed = true; };
   });
 </script>
-<details class="keyboard-panel" ontoggle={e => expanded = e.currentTarget.open}>
-  <summary>{t('kbd_state')}</summary>
-  <table>
-    <thead><tr><th></th><th>Caps Lock</th><th>Num Lock</th><th>{t('kbd_ime')}</th></tr></thead>
+<div class="keyboard-panel">
+  <h3 id="keyboard-state">{t('kbd_state')}</h3>
+  <table aria-labelledby="keyboard-state">
+    <thead><tr><th></th><th scope="col">Caps Lock</th><th scope="col">Num Lock</th><th scope="col">{t('kbd_ime')}</th></tr></thead>
     <tbody>
-      <tr><th>{t('kbd_local')}</th>{#each ['caps','num','hangul'] as key}<td>{t('kbd_' + local[key])}</td>{/each}</tr>
-      <tr><th>{t('kbd_remote')}</th>{#each ['caps','num','hangul'] as key}<td>{t('kbd_' + remote[key])}</td>{/each}</tr>
+      {#each [local,remote] as row,i}
+        <tr>
+          <th scope="row">{t(i ? 'kbd_remote' : 'kbd_local')}</th>
+          {#each keys as key}
+            <td class:different={mismatch(key)}>{t('kbd_' + row[key])}</td>
+          {/each}
+        </tr>
+      {/each}
     </tbody>
   </table>
   <p id="keyboard-match-help">{block ? t('kbd_' + block) : (t('kbd_help'))}</p>
   <p>{t('kbd_exclude')}</p>
   <button disabled={!canMatch} aria-describedby="keyboard-match-help" onclick={match}>{t('kbd_match')}</button>
   {#if notice}<p role="status">{t(notice)}</p>{/if}
-</details>
+</div>
 <style>
-  .keyboard-panel{margin:16px 0;font-size:14px;color:var(--muted,#aaa)}
-  summary{cursor:pointer}table{margin:12px 0;border-collapse:collapse}th,td{padding:6px 16px;text-align:left}p{margin:8px 0}
+  h3 { margin:0; font-size:14px; }
+  table { width:100%; table-layout:fixed; margin:8px 0 12px; border-collapse:collapse; font-size:13px; }
+  th,td { padding:7px 2px; border-bottom:1px solid var(--line); text-align:center; overflow-wrap:anywhere; }
+  th { color:var(--muted); font-weight:500; }
+  th[scope=row] { text-align:start; }
+  .different { font-weight:700; color:#ffcf92; background:#392f29; }
+  p { margin:6px 0; font-size:13px; }
+  button { margin-top:6px; width:100%; }
 </style>

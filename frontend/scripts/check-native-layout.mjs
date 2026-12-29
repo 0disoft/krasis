@@ -126,6 +126,14 @@ async function checkDesktopChanges(port) {
   await page.getByText('Accepted · Files are received one at a time.').waitFor();
 
   await open('state=CONNECTED');
+  if (port === 4181) await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    Call.ByName = async (name,...args) => name.endsWith('.KeyboardRefresh')
+      ? {schema:'krasis.keyboard-state/v1',peer:args[0],code:'ok',
+        local:{caps:'ON',num:'ON',hangul:'OFF'},remote:{caps:'OFF',num:'ON',hangul:'ON'}}
+      : original(name,...args);
+  });
   await page.locator('.more>button').click();
   await page.locator('#more-actions button').nth(1).click();
   const settings = page.locator('dialog[open][aria-labelledby=workspace-settings-title]');
@@ -134,7 +142,14 @@ async function checkDesktopChanges(port) {
   assert.equal(await page.evaluate(() => document.activeElement.id), 'workspace-settings-title');
   assert.equal(await settings.locator('.package-update, .app-settings button').count(), 0);
   assert.equal(await settings.getByRole('button', {name:'Check for updates', exact:true}).count(), 0);
-  if (port === 4181) await settings.getByRole('checkbox', {name:'Automatic updates'}).waitFor();
+  if (port === 4181) {
+    await settings.getByRole('checkbox', {name:'Automatic updates'}).waitFor();
+    const keys = settings.getByRole('table',{name:'Keyboard state'});
+    await keys.locator('td.different').first().waitFor();
+    assert.deepEqual(await keys.locator('td.different').allTextContents(),['On','Off']);
+    assert.equal(await keys.locator('tr td:first-of-type.different').count(),2);
+    assert.equal(await keys.locator('tbody td').count(),6);
+  }
   await page.keyboard.press('Escape');
   await settings.waitFor({state:'hidden'});
   await page.locator('.workspace-actions>button').nth(3).click();
@@ -362,6 +377,11 @@ async function checkDesktopChanges(port) {
   await page.getByText('Device switch map',{exact:true}).click();
   await page.waitForSelector('.map button');
   assert.equal(await page.locator('.map button').count(),2);
+  const mapToggle = directory.getByRole('button',{name:'Device switch map',exact:true});
+  assert.equal(await mapToggle.getAttribute('aria-pressed'),'true');
+  await mapToggle.click();
+  await directory.locator('.map').waitFor({state:'detached'});
+  assert.equal(await directory.locator('.device-row').count(),2);
   await page.keyboard.press('Escape');
   await page.locator('.more>button').click();
   await page.locator('#more-actions button').nth(1).click();

@@ -7,9 +7,6 @@
   ]);
   const version = n => n ? 'g'+n : '—';
 </script>
-{#if current.peer}
-  <p class="result" class:done={overview.complete} role="status">{t(overview.complete ? 'proof_done' : 'proof_pending')}</p>
-{/if}
 <table aria-label={t('upd_title')}>
   <thead><tr><td></td>{#each columns as col}<th scope="col" title={col.name}>{col.name}</th>{/each}</tr></thead>
   <tbody>
@@ -54,6 +51,9 @@
     {/if}
   </tbody>
 </table>
+{#if current.peer}
+  <p class="result" class:done={overview.complete} role="status">{t(overview.complete ? 'proof_done' : 'proof_pending')}</p>
+{/if}
 <p class="hint">{t('overview_hint')}</p>
 <style>
   .result { margin:8px 0; font-size:13px; color:var(--muted); }
@@ -63,6 +63,9 @@
   th:first-child,thead td { width:23%; }
   thead th { color:#f1edff; font-size:14px; line-height:1.5; }
   td.newer { color:#e3d5ff; font-weight:650; background:#302941; }
+  tbody tr:first-child > * { padding-block:10px; }
+  tbody tr:first-child td { text-wrap:balance; }
+  tbody tr:has(.newer) th { color:#e0d2ff; }
   .route > * { border-bottom-color:#57586b; }
   .route ~ tr { color:#c2c6d6; }
   tbody th { font-weight:500; color:var(--muted); text-align:left; padding-left:4px; }
