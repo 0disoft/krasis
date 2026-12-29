@@ -14,3 +14,7 @@ func decodeShelfJSON(r io.Reader, doc *document) error {
 	return jsonv2.UnmarshalRead(r, doc, json.DefaultOptionsV1(),
 		json.ReportErrorsWithLegacySemantics(false), jsonv2.RejectUnknownMembers(true))
 }
+
+func encodeShelfJSON(w io.Writer, doc *document) error {
+	return jsonv2.MarshalWrite(w, doc, json.DefaultOptionsV1())
+}

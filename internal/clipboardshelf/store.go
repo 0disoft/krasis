@@ -173,7 +173,7 @@ func deleteManyWithLabels(dir *securefs.Directory, ids map[string]bool, commit f
 // The caller holds gate. Reserve the backup before changing either file:
 // a failed primary write may leave no space to recreate the sidecar.
 func commitWithSidecar(dir *securefs.Directory, name string, prior []byte, updateSidecar, commit func() error) error {
-	backup, err := stagePrivate(dir, prior, nil)
+	backup, err := stagePrivate(dir, writeBytes(prior), nil)
 	if err != nil {
 		return err
 	}
@@ -293,15 +293,11 @@ func decodeDocument(file *os.File) (document, error) {
 }
 
 func write(base string, dir *securefs.Directory, doc *document) error {
-	data, err := json.Marshal(doc)
-	if err != nil {
-		return err
-	}
-	if len(data) > maxFile {
-		return ErrFull
-	}
 	var info os.FileInfo
-	if err := replacePrivate(dir, fileName, data, &info); err != nil {
+	err := replacePrivate(dir, fileName, func(w io.Writer) error {
+		return encodeShelfJSON(&shelfWriter{out: w, remaining: maxFile}, doc)
+	}, &info)
+	if err != nil {
 		return err
 	}
 	searchCache = shelfSearchCache{}
@@ -311,12 +307,34 @@ func write(base string, dir *securefs.Directory, doc *document) error {
 	return nil
 }
 
-func writePrivate(dir *securefs.Directory, dest string, data []byte) error {
-	return replacePrivate(dir, dest, data, nil)
+// Count encoded bytes, including base64 and JSON escapes, before each write.
+type shelfWriter struct {
+	out       io.Writer
+	remaining int
 }
 
-func replacePrivate(dir *securefs.Directory, dest string, data []byte, info *os.FileInfo) error {
-	name, err := stagePrivate(dir, data, info)
+func (w *shelfWriter) Write(p []byte) (int, error) {
+	if len(p) > w.remaining {
+		return 0, ErrFull
+	}
+	n, err := w.out.Write(p)
+	w.remaining -= n
+	return n, err
+}
+
+func writeBytes(data []byte) func(io.Writer) error {
+	return func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}
+}
+
+func writePrivate(dir *securefs.Directory, dest string, data []byte) error {
+	return replacePrivate(dir, dest, writeBytes(data), nil)
+}
+
+func replacePrivate(dir *securefs.Directory, dest string, emit func(io.Writer) error, info *os.FileInfo) error {
+	name, err := stagePrivate(dir, emit, info)
 	if err != nil {
 		return err
 	}
@@ -324,14 +342,14 @@ func replacePrivate(dir *securefs.Directory, dest string, data []byte, info *os.
 	return dir.Replace(name, dest)
 }
 
-func stagePrivate(dir *securefs.Directory, data []byte, info *os.FileInfo) (string, error) {
+func stagePrivate(dir *securefs.Directory, emit func(io.Writer) error, info *os.FileInfo) (string, error) {
 	file, name, err := dir.CreateTemporary(".clipboard-shelf-", 0600)
 	if err != nil {
 		return "", err
 	}
 	err = peercredentials.ProtectSecurityFileHandle(file)
 	if err == nil {
-		_, err = file.Write(data)
+		err = emit(file)
 	}
 	if err == nil {
 		err = file.Sync()

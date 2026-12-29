@@ -4,6 +4,7 @@ package clipboardshelf
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/png"
@@ -250,5 +251,26 @@ func TestShelfJSONRequiresOneDocumentWithKnownFields(t *testing.T) {
 		if err := decodeShelfJSON(strings.NewReader(input), new(document)); err == nil {
 			t.Errorf("accepted %q", input)
 		}
+	}
+}
+
+func TestShelfEncodedSizeLimit(t *testing.T) {
+	doc := document{Version: 1, Items: []item{
+		{Draft: Draft{Text: "<메모>&\n"}},
+		{Draft: Draft{PNG: bytes.Repeat([]byte{255}, 65536)}},
+	}}
+	want, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	w := &shelfWriter{out: &buf, remaining: len(want)}
+	if err := encodeShelfJSON(w, &doc); err != nil || !bytes.Equal(buf.Bytes(), want) || w.remaining != 0 {
+		t.Fatal("shelf encoding changed at exact limit", err)
+	}
+	buf.Reset()
+	w.remaining = len(want) - 1
+	if err := encodeShelfJSON(w, &doc); !errors.Is(err, ErrFull) || buf.Len() > len(want)-1 {
+		t.Fatal("encoded size overflow", err)
 	}
 }
