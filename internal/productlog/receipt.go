@@ -18,6 +18,10 @@ func saveDiagnosticReceipt(base, prefix, target string, value any) error {
 		return err
 	}
 	defer dir.Close()
+	return writeDiagnosticReceipt(dir, prefix, target, value)
+}
+
+func writeDiagnosticReceipt(dir *securefs.Directory, prefix, target string, value any) error {
 	f, temp, err := dir.CreateTemporary(prefix, 0600)
 	if err != nil {
 		return err

@@ -24,9 +24,8 @@ func main() {
 	if code, handled := runLoginConfigurationTracked(os.Args[1:], os.Stdout, inputworker.ConfigureLoginGrant, inputworker.RemoveLoginGrant, saveLogin); handled {
 		os.Exit(code)
 	}
-	save := func(s installationdiag.Summary) error {
-		return productlog.SaveInstallation(os.Getenv("LOCALAPPDATA"), s)
-	}
+	recorder := productlog.InstallationRecorder{Base: os.Getenv("LOCALAPPDATA")}
+	save := recorder.Save
 	apply := func(ctx context.Context, action string, a, i []byte, ap, ip [32]byte) inputworker.InstallationReport {
 		report := func(s installationdiag.Summary) { _ = save(s) }
 		if action == "--repair" {
@@ -46,7 +45,9 @@ func main() {
 		}
 		return inputworker.ManageEmbeddedInstallationTracked(ctx, action == "--remove", a, i, ap, ip, report)
 	}
-	os.Exit(runDetailed(os.Args[1:], os.Stdout, loadEmbeddedPayload, apply, save))
+	code := runDetailed(os.Args[1:], os.Stdout, loadEmbeddedPayload, apply, save)
+	recorder.Close()
+	os.Exit(code)
 }
 
 type installerPayload struct {

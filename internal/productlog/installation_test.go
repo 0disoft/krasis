@@ -82,3 +82,54 @@ func TestIncompleteInstallationReplacesStaleReceiptAndSurvivesTransfer(t *testin
 		t.Fatal("private checkpoint accepted")
 	}
 }
+
+func TestInstallationRecorderReusesDirectoryAndRecoversAfterClose(t *testing.T) {
+	r := InstallationRecorder{Base: t.TempDir()}
+	defer r.Close()
+	s := installationdiag.Summary{Time: "2026-10-02T00:00:00Z", Action: "install", Result: 5, Stage: "stage", Recovery: "required", InProgress: true, ActiveStage: "stage"}
+	if err := r.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	first := r.dir
+	s.ActiveStage = "stop"
+	if err := r.Save(s); err != nil || r.dir != first {
+		t.Fatal("directory not reused", err)
+	}
+	if got, err := readInstallationReceipt(first); err != nil || got == nil || *got != s {
+		t.Fatal("checkpoint not persisted", err)
+	}
+	bad := s
+	bad.ActiveStage = "invalid"
+	if r.Save(bad) == nil {
+		t.Fatal("invalid checkpoint accepted")
+	}
+	r.Close()
+	if r.dir != nil {
+		t.Fatal("directory retained")
+	}
+	s.Stage, s.ActiveStage, s.InProgress, s.Result, s.Recovery = "complete", "", false, 0, "not_needed"
+	if err := r.Save(s); err != nil || r.dir == first {
+		t.Fatal("directory not reopened", err)
+	}
+	if got, err := readInstallationReceipt(r.dir); err != nil || got == nil || *got != s {
+		t.Fatal("final receipt not persisted", err)
+	}
+}
+
+func BenchmarkInstallationCheckpoint(b *testing.B) {
+	for _, mode := range []string{"reopen", "reuse"} {
+		b.Run(mode, func(b *testing.B) {
+			r := InstallationRecorder{Base: b.TempDir()}
+			defer r.Close()
+			s := installationdiag.Summary{Time: "2026-10-02T00:00:00Z", Action: "install", Result: 5, Stage: "stage", Recovery: "required", InProgress: true, ActiveStage: "stage"}
+			for b.Loop() {
+				if err := r.Save(s); err != nil {
+					b.Fatal(err)
+				}
+				if mode == "reopen" {
+					r.Close()
+				}
+			}
+		})
+	}
+}
