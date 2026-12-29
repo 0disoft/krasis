@@ -80,7 +80,7 @@ func Add(base string, draft Draft) error {
 		if len(doc.Items) > maxItems || payloadSize(doc.Items) > maxPayload {
 			return ErrFull
 		}
-		return write(dir, doc)
+		return write(base, dir, doc)
 	})
 }
 
@@ -134,7 +134,7 @@ func Delete(base, id string) error {
 				searchCache = shelfSearchCache{}
 				return nil
 			}
-			return write(dir, doc)
+			return write(base, dir, doc)
 		})
 	})
 }
@@ -173,7 +173,7 @@ func deleteManyWithLabels(dir *securefs.Directory, ids map[string]bool, commit f
 // The caller holds gate. Reserve the backup before changing either file:
 // a failed primary write may leave no space to recreate the sidecar.
 func commitWithSidecar(dir *securefs.Directory, name string, prior []byte, updateSidecar, commit func() error) error {
-	backup, err := stagePrivate(dir, prior)
+	backup, err := stagePrivate(dir, prior, nil)
 	if err != nil {
 		return err
 	}
@@ -294,7 +294,7 @@ func decodeDocument(file *os.File) (document, error) {
 	return doc, nil
 }
 
-func write(dir *securefs.Directory, doc *document) error {
+func write(base string, dir *securefs.Directory, doc *document) error {
 	data, err := json.Marshal(doc)
 	if err != nil {
 		return err
@@ -302,15 +302,23 @@ func write(dir *securefs.Directory, doc *document) error {
 	if len(data) > maxFile {
 		return ErrFull
 	}
-	if err := writePrivate(dir, fileName, data); err != nil {
+	var info os.FileInfo
+	if err := replacePrivate(dir, fileName, data, &info); err != nil {
 		return err
 	}
 	searchCache = shelfSearchCache{}
+	if info != nil {
+		searchCache = shelfSearchCache{base: base, file: info, entries: indexItems(doc.Items)}
+	}
 	return nil
 }
 
 func writePrivate(dir *securefs.Directory, dest string, data []byte) error {
-	name, err := stagePrivate(dir, data)
+	return replacePrivate(dir, dest, data, nil)
+}
+
+func replacePrivate(dir *securefs.Directory, dest string, data []byte, info *os.FileInfo) error {
+	name, err := stagePrivate(dir, data, info)
 	if err != nil {
 		return err
 	}
@@ -318,7 +326,7 @@ func writePrivate(dir *securefs.Directory, dest string, data []byte) error {
 	return dir.Replace(name, dest)
 }
 
-func stagePrivate(dir *securefs.Directory, data []byte) (string, error) {
+func stagePrivate(dir *securefs.Directory, data []byte, info *os.FileInfo) (string, error) {
 	file, name, err := dir.CreateTemporary(".clipboard-shelf-", 0600)
 	if err != nil {
 		return "", err
@@ -329,6 +337,11 @@ func stagePrivate(dir *securefs.Directory, data []byte) (string, error) {
 	}
 	if err == nil {
 		err = file.Sync()
+	}
+	// Bind the index to the handle we wrote, never a later replacement at
+	// the same path. If Stat fails the next read will rebuild the index.
+	if err == nil && info != nil {
+		*info, _ = file.Stat()
 	}
 	if err := errors.Join(err, file.Close()); err != nil {
 		_ = dir.Remove(name)
@@ -355,16 +368,16 @@ func DeleteSelected(base string, selection []string) error {
 			}
 			ids[id] = true
 		}
-		return deleteEntries(dir, doc, ids)
+		return deleteEntries(base, dir, doc, ids)
 	})
 }
-func deleteEntries(dir *securefs.Directory, doc *document, ids map[string]bool) error {
+func deleteEntries(base string, dir *securefs.Directory, doc *document, ids map[string]bool) error {
 	before := len(doc.Items)
 	doc.Items = slices.DeleteFunc(doc.Items, func(v item) bool { return ids[v.ID] })
 	if before-len(doc.Items) != len(ids) {
 		return os.ErrNotExist
 	}
-	return deleteManyWithLabels(dir, ids, func() error { return write(dir, doc) })
+	return deleteManyWithLabels(dir, ids, func() error { return write(base, dir, doc) })
 }
 
 func Duplicate(base string, draft Draft) (bool, error) {

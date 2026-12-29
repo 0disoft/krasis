@@ -86,7 +86,7 @@ func SetTemporary(base, id string, enabled bool) error {
 
 // Cleanup is lazy on list, under the shelf lock. Missing favorite metadata
 // due to an I/O or validation error never authorizes deletion.
-func expireSelected(dir *securefs.Directory, entries []searchEntry, deadlines map[string]int64, favorites map[string]bool, now time.Time) (bool, error) {
+func expireSelected(base string, dir *securefs.Directory, entries []searchEntry, deadlines map[string]int64, favorites map[string]bool, now time.Time) (bool, error) {
 	ids := map[string]bool{}
 	for _, entry := range entries {
 		id := entry.summary.ID
@@ -101,5 +101,5 @@ func expireSelected(dir *securefs.Directory, entries []searchEntry, deadlines ma
 	if err != nil {
 		return false, err
 	}
-	return true, deleteEntries(dir, &doc, ids)
+	return true, deleteEntries(base, dir, &doc, ids)
 }

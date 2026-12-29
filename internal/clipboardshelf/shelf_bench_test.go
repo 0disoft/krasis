@@ -33,6 +33,23 @@ func BenchmarkIndexedShelfActions(b *testing.B) {
 		b.Fatal(err)
 	}
 	id := list.Items[0].ID
+	b.Run("SaveAndList", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := Add(base, Draft{Text: "new note"}); err != nil {
+				b.Fatal(err)
+			}
+			result, err := List(base, "")
+			if err != nil || len(result.Items) != 6 || result.Items[0].Preview != "new note" {
+				b.Fatal("unexpected shelf after save", err)
+			}
+			b.StopTimer()
+			if err := Delete(base, result.Items[0].ID); err != nil {
+				b.Fatal(err)
+			}
+			b.StartTimer()
+		}
+	})
 	b.Run("DuplicateNewPNG", func(b *testing.B) {
 		var next bytes.Buffer
 		if err := png.Encode(&next, pic.SubImage(image.Rect(0, 0, 1280, 720))); err != nil {

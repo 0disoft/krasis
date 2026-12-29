@@ -55,7 +55,7 @@ func List(base, query string) (SearchResult, error) {
 	favorites, err := readFavorites(dir)
 	deadlines, expiryErr := readExpiry(dir)
 	if expiryErr == nil && err == nil {
-		changed, cleanupErr := expireSelected(dir, entries, deadlines, favorites, time.Now())
+		changed, cleanupErr := expireSelected(base, dir, entries, deadlines, favorites, time.Now())
 		if cleanupErr != nil {
 			return SearchResult{}, cleanupErr
 		}
@@ -113,15 +113,20 @@ func searchEntries(base string, dir *securefs.Directory) ([]searchEntry, error) 
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]searchEntry, 0, len(doc.Items))
-	for _, item := range doc.Items {
-		summary := summarize(item)
-		entries = append(entries, searchEntry{bytes: len(item.Text) + len(item.PNG), summary: summary, originalText: item.Text, titleKey: strings.ToLower(item.Title), textKey: strings.ToLower(item.Text)})
-	}
+	entries := indexItems(doc.Items)
 	if after, err := file.Stat(); err == nil && sameShelfFile(info, after) {
 		searchCache = shelfSearchCache{base: base, file: info, entries: entries}
 	}
 	return entries, nil
+}
+
+func indexItems(items []item) []searchEntry {
+	entries := make([]searchEntry, 0, len(items))
+	for _, item := range items {
+		summary := summarize(item)
+		entries = append(entries, searchEntry{bytes: len(item.Text) + len(item.PNG), summary: summary, originalText: item.Text, titleKey: strings.ToLower(item.Title), textKey: strings.ToLower(item.Text)})
+	}
+	return entries
 }
 
 func sameShelfFile(a, b os.FileInfo) bool {
