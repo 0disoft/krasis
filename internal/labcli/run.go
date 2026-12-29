@@ -164,6 +164,46 @@ type probeArgs struct {
 	outputPath  string
 }
 
+type probeChecks struct {
+	diagnostics     *lab.Diagnostics
+	selfTest        *lab.SelfTestResult
+	selfTestFailure error
+}
+
+// A failed self-test still permits physical capture. Only diagnosis stops it.
+func runProbeChecks(ctx context.Context, platform lab.Platform) (probeChecks, error) {
+	diagnostics, err := platform.Diagnose(ctx)
+	if err != nil {
+		return probeChecks{}, err
+	}
+	checks := probeChecks{diagnostics: &diagnostics}
+	selfTest, err := platform.SelfTestInject(ctx)
+	if err != nil {
+		checks.selfTestFailure = err
+	} else {
+		checks.selfTest = &selfTest
+		if !selfTest.Passed {
+			checks.selfTestFailure = errors.New("SendInput self-test did not pass")
+		}
+	}
+	return checks, nil
+}
+
+func writeProbeReport[T lab.ProbeReport | lab.GuidedProbeReport](stdout, stderr io.Writer, label, path string, report T, failureCode string, runtimeErr error) int {
+	if err := evidence.WriteJSONExclusive(path, report); err != nil {
+		fmt.Fprintf(stderr, "output_error: %v\n", err)
+		return exitRuntime
+	}
+	fmt.Fprintf(stdout, "%s report: %s\n", label, path)
+	if runtimeErr != nil {
+		fmt.Fprintf(stderr, "runtime_error: %s\n", strings.TrimSpace(runtimeErr.Error()))
+	}
+	if failureCode != "" {
+		return exitRuntime
+	}
+	return exitSuccess
+}
+
 func runProbe(ctx context.Context, args []string, stdout, stderr io.Writer, platform lab.Platform) int {
 	options, err := parseProbeArgs(args)
 	if err != nil {
@@ -188,36 +228,15 @@ func runProbe(ctx context.Context, args []string, stdout, stderr io.Writer, plat
 	finish := func(failureCode string, runtimeErr error) int {
 		report.FailureCode = failureCode
 		report.Completed = failureCode == ""
-		if err := evidence.WriteJSONExclusive(options.outputPath, report); err != nil {
-			fmt.Fprintf(stderr, "output_error: %v\n", err)
-			return exitRuntime
-		}
-		fmt.Fprintf(stdout, "Probe report: %s\n", options.outputPath)
-		if runtimeErr != nil {
-			fmt.Fprintf(stderr, "runtime_error: %s\n", strings.TrimSpace(runtimeErr.Error()))
-		}
-		if failureCode != "" {
-			return exitRuntime
-		}
-		return exitSuccess
+		return writeProbeReport(stdout, stderr, "Probe", options.outputPath, report, failureCode, runtimeErr)
 	}
 
-	diagnostics, err := platform.Diagnose(ctx)
+	checks, err := runProbeChecks(ctx, platform)
 	if err != nil {
 		return finish("diagnose_failed", err)
 	}
-	report.Diagnostics = &diagnostics
-
-	selfTest, err := platform.SelfTestInject(ctx)
-	var selfTestFailure error
-	if err != nil {
-		selfTestFailure = err
-	} else {
-		report.SelfTest = &selfTest
-		if !selfTest.Passed {
-			selfTestFailure = errors.New("SendInput self-test did not pass")
-		}
-	}
+	report.Diagnostics = checks.diagnostics
+	report.SelfTest = checks.selfTest
 
 	fmt.Fprintf(stdout, "Probe %s: move the pointer, use the wheel and buttons, and type during the %s capture.\n", options.deviceAlias, options.duration)
 	captureContext, cancelCapture := context.WithTimeout(ctx, options.duration)
@@ -238,8 +257,8 @@ func runProbe(ctx context.Context, args []string, stdout, stderr io.Writer, plat
 	if report.Capture == nil {
 		return finish("capture_missing", errors.New("capture completed without an aggregate snapshot"))
 	}
-	if selfTestFailure != nil {
-		return finish("selftest_failed", selfTestFailure)
+	if checks.selfTestFailure != nil {
+		return finish("selftest_failed", checks.selfTestFailure)
 	}
 
 	return finish("", nil)

@@ -94,36 +94,15 @@ func runGuidedProbe(ctx context.Context, args []string, stdout, stderr io.Writer
 	finish := func(failureCode string, runtimeErr error) int {
 		report.FailureCode = failureCode
 		report.Completed = failureCode == ""
-		if err := evidence.WriteJSONExclusive(options.outputPath, report); err != nil {
-			fmt.Fprintf(stderr, "output_error: %v\n", err)
-			return exitRuntime
-		}
-		fmt.Fprintf(stdout, "Guided probe report: %s\n", options.outputPath)
-		if runtimeErr != nil {
-			fmt.Fprintf(stderr, "runtime_error: %s\n", strings.TrimSpace(runtimeErr.Error()))
-		}
-		if failureCode != "" {
-			return exitRuntime
-		}
-		return exitSuccess
+		return writeProbeReport(stdout, stderr, "Guided probe", options.outputPath, report, failureCode, runtimeErr)
 	}
 
-	diagnostics, err := platform.Diagnose(ctx)
+	checks, err := runProbeChecks(ctx, platform)
 	if err != nil {
 		return finish("diagnose_failed", err)
 	}
-	report.Diagnostics = &diagnostics
-
-	selfTest, err := platform.SelfTestInject(ctx)
-	var selfTestFailure error
-	if err != nil {
-		selfTestFailure = err
-	} else {
-		report.SelfTest = &selfTest
-		if !selfTest.Passed {
-			selfTestFailure = errors.New("SendInput self-test did not pass")
-		}
-	}
+	report.Diagnostics = checks.diagnostics
+	report.SelfTest = checks.selfTest
 
 	inputIncomplete := false
 	for index, definition := range guidedStageDefinitions {
@@ -153,8 +132,8 @@ func runGuidedProbe(ctx context.Context, args []string, stdout, stderr io.Writer
 		})
 	}
 
-	if selfTestFailure != nil {
-		return finish("selftest_failed", selfTestFailure)
+	if checks.selfTestFailure != nil {
+		return finish("selftest_failed", checks.selfTestFailure)
 	}
 	if inputIncomplete {
 		return finish("guided_input_incomplete", errors.New("one or more guided physical-input stages did not observe every required event class"))
