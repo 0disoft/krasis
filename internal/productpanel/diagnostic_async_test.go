@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
@@ -126,4 +127,64 @@ func TestDiagnosticReceiptFailurePreventsStartButKeepsLocalFallback(t *testing.T
 	if v := b.Status(); v.Code != "state_save_failed" || !v.Saved || v.Received {
 		t.Fatal(v)
 	}
+}
+
+func TestDiagnosticRestartAfterQueuedReceiptWriteFails(t *testing.T) {
+	base := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		id, peer := strings.Repeat("c", 32), strings.Repeat("b", 64)
+		load := func() (*productlog.CollectionReceipt, error) {
+			return productlog.LoadCollectionReceipt(base)
+		}
+		c := collectionFixture()
+		c.reply = func(r localapi.DiagnosticCollectionRequest) (localapi.DiagnosticCollectionResult, error) {
+			if r.Action == "START" {
+				intent, err := load()
+				if err != nil || intent == nil || intent.State != "SAVING" || r.Peer != peer {
+					t.Errorf("START before durable intent or wrong peer: %+v %v %+v", intent, err, r)
+				}
+				path, err := productlog.ExportForRequest(base, id)
+				return localapi.DiagnosticCollectionResult{Code: "queued", ID: id, LocalPath: path}, err
+			}
+			return localapi.DiagnosticCollectionResult{Code: "ok", ID: id, State: "PENDING"}, nil
+		}
+		newBridge := func() *DiagnosticsBridge {
+			b := collectionBridge(c, func() error { t.Error("duplicate local export"); return nil })
+			b.ConfigureCollectionStorage(load, func(r productlog.CollectionReceipt) error {
+				if r.State == "PENDING" {
+					if r.Peer != peer || r.ID != id || !r.LocalSaved || r.PeerSaved {
+						t.Errorf("wrong queued receipt: %+v", r)
+					}
+					return errors.New("receipt write failed")
+				}
+				return productlog.SaveCollectionReceipt(base, r)
+			})
+			return b
+		}
+		b := newBridge()
+		b.BeginCollect()
+		synctest.Wait()
+		v := b.Status()
+		synctest.Wait()
+		if v.Code != "state_save_failed" || !v.Saved || v.Received || v.Collection == nil || v.Collection.State != "PENDING" {
+			t.Fatalf("lost confirmed local save or masked receipt failure: %+v", v)
+		}
+		if len(c.requests) != 2 || c.requests[0].Action != "START" || c.requests[1].Action != "STATUS" || c.requests[1].ID != id || c.requests[1].Peer != peer {
+			t.Fatalf("unexpected requests before restart: %+v", c.requests)
+		}
+
+		// Only the intent survived. Without the request ID even an existing
+		// local file cannot establish the outcome of this collection.
+		restored := newBridge()
+		for range 2 {
+			got := restored.Status()
+			synctest.Wait()
+			if got.Code != "outcome_unknown" || got.Collection == nil || got.Collection.State != "UNKNOWN" || got.Saved || got.Received {
+				t.Fatalf("unconfirmed result after restart: %+v", got)
+			}
+			if len(c.requests) != 2 {
+				t.Fatalf("restart replayed a request: %+v", c.requests)
+			}
+		}
+	})
 }
