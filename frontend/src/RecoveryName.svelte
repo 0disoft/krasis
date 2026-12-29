@@ -66,11 +66,30 @@
       }
     }
   }
+  let speedLoadFailed = $state(false), gestureLoadFailed = $state(false);
+  async function loadSpeed() {
+    speedLoadFailed = false;
+    try {
+      const value = await bridge.speed(fp);
+      if (active) speed = value;
+    } catch {
+      if (active) speedLoadFailed = true;
+    }
+  }
+  async function loadGesture() {
+    gestureLoadFailed = false;
+    try {
+      const value = await bridge.gesture(fp);
+      if (!active) return;
+      if (['','double','hold'].includes(value)) gesture = value;
+      else gestureLoadFailed = true;
+    } catch {
+      if (active) gestureLoadFailed = true;
+    }
+  }
   onMount(() => {
-    bridge.speed(fp).then(value => { if (active) speed = value; }).catch(() => {});
-    bridge.gesture(fp).then(value => {
-      if (active && ['','double','hold'].includes(value)) gesture = value;
-    }).catch(() => {});
+    void loadSpeed();
+    void loadGesture();
     void loadName();
     return () => { active = false; };
   });
@@ -115,7 +134,13 @@
   {#if report}<p role="status">{t(report)}</p>{/if}
   {#if feedback}<p role="status">{t(feedback)}</p>{/if}
 {/if}
-{#if speed}
+{#snippet retrySetting(label, retry)}
+  <p role="alert">{t(label)} · {t('prefs_unavailable')}</p>
+  <button type="button" onclick={retry}>{t('refresh')} · {t(label)}</button>
+{/snippet}
+{#if speedLoadFailed}
+  {@render retrySetting('speed_next', loadSpeed)}
+{:else if speed}
   <label>{t('speed_next')}
     <select value={speed} disabled={gestureBusy} onchange={e => {
       const next = Number(e.currentTarget.value);
@@ -126,7 +151,9 @@
     </select>
   </label>
 {/if}
-{#if gesture !== 'unsupported'}
+{#if gestureLoadFailed}
+  {@render retrySetting('gesture_next', loadGesture)}
+{:else if gesture !== 'unsupported'}
   <label>{t('gesture_next')}
     <select value={gesture} disabled={gestureBusy} onchange={e => {
       const next = e.currentTarget.value;

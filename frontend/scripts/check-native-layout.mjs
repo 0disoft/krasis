@@ -209,6 +209,35 @@ async function checkDesktopChanges(port) {
   await page.waitForSelector('.device-file-body > section:first-child #device-file-incoming-title');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'device-file-incoming-title');
   await page.keyboard.press('Escape');
+  await open('state=LOCAL');
+  await page.locator('.workspace-actions>button').first().click();
+  await page.evaluate(async () => {
+    const {Call} = await import('/wails/runtime.js');
+    const original = Call.ByName;
+    window.pointerReads = {speed:0, gesture:0};
+    Call.ByName = async (name,...args) => {
+      if (name.endsWith('.PointerPercent') && ++window.pointerReads.speed === 1) throw new Error('bridge disconnected');
+      if (name.endsWith('.EdgeGesture') && ++window.pointerReads.gesture === 1) return 'unsupported';
+      return original(name,...args);
+    };
+  });
+  {
+    const panel = page.locator('.device-row + details').first();
+    await panel.locator('summary').click();
+    const speed = 'Pointer speed · next connection';
+    const gesture = 'Edge gesture · next connection';
+    for (const label of [speed, gesture]) {
+      await panel.getByRole('alert').filter({hasText:label}).waitFor();
+      assert.equal(await panel.getByLabel(label).count(),0);
+      await panel.getByRole('button',{name:'Refresh · ' + label}).click();
+      await panel.getByLabel(label).waitFor();
+      if (label === speed) assert.deepEqual(await page.evaluate(() => window.pointerReads),{speed:2,gesture:1});
+    }
+    assert.equal(await panel.getByRole('alert').count(),0);
+    assert.equal(await panel.getByLabel(speed).inputValue(),'100');
+    assert.equal(await panel.getByLabel(gesture).inputValue(),'');
+    assert.deepEqual(await page.evaluate(() => window.pointerReads),{speed:2,gesture:2});
+  }
   await open('state=LOCAL&customSpaces=1');
   await page.locator('.workspace-actions>button').first().click();
   const directory = page.locator('dialog[aria-labelledby=device-directory-title]');
