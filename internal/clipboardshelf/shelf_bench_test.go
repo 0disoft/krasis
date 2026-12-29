@@ -33,6 +33,19 @@ func BenchmarkIndexedShelfActions(b *testing.B) {
 		b.Fatal(err)
 	}
 	id := list.Items[0].ID
+	b.Run("DuplicateNewPNG", func(b *testing.B) {
+		var next bytes.Buffer
+		if err := png.Encode(&next, pic.SubImage(image.Rect(0, 0, 1280, 720))); err != nil {
+			b.Fatal(err)
+		}
+		draft := Draft{PNG: next.Bytes()}
+		b.ReportAllocs()
+		for b.Loop() {
+			if found, err := Duplicate(base, draft); err != nil || found {
+				b.Fatal(found, err)
+			}
+		}
+	})
 	b.Run("DuplicateText", func(b *testing.B) {
 		draft := Draft{Text: "new text"}
 		for b.Loop() {

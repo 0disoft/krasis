@@ -280,3 +280,41 @@ func TestTemporaryUsesCurrentShelfIDsAfterReplacement(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexedPNGDuplicateRequiresExactBytesAndCurrentFile(t *testing.T) {
+	base := t.TempDir()
+	picture := func(width int, pixel byte) Draft {
+		img := image.NewGray(image.Rect(0, 0, width, 1))
+		img.Pix[0] = pixel
+		var buf bytes.Buffer
+		encoder := png.Encoder{CompressionLevel: png.NoCompression}
+		if err := encoder.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		return Draft{PNG: buf.Bytes()}
+	}
+	original, different, larger := picture(4, 1), picture(4, 2), picture(32, 3)
+	if len(original.PNG) != len(different.PNG) || len(original.PNG) == len(larger.PNG) {
+		t.Fatal("unexpected PNG fixture sizes")
+	}
+	if err := Add(base, original); err != nil {
+		t.Fatal(err)
+	}
+	// A filtered view still indexes all images.
+	if len(listItems(t, base, "no match")) != 0 {
+		t.Fatal("unexpected search result")
+	}
+	check := func(d Draft, want bool) {
+		t.Helper()
+		if got, err := Duplicate(base, d); err != nil || got != want {
+			t.Fatalf("duplicate = %v, %v, want %v", got, err, want)
+		}
+	}
+	check(larger, false)
+	check(different, false)
+	check(original, true)
+	if err := Add(base, larger); err != nil {
+		t.Fatal(err)
+	}
+	check(larger, true)
+}

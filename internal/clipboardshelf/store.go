@@ -386,7 +386,24 @@ func Duplicate(base string, draft Draft) (bool, error) {
 		})
 		return found, err
 	}
-	err := withDocument(base, func(_ *securefs.Directory, doc *document) error {
+	err := withShelf(base, func(dir *securefs.Directory) error {
+		file, info, err := openDocument(dir)
+		if err != nil || file == nil {
+			return err
+		}
+		defer file.Close()
+		// The index can rule out a duplicate, but a size match still needs
+		// an exact comparison against the same open document.
+		if searchCache.base == base && sameShelfFile(searchCache.file, info) &&
+			!slices.ContainsFunc(searchCache.entries, func(entry searchEntry) bool {
+				return entry.summary.Kind == "png" && entry.bytes == len(draft.PNG)
+			}) {
+			return nil
+		}
+		doc, err := decodeDocument(file)
+		if err != nil {
+			return err
+		}
 		found = slices.ContainsFunc(doc.Items, func(i item) bool { return draft.Text == i.Text && bytes.Equal(draft.PNG, i.PNG) })
 		return nil
 	})
