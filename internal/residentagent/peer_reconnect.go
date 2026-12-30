@@ -17,7 +17,9 @@ func (o *Operations) reconnectingToLocked(peer string) bool {
 	if fp == "" {
 		fp = o.workspaceInput.peer
 	}
-	return peer != "" && peer == fp && o.sessionDone != nil && o.stateLocked() == "RECONNECTING" &&
+	state := o.stateLocked()
+	retry := state == "RECONNECTING" || state == "CONNECTING" && o.sessionOutcome != nil && o.sessionOutcome.savedResume
+	return peer != "" && peer == fp && o.sessionDone != nil && retry &&
 		!o.manualStop && !o.updateApplying && !o.desktopChanging && !o.workspaceInput.waiting && o.inputSwitch == nil
 }
 
@@ -51,6 +53,7 @@ func (o *Operations) pollPeerReconnect(ctx context.Context, hint string, signals
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	var window peerRetryWindow
+	var faultUIRequested bool
 	for {
 		select {
 		case <-ctx.Done():
@@ -62,6 +65,9 @@ func (o *Operations) pollPeerReconnect(ctx context.Context, hint string, signals
 				hint = ""
 			}
 			peers := signals(now)
+			if !faultUIRequested && len(peers) > 0 {
+				faultUIRequested = o.recoverFaultUI(ctx, now, peers, signals, o.launchPeerUI)
+			}
 			if hint != "" && window.peer == hint {
 				if signal, ok := peers[hint]; ok && signal.Since == window.since && signal.Seen == window.last {
 					continue // No new evidence. Avoid rereading settings and trust.

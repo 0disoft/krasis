@@ -15,6 +15,7 @@ func UpdateEvent(ctx context.Context, code string) {
 
 func init() {
 	for _, code := range []string{
+		"peer_fault_ui_failed", "peer_fault_ui_requested",
 		"update_ui_takeover_failed", "update_ui_runtime_failed", "update_ui_primary",
 		"update_agent_ready", "update_startup_available", "update_installer_check",
 		"update_parent_exited", "update_elevation_requested", "update_installer_launched",

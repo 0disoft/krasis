@@ -31,11 +31,25 @@ An explicit disconnect, a paused recovery, an expired permission prompt or anoth
 **Open peer app** uses the authenticated management channel to request the last verified Krasis workspace on the paired computer. It works without an active input connection, checks the peer's input-control consent, and does not accept a remote path or arguments. It submits one request, then polls that request ID. A stopped agent cannot respond.
 
 - `launch_accepted` means the launch operation was accepted. `launch_requested` means the launch was requested successfully. Neither confirms that a window is visible.
-- `window_ready` requires a verified UI process reporting readiness. Since g478, the launch record and running agent must match both generation and revision. If the record is stale, the local search verifies at most 1,024 fixed 32-character hexadecimal directories under `updates` and launches only a complete matching bundle. The previous window is not used as a fallback when verification fails.
+- `window_ready` requires a verified UI process reporting readiness. On Windows since g478, the launch record and running agent must match both generation and revision. If the record is stale, the local search verifies at most 1,024 fixed 32-character hexadecimal directories under `updates` and launches only a complete matching bundle. The previous window is not used as a fallback when verification fails.
 - If the peer does not acknowledge the request within 20 seconds, report `peer_unresponsive` without resending. The result does not establish that the app is stopped. After acceptance, continue checking for readiness for up to one minute from the original request, then report `window_unconfirmed`.
 - A remote `busy` is a denial. A local polling conflict (`query_busy`) can be checked again using the same request ID.
 
 The launch path pins the folder and executable metadata against replacement and rechecks authorization immediately before starting the process. Local protected-input repair can still require Windows administrator consent. From g190, peer app launch and `/v2/status` use a separate client, worker, and server gate from file, clipboard, and diagnostic transfers. The UI reports readiness again when shown or when the agent changes. Scheduled local recovery requires an eligible version to have enabled start-at-login on the peer. It cannot start an older, stopped agent remotely.
+
+On Ubuntu the agent and workspace must be the installed, root-owned APT binaries
+with the same clean Git revision. Readiness requires a visible window and a
+matching process image under the same user. A source checkout cannot respond
+as the installed app.
+
+Both platforms automatically advertise retries to the selected peer during a
+saved automatic reconnect, including after an agent restart. First-time pairing
+and pending permission prompts do not advertise a retry. If the other agent
+faulted after connecting, it can wake its local workspace once after six seconds
+of continuous authenticated retry observations. The saved peer, inbound control,
+recovery settings and retry episode must still match at launch. The workspace
+owns recovery and reconnection. Manual stops, revoked trust and emergency
+release are respected. This does not start a stopped agent or approve OS prompts.
 
 From an Ubuntu checkout with Krasis and jq installed, run `scripts/recover-peer.sh` once
 when a saved connection is waiting and the peer window disappeared after an update.
@@ -51,7 +65,7 @@ Starting with g653, the Windows desktop host reports its cached update state to 
 
 ## Windows recovery
 
-Starting with g652, a Windows agent that finds an older registered workspace gives the incoming app 30 seconds to register. If the record remains unchanged and automatic recovery is still enabled, the agent requests one launch of a verified staged workspace matching its generation and revision. The app uses the existing saved connection and checks the recovery token again. A manual stop, a changed recovery token or an updated record cancels the pending request. The scheduled task still leaves a responding agent alone.
+Starting with g652, a Windows agent that finds an older registered workspace gives the incoming app 30 seconds to register. If the record remains unchanged and automatic recovery is still enabled, the agent requests one launch of a verified staged workspace matching its generation and revision. The app uses the existing saved connection and checks the recovery token again. A manual stop, a changed recovery token or an updated record cancels the pending request. If verification exceeds 15 seconds before launch, the agent can retry verification once with a one-minute limit. Update and peer-triggered recovery share one automatic Windows launch attempt per agent. The scheduled task still leaves a responding agent alone.
 
 The g652 Start menu launcher also checks the running agent when a launch record exists. If it reports a newer generation, the launcher rechecks the agent instance before opening the matching verified bundle. It does not open the older app if that verification fails. An offline agent can still be started from the registered app.
 

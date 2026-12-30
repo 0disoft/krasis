@@ -256,6 +256,9 @@ func run(ctx context.Context, localAppData string, dependencies runDependencies)
 			go func() {
 				defer close(recoveryDone)
 				if err := recoverUpdatedUI(recoveryCtx, localAppData, localapi.AgentGeneration, 30*time.Second, operations.updates.RelaunchCurrentUI, func(path, token string) error {
+					if !operations.automaticUIStarted.CompareAndSwap(false, true) {
+						return nil
+					}
 					if err := launchrecord.StartRecovery(path, token); err != nil {
 						return err
 					}

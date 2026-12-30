@@ -15,6 +15,7 @@ import (
 )
 
 type sessionOutcome struct {
+	savedResume     bool
 	readySince      time.Time
 	edge            string
 	retrySession    string

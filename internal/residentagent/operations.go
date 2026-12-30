@@ -43,6 +43,7 @@ type trustStore interface {
 }
 
 type Operations struct {
+	automaticUIStarted atomic.Bool
 	motionRelease      atomic.Pointer[localMotionRelease]
 	exchangeNonce      [32]byte      // serialized by exchangeBusy; never persisted
 	exchangeSession    chan struct{} // session seen at review, guarded by exchangeBusy
@@ -454,6 +455,7 @@ func (operations *Operations) launchSessionLocked(request localapi.OperationRequ
 	operations.switchHold = progress != nil
 	operations.recordLocked("connect_started")
 	resumeSaved := native != nil || progress != nil || operations.rememberConnectionLocked(request.PeerAlias, request.Fingerprint)
+	outcome.savedResume = request.AutomaticResume && native == nil && progress == nil && resumeSaved && operations.resumeState == "SAVED"
 	observer := &sessionObserver{native: native, operations: operations, done: done, edgeSwitch: boundary != nil, automaticResume: request.AutomaticResume}
 	if boundary != nil {
 		observer.gesture = boundary.gesture
