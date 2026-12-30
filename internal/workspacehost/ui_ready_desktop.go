@@ -5,6 +5,7 @@ package workspacehost
 import (
 	"context"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/0disoft/krasis/internal/localapi"
@@ -25,7 +26,7 @@ func (s *WorkspaceService) runUIReadyReporter() {
 	for {
 		window := s.visibleWindow.Load()
 		epoch := s.uiReadyEpoch.Load()
-		if window != nil && epoch != 0 && window.IsVisible() {
+		if window != nil && epoch != 0 && window.IsVisible() && (runtime.GOOS != "linux" || window.IsFocused()) {
 			c, err := localapi.OpenClient(s.control)
 			attempt, done := context.WithTimeout(ctx, time.Second)
 			if err == nil {

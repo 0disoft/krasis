@@ -90,7 +90,7 @@ func (o *Operations) openUIForPeer(peer string) string {
 		if !o.peerConnectAllowed(o.root, peer) {
 			return peerupdate.ErrDenied
 		}
-		return launchrecord.Start(path)
+		return launchrecord.StartPeerUI(path)
 	})
 	if err == nil {
 		return "launch_requested"

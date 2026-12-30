@@ -10,8 +10,14 @@ import (
 
 var ErrUnsupported = errors.New("Windows login and service recovery are unsupported on Linux")
 
-func Start(path string) error {
-	command := exec.Command(path)
+const PeerOpenArgument = "--peer-open"
+
+func Start(path string) error { return startWithArgs(path) }
+
+func StartPeerUI(path string) error { return startWithArgs(path, PeerOpenArgument) }
+
+func startWithArgs(path string, args ...string) error {
+	command := exec.Command(path, args...)
 	command.Dir = filepath.Dir(path)
 	return StartIndependent(command)
 }

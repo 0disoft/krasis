@@ -38,8 +38,12 @@ An explicit disconnect, a paused recovery, an expired permission prompt or anoth
 The launch path pins the folder and executable metadata against replacement and rechecks authorization immediately before starting the process. Local protected-input repair can still require Windows administrator consent. From g190, peer app launch and `/v2/status` use a separate client, worker, and server gate from file, clipboard, and diagnostic transfers. The UI reports readiness again when shown or when the agent changes. Scheduled local recovery requires an eligible version to have enabled start-at-login on the peer. It cannot start an older, stopped agent remotely.
 
 On Ubuntu the agent and workspace must be the installed, root-owned APT binaries
-with the same clean Git revision. Readiness requires a visible window and a
-matching process image under the same user. A source checkout cannot respond
+with the same clean Git revision. Readiness requires a visible, focused window
+and a matching process image under the same user. On GNOME Wayland an explicit
+peer open re-presents a background window by hiding and showing the same WebView
+once. Tray and automatic recovery launches do not use this workaround. If the
+desktop declines focus, activate the GNOME notification to bring the window
+forward. A background window alone cannot confirm the request. A source checkout cannot respond
 as the installed app.
 
 Both platforms automatically advertise retries to the selected peer during a

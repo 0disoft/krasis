@@ -201,14 +201,14 @@ func Run() error {
 		return err
 	}
 	var win *application.WebviewWindow
-	show := func() {
+	showWindow := func(args []string) {
 		if win != nil {
-			win.Show()
-			win.Focus()
+			presentWorkspace(win, args)
 			s.reportUIReady()
 		}
 	}
-	app := application.New(application.Options{Name: "Krasis", Linux: application.LinuxOptions{ApplicationID: "io.github.krasis.Workspace"}, Icon: artwork.Icon, Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)}, Services: []application.Service{application.NewService(s)}, SingleInstance: &application.SingleInstanceOptions{UniqueID: "io.github.krasis.Workspace", OnSecondInstanceLaunch: func(application.SecondInstanceData) { application.InvokeAsync(show) }}})
+	show := func() { showWindow(nil) }
+	app := application.New(application.Options{Name: "Krasis", Linux: application.LinuxOptions{ApplicationID: "io.github.krasis.Workspace"}, Icon: artwork.Icon, Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)}, Services: []application.Service{application.NewService(s)}, SingleInstance: &application.SingleInstanceOptions{UniqueID: "io.github.krasis.Workspace", OnSecondInstanceLaunch: func(data application.SecondInstanceData) { application.InvokeAsync(func() { showWindow(data.Args) }) }}})
 	if err := launcher.EnsureAgent(ctx, base, self); err != nil {
 		return err
 	}
