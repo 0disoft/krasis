@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/0disoft/krasis/internal/buildinfo"
@@ -13,7 +14,7 @@ import (
 )
 
 func (o *Operations) UIReady(ctx context.Context, pid uint32) (localapi.OperationResult, error) {
-	if ctx.Err() != nil || !o.currentUIRecord() || !launchrecord.UIProcessMatches(o.localAppData, pid) {
+	if ctx.Err() != nil || !o.verifiedUI(pid) {
 		return rejected("ui_unverified"), nil
 	}
 	o.mu.Lock()
@@ -25,7 +26,14 @@ func (o *Operations) uiReadySince(since time.Time) bool {
 	o.mu.Lock()
 	at, pid := o.uiReadyAt, o.uiReadyPID
 	o.mu.Unlock()
-	return at.After(since) && time.Since(at) < time.Minute && o.currentUIRecord() && launchrecord.UIProcessMatches(o.localAppData, pid)
+	return at.After(since) && time.Since(at) < time.Minute && o.verifiedUI(pid)
+}
+
+func (o *Operations) verifiedUI(pid uint32) bool {
+	if runtime.GOOS == "linux" {
+		return packagedUIReady(pid)
+	}
+	return o.currentUIRecord() && launchrecord.UIProcessMatches(o.localAppData, pid)
 }
 
 func (o *Operations) currentUIRecord() bool {
@@ -78,19 +86,12 @@ func (o *Operations) openUIForPeer(peer string) string {
 	if !ok || !p.AllowInboundControl || !o.updateAuthorized(o.root, p.Alias, peer) {
 		return "rejected"
 	}
-	var err error
-	if o.currentUIRecord() {
-		_, err = launchrecord.Relaunch(o.localAppData, "", nil)
-	} else if o.updates != nil {
-		err = o.updates.RelaunchCurrentUI(o.root, func(path string) error {
-			if !o.updateAuthorized(o.root, p.Alias, peer) {
-				return peerupdate.ErrDenied
-			}
-			return launchrecord.Start(path)
-		})
-	} else {
-		err = launchrecord.ErrMissing
-	}
+	err := o.launchPeerUI(o.root, func(path string) error {
+		if !o.peerConnectAllowed(o.root, peer) {
+			return peerupdate.ErrDenied
+		}
+		return launchrecord.Start(path)
+	})
 	if err == nil {
 		return "launch_requested"
 	}
@@ -101,4 +102,22 @@ func (o *Operations) openUIForPeer(peer string) string {
 		return "launch_record_invalid"
 	}
 	return "launch_failed"
+}
+
+func (o *Operations) launchPeerUI(ctx context.Context, start func(string) error) error {
+	if runtime.GOOS == "linux" {
+		path, err := packagedUIPath()
+		if err != nil {
+			return err
+		}
+		return start(path)
+	}
+	if o.currentUIRecord() {
+		_, err := launchrecord.Relaunch(o.localAppData, "", start)
+		return err
+	}
+	if o.updates == nil {
+		return launchrecord.ErrMissing
+	}
+	return o.updates.RelaunchCurrentUI(ctx, start)
 }

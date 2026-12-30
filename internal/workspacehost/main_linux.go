@@ -26,6 +26,8 @@ import (
 )
 
 type WorkspaceService struct {
+	visibleWindow           atomic.Pointer[application.WebviewWindow]
+	uiReadyEpoch            atomic.Uint64
 	recent                  recentClipboard
 	shortcuts               inputShortcuts
 	reporter                updateReporter
@@ -203,6 +205,7 @@ func Run() error {
 		if win != nil {
 			win.Show()
 			win.Focus()
+			s.reportUIReady()
 		}
 	}
 	app := application.New(application.Options{Name: "Krasis", Linux: application.LinuxOptions{ApplicationID: "io.github.krasis.Workspace"}, Icon: artwork.Icon, Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)}, Services: []application.Service{application.NewService(s)}, SingleInstance: &application.SingleInstanceOptions{UniqueID: "io.github.krasis.Workspace", OnSecondInstanceLaunch: func(application.SecondInstanceData) { application.InvokeAsync(show) }}})
@@ -210,6 +213,11 @@ func Run() error {
 		return err
 	}
 	win = app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "Krasis", Frameless: true, Width: 1000, Height: 640, MinWidth: 720, MinHeight: 480, BackgroundColour: application.NewRGB(24, 27, 33)})
+	if s.self == packagedWorkspace {
+		s.visibleWindow.Store(win)
+		win.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) { s.reportUIReady() })
+		go s.runUIReadyReporter()
+	}
 	tray := app.SystemTray.New()
 	tray.SetIcon(artwork.Icon)
 	tray.SetLabel("Krasis")
