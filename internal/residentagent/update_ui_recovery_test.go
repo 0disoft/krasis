@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/0disoft/krasis/internal/appsettings"
 	"github.com/0disoft/krasis/internal/launchrecord"
@@ -86,6 +87,44 @@ func TestUpdateUIRecovery(t *testing.T) {
 			}
 			if after, e := appsettings.LoadResume(base); e != nil || after != saved {
 				t.Fatal("resume changed", after, e)
+			}
+		})
+	}
+}
+
+func TestUpdateUIRecoverySlowVerification(t *testing.T) {
+	for _, tc := range []struct {
+		name                            string
+		stop, launchTimeout, alwaysSlow bool
+		wantChecks, wantLaunches        int
+		wantErr                         error
+	}{
+		{"slow verification", false, false, false, 2, 1, nil},
+		{"user stopped", true, false, false, 1, 0, nil},
+		{"uncertain launch", false, true, false, 1, 1, context.DeadlineExceeded},
+		{"bounded", false, false, true, 2, 0, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checks, launches := 0, 0
+			err := recoverVerifiedUI(t.Context(), func() bool { return !tc.stop || checks == 0 }, func(ctx context.Context, start func(string) error) error {
+				checks++
+				deadline, ok := ctx.Deadline()
+				if !ok || checks == 2 && time.Until(deadline) < 30*time.Second {
+					t.Fatal("missing extended verification budget")
+				}
+				if tc.alwaysSlow || checks == 1 && !tc.launchTimeout {
+					return context.DeadlineExceeded
+				}
+				return start("verified")
+			}, func(string) error {
+				launches++
+				if tc.launchTimeout {
+					return context.DeadlineExceeded
+				}
+				return nil
+			})
+			if checks != tc.wantChecks || launches != tc.wantLaunches || !errors.Is(err, tc.wantErr) {
+				t.Fatal(checks, launches, err)
 			}
 		})
 	}

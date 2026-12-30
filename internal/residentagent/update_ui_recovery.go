@@ -36,20 +36,36 @@ func recoverUpdatedUI(ctx context.Context, base string, generation int, grace ti
 		resume, err := appsettings.LoadResume(base)
 		return err == nil && !resume.ManualStop
 	}
-	if !pending() {
-		return nil
-	}
-	check, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	superseded := errors.New("workspace recovery superseded")
-	err = stage(check, func(path string) error {
-		if !pending() || check.Err() != nil {
-			return superseded
+	return recoverVerifiedUI(ctx, pending, stage, func(path string) error { return start(path, token) })
+}
+
+// Bundle verification can outlive its deadline on a busy PC. Retry only a
+// timed-out verification, never a launch whose outcome might be unknown.
+func recoverVerifiedUI(ctx context.Context, pending func() bool, stage func(context.Context, func(string) error) error, launch func(string) error) error {
+	for _, budget := range []time.Duration{15 * time.Second, time.Minute} {
+		if ctx.Err() != nil || !pending() {
+			return nil
 		}
-		return start(path, token)
-	})
-	if errors.Is(err, superseded) {
-		return nil
+		check, cancel := context.WithTimeout(ctx, budget)
+		attempted, superseded := false, false
+		err := stage(check, func(path string) error {
+			if !pending() {
+				superseded = true
+				return context.Canceled
+			}
+			if err := check.Err(); err != nil {
+				return err
+			}
+			attempted = true
+			return launch(path)
+		})
+		cancel()
+		if superseded {
+			return nil
+		}
+		if attempted || !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
 	}
-	return err
+	return context.DeadlineExceeded
 }

@@ -230,6 +230,9 @@ func Run() {
 		replaced, takeoverErr := prepareMatchedUI(takeoverCtx, os.Getenv("LOCALAPPDATA"), paths.Control, self, localapi.AgentGeneration, buildinfo.Read().Revision)
 		takeoverDone()
 		if takeoverErr != nil {
+			if updated.Revision != "" {
+				recordUpdateUIFailure("update_ui_takeover_failed")
+			}
 			os.Exit(1)
 		}
 		matchedUITakeover = replaced
@@ -350,6 +353,9 @@ func Run() {
 	// Service startup prepares recovery independently of renderer-ready events.
 	if !smoke {
 		service.log, _ = productlog.Open(os.Getenv("LOCALAPPDATA"), "control")
+		if updated.Revision != "" {
+			service.log.Event("update_ui_primary")
+		}
 		if matchedUITakeover {
 			service.log.Event("ui_takeover_completed")
 		}
@@ -505,8 +511,17 @@ func Run() {
 		}
 	}
 	if err != nil {
+		if updated.Revision != "" {
+			recordUpdateUIFailure("update_ui_runtime_failed")
+		}
 		os.Exit(1)
 	}
+}
+
+func recordUpdateUIFailure(code string) {
+	log, _ := productlog.Open(os.Getenv("LOCALAPPDATA"), "control")
+	log.Event(code)
+	log.Close()
 }
 
 func previewRecoveryGeometry(ctx context.Context, endpoint, alias, fingerprint string) wininput.DisplayGeometry {
