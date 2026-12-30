@@ -12,7 +12,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 19
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,11 +73,19 @@ jobs:
 
       - name: Test
         shell: pwsh
-        # Bound contention between packages that spawn PowerShell/COM helpers.
-        # Keep the same job and test coverage without replaying OS mutations.
-        # Allow the expanded residentagent suite to finish on Windows.
-        # Individual operation deadlines remain unchanged.
-        run: go test -p 2 -timeout 6m ./...
+        # Keep loopback and desktop helper tests off each other's critical path.
+        # Serialize only the two busiest packages. Keep every test and deadline.
+        run: |
+          $all = @(go list ./...)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $isolated = @('github.com/0disoft/krasis/internal/residentagent', 'github.com/0disoft/krasis/internal/peerupdate')
+          $remaining = @($all | Where-Object { $_ -notin $isolated })
+          if ($remaining.Count + $isolated.Count -ne $all.Count) { throw 'Unexpected Go package set' }
+          foreach ($pkg in $isolated) {
+            go test -p 2 -timeout 6m $pkg
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          go test -p 2 -timeout 6m @remaining
 
       - name: Check reconnect budgets, recovery and session ownership
         shell: bash
