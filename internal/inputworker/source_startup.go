@@ -2,11 +2,34 @@ package inputworker
 
 import (
 	"bytes"
+	"context"
 	"io"
+	"net"
+	"time"
 
 	"github.com/0disoft/krasis/internal/handoff"
 	"github.com/0disoft/krasis/internal/wininput"
 )
+
+// Capture has no preloaded worker. The service receives the lease, prepares
+// a console process, then authenticates and binds it under separate budgets.
+// Only the READY read spans those phases. Never extend a parent deadline.
+const sourceReadyTimeout = 3 * startupTimeout
+
+func setSourceStartupDeadlines(ctx context.Context, stream net.Conn) error {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return ErrAuthority
+	}
+	if err := stream.SetReadDeadline(deadline); err != nil {
+		return err
+	}
+	write := time.Now().Add(startupTimeout)
+	if deadline.Before(write) {
+		write = deadline
+	}
+	return stream.SetWriteDeadline(write)
+}
 
 // Native desktop switching can finish a clean source child before it announces
 // readiness. Accept only its explicit retirement proof, never an idle event or

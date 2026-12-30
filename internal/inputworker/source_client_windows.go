@@ -535,10 +535,9 @@ func (c *CaptureSource) RunWithBoundary(ctx context.Context, session *wininput.S
 		c.rebind = CleanSourceRetirement(result)
 		c.mu.Unlock()
 	}()
-	startup, stopStartup := context.WithTimeout(ctx, startupTimeout)
+	startup, stopStartup := context.WithTimeout(ctx, sourceReadyTimeout)
 	stopPipe := context.AfterFunc(startup, func() { _ = channel.Close() })
-	deadline, _ := startup.Deadline()
-	if err := channel.stream.SetDeadline(deadline); err != nil {
+	if err := setSourceStartupDeadlines(startup, channel.stream); err != nil {
 		stopPipe()
 		stopStartup()
 		return errors.Join(ErrAuthority, err)
