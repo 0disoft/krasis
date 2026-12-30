@@ -37,6 +37,14 @@ An explicit disconnect, a paused recovery, an expired permission prompt or anoth
 
 The launch path pins the folder and executable metadata against replacement and rechecks authorization immediately before starting the process. Local protected-input repair can still require Windows administrator consent. From g190, peer app launch and `/v2/status` use a separate client, worker, and server gate from file, clipboard, and diagnostic transfers. The UI reports readiness again when shown or when the agent changes. Scheduled local recovery requires an eligible version to have enabled start-at-login on the peer. It cannot start an older, stopped agent remotely.
 
+From an Ubuntu checkout with Krasis and jq installed, run `scripts/recover-peer.sh` once
+when a saved connection is waiting and the peer window disappeared after an update.
+It requests a sanitized diagnostic collection, opens the paired workspace, waits for
+`window_ready` and requests a connection only if still waiting for that peer. It checks
+the local connection before reporting success. It does nothing to a connected session
+and never repeats an uncertain launch or connection request. If the remote agent
+is offline, start Krasis locally on the peer. No scheduled task is installed.
+
 ## Windows workspace version reporting
 
 Starting with g653, the Windows desktop host reports its cached update state to the local agent every five seconds even when the window is hidden. Renderer refreshes share the same reporting gate. These reports do not poll the release feed or trigger installation. An agent can remain online after the desktop report expires. The existing 15-second local report lifetime and six-second peer observation limit still apply.
